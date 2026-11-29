@@ -193,6 +193,27 @@ class MemberChecks314(unittest.TestCase):
         self.assertTrue(first['completed'])
         self.assertEqual((first['snapshotAt'], first['expiresAt']), (self.f.at, self.at + 600))
 
+    def test_changed_roster_during_import_preserves_completed_page_on_original_receipt(self):
+        self.roster['exportedAt'] = self.at
+        self.start()
+        with patch.object(self.w.worker, 'call', side_effect=self.answer):
+            self.w.pull_launch_operations()
+        def projection():
+            return watcher.savedvars.parse_file(self.w.member_checks_file)['OlympusMemberChecks']
+
+        before = projection()
+        self.assertTrue(before['records'][0]['completed'])
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        self.roster['online'] = self.roster.get('online', 0) + 1
+        self.start()
+        with patch.object(self.w.worker, 'call') as send:
+            self.w.pull_launch_operations()
+            send.assert_not_called()
+        after = projection()
+        self.assertEqual((after['id'], after['records'][0]), (before['id'], before['records'][0]))
+        self.assertEqual(after['records'][1]['stoppedReason'], 'native-roster-changed-or-expired')
+
     def test_same_signed_set_cannot_move_untouched_pages_across_native_content_changes(self):
         self.roster['exportedAt'] = self.at
         self.start()

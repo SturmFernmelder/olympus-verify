@@ -1704,7 +1704,7 @@ function Q.Select(targetGuid)
 end
 -- Both explicit checks and complete native exports use the same read-only
 -- request. A continuation always carries its original confirmed receipt.
-local function MemberCheckEnvelope(identity,roster,scheme,old,prior,nativeDigest,exportedAt)
+local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   if identity.rank>=scheme.veteran or identity.primeInitiates and (scheme.member~=8 or scheme.veteran~=6) then
     return false,"Check the guild's current rank names and your officer permissions before checking for Veteran."
   end
@@ -1751,11 +1751,26 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,nativeDigest
   -- Automatic reads are dated to the exact export being written. Large
   -- native captures and hashing can cross a whole-second boundary.
   local observedAt=exportedAt or now
-  local reusable=nativeDigest and ExactKeys(old,SWEEP_KEYS) and type(prior)=="table" and prior.native==nativeDigest and prior.id==old.id
+  local reusable=exportedAt and ExactKeys(old,SWEEP_KEYS) and type(prior)=="table" and prior.id==old.id
     and old.version==1 and ArraySize(old.controls,1000)
     and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-599,now)
+  -- Importing a result also saves a new full roster. An unrelated login or
+  -- row reorder must not replace the request WoW is about to load. Bind the
+  -- actor, rank table, and every eligible GUID's exact name and native rank.
+  -- The signed controls below separately bind page order and continuation
+  -- receipts. Only the Watcher can approve a page against its full native ACK.
+  local subjects
+  if exportedAt then
+    subjects={identity.guid,identity.scopeHash,identity.rank,roster[identity.guid].name,scheme.digest}
+  end
   local controls,macs={},{}
   local function addPage(targets,confirmation)
+    if subjects then
+      for _,guid in ipairs(targets) do
+        local row=roster[guid]
+        subjects[#subjects+1]=guid..":"..row.slot..":"..#row.name..":"..row.name
+      end
+    end
     local version,action=4,"select-directive"
     if identity.primeInitiates then
       if confirmation then version,action=6,"select-prime-member" else version,action=7,"select-prime-members" end
@@ -1786,9 +1801,13 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,nativeDigest
   -- A completed negative may change on Discord alone. As soon as those
   -- results have actually loaded, the next sync must ask again. Until then,
   -- keep the exact pending reads loadable within their original deadline.
+  local subjectDigest=subjects and H.sha256hex(table.concat(subjects,"|"))
+  local function inputProof(envelope)
+    return H.hmacSha256hex(cfg.secret,"member-promotion-subjects|1|"..envelope.mac.."|"..subjectDigest):sub(1,32)
+  end
   if reusable and #controls==#old.controls and EnvelopeMac(old,macs,true)==old.mac
-    and not AllSweepReadsTerminal(old,identity,now,true) then
-    return old,total,held
+    and prior.proof==inputProof(old) and not AllSweepReadsTerminal(old,identity,now,true) then
+    return old,total,held,prior
   end
   for i,control in ipairs(controls) do
     db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
@@ -1798,7 +1817,7 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,nativeDigest
   end
   local envelope={version=1,id=controls[1].id,controls=controls}
   envelope.mac=EnvelopeMac(envelope,macs,true)
-  return envelope,total,held
+  return envelope,total,held,subjects and {id=envelope.id,proof=inputProof(envelope)} or nil
 end
 function Q.CheckAllVeterans()
   local identity=Identity() or PrimeInitiateIdentity()
@@ -1925,11 +1944,8 @@ function Q.PrepareRosterChecks(roster)
   local facts=OlympusVerifyAPI and OlympusVerifyAPI.AutoSyncFacts and OlympusVerifyAPI.AutoSyncFacts(true)
   local nativeDigest=facts and facts.strict and facts.exportedAt==roster.exportedAt and Text(facts.sweepDigest,64)
   if members and nativeDigest and #nativeDigest==64 and Read(InCombatLockdown)==false then
-    local envelope=MemberCheckEnvelope(identity,members,ranks,oldMembers,memberInputs,nativeDigest,roster.exportedAt)
-    if envelope then
-      db.memberPromotionChecks=envelope
-      db.memberPromotionInputs=envelope==oldMembers and memberInputs or {id=envelope.id,native=nativeDigest}
-    end
+    local envelope,_,_,inputs=MemberCheckEnvelope(identity,members,ranks,oldMembers,memberInputs,roster.exportedAt)
+    if envelope then db.memberPromotionChecks,db.memberPromotionInputs=envelope,inputs end
   end
   if #first+#rest==0 then return end
   table.sort(first);table.sort(rest)

@@ -154,6 +154,13 @@ for _,blank in ipairs({false,true}) do
   local ready=readiness()
   check(mode.." no returned pages provide no promotion authority",not next(ready) and not f.click(positive) and f.promote==0)
   local output=publish(first,positive,{{name=names[uncertain],guid=uncertain,reason="discord-entitlement-unknown"}})
+  -- The result is on the Watcher's disk, but WoW cannot see it until the
+  -- reload. An unrelated Veteran comes online and changes the native export.
+  e.ROSTER[45].online=true
+  f.content="b";e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
+  initiates=assert(prepare())
+  check(mode.." unrelated online churn during the importing reload keeps the completed page's original control",
+    db.memberPromotionChecks==sweep and not readiness()[positive])
   e.OlympusMemberChecks={version=1,id=sweep.id,records={output}}
   local digest=output.targetsDigest
   output.targetsDigest=string.rep("0",64)
@@ -228,8 +235,13 @@ do
   check("immediate Sync after loaded negatives checks Discord again on unchanged native facts",
     changed and changed.id~=start.id and changed.controls[1].observedAt==e.NOW and f.promote==0)
   f.content="b";prepare()
+  check("unrelated changes keep pending Veteran requests on their original source",db.memberPromotionChecks==changed)
+  e.ROSTER[2].name="Other Current Name";f.content="c";prepare()
   local replaced=db.memberPromotionChecks
-  check("changed native contents immediately replace outstanding automatic Veteran checks",replaced.id~=changed.id)
+  check("a changed exact subject name immediately replaces outstanding automatic Veteran checks",replaced.id~=changed.id)
+  db.memberPromotionInputs.proof="untrusted";prepare()
+  check("an altered subject handoff cannot retain an old request",db.memberPromotionChecks.id~=replaced.id)
+  replaced=db.memberPromotionChecks
   e.NOW=e.NOW+599;prepare()
   check("an outstanding identical Member sweep stays loadable at its original age of 599 seconds",db.memberPromotionChecks==replaced)
   e.NOW=e.NOW+1;prepare()
