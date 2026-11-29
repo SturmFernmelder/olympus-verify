@@ -1951,6 +1951,22 @@ function Q.PrepareRosterChecks(roster)
   table.sort(first);table.sort(rest)
   local knownDigest=H.sha256hex(table.concat(first,","))
   for _,id in ipairs(rest) do first[#first+1]=id end
+  -- An import also exports the roster. Bind the officer and Initiates separately
+  -- so unrelated online activity cannot replace an unread result (.321).
+  local subjectDigest
+  if members and nativeDigest then
+    local subjects={identity.guid,identity.scopeHash,roster.nativeRealm,actor,members[identity.guid].name,ranks.digest}
+    for _,id in ipairs(first) do
+      local row=members[id]
+      subjects[#subjects+1]=id..":"..row.slot..":"..#row.name..":"..row.name
+    end
+    subjectDigest=H.sha256hex(table.concat(subjects,"|"))
+  end
+  local function sourceProof(envelope,native)
+    if not Text(native,64) or #native~=64 then return nil end
+    local message=table.concat({"prime-initiate-subjects","1",envelope.mac,native,knownDigest,subjectDigest or "exact-native"},"|")
+    return H.hmacSha256hex(cfg.secret,message):sub(1,32)
+  end
   local controls,macs={},{}
   local reusable=ExactKeys(old,SWEEP_KEYS) and old.version==1 and ArraySize(old.controls,50)==math.ceil(#first/20)
     and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-599,now)
@@ -1969,16 +1985,18 @@ function Q.PrepareRosterChecks(roster)
     controls[page]=ids
   end
   if reusable and EnvelopeMac(old,macs)==old.mac and type(priorInputs)=="table" and priorInputs.id==old.id
-    and nativeDigest and nativeDigest==priorInputs.native and knownDigest==priorInputs.verified then
-    -- A running client can see just the first few pages while the Watcher
-    -- finishes the same signed set on disk. Preserve its ID for one reload
-    -- only while the complete native content remains identical.
-    local awaiting=priorInputs.awaitingLoad==true and not AllSweepReadsTerminal(old,identity,now)
-    local routine=now-old.controls[1].observedAt<=300
-    if routine or awaiting then
-      priorInputs.awaitingLoad=routine and awaiting
-      db.primeInitiateChecks,db.primeInitiateInputs=old,priorInputs
-      return
+    and nativeDigest and knownDigest==priorInputs.verified then
+    local sameNative=nativeDigest==priorInputs.native
+    if (sameNative or subjectDigest) and priorInputs.proof and priorInputs.proof==sourceProof(old,priorInputs.native) then
+      -- Records predating this proof rotate once. A changed-source import spends
+      -- its one handoff and keeps both the original control and deadline.
+      local awaiting=priorInputs.awaitingLoad==true and not AllSweepReadsTerminal(old,identity,now)
+      local routine=sameNative and now-old.controls[1].observedAt<=300
+      if routine or awaiting then
+        priorInputs.awaitingLoad=routine and awaiting
+        db.primeInitiateChecks,db.primeInitiateInputs=old,priorInputs
+        return
+      end
     end
   end
   local at=roster.exportedAt
@@ -1992,7 +2010,8 @@ function Q.PrepareRosterChecks(roster)
   local envelope={version=1,id=controls[1].id,controls=controls}
   envelope.mac=EnvelopeMac(envelope,macs)
   db.primeInitiateChecks=envelope
-  db.primeInitiateInputs={id=envelope.id,native=nativeDigest,verified=knownDigest,awaitingLoad=true}
+  db.primeInitiateInputs={id=envelope.id,native=nativeDigest,verified=knownDigest,awaitingLoad=true,
+    proof=sourceProof(envelope,nativeDigest)}
 end
 local function TabRows(current)
   local rows={}

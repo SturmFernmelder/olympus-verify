@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".321", date: "2026-11-29", lines: [
+      "An officer can open a ready Initiate's promotion after Sync even if other members have logged in, logged out or gained a level. Each promotion still requires an officer click.",
+    ],
+  },
+  {
     build: ".320", date: "2026-11-29", lines: [
       "The officer desk has separate queues for Member promotions, Veteran promotions and inactive removals. Each guild action requires an officer click.",
       "Sync checks eligible guild Members against current Discord Knight ranks for Veteran promotion.",

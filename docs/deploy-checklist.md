@@ -9007,3 +9007,9 @@ Open a charter normally and verify the first check in the production Worker log.
 On a complete officer roster, use Sync with no rows selected. Verify that the Watcher processes Veteran eligibility for offline and online Members and retains the original authority for continuing steps. In the desk, compare both promotion counts with the names offered for review. Open another review after submitting a selection. Check that each hardware click acts on one named character and that a repeated click after the last name is inert. Inactive removals use the selected names, policy and class filters. Exercise rank changes and departures with fixtures. In the live client, inspect the controls and cancel the review.
 
 Publish OlympusVerify 0.6.59 and install it with Watcher 0.6.51, preserving the private configuration, projection files and SavedVariables. Rollback uses the .319 Worker at `b549d009` on the same schema and the previously installed public addon and Watcher files.
+
+## 29 November 2026 - .321 Initiate promotion results after Sync
+
+With an unexpired Initiate result waiting, let an unrelated roster row change before loading the results in WoW. Open **Promote to Member** without selecting a row, check that the review names the eligible Initiate and cancel. Confirm that a changed target rank, a different officer or an expired result still requires a fresh check. Keep the original Worker receipt and expiry throughout the import.
+
+Publish OlympusVerify 0.6.60. Rollback uses the .320 Worker at `3ed364c6` and addon 0.6.59. This change uses the existing database schema and Watcher 0.6.51.
