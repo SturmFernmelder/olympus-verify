@@ -45,6 +45,52 @@ class DesktopTests(unittest.TestCase):
     def read(self,w=None):
         return watcher.savedvars.parse_file((w or self.w).promotion_standing_file)['OlympusPromotionStanding']
 
+    def test_one_future_dated_receipt_appears_at_its_time_without_a_second_read(self):
+        members=[row['guid'] for row in self.roster['members'][1:]]
+        self.display(owner={g:None for g in members[1:]})
+        at=self.f.at
+        def ahead(body):
+            return True,dict(snapshotAt=body['snapshotAt'],observedAt=at+3,results=['knight'])
+        self.assertEqual(self.poll(hook=ahead),members[:1])
+        self.assertFalse(self.read()['rows'])
+        self.assertEqual(self.w._standing_retry_at323,at+3)
+        for elapsed in (1,2,3):
+            self.f.at=at+elapsed
+            self.w.check_savedvars()
+            self.assertFalse(self.poll())
+            rows=self.read()['rows']
+            if elapsed<3:
+                self.assertFalse(rows)
+            else:
+                self.assertEqual([(r['verifiedIndex'],r['standing'],r['checkedAt']) for r in rows],[(0,'knight',at+3)])
+        self.assertIsNone(self.w._standing_retry_at323)
+
+    def test_completed_signed_pages_from_nearby_epoch_yield_without_another_sync(self):
+        t=self.fixture
+        t.controls=[dict(t.controls[0],targetGuids=t.controls[0]['targetGuids'][:4])]
+        t.install(t.controls)
+        t.start()
+        self.display()
+        with patch.object(self.w.worker,'call',side_effect=t.answer) as first:
+            self.w.pull_launch_operations()
+        first.assert_called_once()
+        old=self.roster['exportedAt']
+        self.f.at+=15
+        self.roster['exportedAt']=self.f.at
+        t.start()
+        self.display()
+        cutoff=min(t.controls[0]['observedAt'],self.roster['exportedAt'])+600
+        self.assertEqual(self.roster['exportedAt']-old,16)
+        self.assertEqual(self.w._standing_retry_at323,cutoff)
+        self.f.at=cutoff-1
+        self.w.check_savedvars()
+        self.assertFalse(self.poll())
+        self.f.at=cutoff
+        self.w.check_savedvars()
+        self.assertFalse(self.w._signed_standing_source325())
+        self.assertEqual(len(self.poll()),5)
+        self.assertTrue(self.read()['desktopOnly'])
+
     def test_original_748_rows_452_verified_members_progress_and_restart_without_sync(self):
         members=self.roster['members']
         while len(members)<748:

@@ -2063,10 +2063,8 @@ class Watcher:
 
     def _signed_standing_source325(self):
         if not self._standing_native323:
-            return False
-        epoch=self._standing_native323[0]
-        return any(stamp==epoch and abs(control['observedAt']-epoch)<600
-                   for control,stamp in self._promotion_observations.member_source.values())
+            return None
+        return self._promotion_observations.member_priority_until(self._standing_native323[0],int(time.time()))
 
     def _desktop_source325(self,now):
         native=self._desktop_native325
@@ -2112,15 +2110,15 @@ class Watcher:
     def _publish_standing323(self):
         source = self._observation_envelopes322.get(True)
         payload = None
-        self._standing_retry_at323 = None
         signed=self._signed_standing_source325()
+        self._standing_retry_at323 = signed
         if self._desktop_native325 and not signed:
             now=int(time.time())
             try:
                 desktop=self._desktop_source325(now) if self._observed_sv322==self._launch_savedvars_witness() else None
                 if desktop:
                     self._desktop_standing325.bind(*desktop)
-                    payload=self._desktop_standing325.rows(now)
+                    payload,self._standing_retry_at323=self._desktop_standing325.projection(now)
                 else:
                     self._desktop_standing325.clear()
                     if self._standing_native323 and now<self._standing_native323[0]+promotion_observations322.LIFETIME:
@@ -2164,7 +2162,8 @@ class Watcher:
                 return
         body = 'OlympusPromotionStanding=' + launch_operations229._lua(payload) + '\n'
         if self._write_projection280(self.promotion_standing_file,body,payload) is None:
-            self._standing_retry_at323 = time.time()+5
+            retry=time.time()+5
+            self._standing_retry_at323 = min(self._standing_retry_at323 or retry,retry)
 
     def _historical_display_key323(self, display):
         # Bind to the original file generation as well as its bytes; restoring

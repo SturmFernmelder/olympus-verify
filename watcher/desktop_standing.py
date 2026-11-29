@@ -64,16 +64,22 @@ class DesktopStanding:
         self.context=context
         self.due=0
 
-    def rows(self,now):
+    def projection(self,now):
+        """Return the visible rows and the earliest accepted receipt still ahead of this clock."""
         if self.context is None:
-            return None
+            return None,None
         _,epoch,_,digest,targets=self.context
         if not epoch<=now<epoch+LIFETIME or self.book.get('refused'):
-            return None
+            return None,None
         rows=[]
+        next_visibility=None
         for witness,index in targets.values():
             row=self.book['subjects'].get(witness,{})
-            if row.get('status') not in STANDINGS or not row['at']<=now<row['due']:
+            if row.get('status') not in STANDINGS or now>=row['due']:
+                continue
+            if row['at']>now:
+                if row['at']<=now+5:
+                    next_visibility=min(next_visibility or row['at'],row['at'])
                 continue
             entry=dict(verifiedIndex=index,kind='members',standing=row['status'],checkedAt=row['at'],
                        expiresAt=min(epoch+LIFETIME,row['due']))
@@ -83,7 +89,8 @@ class DesktopStanding:
             if row.get('previous') in STANDINGS:
                 entry.update(previousStanding=row['previous'],changedAt=row['changed'])
             rows.append(entry)
-        return dict(version=1,desktopOnly=True,displaySha256=digest,rows=sorted(rows,key=lambda r:r['verifiedIndex']))
+        payload=dict(version=1,desktopOnly=True,displaySha256=digest,rows=sorted(rows,key=lambda r:r['verifiedIndex']))
+        return payload,next_visibility
 
     @staticmethod
     def _valid(reply,epoch,count,start,end):
