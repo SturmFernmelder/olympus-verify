@@ -203,7 +203,10 @@ for _,blank in ipairs({false,true}) do
     end
   end
   check(mode.." automatic recheck separates the confirmed intermediate rank from new Member checks",nextSweep~=sweep and continuations==1
-    and db.launchControl==individual and db.primeInitiateChecks==initiates and f.syncs==1 and f.promote==1)
+    and db.launchControl==individual and f.syncs==1 and f.promote==1)
+  check(mode.." the concurrent Initiate sweep renews after its one changed-source import with the same native target",
+    db.primeInitiateChecks.id~=initiates.id and #db.primeInitiateChecks.controls==1
+      and #db.primeInitiateChecks.controls[1].targetGuids==1 and db.primeInitiateChecks.controls[1].targetGuids[1]==e.ROSTER[46].guid)
   check(mode.." a full Member page, one confirmed continuation, and the next Member page are interleaved",
     #nextSweep.controls==3 and #nextSweep.controls[1].targetGuids==20 and nextSweep.controls[1].confirmations=="[]"
     and nextSweep.controls[2].confirmations==individual.confirmations and #nextSweep.controls[2].targetGuids==1
@@ -446,10 +449,11 @@ do
   e.OlympusInitiateChecks={version=1,id=a.id,records={record(a.controls[1],77,true)}}
   f.content="b"
   local b=prepare()
-  check("first changed export immediately replaces partial controls",b.id~=a.id)
+  check("unrelated native changes allow one import of an incomplete signed set",b==a and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad)
+  b=prepare()
   local current=f.q.Current()
   check("new sweep does not take a positive from earlier cycle",current.backgroundChecks.total==41 and current.backgroundChecks.checked==0
-    and not f.click(f.id) and f.promote==0)
+    and b.id~=a.id and not f.click(f.id) and f.promote==0)
   e.OlympusInitiateChecks={version=1,id=b.id,records={record(b.controls[1],78,false)}}
   verified[#verified+1]={guid=e.ROSTER[3].guid}
   check("new verification rotates even if its GUID stays on same page",prepare().id~=b.id)
@@ -505,6 +509,110 @@ do
   f.content="b"
   check("all terminal outcomes rotate on a changed source without an extra import",prepare().id~=q.id)
 end
+-- The result can exist on disk while Lua still sees a partial set. Exercise
+-- both sides of a relog using fresh module instances and the real roster export.
+do
+  local function boot(saved,roster,now,results)
+    local f,e,_,record=client(24,false)
+    e.OlympusVerifyDB=saved or {}
+    e.ROSTER,e.NOW=roster or e.ROSTER,now or e.NOW
+    e.OlympusInitiateChecks=results
+    e.PLAYER_GUID=f.actor
+    e.UnitName=function() return "Officer" end
+    for _,name in ipairs({"OlympusVerify.lua","OlympusVerifyLaunch229.lua"}) do
+      setfenv(assert(loadfile("../OlympusVerify/"..name)),e)("OlympusVerify")
+    end
+    f.q=e.OlympusLaunch229
+    local core=e.OlympusVerifyFrame
+    local function event(kind,...) core:GetScript("OnEvent")(core,kind,...) end
+    event("ADDON_LOADED","OlympusVerify")
+    event("GUILD_ROSTER_UPDATE")
+    f.emit("GUILD_ROSTER_UPDATE")
+    return f,e,event,record
+  end
+  local f,e,event,record=boot()
+  event("PLAYER_LOGOUT")
+  local db=e.OlympusVerifyDB
+  local original=db.primeInitiateChecks
+  local native=db.primeInitiateInputs.native
+  local first,second=original.controls[1],original.controls[2]
+  local target=second.targetGuids[1]
+  local visible=record(first,91,false)
+  local onDisk=record(second,91,target)
+  e.OlympusInitiateChecks={version=1,id=original.id,records={visible}}
+  check("unseen second-page Initiate has no loaded promotion while its signed result is on disk",
+    f.q.Current().backgroundChecks.pending==4 and f.q.Current().freshness[target].actionHeld and not f.click(target))
+  local previousLevel,previousAway=e.ROSTER[2].level,e.ROSTER[2].away
+  e.ROSTER[2].level,e.ROSTER[2].away=previousLevel+1,previousAway+1
+  e.NOW=e.NOW+2
+  event("PLAYER_LOGOUT")
+  check("real logout exports changed level and last-online with the original pending controls and deadline",
+    db.roster.members[2].level==previousLevel+1 and db.roster.members[2].lastOnline==(previousAway+1)*86400
+      and e.OlympusVerifyAPI.AutoSyncFacts(true).sweepDigest~=native and db.primeInitiateChecks==original
+      and db.primeInitiateInputs.native==native and db.primeInitiateInputs.awaitingLoad==false)
+  local loaded,session,save=boot(db,e.ROSTER,e.NOW,{version=1,id=original.id,records={visible,onDisk}})
+  local current=loaded.q.Current()
+  check("a fresh client accepts the unseen positive only on its prior signed second-page control",
+    current.backgroundChecks.checked==24 and current.backgroundChecks.pending==0 and current.freshness[target].controlId==second.id
+      and current.freshness[target].page==onDisk.page and current.freshness[target].expiresAt==second.observedAt+600
+      and #current.promotions==1 and current.promotions[1].guid==target and f.promote==0 and loaded.promote==0)
+  -- Within the routine same-source interval, an exact original snapshot is
+  -- still reusable. It must never grant a second changed-source handoff.
+  session.ROSTER[2].level,session.ROSTER[2].away=previousLevel,previousAway
+  save("PLAYER_LOGOUT")
+  check("exact original source can reuse its current results after relog without rearming the import",
+    session.OlympusVerifyAPI.AutoSyncFacts(true).sweepDigest==native and db.primeInitiateChecks==original
+      and db.primeInitiateInputs.awaitingLoad==false)
+  session.ROSTER[2].level=previousLevel+2
+  save("PLAYER_LOGOUT")
+  check("following changed-source logout rotates and clears the old positive without promotion",
+    db.primeInitiateChecks.id~=original.id and loaded.q.Current().freshness[target].actionHeld
+      and not loaded.q.Current().promotionByGuid[target] and not loaded.click(target) and loaded.promote==0)
+end
+-- Each case begins with a positive from the first signed page and a still
+-- unread second page. Subject or proof changes must retire that positive.
+local function invalidatesInitiateRead(label,change)
+  local f,e,prepare,record,verified=client(21,false)
+  local old=prepare()
+  e.OlympusInitiateChecks={version=1,id=old.id,records={record(old.controls[1],81,true)}}
+  assert(f.q.Current().promotionByGuid[f.id] and f.q.Current().backgroundChecks.pending==1)
+  change(f,e,verified,old)
+  local replacement=prepare()
+  local current=f.q.Current()
+  local source=current and current.freshness[f.id]
+  check(label,(not replacement or replacement.id~=old.id) and (not source or source.controlId~=old.controls[1].id)
+    and not f.click(f.id) and f.promote==0)
+end
+invalidatesInitiateRead("officer GUID change retires the incomplete signed set",function(f,e)
+  f.actor="Player-1-0000AAAB";e.ROSTER[1].guid=f.actor
+end)
+invalidatesInitiateRead("officer name change retires the incomplete signed set",function(_,e) e.ROSTER[1].name="Other Officer" end)
+invalidatesInitiateRead("officer rank change retires the incomplete signed set",function(f,e)
+  e.ROSTER[1].rankIndex=2;e.GetGuildInfo=function() return f.guild,f.names[3],2 end
+end)
+invalidatesInitiateRead("another recognized rank scheme retires the incomplete signed set",function(f,e)
+  for i,name in ipairs(e.OlympusVerifyNativeRankConstants.profiles[2].names) do f.names[i]=name end
+end)
+invalidatesInitiateRead("changed target GUID retires the incomplete signed set",function(_,e) e.ROSTER[2].guid="Player-1-0000BBBC" end)
+invalidatesInitiateRead("changed target name retires the incomplete signed set",function(_,e) e.ROSTER[2].name="Renamed Candidate" end)
+invalidatesInitiateRead("changed target rank retires the incomplete signed set",function(_,e) e.ROSTER[2].rankIndex=8 end)
+invalidatesInitiateRead("loss of verified priority retires the incomplete signed set",function(_,_,verified) verified[1]=nil end)
+invalidatesInitiateRead("a changed native realm retires the incomplete signed set",function(f) f.realm="Other Realm" end)
+invalidatesInitiateRead("an existing promotion hold retires the signed read for that target",function(f,e)
+  e.OlympusVerifyDB.launchPromotionSaveHolds={[f.id]=true}
+end)
+invalidatesInitiateRead("tampered original native digest cannot reuse a signed read",function(_,e)
+  e.OlympusVerifyDB.primeInitiateInputs.native=string.rep("b",64)
+end)
+invalidatesInitiateRead("tampered subject proof cannot reuse an exact-source read",function(_,e)
+  e.OlympusVerifyDB.primeInitiateInputs.proof=string.rep("0",32)
+end)
+invalidatesInitiateRead("legacy missing subject proof rotates even on the exact native source",function(_,e)
+  e.OlympusVerifyDB.primeInitiateInputs.proof=nil
+end)
+invalidatesInitiateRead("incomplete unspent read expires at its original deadline despite changed native data",function(f,e)
+  e.NOW=e.NOW+600;f.content="b"
+end)
 for _,changed in ipairs({false,true}) do
   local f,e,prepare,record=client(999,false)
   local cycle=prepare()
@@ -513,7 +621,9 @@ for _,changed in ipairs({false,true}) do
   e.NOW=e.NOW+350
   if changed then
     f.content="b"
-    check("50-page changed native content rotates immediately at 350s",prepare().id~=cycle.id and f.q.Current().backgroundChecks.checked==0)
+    check("50-page late import keeps the signed issue time across unrelated native changes",
+      prepare()==cycle and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad and f.q.Current().backgroundChecks.checked==20)
+    check("50-page changed native handoff cannot be spent twice",prepare().id~=cycle.id and f.q.Current().backgroundChecks.checked==0)
   else
     check("a fresh 50-page cycle can use one import at age 350s",prepare()==cycle and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad)
     check("late import preserves its first page's expiry and pending groups",f.q.Current().backgroundChecks.checked==20
@@ -579,8 +689,12 @@ do
   check("fresh timestamp alone preserves the partially loaded 1000-row request",e.OlympusVerifyDB.primeInitiateChecks==partial)
   e.ROSTER[1000].rankIndex=6
   event(core,"PLAYER_LOGOUT")
+  check("a non-target rank change preserves one import with a different full roster digest",
+    e.OlympusVerifyDB.primeInitiateChecks==partial and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad
+      and e.OlympusVerifyAPI.AutoSyncFacts(true).sweepDigest~=e.OlympusVerifyDB.primeInitiateInputs.native)
+  event(core,"PLAYER_LOGOUT")
   local rotated=e.OlympusVerifyDB.primeInitiateChecks
-  check("native Alt to Veteran in place rotates the incomplete sweep on that first export",
+  check("non-target Alt to Veteran never extends the signed cycle after its import is spent",
     rotated and rotated.id~=partial.id and rotated.mac~=partial.mac
       and table.concat(rotated.controls[50].targetGuids,",")==table.concat(partial.controls[50].targetGuids,",")
       and f.promote==0 and not f.syncs)

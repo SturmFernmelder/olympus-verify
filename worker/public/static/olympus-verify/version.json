@@ -1,16 +1,16 @@
 {
   "schema": "olympus-verify-public-download-v1",
   "addon": "OlympusVerify",
-  "version": "0.6.59",
+  "version": "0.6.60",
   "generator": {
     "path": "scripts/build-verify-addon.cjs",
     "bytes": 5880,
     "sha256": "a9f5d257b81b22a79aaabdc878c737d94ae4199598e1d04a58c97f63d1262349"
   },
   "archive": {
-    "path": "/static/olympus-verify/olympus-verify-0.6.59.zip",
-    "bytes": 990561,
-    "sha256": "1da2a36ecc719c83747254fcf9830fb72af80550e676ce82899d35523741990d"
+    "path": "/static/olympus-verify/olympus-verify-0.6.60.zip",
+    "bytes": 991571,
+    "sha256": "e2e53f688d76bcf1bc71fe2918a48771212a1c28a948408db9a32514b82ddcfa"
   },
   "files": [
     {
@@ -36,12 +36,12 @@
     {
       "path": "OlympusVerify/OlympusVerify.lua",
       "bytes": 245770,
-      "sha256": "ee6302f9c68e0648e016c5ea8be3f1e78609a803f1d6577c75c524a6538f06e2"
+      "sha256": "24716010d18c7a20a875ac604ab0ae6fffe4734d904671e6d91be98470792a45"
     },
     {
       "path": "OlympusVerify/OlympusVerify.toc",
       "bytes": 1200,
-      "sha256": "8e1497f137d5dd9a7893aa3942c1d3e871b7d87828ad11db90d19e617f4d48f0"
+      "sha256": "219cb3186094bdabb1ffe59cd2e0f4a04e33bcde6082a2d0d4f4757ae42a2883"
     },
     {
       "path": "OlympusVerify/OlympusVerifyNativeRankConstants.lua",
@@ -80,8 +80,8 @@
     },
     {
       "path": "OlympusVerify/OlympusVerifyLaunch229.lua",
-      "bytes": 151503,
-      "sha256": "067f4c316d31e2eb44d4c43e81dce052c261391d8c8432f336fd3b7d580343e6"
+      "bytes": 152513,
+      "sha256": "e64093cba210b4f95c46118bf78c6832b17fc32c19d5ce34345ce46be868c09f"
     },
     {
       "path": "OlympusVerify/OlympusVerifyLive242.lua",
