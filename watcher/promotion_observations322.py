@@ -12,10 +12,12 @@ PATH = '/queue/promotion-observations?keyVersion=promotion-observations-v2'
 MEMBER_PATH = PATH + '&standingBindings=1'
 STATE_KEY = 'promotionObservations322'
 COOLDOWN_KEY = 'promotionObservationRetryAt322'
+LAST_RECURRING_READ = 'promotionStandingReadAt324'
 SWEEPS_KEY = 'promotionObservationSweeps322'
 LIFETIME = 86400
 MAX_JOBS = 2048
 MAX_BATCH = 10
+REFRESH_BATCH = 5
 RECHECKABLE = frozenset({
     'launch-read-window-exhausted', 'native-roster-changed-or-expired', 'scan-expired',
     'selection-read-expired', 'rate-limit-exceeds-scan', 'rate-limit-retries-exhausted',
@@ -31,6 +33,22 @@ def _integer(value, low, high):
 
 def binding_witness(value):
     return isinstance(value,str) and re.fullmatch('[a-f0-9]{64}',value) is not None
+
+
+def _refresh_due(job, row):
+    window = min(job['issued'], job['snapshotAt']) + 600
+    interval = 120 if row[2] < window else 900 if row[0] == 'non-knight' else 300
+    return row[2] + interval
+
+
+def _standing_link(prior, previous, receipt, witness, job, now):
+    link={'binding':witness}
+    if prior.get('binding')==witness and _receipt(previous,job,now) and previous[1]==receipt[1]:
+        if previous[0] in STANDINGS and previous[0]!=receipt[0]:
+            link.update(previousStanding=previous[0],changedAt=receipt[2])
+        elif previous[0]==receipt[0] and 'previousStanding' in prior:
+            link.update(previousStanding=prior['previousStanding'],changedAt=prior['changedAt'])
+    return link
 
 
 def _named_sweep(proof, control, kind, secret):
@@ -117,6 +135,16 @@ class ObservationQueue:
         self.report = report
         self.clock = clock
         self.next_poll = 0
+        self.member_source = {}
+        self.member_sweep = None
+        self.next_refresh = 0
+
+    def reset_member_source(self):
+        # Only the currently installed, authenticated envelope can initiate a
+        # recurring read. A completed job need not retain raw GUIDs on disk.
+        self.member_source = {}
+        self.member_sweep = None
+        self.next_refresh = 0
 
     def _commit(self, jobs, cooldown=None, sweep=None):
         old = self.state.get(STATE_KEY)
@@ -165,6 +193,7 @@ class ObservationQueue:
     def clear(self):
         # Replacing an officer or roster retires their jobs. The upstream
         # Discord role-read bucket still has its original deadline.
+        self.reset_member_source()
         return self._commit({})
 
     def cooldown_until(self, now):
@@ -183,10 +212,14 @@ class ObservationQueue:
             return {}
         return {key: job for key, job in stored.items() if isinstance(job, dict)
                 and _integer(job.get('issued'), now-LIFETIME+1, now+5)
+                and _integer(job.get('snapshotAt'), now-LIFETIME+1, now+5)
                 and (scope is None or job.get('scope') == scope)}
 
     def expire(self, now):
         """Drop private records at their original deadline even when service is paused."""
+        if LAST_RECURRING_READ in self.state and not _integer(self.state[LAST_RECURRING_READ],now-30,now+30):
+            self.state.pop(LAST_RECURRING_READ)
+            self.save()
         return self._commit(self._jobs(int(now), None), cooldown=self.cooldown_until(now))
 
     def _report(self, jobs, kind):
@@ -223,6 +256,13 @@ class ObservationQueue:
         jobs = self._jobs(now, scope)
         sweep = None if prime_binding else dict(id=envelope['id'],mac=envelope['mac'],
                                                 pageMacs=[c['mac'] for c in envelope['controls']])
+        if kind == 'members':
+            # Reconstruct on each source load, including restart with a nil
+            # projection. The original receipts still identify exact ordinals.
+            self.member_source = {kind+'/'+c['id']:(c,roster_at) for c in envelope['controls']
+                                  if c['confirmations']=='[]' and c['version'] in (4,7)}
+            self.member_sweep = sweep
+            self.next_refresh = 0
         records = (projection.get('records') if isinstance(projection,dict) and projection.get('version')==1
                    and projection.get('id')==envelope['id'] else None)
         if not isinstance(records,list) or len(records)!=len(envelope['controls']):
@@ -250,12 +290,19 @@ class ObservationQueue:
                         continue
                     results=dict(earlier['results']) if same else {}
                     bindings=dict(earlier.get('standingBindings323',{})) if same else {}
+                    failures=dict(earlier.get('failedAt324',{})) if same else {}
                     pending=[]
                     for i,status in enumerate(outcomes):
                         past=results.get(str(i))
+                        failed=failures.get(str(i))
+                        if _integer(failed,issued,now+5) and failed>fetched:
+                            if i in earlier['pending']:
+                                pending.append(i)
+                            continue
                         if _receipt(past,earlier,now) and past[2]>fetched:
                             continue
-                        bindings.pop(str(i),None)
+                        failures.pop(str(i),None)
+                        prior=bindings.pop(str(i),{})
                         if status=='retry':
                             results.pop(str(i),None)
                             pending.append(i)
@@ -264,11 +311,13 @@ class ObservationQueue:
                             witnesses = fresh_controls.get(control['id'],{}) if isinstance(fresh_controls,dict) else {}
                             witness = witnesses.get(control['targetGuids'][i])
                             if status in STANDINGS and binding_witness(witness):
-                                bindings[str(i)] = {'binding':witness}
+                                bindings[str(i)] = _standing_link(prior,past,results[str(i)],witness,earlier,now)
                     row=dict(kind=kind,scope=scope,issued=issued,snapshotId=record['snapshotId'],snapshotAt=record['snapshotAt'],
                              targetsDigest=record['targetsDigest'],pending=pending,results=results,nativeResult323=fetched,due=now)
                     if bindings:
                         row['standingBindings323']=bindings
+                    if failures:
+                        row['failedAt324']=failures
                     if pending:
                         row['control']=copy.deepcopy(control)
                         if control['version']==4:
@@ -349,7 +398,38 @@ class ObservationQueue:
             self._report(jobs,kind)
         return changed
 
-    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None, legacy_display=None):
+    def _due_member_refresh(self, jobs, now):
+        if not self.member_source or now < self.next_refresh:
+            return None
+        selected = None
+        earliest = now + LIFETIME
+        for key, (control, epoch) in self.member_source.items():
+            job = jobs.get(key)
+            if (not job or type(epoch) is not int or epoch!=job['snapshotAt']
+                    or not _same_job(job,'members',control,now)):
+                continue
+            candidates = []
+            for i in range(len(control['targetGuids'])):
+                receipt = job['results'].get(str(i))
+                if (i in job['pending'] or not _receipt(receipt,job,now)
+                        or receipt[0] not in STANDINGS or receipt[1]!=epoch):
+                    continue
+                due = _refresh_due(job,receipt)
+                retry = job.get('retry323',{}).get(str(i))
+                if isinstance(retry,list) and len(retry)==2 and _integer(retry[1],job['issued'],job['issued']+LIFETIME):
+                    due=max(due,retry[1])
+                earliest = min(earliest,due)
+                if due<=now:
+                    candidates.append((due,i))
+            if candidates:
+                candidates.sort()
+                choice=(candidates[0][0],key,[i for _,i in candidates[:REFRESH_BATCH]])
+                if selected is None or choice[:2]<selected[:2]:
+                    selected=choice
+        self.next_refresh=earliest if earliest>now else now+5
+        return selected
+
+    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None, legacy_display=None, only_recurring=False):
         """Service one small bounded slice. The Worker independently checks identity and privacy."""
         now = int(now)
         jobs = self._jobs(now, scope_hash)
@@ -357,16 +437,28 @@ class ObservationQueue:
             return self._commit(jobs)
         cooldown = 0
         eligible = [(job['due'], key) for key, job in jobs.items()
-                    if job.get('pending') and type(job.get('due')) is int and job['due'] <= now]
-        if not eligible:
+                    if not only_recurring and job.get('pending') and type(job.get('due')) is int and job['due'] <= now]
+        refresh = self._due_member_refresh(jobs,now)
+        last = self.state.get(LAST_RECURRING_READ)
+        if type(last) is int and now < last+(30 if only_recurring else 5):
+            refresh = None
+        if not eligible and refresh is None:
             return self._commit(jobs,cooldown=0)
-        _, key = min(eligible)
+        # Old unfinished subjects keep priority over a merely scheduled repeat.
+        # A scheduled repeat older than the next retry of a failed subject can run.
+        first = min(eligible) if eligible else None
+        untreated=[pair for pair in eligible if any(str(i) not in jobs[pair[1]].get('retry323',{})
+                   for i in jobs[pair[1]]['pending'])]
+        if untreated:
+            first=min(untreated)
+        recurring = refresh is not None and not untreated and (first is None or refresh[0] < first[0])
+        key = refresh[1] if recurring else first[1]
         job = copy.deepcopy(jobs[key])
-        control = job.get('control')
+        control = self.member_source[key][0] if recurring else job.get('control')
         targets = control.get('targetGuids') if isinstance(control, dict) else None
         pending = job.get('pending')
         if (job.get('kind') not in ('initiates', 'members') or not isinstance(targets, list)
-                or not isinstance(pending, list) or not pending or len(pending) > len(targets)
+                or not isinstance(pending, list) or not (pending or recurring) or len(pending) > len(targets)
                 or any(not _integer(i, 0, len(targets)-1) for i in pending) or len(set(pending)) != len(pending)
                 or not isinstance(job.get('results'), dict) or control.get('scopeHash') != scope_hash
                 or control.get('observedAt') != job['issued'] or control.get('confirmations') != '[]'
@@ -389,7 +481,7 @@ class ObservationQueue:
                     and _integer(pair[1],job['issued'],job['issued']+LIFETIME)):
                 return pair
             return (0,0)
-        indexes = [i for i in pending if retry_state(i)[1] <= now][:MAX_BATCH]
+        indexes = refresh[2] if recurring else [i for i in pending if retry_state(i)[1] <= now][:MAX_BATCH]
         if not indexes:
             jobs[key] = dict(job,due=min(retry_state(i)[1] for i in pending))
             return self._commit(jobs)
@@ -398,7 +490,7 @@ class ObservationQueue:
                     control=control, guids=guids)
         if control['version']==4:
             proofs = self.state.get(SWEEPS_KEY)
-            sweep = proofs.get(job.get('sweepMac')) if isinstance(proofs,dict) else None
+            sweep = self.member_sweep if recurring else proofs.get(job.get('sweepMac')) if isinstance(proofs,dict) else None
             if not _named_sweep(sweep,control,job['kind'],secret):
                 # A legacy persisted v4 job can heal only from its real signed
                 # envelope during an ordinary source read. Never generate proof.
@@ -408,14 +500,45 @@ class ObservationQueue:
         self.next_poll = now + 5
         if source_current is not None and not source_current():
             return self._commit(jobs,cooldown=0)
-        capture = (legacy_display if job['kind']=='members' and any(i in job.get('legacyOrdinals323',[]) for i in indexes)
+        if recurring:
+            # A restart between dispatch and its outcome must still yield
+            # to other work. This pacing mark carries no identity or authority.
+            self.state[LAST_RECURRING_READ]=now
+            try:
+                self.save()
+            except Exception:
+                if last is None:
+                    self.state.pop(LAST_RECURRING_READ,None)
+                else:
+                    self.state[LAST_RECURRING_READ]=last
+                raise
+        capture = (legacy_display if job['kind']=='members' and (recurring or any(i in job.get('legacyOrdinals323',[]) for i in indexes))
                    else None)
         before = capture(job) if capture else None
         ok, reply = call('POST', MEMBER_PATH if job['kind']=='members' else PATH, body, retries=1)
         received = math.ceil(self.clock()) if self.clock else now
         outcomes = self._validated(reply, job, guids, now) if ok else None
+        if recurring and source_current is not None and not source_current():
+            delay=reply.get('retryAfterSeconds') if isinstance(reply,dict) and (outcomes is not None or not ok and reply.get('httpStatus')==429) else None
+            if _integer(delay,1,LIFETIME):
+                self.defer_role_reads(delay,received)
+            return False
         retry = []
         minimum = 0
+        if (recurring and not ok and isinstance(reply,dict) and reply.get('httpStatus') in (400,404,409,422)):
+            # The original signed source was refused. A later native Sync
+            # can establish a new one; this cohort cannot probe it again.
+            for i in range(len(targets)):
+                old=job['results'].get(str(i))
+                if _receipt(old,job,now) and old[0] in STANDINGS:
+                    job['results'][str(i)]=['unavailable',job['snapshotAt'],received,2]
+            job.pop('standingBindings323',None)
+            job.pop('failedAt324',None)
+            job.pop('retry323',None)
+            job['pending']=[]
+            job.pop('control',None)
+            jobs[key]=job
+            return self._commit(jobs)
         if outcomes is None:
             delay = reply.get('retryAfterSeconds') if isinstance(reply, dict) else None
             minimum = delay if _integer(delay, 1, LIFETIME) else 0
@@ -428,19 +551,31 @@ class ObservationQueue:
             for index in indexes:
                 outcome = outcomes[targets[index]]
                 bindings = job.setdefault('standingBindings323',{})
-                bindings.pop(str(index),None)
+                prior = bindings.get(str(index),{})
                 if outcome == 'retry':
                     retry.append(index)
                 else:
+                    bindings.pop(str(index),None)
                     # Ordinals remain interpretable against their original signed
                     # group. Retired subjects leave no separate GUID/role lookup.
+                    previous=job['results'].get(str(index))
                     receipt = [outcome, reply['rosterObservedAt'], reply['observedAt']]
                     job['results'][str(index)] = receipt + ([2] if outcome in ('unavailable','not-in-discord-server') else [])
                     backoff.pop(str(index),None)
                     witness = witnesses[targets[index]]
                     if outcome in STANDINGS and binding_witness(witness):
-                        link = {'binding':witness}
-                        if (historic and index in job.get('legacyOrdinals323',[])
+                        link = _standing_link(prior,previous,receipt,witness,job,now)
+                        if prior.get('historicalDisplay'):
+                            # A new physical display cannot adopt a former
+                            # generation's character-only archival exception.
+                            link['historyAnchor324']=prior['historicalDisplay']
+                        elif prior.get('historyAnchor324'):
+                            link['historyAnchor324']=prior['historyAnchor324']
+                        if prior.get('historyBlocked324') or prior.get('binding') not in (None,witness):
+                            link['historyBlocked324']=True
+                        if (historic and (recurring or index in job.get('legacyOrdinals323',[]))
+                                and not link.get('historyBlocked324')
+                                and link.get('historyAnchor324',historic['key'])==historic['key']
                                 and historic['fetchedAt']<=reply['observedAt']):
                             link['historicalDisplay']=historic['key']
                         bindings[str(index)] = link
@@ -452,15 +587,28 @@ class ObservationQueue:
             count = min(6,retry_state(i)[0]+1)
             delay = max(minimum,min(900,30 * 2**(count-1)))
             backoff[str(i)] = [count,min(job['issued']+LIFETIME,received+delay)]
-        job['pending'] = [i for i in pending if i not in indexes] + retry
-        job['due'] = max(received+5,min((retry_state(i)[1] for i in job['pending']),default=0))
+        if job['kind']=='members':
+            failures=dict(job.get('failedAt324',{}))
+            for i in indexes:
+                if i in retry:
+                    failures[str(i)]=received
+                else:
+                    failures.pop(str(i),None)
+            if failures:
+                job['failedAt324']=failures
+            else:
+                job.pop('failedAt324',None)
+        if not recurring:
+            job['pending'] = [i for i in pending if i not in indexes] + retry
+            job['due'] = max(received+5,min((retry_state(i)[1] for i in job['pending']),default=0))
         if backoff:
             job['retry323'] = backoff
         else:
             job.pop('retry323',None)
         if not job['pending']:
-            job.pop('control')
+            job.pop('control',None)
         jobs[key] = job
+        self.next_refresh=0
         changed = self._commit(jobs,cooldown=cooldown)
         if changed and outcomes and any(status != 'retry' for status in outcomes.values()):
             self._report(jobs,job['kind'])
@@ -487,13 +635,15 @@ class ObservationQueue:
             for i,guid in enumerate(control['targetGuids']):
                 row=job['results'].get(str(i))
                 if (guid not in names or i in job['pending'] or not _receipt(row,job,now)
-                        or row[0] not in STANDINGS or row[1]!=roster_at):
+                        or row[0] not in STANDINGS or row[1]!=roster_at or str(i) in job.get('failedAt324',{})):
                     continue
                 link = job.get('standingBindings323',{}).get(str(i))
                 if not isinstance(link,dict) or not binding_witness(link.get('binding')):
                     continue
                 entry=dict(verifiedIndex=names[guid],kind=kind,standing=row[0],checkedAt=row[2],
-                           expiresAt=min(issued,job['snapshotAt'])+LIFETIME)
+                           expiresAt=min(min(issued,job['snapshotAt'])+LIFETIME,_refresh_due(job,row)))
+                if now>=entry['expiresAt']:
+                    continue
                 if display_witnesses is not None:
                     if link['binding'] != display_witnesses.get(guid):
                         continue
@@ -501,8 +651,40 @@ class ObservationQueue:
                     entry['characterOnly']=True
                 else:
                     continue
+                if (link.get('previousStanding') in STANDINGS and link['previousStanding']!=row[0]
+                        and _integer(link.get('changedAt'),issued,row[2])):
+                    entry.update(previousStanding=link['previousStanding'],changedAt=link['changedAt'])
                 rows.append(entry)
         return sorted(rows,key=lambda r:r['verifiedIndex'])
+
+    def latest_member_observations(self,envelope,*,secret,actor,guild,realm,prime_binding,roster_at,now,kind='members'):
+        controls=envelope.get('controls') if isinstance(envelope,dict) else None
+        if kind!='members' or not isinstance(controls,list) or not controls or not isinstance(controls[0],dict):
+            return {}
+        issued=controls[0].get('observedAt')
+        if (not _integer(issued,now-LIFETIME+1,now+5)
+                or not launch.valid_sweep(secret,envelope,issued,actor,guild,realm,prime_binding,member_checks=True)):
+            return {}
+        jobs=self._jobs(now,controls[0]['scopeHash'])
+        if any(job.get('kind')==kind and job['issued']>issued for job in jobs.values()):
+            return {}
+        observations={}
+        for control in controls:
+            job=jobs.get(kind+'/'+control['id'])
+            if (control['confirmations']!='[]' or not _same_job(job,kind,control,now)
+                    or job['snapshotAt']!=roster_at):
+                continue
+            for i,guid in enumerate(control['targetGuids']):
+                row=job['results'].get(str(i))
+                failed=job.get('failedAt324',{}).get(str(i))
+                if _integer(failed,issued,min(now+5,issued+LIFETIME-1)) and (not _receipt(row,job,now) or failed>=row[2]):
+                    observations[guid]=('retry',failed,None)
+                elif i not in job['pending'] and _receipt(row,job,now) and row[1]==roster_at:
+                    link=job.get('standingBindings323',{}).get(str(i),{})
+                    witness=link.get('binding') if isinstance(link,dict) else None
+                    if row[0] not in STANDINGS or binding_witness(witness) and now<_refresh_due(job,row):
+                        observations[guid]=(row[0],row[2],witness)
+        return observations
 
     @staticmethod
     def _validated(reply, job, guids, now):

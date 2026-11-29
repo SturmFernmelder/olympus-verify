@@ -621,6 +621,7 @@ class SelectedRead:
         self.member_read = False
         self.progress_guids: set[str] = set()
         self.standing_witnesses = {}
+        self.standing_refresh = 0
         self.dispatches = 0
         self.rate_limits = 0
         self.stalled_slices = 0
@@ -645,7 +646,7 @@ class SelectedRead:
     def can_rebase(self, control, roster, at):
         """A fresh read of unchanged subjects; never reparents an old result or cursor."""
         r = self.record
-        return (r is not None and not r['completed'] and (r['running'] or
+        return (r is not None and not self.standing_refresh and not r['completed'] and (r['running'] or
                 r['stoppedReason'] in {'native-roster-changed-or-expired', 'launch-read-window-exhausted'})
                 and (not self.dispatches or self.retry_checkpoint or r['stoppedReason'] == 'launch-read-window-exhausted')
                 and self.subject_digest and r['snapshotAt'] < roster['exportedAt']
@@ -677,6 +678,7 @@ class SelectedRead:
         self.cursor = None
         self.progress_guids.clear()
         self.standing_witnesses = {}
+        self.standing_refresh = 0
         self.dispatches = self.stalled_slices = 0
         if not rebase:
             self.rate_limits = 0
@@ -776,6 +778,8 @@ class SelectedRead:
         if at < self.next_at:
             return False
         automatic = self.automatic_initiates or self.member_checks
+        if self.standing_refresh and self.dispatches >= 3*(len(r['targetGuids'])+1):
+            return self.hold('launch-read-window-exhausted')
         if self.rate_limits >= 3 or not automatic and r['attempts'] >= 3:
             return self.hold('rate-limit-retries-exhausted')
         batch = r['protocol'] == DIRECTIVE_PROTOCOL

@@ -614,10 +614,13 @@ class MemberChecks314(unittest.TestCase):
         self.assertNotIn('Player-',raw)
         self.assertNotIn('private-fixture',raw)
         restarted=watcher.Watcher(self.w.cfg)
-        with patch.object(restarted.worker,'call') as network:
+        with patch.object(restarted.worker,'call',return_value=(False,'unreachable')) as network:
             restarted.check_savedvars()
             restarted.pull_promotion_observations322()
-            network.assert_not_called()
+            # The just-resolved member keeps its full five-minute interval.
+            # Previously checked siblings are now due for periodic follow-up.
+            network.assert_called_once()
+            self.assertNotIn(subject,network.call_args.args[2]['guids'])
         # Rebinding on a modern display can never reuse the archived fallback.
         self.write_verified_display(owner={subject:'replacement'},watcher_instance=restarted)
         replaced=watcher.savedvars.parse_file(restarted.promotion_standing_file)['OlympusPromotionStanding']
@@ -644,8 +647,154 @@ class MemberChecks314(unittest.TestCase):
         restarted.pull_promotion_observations322()
         self.assertEqual(restarted.state.d['standingDisplayBindings323'],{'retired':True})
 
+    def test_real_changed_standing_restages_original_member_page_and_withdraws_loss(self):
+        # Keep forty-nine other pages of real, signed first-pass discovery
+        # active, as happens on the native roster's maximum-size case.
+        rest=[]
+        for i in range(1000-self.roster['total']):
+            guid=f'Player-2-{i+1:08X}'
+            self.roster['members'].append(dict(self.roster['members'][1],name=f'Guild Member {i}',guid=guid))
+            rest.append(guid)
+        self.roster['total']=len(self.roster['members'])
+        targets=self.controls[0]['targetGuids']+self.controls[1]['targetGuids']+rest
+        self.controls=[dict(self.controls[0],id=f'{self.at}:{i+1}',targetGuids=sorted(targets[i:i+20]))
+                       for i in range(0,len(targets),20)]
+        self.install(self.controls)
+        order=self.write_verified_display()
+        self.start()
+        subject=self.controls[0]['targetGuids'][0]
+        names={m['guid']:m['name'] for m in self.roster['members']}
+        qualifies=False
+        calls=[]
+        def selected(method,path,retries):
+            ok,reply=self.answer(method,path,retries)
+            self.assertNotIn('cursor=',path)
+            calls.append(reply['controlId'])
+            p=reply['page']
+            for row in p['promotions'][:]:
+                guid=row['guid']
+                row['name']=row['intent']['name']=names[guid]
+                if guid==subject and not qualifies:
+                    p['promotions'].remove(row)
+                    p['held'].append(dict(guid=guid,name=names[guid],reason='below-knight'))
+            return ok,reply
+        def projection(owner):
+            return watcher.savedvars.parse_file(owner.member_checks_file)['OlympusMemberChecks']['records']
+        def sidecar(owner):
+            return watcher.savedvars.parse_file(owner.promotion_standing_file)['OlympusPromotionStanding']
+        def standing(owner,status):
+            # Only the HTTP provider is substituted. The queue accepts the
+            # original signed request and durably commits the recurring result.
+            def send(method,path,body,retries):
+                self.assertEqual((method,path,retries),('POST',watcher.promotion_observations322.MEMBER_PATH,1))
+                self.assertIn(subject,body['guids'])
+                results=[]
+                for guid in body['guids']:
+                    state=status if guid==subject else 'knight'
+                    result=dict(guid=guid,status=state)
+                    if state!='retry':
+                        result['bindingWitness']=self.witness(guid)
+                    results.append(result)
+                return True,dict(scopeHash=body['control']['scopeHash'],kind='members',
+                    snapshotId=body['snapshotId'],snapshotAt=body['snapshotAt'],rosterObservedAt=body['snapshotAt'],
+                    observedAt=self.f.at,results=results)
+            with patch.object(owner.worker,'call',side_effect=send) as http:
+                owner.pull_promotion_observations322()
+                self.assertEqual(http.call_count,1)
+        with patch.object(self.w.worker,'call',side_effect=selected):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        old=projection(self.w)
+        self.assertTrue(old[0]['completed'])
+        self.assertFalse(any(x['guid']==subject for x in old[0]['page']['promotions']))
+        self.assertTrue(old[1]['running'])  # A different signed page remains in the active sweep.
+        self.f.at+=121
+        qualifies=True
+        standing(self.w,'knight')
+        reopened=projection(self.w)
+        self.assertTrue(reopened[0]['running'])
+        self.assertFalse(reopened[0].get('page'))
+        self.assertEqual(reopened[1],old[1])
+        self.assertFalse(any(row.get('stagedUntil') for row in sidecar(self.w)['rows']))
+        restarted=watcher.Watcher(self.w.cfg)
+        restarted.check_savedvars()
+        self.assertTrue(restarted.member_checks[0].running)
+        with patch.object(restarted.worker,'call',side_effect=selected):
+            restarted.pull_launch_operations()
+        staged=projection(restarted)
+        self.assertTrue(staged[0]['completed'])
+        self.assertEqual(staged[0]['expiresAt'],old[0]['expiresAt'])
+        self.assertEqual(staged[0]['attempts'],2)
+        self.assertEqual(calls,[self.controls[0]['id']]*2)
+        self.assertEqual(staged[1],old[1])
+        self.assertEqual(len(staged[0]['page']['promotions']),len(old[0]['page']['promotions'])+1)
+        visible=sidecar(restarted)
+        self.assertEqual(visible['memberChecksSha256'],hashlib.sha256(restarted.member_checks_file.read_bytes()).hexdigest())
+        action=next(row for row in visible['rows'] if row['verifiedIndex']==order.index(subject))
+        self.assertEqual(action['stagedUntil'],staged[0]['page']['expiresAt'])
+        viewer=watcher.initiate_view.Files(restarted.member_checks_file.parent)
+        shown=viewer.get(self.f.at,veteran_standing=True)
+        self.assertEqual(next(r.next_step for r in shown.rows if r.name==names[subject]),'Reload to review')
+        self.f.at+=121
+        # An independent fresh GET is required even if the earlier staged
+        # action held an authentic seal. Reuse the same native snapshot.
+        with patch.object(restarted._promotion_observations,'latest_member_observations',
+                          return_value={subject:('retry',self.f.at,None)}):
+            restarted._stage_veterans324()
+        self.assertFalse(projection(restarted)[0].get('page'))
+        with patch.object(restarted.worker,'call',side_effect=selected):
+            qualifies=False
+            restarted.pull_launch_operations()
+            self.assertNotEqual(calls[-1],self.controls[0]['id'])  # A fresh first pass also gets a turn.
+            self.f.at+=5
+            restarted.pull_launch_operations()
+        self.assertTrue(projection(restarted)[0]['completed'])
+        self.assertFalse(any(r['guid']==subject for r in projection(restarted)[0]['page']['promotions']))
+        self.assertEqual(calls.count(self.controls[0]['id']),3)
+        self.f.at=old[0]['expiresAt']
+        with patch.object(restarted.worker,'call') as http:
+            restarted._stage_veterans324()
+            restarted.pull_launch_operations()
+            http.assert_not_called()
+
     def test_rebound_account_with_same_handle_cannot_inherit_standing_after_restart(self):
         self.check_cross_account_display('identical-name','new-account')
+
+    def test_restore_reconciles_durable_loss_before_serving_a_prior_sealed_page(self):
+        self.controls=[dict(self.controls[0],targetGuids=self.controls[0]['targetGuids'][:1])]
+        self.install(self.controls)
+        self.write_verified_display()
+        self.start()
+        with patch.object(self.w.worker,'call',side_effect=self.answer):
+            self.w.pull_launch_operations()
+        disk=lambda owner: watcher.savedvars.parse_file(owner.member_checks_file)['OlympusMemberChecks']['records'][0]
+        original=disk(self.w)
+        guid=original['page']['promotions'][0]['guid']
+        initial=self.w.member_checks_file.read_bytes()
+        self.f.at+=121
+        def lost(method,path,body,retries):
+            self.assertEqual((method,path,body['guids'],retries),('POST',watcher.promotion_observations322.MEMBER_PATH,[guid],1))
+            return True,dict(kind='members',scopeHash=body['control']['scopeHash'],snapshotId=body['snapshotId'],
+                snapshotAt=body['snapshotAt'],rosterObservedAt=body['snapshotAt'],observedAt=self.f.at,
+                results=[dict(guid=guid,status='non-knight',bindingWitness=self.witness(guid))])
+        with patch.object(self.w.worker,'call',side_effect=lost), patch.object(self.w,'_stage_veterans324',side_effect=RuntimeError('power loss')):
+            with self.assertRaisesRegex(RuntimeError,'power loss'):
+                self.w.pull_promotion_observations322()
+        self.assertEqual(self.w.member_checks_file.read_bytes(),initial)
+        restarted=watcher.Watcher(self.w.cfg)
+        write=restarted._write_projection280
+        def blocked(path,*args):
+            return None if path==restarted.member_checks_file else write(path,*args)
+        with patch.object(restarted.worker,'call') as send, patch.object(restarted,'_write_projection280',side_effect=blocked):
+            restarted.check_savedvars()
+            send.assert_not_called()
+        self.assertTrue(restarted.member_checks[0].running)
+        self.assertIsNotNone(restarted._member_publish_retry)
+        second=watcher.Watcher(self.w.cfg)
+        with patch.object(second.worker,'call') as send:
+            second.check_savedvars()
+            send.assert_not_called()
+        self.assertFalse(disk(second).get('page'))
+        self.assertEqual(disk(second)['expiresAt'],original['expiresAt'])
 
     def test_missing_handles_and_redacted_binding_never_join_prior_standing(self):
         self.check_cross_account_display(None,None)
@@ -656,17 +805,25 @@ class MemberChecks314(unittest.TestCase):
         with patch.object(self.w.worker,'call',side_effect=self.answer):
             self.w._pull_launch_selected(self.w.member_checks[0])
         strict=self.w.strict_display_file.read_bytes()
+        sealed=self.w.member_checks_file.read_bytes()
+        self.assertTrue(self.w.member_checks[0].record['page']['promotions'])
         original_write=self.w._write_projection280
         def write(path,body,inputs):
-            return None if path==self.w.strict_display_file else original_write(path,body,inputs)
+            return None if path in (self.w.strict_display_file,self.w.member_checks_file) else original_write(path,body,inputs)
         with patch.object(self.w,'_write_projection280',side_effect=write):
             self.write_verified_display(owner='new-account',handle=None)
         hidden=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
         self.assertEqual(self.w.strict_display_file.read_bytes(),strict)
+        self.assertEqual(self.w.member_checks_file.read_bytes(),sealed)
+        self.assertFalse(self.w.member_checks[0].record.get('page'))
         self.assertFalse(hidden['rows'])
         self.assertEqual(self.w._next_strict_display_pull,self.f.at+30)
         restarted=watcher.Watcher(self.w.cfg)
-        restarted.check_savedvars()
+        with patch.object(restarted.worker,'call') as http:
+            restarted.check_savedvars()
+            http.assert_not_called()
+        restored=watcher.savedvars.parse_file(restarted.member_checks_file)['OlympusMemberChecks']['records']
+        self.assertFalse(restored[0].get('page'))
         self.assertFalse(watcher.savedvars.parse_file(restarted.promotion_standing_file)['OlympusPromotionStanding']['rows'])
 
     def test_fresh_323_normal_member_scan_shows_only_explicit_outcomes_and_rechecks_missing(self):

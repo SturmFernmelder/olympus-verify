@@ -22,7 +22,7 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['node:async_hooks'],
         tsconfig:path.join(root,'tsconfig.json'),plugins:productionPin?[]:[fixtureEnrollment],logLevel:'silent'});
       const outbound=[],standingReads=[];
-      let cursorMemberAttempts=0;
+      let cursorMemberAttempts=0, recurringReads=0;
       const mf = new Miniflare(convertV4MiniflareOptions({rootPath:temp,script:bundle.outputFiles[0].text,modules:true,
         compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],host:'127.0.0.1',port:0,cf:false,
         telemetry:{enabled:false},log:new Log(LogLevel.WARN),logRequests:false,unsafeRegisterWorker:false,
@@ -37,6 +37,14 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
             assert.equal(url.pathname,'/api/v10/guilds/236932545793490944/members/'+id);
             standingReads.push(standing+':'+id.slice(-2));
             switch(standing) {
+              case 'recurring': {
+                assert.equal(id,'800000000000000015');
+                const transitions=['absent','ordinary','knight','knight','ordinary','ordinary'];
+                const state=transitions[recurringReads++];
+                assert.ok(state,'unexpected additional recurring lookup');
+                if(state==='absent')return Response.json({code:10007},{status:404});
+                return Response.json({user:{id},roles:state==='knight'?['1299841745550311535']:[]});
+              }
               case 'unlink':
               case 'unlink-veteran':
                 assert.equal((await mf.dispatchFetch('http://fixture.invalid/fixture-'+standing+'/'+scenario)).status,204);
@@ -93,7 +101,8 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         const standingCases=['absent','bare404','guild404','other404','forbidden','unauthorized','bad-code',
           'bad-json','bad-utf8','oversized','html','wrong-id','malformed-roles','unavailable','found','absent'];
         assert.deepEqual(standingReads,productionPin?[]:[...standingCases.map(value=>value+':13'),
-          'forbidden:12','unlink:13','absent:15','bare404:15','other404:15','cursor:15','cursor:16','cursor:16','unlink-veteran:15']);
+          'forbidden:12','unlink:13','absent:15','bare404:15','other404:15','cursor:15','cursor:16','cursor:16','unlink-veteran:15',
+          ...Array(6).fill('recurring:15')]);
         for (const row of payload.checks)console.log('PASS ['+scenario+'] '+row);
       } finally { await mf.dispose(); }
     }

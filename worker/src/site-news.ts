@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".324", date: "2026-11-29", lines: [
+      "The Watcher rechecks Members’ Discord standing after their first Veteran check. Officers can see changes in the desktop roster between Syncs. Each promotion still takes an officer click in WoW.",
+    ],
+  },
+  {
     build: ".323", date: "2026-11-29", lines: [
       "The officer roster shows when a Member’s Discord standing was checked and whether it meets the Knight requirement for Veteran. Interrupted lookups can resume without another Sync.",
     ],

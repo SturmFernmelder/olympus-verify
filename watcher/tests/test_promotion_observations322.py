@@ -330,6 +330,7 @@ class ObservationTests(unittest.TestCase):
         http = Mock(side_effect=self.answer())
         owner = SimpleNamespace(membership_only=True, _custody_halted=False, _promotion_resume=Mock(),
                                 _promotion_observations=self.queue, _publish_standing323=Mock(), _capture_historical_display323=Mock(),
+                                _stage_veterans324=Mock(),
                                 state=SimpleNamespace(d={'outbox':[]}),
                                 launch_selected=SimpleNamespace(running=False), launch_scan=SimpleNamespace(phase='idle'),
                                 _member_waiting=None, _sweep_waiting=None, member_checks=[], initiate_checks=[],

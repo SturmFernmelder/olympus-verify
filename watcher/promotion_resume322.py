@@ -74,6 +74,7 @@ class ResumeStore:
         for read in reads:
             r = read.record
             pages.append(dict(source=read.native_digest, snapshot=r['snapshotId'], at=r['snapshotAt'],
+                standingRefresh=read.standing_refresh, bindings=read.standing_witnesses,
                 steps=read.dispatches, limits=read.rate_limits, stalls=read.stalled_slices, due=read.next_at,
                 progress=sorted(read.progress_guids), scan=read.resume_scan_id, retry=read.retry_checkpoint,
                 serviceUnavailable=r['stoppedReason'] == 'read-service-unavailable',
@@ -125,6 +126,8 @@ class ResumeStore:
             read.request(control, receipt, roster, now, sweep_source=(digest, targets))
             read.custody_key = ('member-promotion-check:' if members else 'initiate-page:') + control['mac']
             read.dispatches, read.rate_limits = checkpoint['steps'], checkpoint['limits']
+            read.standing_refresh = checkpoint.get('standingRefresh',0)
+            read.standing_witnesses = dict(checkpoint.get('bindings',{}))
             read.progress_guids = set(checkpoint['progress'])
             read.stalled_slices = checkpoint['stalls']
             read.next_at = max(read.next_at, checkpoint['due'])
@@ -136,18 +139,25 @@ class ResumeStore:
                     read.record['stoppedReason'] = 'read-service-unavailable'
                 read.original_display = True
                 read.native_digest = checkpoint['source']
+                if members and same_source:
+                    read.resume_witness = witness
             elif read.running:
                 read.record['attempts'] = row['attempts']
                 read.retry_checkpoint = checkpoint['retry']
                 read.cursor, read.resume_scan_id = checkpoint['cursor'], checkpoint['scan']
                 read.resume_witness = witness
-                if (read.dispatches and not read.retry_checkpoint) or w.state.was_seen(dispatch_key(read)):
+                # A new standing-triggered GET may be pending but never sent.
+                # The durable ordinal dispatch claim distinguishes it from an uncertain GET.
+                if (read.dispatches and not read.retry_checkpoint and not read.standing_refresh) or w.state.was_seen(dispatch_key(read)):
                     read.hold('source-unknown')
             reads.append(read)
         if members:
             w.member_checks, w._member_checks_mac, w._member_checks_witness = reads, envelope['mac'], witness
             w._member_projection_checked = True
-            w.write_member_checks()
+            # A later observation can reach durable storage just before a crash
+            # or a file write failure. Consume it before publishing the old page.
+            if not w._stage_veterans324():
+                w.write_member_checks()
         else:
             w.initiate_checks, w._sweep_mac, w._sweep_witness = reads, envelope['mac'], witness
             w._sweep_native_digest = digest
