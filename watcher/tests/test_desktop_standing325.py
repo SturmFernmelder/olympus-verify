@@ -45,25 +45,33 @@ class DesktopTests(unittest.TestCase):
     def read(self,w=None):
         return watcher.savedvars.parse_file((w or self.w).promotion_standing_file)['OlympusPromotionStanding']
 
-    def test_one_future_dated_receipt_appears_at_its_time_without_a_second_read(self):
+    def check_future_receipt(self,offset,arrival):
         members=[row['guid'] for row in self.roster['members'][1:]]
         self.display(owner={g:None for g in members[1:]})
         at=self.f.at
+        self.f.at+=arrival
         def ahead(body):
-            return True,dict(snapshotAt=body['snapshotAt'],observedAt=at+3,results=['knight'])
+            return True,dict(snapshotAt=body['snapshotAt'],observedAt=at+offset,results=['knight'])
         self.assertEqual(self.poll(hook=ahead),members[:1])
         self.assertFalse(self.read()['rows'])
-        self.assertEqual(self.w._standing_retry_at323,at+3)
-        for elapsed in (1,2,3):
+        self.assertEqual(self.w._standing_retry_at323,at+offset)
+        for elapsed in range(1,offset+1):
             self.f.at=at+elapsed
             self.w.check_savedvars()
             self.assertFalse(self.poll())
             rows=self.read()['rows']
-            if elapsed<3:
+            if elapsed<offset:
                 self.assertFalse(rows)
             else:
-                self.assertEqual([(r['verifiedIndex'],r['standing'],r['checkedAt']) for r in rows],[(0,'knight',at+3)])
+                self.assertEqual([(r['verifiedIndex'],r['standing'],r['checkedAt']) for r in rows],[(0,'knight',at+offset)])
         self.assertIsNone(self.w._standing_retry_at323)
+
+    def test_one_future_dated_receipt_appears_at_its_time_without_a_second_read(self):
+        self.check_future_receipt(3,0)
+
+    def test_fractional_worker_arrival_uses_original_checked_second(self):
+        # Receipt admission rounds the response time up to the next integer second.
+        self.check_future_receipt(6,0.25)
 
     def test_completed_signed_pages_from_nearby_epoch_yield_without_another_sync(self):
         t=self.fixture

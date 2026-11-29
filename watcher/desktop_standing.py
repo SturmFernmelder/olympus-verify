@@ -78,8 +78,7 @@ class DesktopStanding:
             if row.get('status') not in STANDINGS or now>=row['due']:
                 continue
             if row['at']>now:
-                if row['at']<=now+5:
-                    next_visibility=min(next_visibility or row['at'],row['at'])
+                next_visibility=min(next_visibility or row['at'],row['at'])
                 continue
             entry=dict(verifiedIndex=index,kind='members',standing=row['status'],checkedAt=row['at'],
                        expiresAt=min(epoch+LIFETIME,row['due']))
