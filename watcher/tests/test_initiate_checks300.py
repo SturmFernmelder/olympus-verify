@@ -28,7 +28,8 @@ def assert_service_recovery(case, error, members):
     case.assertIn(b'launch-read-window-exhausted', held_display)
     observed = []
     def service(method, path, body, retries):
-        case.assertEqual((method, path, retries), ('POST', watcher.promotion_observations322.PATH, 1))
+        route=watcher.promotion_observations322.MEMBER_PATH if members else watcher.promotion_observations322.PATH
+        case.assertEqual((method, path, retries), ('POST', route, 1))
         observed.extend(body['guids'])
         return True, dict(scopeHash=body['control']['scopeHash'], kind=body['kind'],
                           snapshotId=body['snapshotId'], snapshotAt=body['snapshotAt'],

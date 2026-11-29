@@ -620,6 +620,7 @@ class SelectedRead:
         self.prime_binding = False
         self.member_read = False
         self.progress_guids: set[str] = set()
+        self.standing_witnesses = {}
         self.dispatches = 0
         self.rate_limits = 0
         self.stalled_slices = 0
@@ -675,6 +676,7 @@ class SelectedRead:
             self.record['targetGuid'] = control['targetGuid']
         self.cursor = None
         self.progress_guids.clear()
+        self.standing_witnesses = {}
         self.dispatches = self.stalled_slices = 0
         if not rebase:
             self.rate_limits = 0
@@ -784,6 +786,9 @@ class SelectedRead:
             query['memberChecks'] = '1'
         if automatic:
             query['resumeChecks'] = '1'
+        want_standings = self.member_checks and r['confirmations'] == '[]'
+        if want_standings:
+            query['standingBindings'] = '1'
         if self.prime_binding:
             query['primeBinding'] = ('prime-guild-master-members' if self.member_start_batch else
                                      'prime-guild-master-member' if self.member_read else 'prime-guild-master')
@@ -823,6 +828,13 @@ class SelectedRead:
         partial = automatic and isinstance(reply, dict) and 'progressGuids' in reply
         if partial:
             keys.add('progressGuids')
+        witnesses = {}
+        if want_standings and isinstance(reply,dict) and 'standingWitnesses' in reply:
+            keys.add('standingWitnesses')
+            witnesses = reply['standingWitnesses']
+            if (not isinstance(witnesses,dict) or not set(witnesses).issubset(r['targetGuids'])
+                    or any(not isinstance(v,str) or not re.fullmatch('[a-f0-9]{64}',v) for v in witnesses.values())):
+                return self.hold('invalid-selected-page')
         if (not isinstance(reply, dict) or set(reply) != keys
                 or type(reply['version']) is not int or reply['version'] != 2 or reply['actorGuid'] != r['actorGuid']
                 or reply['protocol'] != DIRECTIVE_PROTOCOL
@@ -898,6 +910,7 @@ class SelectedRead:
             self.resume_scan_id = page['scan']['id']
             self.retry_checkpoint = self.running
             return changed
+        self.standing_witnesses = dict(witnesses)
         r.update(running=False, completed=True, stoppedReason=None)
         return True
 

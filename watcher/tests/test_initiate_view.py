@@ -247,3 +247,55 @@ class InitiateViewTests(unittest.TestCase):
         (self.directory / (view.CHECKS + ".lua")).unlink()
         state.set(view.VERIFIED_MEMBERS)
         self.assertEqual(tree.item(tree.get_children()[0], "values")[:4], ("Ñò Life", "@handle_20", "Verified", "—"))
+        self.write_standings(((20, "knight"),))
+        state.set(view.VETERAN_STANDING)
+        self.assertEqual(tree.item(tree.get_children()[0], "values")[:4], ("Ñò Life", "@handle_20", "Knight or higher", "Yes"))
+        self.assertEqual(tree.heading("target", "text"), "Meets Knight rule?")
+
+    def write_standings(self, outcomes, expires=None, checked=None, extra=""):
+        digest = self.files.read(view.DISPLAY).digest
+        rows = []
+        for index, outcome in outcomes:
+            rows.append(f'{{verifiedIndex={index},kind="members",standing="{outcome}",'
+                        f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{extra}}}')
+        content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}",rows={{{",".join(rows)}}}}}'
+        (self.directory / (view.STANDING_FILE + ".lua")).write_text(content, encoding="utf-8")
+
+    def test_dated_standings_without_sync_hide_old_handles_and_reflect_redaction(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        self.write_standings(((0, "not-in-discord-server"), (1, "non-knight"), (20, "knight")))
+        get = lambda at: self.files.get(at, veteran_standing=True).rows
+        self.assertEqual([(row.state, row.target) for row in get(self.at)],
+                         [("Outside Discord server", "No"), ("Below Knight", "No"), ("Knight or higher", "Yes")])
+        later = self.at + 601
+        self.assertTrue(all(row.checked == self.at and row.discord == "" for row in get(later)))
+        self.assertEqual(len(get(later)), 3)
+        self.assertFalse(self.files.get(later, verified_members=True).rows)
+        removed = self.display["verified"].pop()
+        self.display["unknown"].append(dict(name=removed["name"], guid=removed["guid"], reason="link_review"))
+        self.display["fetchedAt"] += 1
+        self.write()
+        self.assertFalse(get(later))
+
+    def test_standing_rejects_ambiguous_indices_malformed_dates_and_unknown_outcomes(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        for outcomes, when in ((((22, "knight"),), self.at), (((0, "knight"), (0, "non-knight")), self.at),
+                               (((1, "unavailable"),), self.at), (((0, "knight"),), self.at + 1)):
+            self.write_standings(outcomes, checked=when)
+            self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+        self.write_standings(((0, "non-knight"),), expires=self.at + 1)
+        self.assertTrue(self.files.get(self.at, veteran_standing=True).rows)
+        self.assertFalse(self.files.get(self.at+1, veteran_standing=True).rows)
+        self.write_standings(((0, "knight"),), expires=self.at+86400)
+        self.assertFalse(self.files.get(self.at+86400, veteran_standing=True).rows)
+
+    def test_historical_character_check_never_attaches_a_handle_even_with_fresh_display(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        self.write_standings(((0, "knight"),), extra=",characterOnly=true")
+        self.assertEqual(self.files.get(self.at, veteran_standing=True).rows,
+                         (view.Row("Character 00", "", "Knight or higher", "Yes", self.at),))
+        self.write_standings(((0, "knight"),), extra=",characterOnly=1")
+        self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)

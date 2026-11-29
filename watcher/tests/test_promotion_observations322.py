@@ -51,7 +51,7 @@ class ObservationTests(unittest.TestCase):
 
     def answer(self, f=lambda _: 'non-knight'):
         def http(method,path,body,retries):
-            self.assertEqual((method,path,retries),('POST', observations.PATH, 1))
+            self.assertEqual((method,path,retries),('POST', observations.MEMBER_PATH if body['kind']=='members' else observations.PATH, 1))
             expected={'kind','snapshotId','snapshotAt','control','guids'}
             if body['control']['version']==4:
                 expected.add('sweep')
@@ -62,7 +62,8 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(body['guids'], sorted(set(body['guids'])))
             return True,dict(kind=body['kind'],snapshotId=33,snapshotAt=self.issued,scopeHash=self.scope,
                              rosterObservedAt=self.issued+1,observedAt=self.now,
-                             results=[dict(guid=g,status=f(g)) for g in reversed(body['guids'])])
+                             results=[dict(guid=g,status=f(g),**({'bindingWitness':'a'*64} if body['kind']=='members' and f(g) in observations.STANDINGS else {}))
+                                      for g in reversed(body['guids'])])
         return http
 
     def job(self):
@@ -74,7 +75,7 @@ class ObservationTests(unittest.TestCase):
         self.assertFalse(self.seed(pair, 'members'))
         self.queue = observations.ObservationQueue(self.state,self.saved)
         self.assertTrue(self.tick(self.answer(lambda g: 'unavailable' if g==self.targets[0] else 'knight')))
-        self.assertEqual(self.job()['results']['0'],['unavailable',self.issued+1,self.now])
+        self.assertEqual(self.job()['results']['0'],['unavailable',self.issued+1,self.now,2])
         self.assertEqual(self.job()['pending'],[10,11])
         self.now += 5
         self.queue = observations.ObservationQueue(self.state,self.saved)
@@ -181,6 +182,71 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(http.call_args.args[2]['guids'],[self.targets[2]])
         self.assertEqual(set(self.job()['results']),{'2'})
 
+    def test_progressive_retry_backoff_per_subject_survives_restart_and_yields_to_siblings(self):
+        self.seed(self.page('members'),'members')
+        target=self.targets[0]
+        http=Mock(side_effect=self.answer(lambda g:'retry' if g==target else 'knight'))
+        self.tick(http)
+        self.now+=5
+        self.tick(http)
+        self.assertEqual(http.call_args.args[2]['guids'],self.targets[10:])
+        self.assertEqual(self.job()['pending'],[0])
+        self.queue=observations.ObservationQueue(self.state,self.saved)
+        self.now+=24
+        self.tick(http)
+        self.assertEqual(http.call_count,2)
+        for delay in (60,120,240,480,900,900):
+            self.now=self.job()['due']
+            self.tick(http)
+            self.assertEqual(http.call_args.args[2]['guids'],[target])
+            self.assertEqual(self.job()['due']-self.now,delay)
+        self.now=self.issued+observations.LIFETIME
+        before=http.call_count
+        self.tick(http)
+        self.assertEqual(http.call_count,before)
+        self.assertFalse(self.state)
+
+    def test_legacy_missing_projection_migration_rejects_wrong_sources_and_new_generic_unavailable_is_terminal(self):
+        env,display=self.page('members')
+        self.seed((env,display),'members')
+        job=self.job()
+        job.pop('control')
+        job.update(pending=[],results={'1':['unavailable',self.issued,self.issued+1]})
+        def migrate(e=env,stamp=None):
+            return self.queue.seed(e,None,kind='members',now=self.now,secret=self.secret,actor=self.actor,
+                                   guild=self.guild,realm=self.realm,prime_binding=True,roster_at=stamp)
+        self.assertFalse(migrate(stamp=self.issued+1))
+        forged=copy.deepcopy(env)
+        forged['controls'][0]['targetGuids'].reverse()
+        self.assertFalse(migrate(forged,self.issued))
+        job['targetsDigest']='0'*64
+        self.assertFalse(migrate(stamp=self.issued))
+        job['targetsDigest']=launch.targets_digest276(self.targets)
+        self.assertTrue(migrate(stamp=self.issued))
+        self.assertEqual(self.job()['pending'],[1])
+        self.tick(self.answer(lambda _g:'unavailable'))
+        self.assertFalse(self.job()['pending'])
+        self.assertFalse(migrate(stamp=self.issued))
+        self.assertFalse(self.seed((env,display),'members'))
+
+    def test_absence_view_requires_v2_provenance_original_ordinal_and_matching_epoch(self):
+        env,p=self.page('members')
+        self.seed((env,p),'members')
+        self.tick(self.answer(lambda _:'not-in-discord-server'))
+        def rows():
+            return self.queue.standing_rows(env,{self.targets[0]:0},secret=self.secret,actor=self.actor,
+                guild=self.guild,realm=self.realm,prime_binding=True,kind='members',roster_at=self.issued+1,now=self.now,
+                display_witnesses={self.targets[0]:'a'*64})
+        self.assertEqual(len(rows()),1)
+        row=self.job()['results']['0']
+        row[1]+=1
+        self.assertFalse(rows())
+        row[1]-=1
+        row.pop()
+        self.assertFalse(rows())
+        row.append(2.0)
+        self.assertFalse(rows())
+
     def test_malformed_return_or_wrong_scope_cannot_complete_a_member(self):
         self.seed(self.page())
         def invalid(method,path,body,retries):
@@ -241,7 +307,7 @@ class ObservationTests(unittest.TestCase):
         states=dict(zip(self.targets,['unavailable','pending-verification','unverified','non-knight']))
         self.tick(self.answer(lambda g:states.get(g,'knight')))
         self.assertEqual(len(messages),2)
-        self.assertIn('9 checked (6 Knight+, 1 below Knight, 1 unverified, 1 pending verification)',messages[-1])
+        self.assertIn('9 checked (6 Knight+, 1 below Knight, 0 outside the Discord server, 1 unverified, 1 pending verification)',messages[-1])
         self.assertIn('1 changed or unavailable, 2 pending',messages[-1])
         self.assertEqual(self.job()['results']['1'][0],'pending-verification')
         self.assertNotIn('Player-',str(messages))
@@ -263,7 +329,8 @@ class ObservationTests(unittest.TestCase):
         witness = Mock(return_value='changed')
         http = Mock(side_effect=self.answer())
         owner = SimpleNamespace(membership_only=True, _custody_halted=False, _promotion_resume=Mock(),
-                                _promotion_observations=self.queue, state=SimpleNamespace(d={'outbox':[]}),
+                                _promotion_observations=self.queue, _publish_standing323=Mock(), _capture_historical_display323=Mock(),
+                                state=SimpleNamespace(d={'outbox':[]}),
                                 launch_selected=SimpleNamespace(running=False), launch_scan=SimpleNamespace(phase='idle'),
                                 _member_waiting=None, _sweep_waiting=None, member_checks=[], initiate_checks=[],
                                 _observation_scope322=(self.scope,self.actor), _observed_sv322='original',

@@ -5,7 +5,7 @@ import { apiJson } from './site-core';
 import { now, linksNotBefore } from './db';
 import { sha256 } from './account-generation-contracts';
 import { API, credentialFetch } from './discord';
-import { LaunchRolePacer271 } from './launch-discord-reads271';
+import { LaunchRolePacer271, memberLookupFailure } from './launch-discord-reads271';
 import { classifyKnightRoles229 } from './launch-operations229';
 import { captureLaunchVerification } from './launch-verification227';
 import { captureRosterLineage275 } from './roster-verification275';
@@ -13,11 +13,12 @@ import { captureCanonicalRankConfig233, currentDirectiveCanonicalPolicy233, curr
 import { nativeRankSchemeByProfile, nativeRankSchemeForCanonical, qualifiedNativeSnapshotSource, STEWARD_NATIVE_PROFILE, STEWARD_RANK_DIGEST } from './native-rank-schemes';
 import { enrolledPrimeMaster } from './prime-realm-binding';
 import { roleConfiguration229, roleIdentity272, sourceRows229 } from './site-launch229';
+import { captureStandingBindings } from './standing-binding';
 
 const GUID = /^Player-\d{1,6}-[0-9a-fA-F]{4,16}$/;
 const DAY = 86400;
 type Kind = 'initiates' | 'members';
-type Status = 'knight' | 'non-knight' | 'unverified' | 'pending-verification' | 'unavailable' | 'retry';
+type Status = 'knight' | 'non-knight' | 'unverified' | 'pending-verification' | 'unavailable' | 'not-in-discord-server' | 'retry';
 type NativeRow = Awaited<ReturnType<typeof sourceRows229>>[number];
 type Control = {version: number; action: string; id: string; observedAt: number; scopeHash: string; guid: string; targetGuids: string[]; confirmations:'[]'; mac:string};
 type SweepProof = {id:string; mac:string; pageMacs:string[]};
@@ -77,10 +78,11 @@ async function authentic(job:Job, secret:string) {
     sweep.id,sweep.pageMacs.join(',')].join('|'),sweep.mac);
 }
 
-export async function promotionObservations(env:Env, input:unknown):Promise<Response> {
+export async function promotionObservations(env:Env, input:unknown, detailed=false, standingBindings=false):Promise<Response> {
   const at=now(),job=parseJob(input,at);
   if (!job) return apiJson({error:'invalid_observation_request'},400);
   const {control,kind,snapshotId,snapshotAt,guids}=job;
+  if (standingBindings && (!detailed || kind !== 'members')) return apiJson({error:'invalid_observation_request'},400);
   const launch=captureLaunchVerification(env),policy=captureCanonicalRankConfig233(env),provider=roleConfiguration229(env);
   const profile=policy.policy?.profile;
   const scheme=currentOriginalCanonicalPolicy233(policy.policy) ? nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)
@@ -92,6 +94,8 @@ export async function promotionObservations(env:Env, input:unknown):Promise<Resp
       control.scopeHash!==(await sha256('native-scope|1|'+launch.scope.guild+'|'+launch.scope.realm)).slice(0,16) ||
       !await authentic(job,secret)) return denied();
   const cutoff=linksNotBefore(env),lineage=captureRosterLineage275(env,launch);
+  const bindings=standingBindings ? captureStandingBindings(env,launch.scope.guild,launch.scope.realm) : null;
+  if (standingBindings && !bindings) return denied();
   if(Math.min(snapshotAt,control.observedAt)<cutoff) return denied();
   const current=()=>launch.current() && policy.current() && provider.current() && lineage.current() && env.VERIFY_SECRET===secret &&
     linksNotBefore(env)===cutoff && now()<Math.min(snapshotAt,control.observedAt)+DAY;
@@ -128,8 +132,8 @@ export async function promotionObservations(env:Env, input:unknown):Promise<Resp
   const pacer=new LaunchRolePacer271(await sha256('launch-role-scope|271|'+provider.guild+'|'+provider.token));
   const deadline=Date.now()/1000+8;
   const rosterObservedAt=rows[0]!.snapshotAt;
-  let retryAfterSeconds=0;
-  const results:{guid:string;status:Status}[]=[];
+  let retryAfterSeconds=0, providerAccessUnavailable=false;
+  const results:{guid:string;status:Status;bindingWitness?:string}[]=[];
   const selectedRow=(list:NativeRow[],guid:string)=>{const selected=list.filter(r=>r.guid===guid);return selected.length===1?selected[0]:undefined;};
   for (const guid of guids) {
     const row=selectedRow(rows,guid);
@@ -141,6 +145,7 @@ export async function promotionObservations(env:Env, input:unknown):Promise<Resp
       else if(row.verification==='verified' && row.discordId && /^\d{17,20}$/.test(row.discordId) &&
           positive(linkedAt) && linkedAt<=control.observedAt) {
         status='retry';
+        if(providerAccessUnavailable) {results.push({guid,status});continue;}
         const guard=()=>{if(!current())throw Error('observation_source_changed');};
         try {
           if(await pacer.wait(deadline,guard)) {
@@ -160,6 +165,13 @@ export async function promotionObservations(env:Env, input:unknown):Promise<Resp
               const member=await response.json() as {user?:{id?:unknown};roles?:unknown};
               const standing=member?.user?.id===row.discordId ? classifyKnightRoles229(member.roles) : 'unknown';
               if(standing!=='unknown') status=standing;
+            } else if(detailed) {
+              const failure=await memberLookupFailure(response);
+              if(failure==='not-in-discord-server') status=failure;
+              if(failure==='access-unavailable') {
+                providerAccessUnavailable=true;
+                retryAfterSeconds=Math.max(retryAfterSeconds,900);
+              }
             } else {
               await response.body?.cancel();
               if(response.status===404) status='unavailable';
@@ -178,7 +190,11 @@ export async function promotionObservations(env:Env, input:unknown):Promise<Resp
     const before=selectedRow(rows,result.guid),later=selectedRow(after,result.guid);
     if(!before || !later || before.currentSlot!==later.currentSlot || before.rank!==later.rank || before.nativeNameKey!==later.nativeNameKey ||
        await roleIdentity272(before)!==await roleIdentity272(later)) result.status='unavailable';
+    else if(bindings && (result.status==='knight'||result.status==='non-knight'||result.status==='not-in-discord-server')) {
+      result.bindingWitness=await bindings.witness(later);
+    }
   }
+  if(detailed && (!current() || bindings && !bindings.current()))return denied();
   return apiJson({scopeHash:control.scopeHash,kind,snapshotId,snapshotAt,rosterObservedAt,observedAt:now(),results,
     ...(retryAfterSeconds ? {retryAfterSeconds} : {})});
 }

@@ -21,7 +21,8 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
       const bundle = await build({entryPoints:[path.join(__dirname,'prime_realm_binding_runtime.mjs')],absWorkingDir:root,
         bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['node:async_hooks'],
         tsconfig:path.join(root,'tsconfig.json'),plugins:productionPin?[]:[fixtureEnrollment],logLevel:'silent'});
-      const outbound=[];
+      const outbound=[],standingReads=[];
+      let cursorMemberAttempts=0;
       const mf = new Miniflare(convertV4MiniflareOptions({rootPath:temp,script:bundle.outputFiles[0].text,modules:true,
         compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],host:'127.0.0.1',port:0,cf:false,
         telemetry:{enabled:false},log:new Log(LogLevel.WARN),logRequests:false,unsafeRegisterWorker:false,
@@ -29,6 +30,40 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         resourceTmpPath:path.join(temp,'tmp'),resourcePersistencePath:path.join(temp,'persist'),
         isolatedResourcePersistencePath:path.join(temp,'isolated'),outboundService:async request=>{
           const url=new URL(request.url),id=url.pathname.split('/').pop();
+          const standing=request.headers.get('Authorization')?.match(/^Bot synthetic-member-lookup-(.+)$/)?.[1];
+          if(standing) {
+            assert.equal(request.method,'GET');
+            assert.equal(url.origin,'https://discord.com');
+            assert.equal(url.pathname,'/api/v10/guilds/236932545793490944/members/'+id);
+            standingReads.push(standing+':'+id.slice(-2));
+            switch(standing) {
+              case 'unlink':
+              case 'unlink-veteran':
+                assert.equal((await mf.dispatchFetch('http://fixture.invalid/fixture-'+standing+'/'+scenario)).status,204);
+                return Response.json({code:10007,message:'Unknown Member'},{status:404});
+              case 'absent': return Response.json({code:10007,message:'Unknown Member'},{status:404});
+              case 'guild404': return Response.json({code:10004},{status:404});
+              case 'other404': return Response.json({code:10013},{status:404});
+              case 'bare404': return new Response(null,{status:404});
+              case 'forbidden': return Response.json({code:10007},{status:403});
+              case 'unauthorized': return Response.json({code:10007},{status:401});
+              case 'bad-code': return Response.json({code:'10007'},{status:404});
+              case 'cursor':
+                if(id.endsWith('15')) return Response.json({code:10007},{status:404});
+                if(++cursorMemberAttempts===1)return Response.json({retry_after:1},{status:429,headers:{'Retry-After':'1'}});
+                return Response.json({user:{id},roles:[]});
+              case 'bad-utf8': return new Response(Uint8Array.from([...Buffer.from('{"code":10007,"message":"'),255,34,125]),
+                {status:404,headers:{'Content-Type':'application/json'}});
+              case 'bad-json': return new Response('{',{status:404,headers:{'Content-Type':'application/json'}});
+              case 'oversized': return Response.json({code:10007,message:'x'.repeat(5000)},{status:404});
+              case 'html': return new Response('{"code":10007}',{status:404,headers:{'Content-Type':'text/html'}});
+              case 'wrong-id': return Response.json({user:{id:'800000000000999999'},roles:[]});
+              case 'malformed-roles': return Response.json({user:{id},roles:null});
+              case 'unavailable': return new Response(null,{status:503});
+              case 'found': return Response.json({user:{id},roles:['1299841745550311535']});
+              default: throw Error('unexpected fixture');
+            }
+          }
           outbound.push(request.method+' '+url.pathname);
           if(request.method==='GET'&&url.hostname==='discord.com'&&['800000000000000012','800000000000000013','800000000000000015','800000000000000016'].includes(id)){
             if(request.headers.get('Authorization')==='Bot synthetic-interrupt-observation'&&id.endsWith('12')){
@@ -52,9 +87,13 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         assert.equal(response.status,200,JSON.stringify(payload));
         // Count what actually reached the external transport. Any lookup for a pending
         // Initiate or changed rank, or any role mutation, fails this assertion.
-        const bulkVeteran=[15,16],attended=[12,13,12,13,15,15,...bulkVeteran,12],background=[12,13,12,13,12,13];
-        assert.deepEqual(outbound,productionPin?[]:[12,13,12,12,13,...attended,...background,...bulkVeteran,15,15,15].map(id=>
+        const bulkVeteran=[15,16],attended=[12,13,12,13,15,15,...bulkVeteran,...bulkVeteran,12],background=[12,13,12,13,12,13];
+        assert.deepEqual(outbound,productionPin?[]:[12,13,12,12,13,...attended.slice(0,8),15,...attended.slice(8),...background,...bulkVeteran,15,15,15].map(id=>
           'GET /api/v10/guilds/236932545793490944/members/8000000000000000'+id));
+        const standingCases=['absent','bare404','guild404','other404','forbidden','unauthorized','bad-code',
+          'bad-json','bad-utf8','oversized','html','wrong-id','malformed-roles','unavailable','found','absent'];
+        assert.deepEqual(standingReads,productionPin?[]:[...standingCases.map(value=>value+':13'),
+          'forbidden:12','unlink:13','absent:15','bare404:15','other404:15','cursor:15','cursor:16','cursor:16','unlink-veteran:15']);
         for (const row of payload.checks)console.log('PASS ['+scenario+'] '+row);
       } finally { await mf.dispose(); }
     }

@@ -18,7 +18,7 @@ function resetDelay(response: Response): number | null {
   return relative === null ? absolute : absolute === null ? relative : Math.max(relative, absolute);
 }
 
-async function retryBody(response: Response): Promise<number | null> {
+async function boundedErrorBody(response: Response, strictUtf8=false): Promise<Record<string, unknown> | null> {
   const reader = response.body?.getReader();
   if (!reader) return null;
   const chunks: Uint8Array[] = [];
@@ -34,10 +34,22 @@ async function retryBody(response: Response): Promise<number | null> {
     const bytes = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return body && typeof body === 'object' && !Array.isArray(body) ? seconds((body as {retry_after?: unknown}).retry_after) : null;
+    const body: unknown = JSON.parse(new TextDecoder('utf-8',{fatal:strictUtf8,ignoreBOM:false}).decode(bytes));
+    return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
   } catch { return null; }
   finally { reader.releaseLock(); }
+}
+
+/** Classify only errors returned by the authenticated Discord guild-member GET. */
+export async function memberLookupFailure(response: Response): Promise<'not-in-discord-server' | 'access-unavailable' | 'retry'> {
+  if (response.status === 404 && /^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+    const code = (await boundedErrorBody(response,true))?.code;
+    if (code === 10007) return 'not-in-discord-server';
+    if (code === 10004) return 'access-unavailable';
+    return 'retry';
+  }
+  await response.body?.cancel();
+  return response.status === 401 || response.status === 403 ? 'access-unavailable' : 'retry';
 }
 
 /** A per-page serial reader also observes earlier cooldowns in this isolate.
@@ -80,7 +92,7 @@ export class LaunchRolePacer271 {
   async limited(response: Response): Promise<number> {
     const header = seconds(response.headers.get('Retry-After'));
     const reset = resetDelay(response);
-    const body = await retryBody(response);
+    const body = seconds((await boundedErrorBody(response))?.retry_after);
     this.postpone(Math.max(header ?? 0, reset ?? 0, body ?? 0, header === null && reset === null && body === null ? 60 : 0.001));
     return this.delay();
   }

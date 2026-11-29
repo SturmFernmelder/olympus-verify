@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".323", date: "2026-11-29", lines: [
+      "The officer roster shows when a Member’s Discord standing was checked and whether it meets the Knight requirement for Veteran. Interrupted lookups can resume without another Sync.",
+    ],
+  },
+  {
     build: ".322", date: "2026-11-29", lines: [
       "The officer Watcher resumes unfinished Member and Veteran checks in the background. Discord observations show when the guild roster was last seen. Each promotion still requires an officer click.",
     ],

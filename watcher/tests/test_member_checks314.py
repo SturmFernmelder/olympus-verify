@@ -1,5 +1,6 @@
 """Signed Veteran reads across the real SavedVariables and projection boundary."""
 import copy
+import hashlib
 import json
 import unittest
 import urllib.parse
@@ -73,7 +74,8 @@ class MemberChecks314(unittest.TestCase):
                 startSlot=scheme['member'], finalSlot=scheme['veteran'], reason='knight-veteran', originSnapshotId=snapshot,
                 lastSnapshotId=snapshot, originSnapshotAt=observed, lastObservedAt=observed, issuedAt=self.f.at)
             page['promotions'].append(row)
-        return True, dict(version=2, protocol=launch.DIRECTIVE_PROTOCOL, controlId=control['id'], actorGuid=control['guid'],
+        extra = {'standingWitnesses':{g:self.witness(g) for g in targets}} if query.get('standingBindings')==['1'] else {}
+        return True, dict(version=2, protocol=launch.DIRECTIVE_PROTOCOL, controlId=control['id'], actorGuid=control['guid'],**extra,
             targetGuids=targets, coverageKind='selected-guids', targetsDigest=launch.targets_digest276(targets), coveredGuids=targets, page=page)
 
     def test_all_twenty_one_processed_with_original_clocks_and_private_worker_scope(self):
@@ -408,7 +410,7 @@ class MemberChecks314(unittest.TestCase):
             after.pull_launch_operations()
             call.assert_not_called()
             after.pull_promotion_observations322()
-        self.assertEqual(call.call_args.args[:2], ('POST', watcher.promotion_observations322.PATH))
+        self.assertEqual(call.call_args.args[:2], ('POST', watcher.promotion_observations322.MEMBER_PATH))
         self.assertFalse(any(r.running for r in after.member_checks))
 
     def test_stalled_slices_stop_without_authority(self):
@@ -497,7 +499,7 @@ class MemberChecks314(unittest.TestCase):
             read.hold('launch-read-window-exhausted')
         self.w.write_member_checks()
         def historical(method,path,body,retries):
-            self.assertEqual((method,path),('POST',watcher.promotion_observations322.PATH))
+            self.assertEqual((method,path),('POST',watcher.promotion_observations322.MEMBER_PATH))
             self.f.at += 4  # Retry-After begins on receipt.
             return True, dict(scopeHash=body['control']['scopeHash'],kind=body['kind'],snapshotId=body['snapshotId'],
                               snapshotAt=body['snapshotAt'],rosterObservedAt=body['snapshotAt'],observedAt=self.f.at,
@@ -543,6 +545,193 @@ class MemberChecks314(unittest.TestCase):
         self.assertEqual(self.w.state.d[key],self.f.at+800)
         self.w._defer_promotion_reads322(20)
         self.assertEqual(watcher.Watcher(self.w.cfg)._next_launch_read_at,self.f.at+800)
+
+    @staticmethod
+    def witness(guid, owner='original'):
+        return hashlib.sha256((owner+'|'+guid).encode()).hexdigest()
+
+    def write_verified_display(self, *, bound=True, owner='original', missing=False, handle='private-fixture-handle', watcher_instance=None):
+        active=watcher_instance or self.w
+        roster=self.roster
+        report=dict(protocol=watcher.STRICT_DISPLAY_PROTOCOL,guild=roster['nativeGuild'],realm=watcher.PRIME_REALM_LABEL,
+                    fetchedAt=self.f.at,snapshotAt=roster['exportedAt'],unverified=[],unknown=[],
+                    verified=[dict(name=m['name'],guid=m['guid'],status='member',username=handle,
+                                   displayName=None) for m in roster['members'][1:]])
+        if bound:
+            report['protocol']=watcher.STRICT_DISPLAY_BOUND
+            if not missing:
+                for row in report['verified']:
+                    account=owner.get(row['guid'],'original') if isinstance(owner,dict) else owner
+                    if account is not None:
+                        row['bindingWitness']=self.witness(row['guid'],account)
+            active._next_strict_display_pull=0
+            with patch.object(active.worker,'call',return_value=(True,report)):
+                active.pull_strict_display()
+        else:
+            active.strict_display_file.write_text(watcher.Watcher.render_strict_display(report,self.f.at),encoding='utf-8')
+        return [m['guid'] for m in report['verified']]
+
+    def test_323_boot_recovers_only_unavailable_ordinal_despite_cleared_member_file(self):
+        display_order=self.write_verified_display(bound=False)
+        self.start()
+        jobs=self.w.state.d[watcher.promotion_observations322.STATE_KEY]
+        for job in jobs.values():
+            c=job.pop('control')
+            job['results']={str(i):['non-knight',self.roster['exportedAt'],self.at+1] for i in range(len(c['targetGuids']))}
+            job['pending']=[]
+        key='members/'+self.controls[0]['id']
+        jobs[key]['results']['3'][0]='unavailable'
+        original=copy.deepcopy(jobs)
+        subject=self.controls[0]['targetGuids'][3]
+        self.w.state.save()
+        self.w.member_checks_file.write_text('OlympusMemberChecks=nil\n',encoding='utf-8')
+        self.f.at+=700
+        after=watcher.Watcher(self.w.cfg)
+        after.check_savedvars()
+        jobs=after.state.d[watcher.promotion_observations322.STATE_KEY]
+        self.assertEqual(sum(len(j['pending']) for j in jobs.values()),1)
+        self.assertEqual(jobs[key]['pending'],[3])
+        self.assertTrue(all(r.record is None or not r.running for r in after.member_checks))
+        def recovered(method,path,body,retries):
+            self.assertEqual((method,path,retries,body['guids']),('POST',watcher.promotion_observations322.MEMBER_PATH,1,[subject]))
+            return True,dict(scopeHash=body['control']['scopeHash'],kind='members',snapshotId=body['snapshotId'],
+                             snapshotAt=body['snapshotAt'],rosterObservedAt=self.roster['exportedAt'],observedAt=self.f.at,
+                             results=[dict(guid=subject,status='not-in-discord-server',bindingWitness=self.witness(subject))])
+        with patch.object(after.worker,'call',side_effect=recovered) as network:
+            after.pull_promotion_observations322()
+            network.assert_called_once()
+        jobs=after.state.d[watcher.promotion_observations322.STATE_KEY]
+        for k,j in jobs.items():
+            for i,result in j['results'].items():
+                if (k,i)!=(key,'3'):
+                    self.assertEqual(result,original[k]['results'][i])
+        safe=watcher.savedvars.parse_file(after.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual(safe['displaySha256'],watcher.savedvars_source280.read(after.strict_display_file).digest)
+        self.assertEqual([r['verifiedIndex'] for r in safe['rows'] if r['standing']=='not-in-discord-server'],[display_order.index(subject)])
+        self.assertEqual(len(safe['rows']),1)
+        self.assertTrue(safe['rows'][0]['characterOnly'])
+        raw=after.promotion_standing_file.read_text()
+        self.assertNotIn('Player-',raw)
+        self.assertNotIn('private-fixture',raw)
+        restarted=watcher.Watcher(self.w.cfg)
+        with patch.object(restarted.worker,'call') as network:
+            restarted.check_savedvars()
+            restarted.pull_promotion_observations322()
+            network.assert_not_called()
+        # Rebinding on a modern display can never reuse the archived fallback.
+        self.write_verified_display(owner={subject:'replacement'},watcher_instance=restarted)
+        replaced=watcher.savedvars.parse_file(restarted.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertFalse(replaced['rows'])
+
+    def check_cross_account_display(self,handle,replacement):
+        order=self.write_verified_display(handle=handle)
+        self.start()
+        with patch.object(self.w.worker,'call',side_effect=self.answer):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        subject=self.controls[0]['targetGuids'][0]
+        index=order.index(subject)
+        original=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual(len(original['rows']),20)
+        self.assertNotIn(self.witness(subject),self.w.strict_display_file.read_text())
+        self.write_verified_display(owner={subject:replacement},handle=handle)
+        current=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertNotEqual(current['displaySha256'],original['displaySha256'])
+        self.assertEqual({r['verifiedIndex'] for r in current['rows']},{r['verifiedIndex'] for r in original['rows']}-{index})
+        restarted=watcher.Watcher(self.w.cfg)
+        restarted.check_savedvars()
+        self.assertEqual(current,watcher.savedvars.parse_file(restarted.promotion_standing_file)['OlympusPromotionStanding'])
+        self.f.at+=86401
+        restarted.pull_promotion_observations322()
+        self.assertEqual(restarted.state.d['standingDisplayBindings323'],{'retired':True})
+
+    def test_rebound_account_with_same_handle_cannot_inherit_standing_after_restart(self):
+        self.check_cross_account_display('identical-name','new-account')
+
+    def test_missing_handles_and_redacted_binding_never_join_prior_standing(self):
+        self.check_cross_account_display(None,None)
+
+    def test_partial_replacement_of_strict_list_revokes_standing_and_retries(self):
+        self.write_verified_display(handle=None)
+        self.start()
+        with patch.object(self.w.worker,'call',side_effect=self.answer):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        strict=self.w.strict_display_file.read_bytes()
+        original_write=self.w._write_projection280
+        def write(path,body,inputs):
+            return None if path==self.w.strict_display_file else original_write(path,body,inputs)
+        with patch.object(self.w,'_write_projection280',side_effect=write):
+            self.write_verified_display(owner='new-account',handle=None)
+        hidden=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual(self.w.strict_display_file.read_bytes(),strict)
+        self.assertFalse(hidden['rows'])
+        self.assertEqual(self.w._next_strict_display_pull,self.f.at+30)
+        restarted=watcher.Watcher(self.w.cfg)
+        restarted.check_savedvars()
+        self.assertFalse(watcher.savedvars.parse_file(restarted.promotion_standing_file)['OlympusPromotionStanding']['rows'])
+
+    def test_fresh_323_normal_member_scan_shows_only_explicit_outcomes_and_rechecks_missing(self):
+        order=self.write_verified_display()
+        self.start()
+        native={r['guid']:r['name'] for r in self.roster['members']}
+        targets=self.controls[0]['targetGuids']
+        def answer(*args,**kw):
+            ok,reply=self.answer(*args,**kw)
+            p=reply['page']
+            p['promotions']=p['promotions'][:1]
+            reasons=['below-knight','not-in-discord-server','pending-verification','verification-unknown','discord-entitlement-unknown']
+            p['held']=[dict(guid=g,name=native[g],reason=r) for g,r in zip(targets[1:],reasons)]
+            return ok,reply
+        with patch.object(self.w.worker,'call',side_effect=answer):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        self.assertTrue(self.w.member_checks[0].record['completed'])
+        job=self.w.state.d[watcher.promotion_observations322.STATE_KEY]['members/'+self.controls[0]['id']]
+        self.assertEqual(job['pending'],list(range(5,len(targets))))
+
+        safe=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual({order[r['verifiedIndex']]:r['standing'] for r in safe['rows']},
+                         dict(zip(targets[:3],['knight','non-knight','not-in-discord-server'])))
+        restarted=watcher.Watcher(self.w.cfg)
+        restarted.check_savedvars()
+        job=restarted.state.d[watcher.promotion_observations322.STATE_KEY]['members/'+self.controls[0]['id']]
+        self.assertEqual(job['pending'],list(range(5,len(targets))))
+
+    def test_standing_retries_failed_publication_and_invalidation_on_unchanged_source(self):
+        self.write_verified_display()
+        self.start()
+        writer=self.w._write_projection280
+        fail_next=True
+        def write(path,body,inputs):
+            nonlocal fail_next
+            if path==self.w.promotion_standing_file and fail_next:
+                fail_next=False
+                return None
+            return writer(path,body,inputs)
+        def standing():
+            value=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+            return value['rows'] if value else None
+        with patch.object(self.w,'_write_projection280',side_effect=write):
+            with patch.object(self.w.worker,'call',side_effect=self.answer) as send:
+                self.w._pull_launch_selected(self.w.member_checks[0])
+                self.assertEqual(send.call_count,1)
+                self.assertFalse(standing())
+                self.f.at+=4
+                self.w.check_savedvars()
+                self.assertFalse(standing())
+                self.f.at+=1
+                self.w.check_savedvars()
+                self.assertEqual(len(standing()),20)
+                self.assertEqual(send.call_count,1)
+            fail_next=True
+            self.w.sv_file.unlink()
+            with patch.object(self.w.worker,'call') as send:
+                with self.assertRaises(watcher.SavedVariablesSourceUnavailable):
+                    self.w.check_savedvars()
+                self.assertEqual(len(standing()),20)
+                self.f.at+=5
+                with self.assertRaises(watcher.SavedVariablesSourceUnavailable):
+                    self.w.check_savedvars()
+                self.assertIsNone(standing())
+                send.assert_not_called()
 
     def test_rebased_partial_discards_its_cursor_and_keeps_unchanged_subject_deadline(self):
         self.roster['exportedAt'] = self.at
