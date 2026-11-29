@@ -221,6 +221,61 @@ async function batchSelections276(discovery){
   check('batch private cursor serializes only the request digest and no account IDs credentials or duplicate target list',!['800000000000001000','synthetic-roster-pacing','DISCORD_BOT_TOKEN','discord_id','discordId','targetGuids'].some(value=>text.includes(value)));
 }
 let selectedSerial=300;
+async function automaticSelectionResume322(input){
+  const mode='automatic-read-window',base=await input([0,1,2,3]);
+  const selection={...base,autoInitiates:1,resumeChecks:1};
+  const read=async(cursor)=> (await fixtureCall('directive',{mode,selection,cursor})).selection;
+  const before=http.length,partial=await read(),cursor=partial.page.pageCursor;
+  const checkpoint=partial.progressGuids,scan=partial.page.scan;
+  check('a real read deadline preserves exactly the two attempted GUIDs and issues no partial permissions',
+    http.length-before===2&&JSON.stringify(checkpoint)===JSON.stringify(base.targetGuids.slice(0,2))&&partial.page.status==='partial'
+    &&partial.page.promotions.length===0&&partial.page.invites.length===0&&partial.page.riskBuffer.length===0&&cursor&&cursor.length<=8192
+    &&partial.page.heldReasons.includes('launch-read-window-continuation')&&!partial.page.heldReasons.includes('discord-rate-limited')
+    &&partial.page.entitlements.retryAfterSeconds===1&&JSON.stringify(partial.coveredGuids)===JSON.stringify(base.targetGuids));
+  // A cursor binds the negotiated capability, actor, mode and original subject list.
+  await refused('directive',{mode,selection:{...base,autoInitiates:1},cursor},'invalid_selection_cursor',400);
+  await refused('directive',{mode,selection:{...base,resumeChecks:1}},'invalid_launch_query',400);
+  await refused('directive',{mode,selection:{...selection,targetGuids:base.targetGuids.slice(1)},cursor},'invalid_selection_cursor',400);
+  await fixtureCall('directive-actor',{enabled:false});
+  try{
+    const sent=http.length,held=await read(cursor);
+    check('a demoted officer cannot resume a signed checkpoint or obtain a promotion',
+      http.length===sent&&held.page.status==='held'&&held.page.pageCursor===null&&held.coveredGuids.length===0&&held.progressGuids===undefined);
+  }finally{await fixtureCall('directive-actor');}
+  const done=await read(cursor);
+  check('the continuation reads only the remaining two accounts, retaining a genuine unavailable subject as held',
+    http.length-before===4&&new Set(http.slice(before).map(row=>row.subject)).size===4&&done.progressGuids===undefined
+    &&done.page.entitlements.retryAfterSeconds===null&&JSON.stringify(done.page.scan)===JSON.stringify(scan)
+    &&done.page.held.some(row=>row.guid===checkpoint[0]&&row.reason==='discord-entitlement-unknown')
+    &&done.page.promotions.length===3&&done.page.promotions.every(row=>row.guid!==checkpoint[0]&&row.intent.actorGuid===base.actorGuid
+      &&row.intent.targetGuid===row.guid&&row.intent.expiresAt<=scan.expiresAt&&typeof row.intentToken==='string'));
+  await fixtureCall('source-state',{kind:'identity',index:1});
+  try{
+    const sent=http.length,changed=await read(cursor);
+    check('a replaced account on the checkpoint is reread before its new intent can be sealed',
+      http.length-sent===3&&http.slice(sent).some(row=>row.subject==='800000000000009999')
+      &&changed.page.promotions.some(row=>row.guid===checkpoint[1]&&row.targetSlot===5));
+  }finally{await fixtureCall('source-state',{kind:'identity',index:1,restore:true});}
+  await fixtureCall('source-state',{kind:'link',index:1});
+  try{
+    const sent=http.length,changed=await read(cursor);
+    check('a historical link with a missing GUID stays unknown while the remaining Initiates finish',
+      http.length-sent===2&&changed.page.promotions.length===2&&changed.page.promotions.every(row=>row.guid!==checkpoint[1])
+      &&changed.page.held.some(row=>row.guid===checkpoint[1]&&row.reason==='verification-unknown'));
+  }finally{await fixtureCall('source-state',{kind:'link',index:1,restore:true});}
+  await fixtureCall('selection-native',{kind:'rank-complete'});
+  try{
+    const selection={...await input([399]),memberChecks:1,resumeChecks:1},mode='automatic-member-quota';
+    const readMember=async(cursor)=>(await fixtureCall('directive',{mode,selection,cursor})).selection;
+    const sent=http.length,limited=await readMember(),done=await readMember(limited.page.pageCursor);
+    check('a real 429 on an automatic Veteran check keeps the quota wait distinct and issues no partial intent',
+      limited.page.heldReasons.includes('discord-rate-limited')&&limited.page.entitlements.retryAfterSeconds>=1
+      &&limited.progressGuids===undefined&&!limited.page.promotions.length&&done.page.promotions.length===1
+      &&done.page.promotions[0].targetName==='Veteran'&&done.page.promotions[0].intent.startSlot===7
+      &&done.page.promotions[0].intent.targetGuid===selection.targetGuids[0]&&done.page.entitlements.retryAfterSeconds===null
+      &&JSON.stringify(limited.page.scan)===JSON.stringify(done.page.scan)&&http.length-sent===2);
+  }finally{await fixtureCall('selection-native',{kind:'restore'});}
+}
 async function directiveHandler280(){
   const actor=(await fixtureCall('directive-actor')).actorGuid;
   const input=async indices=>{
@@ -229,6 +284,7 @@ async function directiveHandler280(){
   };
   const decode=cursor=>JSON.parse(Buffer.from(cursor.split('.')[0],'base64url').toString('utf8'));
   try{
+    await automaticSelectionResume322(input);
     await fixtureCall('selection-native',{kind:'long-guids'});
     const selection=await input(Array.from({length:20},(_,i)=>i)),before=http.length;
     const first=(await fixtureCall('directive',{mode:'directive-late-limit',selection})).selection;
@@ -486,7 +542,13 @@ async function run(){
       const row={mode,method:request.method,subject:match[1],started:performance.now(),completed:0,resetMilliseconds:mode==='full'&&n%10===0?30:0};http.push(row);
       active++;maxActive=Math.max(maxActive,active);
       try{
-        await new Promise(resolve=>setTimeout(resolve,mode==='slow-read'?1000:2)); // real external latency, never a fake clock
+        // Two real sub-timeout replies cross the ten-second page window.
+        const delay=mode==='automatic-read-window'&&n<=2?5150:mode==='slow-read'?1000:2;
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        if(mode==='automatic-read-window'&&n===1)return new Response(null,{status:503});
+        if(mode==='automatic-member-quota')return n===1
+          ?Response.json({retry_after:0.03},{status:429,headers:{'Retry-After':'0.03'}})
+          :Response.json({user:{id:match[1]},roles:['1299841745550311535']});
         if(mode==='source-change'&&!sourceChanged){sourceChanged=true;await fixtureCall('source-change');}
         if(mode==='link-churn'&&index>=40n&&index<60n&&!unrelatedChanged){
           unrelatedChanged=true;

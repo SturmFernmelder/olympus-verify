@@ -11,6 +11,38 @@ watcher = prime.watcher
 launch = prime.launch
 
 
+def assert_service_recovery(case, error, members):
+    case.start()
+    w = case.w
+    reads = w.member_checks if members else w.initiate_checks
+    file = w.member_checks_file if members else w.initiate_checks_file
+    real_get = lambda *args, **kwargs: watcher.Worker.call(w.worker, *args, **kwargs)
+    with patch.object(w.worker, 'call', side_effect=real_get), patch.object(watcher.time, 'sleep'), \
+            patch.object(w.worker.opener, 'open', side_effect=error) as network:
+        for _ in reads:
+            w.pull_launch_operations()
+            case.f.at += 6
+    case.assertEqual(network.call_count, len(reads))
+    case.assertTrue(all(r.record['stoppedReason'] == 'read-service-unavailable' and not r.running for r in reads))
+    held_display = file.read_bytes()
+    case.assertIn(b'launch-read-window-exhausted', held_display)
+    observed = []
+    def service(method, path, body, retries):
+        case.assertEqual((method, path, retries), ('POST', watcher.promotion_observations322.PATH, 1))
+        observed.extend(body['guids'])
+        return True, dict(scopeHash=body['control']['scopeHash'], kind=body['kind'],
+                          snapshotId=body['snapshotId'], snapshotAt=body['snapshotAt'],
+                          rosterObservedAt=body['snapshotAt'], observedAt=case.f.at,
+                          results=[dict(guid=g, status='non-knight') for g in body['guids']])
+    with patch.object(w.worker, 'call', side_effect=service):
+        for _ in range(8):
+            w.pull_launch_operations()
+            w.pull_promotion_observations322()
+            case.f.at += 6
+    case.assertCountEqual(observed, [g for r in reads for g in r.record['targetGuids']])
+    case.assertEqual(file.read_bytes(), held_display)
+
+
 class InitiateChecks300Tests(unittest.TestCase):
     def setUp(self):
         case = prime.PrimeRealmBinding298Tests()
@@ -166,6 +198,74 @@ class InitiateChecks300Tests(unittest.TestCase):
         self.start()
         self.assertTrue(all(p.record['stoppedReason'] == 'native-roster-receipt-required' for p in self.w.initiate_checks))
         self.assertTrue(all(not p.running for p in self.w.initiate_checks))
+
+    def test_timed_out_automatic_get_observes_initiates_when_service_recovers_without_a_sync(self):
+        assert_service_recovery(self, TimeoutError(), members=False)
+
+    def test_delayed_positive_ack_unblocks_first_initiate_read_automatically(self):
+        self.start()
+        witness, accepted = self.w._sweep_witness, self.w._verification_roster
+        self.w.state.unsee('initiate-sweep:' + self.w._sweep_mac)
+        self.w._sweep_mac = self.w._verification_roster = None
+        self.w.read_initiate_checks(self.f.db, self.f.db['primeInitiateChecks'], witness)
+        self.assertTrue(self.w._sweep_waiting)
+        self.w._verification_roster = accepted
+        with patch.object(self.w.worker, 'call', side_effect=self.answer) as call:
+            self.w.pull_launch_operations()
+        self.assertEqual(call.call_count, 1)
+        self.assertFalse(self.w._sweep_waiting)
+        self.assertTrue(self.w.initiate_checks[0].record['completed'])
+
+    def partial_answer(self, *args, **kwargs):
+        okay, reply = self.answer(*args, **kwargs)
+        reply['progressGuids'] = reply['targetGuids']
+        reply['page'].update(status='partial', promotions=[], pageCursor='original-initiate-cursor')
+        reply['page']['entitlements']['retryAfterSeconds'] = 1
+        reply['page']['heldReasons'].append('launch-read-window-continuation')
+        return okay, reply
+
+    def test_initiate_role_slice_resumes_only_on_its_original_source_after_restart(self):
+        self.start()
+        with patch.object(self.w.worker, 'call', side_effect=self.partial_answer):
+            self.w.pull_launch_operations()
+        first = self.w.initiate_checks[0]
+        self.assertTrue(first.running and first.progress_guids)
+        self.assertFalse(first.record['page'])
+        self.assertNotIn('original-initiate-cursor', self.w.initiate_checks_file.read_text())
+        self.f.at += 6
+        after = watcher.Watcher(self.w.cfg)
+        after.check_savedvars()
+        with patch.object(after.worker, 'call', side_effect=self.answer) as call:
+            after.pull_launch_operations()
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(call.call_args.args[1]).query)
+        self.assertEqual(query['cursor'], ['original-initiate-cursor'])
+        self.assertTrue(after.initiate_checks[0].record['completed'])
+        self.assertEqual(after.initiate_checks[0].record['expiresAt'], self.at+599)
+        self.assertIsNone(after._verification_roster)
+
+    def test_upgrade_from_321_reads_expired_initiates_from_disk_before_any_replacement(self):
+        self.start()
+        for read in self.w.initiate_checks:
+            read.hold('launch-read-window-exhausted')
+        self.w.write_initiate_checks()
+        for field in ('promotionResume322', 'promotionSchedule322', 'promotionObservations322'):
+            self.w.state.d.pop(field, None)
+        self.w.state.save()
+        self.f.at += 620
+        after = watcher.Watcher(self.w.cfg)
+        with patch.object(after.worker, 'call', return_value=(False, None)) as call:
+            after.check_savedvars()
+            jobs = after.state.d[watcher.promotion_observations322.STATE_KEY]
+            self.assertEqual({g for job in jobs.values() for g in job['control']['targetGuids']}, set(self.targets))
+            after.pull_launch_operations()
+            call.assert_not_called()
+            after.pull_promotion_observations322()
+        self.assertEqual(call.call_count, 1)
+        method, path, body = call.call_args.args
+        self.assertEqual((method, path), ('POST', watcher.promotion_observations322.PATH))
+        self.assertEqual(body['control']['observedAt'], self.at)
+        self.assertFalse(any(r.running for r in after.initiate_checks))
+        self.assertNotIn('initiates', after.state.d.get('promotionResume322', {}))
 
     def test_full_native_roster_fits_fifty_pages_and_never_extends_its_deadline(self):
         members = [self.roster['members'][0]]

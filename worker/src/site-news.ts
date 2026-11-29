@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".322", date: "2026-11-29", lines: [
+      "The officer Watcher resumes unfinished Member and Veteran checks in the background. Discord observations show when the guild roster was last seen. Each promotion still requires an officer click.",
+    ],
+  },
+  {
     build: ".321", date: "2026-11-29", lines: [
       "An officer can open a ready Initiate's promotion after Sync even if other members have logged in, logged out or gained a level. Each promotion still requires an officer click.",
     ],

@@ -9013,3 +9013,9 @@ Publish OlympusVerify 0.6.59 and install it with Watcher 0.6.51, preserving the 
 With an unexpired Initiate result waiting, let an unrelated roster row change before loading the results in WoW. Open **Promote to Member** without selecting a row, check that the review names the eligible Initiate and cancel. Confirm that a changed target rank, a different officer or an expired result still requires a fresh check. Keep the original Worker receipt and expiry throughout the import.
 
 Publish OlympusVerify 0.6.60. Rollback uses the .320 Worker at `3ed364c6` and addon 0.6.59. This change uses the existing database schema and Watcher 0.6.51.
+
+## 29 November 2026 — .322 Resumable promotion checks
+
+Install Watcher 0.6.52 with its two promotion-check modules after deploying the Worker. OlympusVerify 0.6.60 already signs the required requests. Exercise both automatic queues across a read deadline and process restart. For unfinished requests whose native evidence has expired, compare each original signed target with the Watcher's dated background result. Count checked, unavailable and still-pending subjects separately. The background reader checks current Discord standing against the last trusted roster and issues no promotion intent. A promotion requires fresh evidence and the named officer click in WoW.
+
+Keep the original controls' issue times and the server roster observation times in the release readback. Verify Discord cooldowns, a changed link, a missing member, and both blank-to-named and named-to-blank realm changes. Rollback uses Worker `666d6dc4` and Watcher 0.6.51 with the same database schema and addon.

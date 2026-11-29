@@ -31,6 +31,12 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
           const url=new URL(request.url),id=url.pathname.split('/').pop();
           outbound.push(request.method+' '+url.pathname);
           if(request.method==='GET'&&url.hostname==='discord.com'&&['800000000000000012','800000000000000013','800000000000000015','800000000000000016'].includes(id)){
+            if(request.headers.get('Authorization')==='Bot synthetic-interrupt-observation'&&id.endsWith('12')){
+              assert.equal((await mf.dispatchFetch('http://fixture.invalid/fixture-unlink/'+scenario)).status,204);
+            }
+            if(request.headers.get('Authorization')==='Bot synthetic-observation-limited'&&id.endsWith('13')){
+              return Response.json({retry_after:65},{status:429,headers:{'Retry-After':'65'}});
+            }
             if(request.headers.get('Authorization')==='Bot synthetic-advance-roster-during-discord'){
               const advanced=await mf.dispatchFetch('http://fixture.invalid/fixture-advance/'+scenario);
               assert.equal(advanced.status,204);
@@ -47,7 +53,7 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         // Count what actually reached the external transport. Any lookup for a pending
         // Initiate or changed rank, or any role mutation, fails this assertion.
         const bulkVeteran=[15,16],attended=[12,13,12,13,15,15,...bulkVeteran,12],background=[12,13,12,13,12,13];
-        assert.deepEqual(outbound,productionPin?[]:[...attended,...background,...bulkVeteran,15,15,15].map(id=>
+        assert.deepEqual(outbound,productionPin?[]:[12,13,12,12,13,...attended,...background,...bulkVeteran,15,15,15].map(id=>
           'GET /api/v10/guilds/236932545793490944/members/8000000000000000'+id));
         for (const row of payload.checks)console.log('PASS ['+scenario+'] '+row);
       } finally { await mf.dispose(); }
