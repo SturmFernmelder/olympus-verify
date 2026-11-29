@@ -9037,3 +9037,9 @@ Within the ten-minute native window, check that a newly eligible Member receives
 Install Watcher 0.6.55 alongside addon 0.6.60. Use a trusted PRIME roster whose logout omitted the signed Member checklist. Capture the roster epoch, count of verified current Members and SavedVariables digest. Check that the scheduled Watcher refreshes the desktop standings on that same source, respects Discord cooldowns, resumes after restart and withholds changed bindings. Inspect the candidate filter, the native MemberChecks file, and the dated standing for a named Member. The fallback can show a Knight candidate and request a fresh signed checklist for promotion. Every in-game promotion requires a separate officer click.
 
 Exercise the read-only route in genuine Workerd/D1 with a rejoin, a Knight gain and loss, a changed account, invalid proof, and roster expiry. Verify that the existing signed promotion path still works. Rollback uses Worker `0161bc1f` and Watcher 0.6.54 with the same schema and addon.
+
+## 29 November 2026 — .326 Mixed roster Veteran checks
+
+Install Watcher 0.6.56 alongside addon 0.6.60. Use a current complete PRIME roster with a mix of current signed checks, superseded checks, and verified Members outside those checks. Confirm that both groups receive new dated observations on the same roster. Inspect a named Member across repeated background checks and compare the native file fingerprint. In the desktop candidate list, verify the different next steps for a current signed recommendation and a desktop-only Knight. Every promotion requires an officer click in WoW.
+
+Check mixed-list duplicate and account-binding guards, source replacement, expiry, rate limits and fair scheduling. Rollback uses Worker f85d52c1 and Watcher 0.6.55 on the existing schema.

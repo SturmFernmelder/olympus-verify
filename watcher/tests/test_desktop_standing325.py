@@ -89,14 +89,13 @@ class DesktopTests(unittest.TestCase):
         self.display()
         cutoff=min(t.controls[0]['observedAt'],self.roster['exportedAt'])+600
         self.assertEqual(self.roster['exportedAt']-old,16)
-        self.assertEqual(self.w._standing_retry_at323,cutoff)
         self.f.at=cutoff-1
-        self.w.check_savedvars()
-        self.assertFalse(self.poll())
-        self.f.at=cutoff
         self.w.check_savedvars()
         self.assertFalse(self.w._signed_standing_source325())
         self.assertEqual(len(self.poll()),5)
+        self.f.at=cutoff
+        self.w.check_savedvars()
+        self.assertFalse(self.w._signed_standing_source325())
         self.assertTrue(self.read()['desktopOnly'])
 
     def test_original_748_rows_452_verified_members_progress_and_restart_without_sync(self):

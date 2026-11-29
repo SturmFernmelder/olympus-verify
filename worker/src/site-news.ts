@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".326", date: "2026-11-29", lines: [
+      "The Watcher checks each verified Member’s Discord standing even when WoW saves only part of the current promotion checklist. Officers can see which candidates need a fresh checklist before promotion.",
+    ],
+  },
+  {
     build: ".325", date: "2026-11-29", lines: [
       "Officers can see a verified Member’s Discord standing in the desktop roster even when WoW saves without a promotion checklist. A promotion still requires a fresh checklist and an officer click in WoW.",
     ],
