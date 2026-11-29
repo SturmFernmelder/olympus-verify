@@ -45,8 +45,8 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     c.observedAt,scopeHash,c.guid,c.targetGuids.join(','),'[]'].join('|')))).slice(0,32);
   control.mac=await sign(control);
   const job={kind:'initiates',snapshotId:snapshot.id,snapshotAt:snapshot.exported_at,control,guids:control.targetGuids};
-  const observe=async(body,bearer=token)=>{
-    const response=await worker.fetch(new Request('https://verify.example/queue/promotion-observations?keyVersion=promotion-observations-v1',{
+  const observe=async(body,bearer=token,version=1)=>{
+    const response=await worker.fetch(new Request('https://verify.example/queue/promotion-observations?keyVersion=promotion-observations-v'+version,{
       method:'POST',headers:{Authorization:'Bearer '+bearer,'content-type':'application/json'},body:JSON.stringify(body)}),selectedEnv,ctx);
     return {status:response.status,body:response.headers.get('content-type')?.includes('application/json')?await response.json():{}};
   };
@@ -63,6 +63,30 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     check('Background selection rejects an unsigned target',(await observe({...job,guids:[members[6].guid]})).status===400);
     check('Background selection rejects forged source authority',(await observe({...job,control:{...control,mac:'0'.repeat(32)}})).status===409);
     check('Background observation cannot cross the original rank lane',(await observe({...job,kind:'members'})).status===400);
+    const single={...job,guids:[members[3].guid]};
+    for(const [kind,status] of [
+      ['absent','not-in-discord-server'],['bare404','retry'],['guild404','retry'],['other404','retry'],
+      ['forbidden','retry'],['unauthorized','retry'],['bad-code','retry'],['bad-json','retry'],['bad-utf8','retry'],['oversized','retry'],
+      ['html','retry'],['wrong-id','retry'],['malformed-roles','retry'],['unavailable','retry'],['found','knight']
+    ]) {
+      selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-'+kind;
+      const answer=await observe(single,token,2), result=answer.body.results?.[0];
+      check('V2 authenticates Discord membership evidence for '+kind,answer.status===200 && result?.status===status &&
+        result.guid===members[3].guid && Object.keys(result).sort().join(',')==='guid,status' &&
+        (['guild404','forbidden','unauthorized'].includes(kind)?answer.body.retryAfterSeconds===900:!answer.body.retryAfterSeconds),answer);
+    }
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-absent';
+    const legacy=await observe(single);
+    check('V1 retains its original unavailable result for the same confirmed absence',legacy.body.results[0].status==='unavailable',legacy);
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-forbidden';
+    const deniedBatch=await observe(job,token,2);
+    check('V2 pauses provider lookups after access refusal and preserves independent native results',
+      deniedBatch.body.results?.map(row=>row.status).join(',')==='retry,retry,unverified,unavailable' &&
+      deniedBatch.body.retryAfterSeconds===900,deniedBatch);
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-unlink';
+    const raced=await observe(single,token,2);
+    check('V2 discards confirmed absence after the subject unlinks during the GET',raced.body.results?.[0].status==='unavailable',raced);
+    await writer.DB.prepare('UPDATE characters SET guid=?1 WHERE name_key=?2').bind(members[3].guid,members[3].name.toLowerCase()).run();
     selectedEnv.DISCORD_BOT_TOKEN='synthetic-interrupt-observation';
     const interrupted=await observe(job);
     check('A target unlinked while another account is read is held before its Discord lookup',
@@ -139,6 +163,30 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   selectedEnv.DISCORD_BOT_TOKEN='synthetic-blank-selected';
   const veteranTargets=members.slice(5).map(row=>row.guid);
   const group={memberChecks:'1',primeBinding:'prime-guild-master-members',targetGuids:JSON.stringify(veteranTargets)};
+  for(const [kind,reason] of [['absent','not-in-discord-server'],['bare404','discord-entitlement-unknown'],['other404','discord-entitlement-unknown']]) {
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-'+kind;
+    const verdict=await read({...group,selectionId:at+':47',targetGuids:onlyMember.targetGuids,resumeChecks:'1'});
+    const row=verdict.body.page?.held?.find(entry=>entry.guid===members[5].guid);
+    check('Fresh Member check holds '+kind+' with the exact reason and no promotion',verdict.status===200 &&
+      row?.reason===reason && !verdict.body.page.promotions.length && !verdict.body.page.actions.automatic,verdict);
+  }
+  selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-cursor';
+  const freshRequest={...group,selectionId:at+':49',resumeChecks:'1'};
+  const first=await read(freshRequest), cursor=first.body.page?.pageCursor;
+  check('An initial Member scan preserves a partial page without an action during a provider cooldown',
+    first.status===200 && first.body.page.entitlements.retryAfterSeconds>=1 && !!cursor && !first.body.page.promotions.length,first);
+  const resumed=await read({...freshRequest,cursor});
+  check('A valid fresh cursor preserves the exact negative read and finishes another Member',
+    resumed.status===200 && resumed.body.page.entitlements.retryAfterSeconds===null &&
+    resumed.body.page.held.some(row=>row.guid===members[5].guid && row.reason==='not-in-discord-server') &&
+    !resumed.body.page.promotions.length,resumed);
+  selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-unlink-veteran';
+  const departedDuringCheck=await read({...group,targetGuids:onlyMember.targetGuids,resumeChecks:'1'});
+  check('Fresh negative Discord result is discarded when its bound Member changes during the GET',
+    departedDuringCheck.body.page?.status==='held' && !departedDuringCheck.body.page.promotions.length &&
+    !departedDuringCheck.body.page.held.some(row=>row.reason==='not-in-discord-server'),departedDuringCheck);
+  await writer.DB.prepare('UPDATE characters SET guid=?1 WHERE name_key=?2').bind(members[5].guid,members[5].name.toLowerCase()).run();
+  selectedEnv.DISCORD_BOT_TOKEN='synthetic-blank-selected';
   function checkVeteranGroup(label,result,clock) {
     const data=result.body.page,row=data?.promotions[0];
     check(label,result.status===200&&result.body.coveredGuids?.join()===veteranTargets.join()&&data.promotions.length===1&&
@@ -147,6 +195,14 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
       row.intent.acknowledgedSteps===0&&row.intentToken&&data.expiresAt<=clock+600&&data.actions.requiresNativeRecheck&&
       !data.actions.automatic&&!data.actions.roleGrants&&!data.actions.removals&&!data.invites.length&&!data.riskBuffer.length,result);
   }
+  const explicit=await read({...group,resumeChecks:'1'}),explicitPage=explicit.body.page;
+  const covered=new Set([...explicitPage.promotions,...explicitPage.held].map(row=>row.guid));
+  check('Completed fresh Member checks issue an explicit outcome for every target',explicit.status===200 &&
+    explicitPage.promotions.length===1 && explicitPage.promotions[0].guid===members[5].guid &&
+    explicitPage.promotions[0].reason==='knight-veteran' && !!explicitPage.promotions[0].intentToken &&
+    explicitPage.held.length===2 && explicitPage.held.some(row=>row.guid===members[6].guid && row.reason==='below-knight') &&
+    explicitPage.held.some(row=>row.guid===members[7].guid && row.reason==='unverified-member') &&
+    covered.size===veteranTargets.length && veteranTargets.every(guid=>covered.has(guid)),explicit);
   const checkedGroup=await read(group);
   checkVeteranGroup('One enrolled blank-realm Veteran check handles a Knight, non-Knight and unlinked Member independently',
     checkedGroup,snapshot.exported_at);
@@ -318,9 +374,10 @@ export default {async fetch(request,bindings,ctx) {
   try {
     const path=new URL(request.url).pathname;
     const layout=path.endsWith('/recorded-live')?'recorded-live-pre-seal-20261017':'canonical';
-    if(path.startsWith('/fixture-unlink/')){
+    if(path.startsWith('/fixture-unlink/') || path.startsWith('/fixture-unlink-veteran/')){
       const writer=createPrivacyWriteAdmissionDatabase(db,'writer',layout,EPOCH);
-      await writer.prepare('UPDATE characters SET guid=NULL WHERE name_key=?1').bind(members[3].name.toLowerCase()).run();
+      const subject=path.startsWith('/fixture-unlink-veteran/')?members[5]:members[3];
+      await writer.prepare('UPDATE characters SET guid=NULL WHERE name_key=?1').bind(subject.name.toLowerCase()).run();
       return new Response(null,{status:204});
     }
     if(path.startsWith('/fixture-advance/')){

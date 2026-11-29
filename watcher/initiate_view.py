@@ -1,4 +1,4 @@
-"""Read-only officer view of the Watcher's two generated Initiate projections."""
+"""Read-only officer view of verification and promotion checks written by the Watcher."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,13 @@ DISPLAY = "OlympusVerifyLists"
 CHECKS = "OlympusInitiateChecks"
 REVIEW, CHECKING, WAITING, HELD, STALE = "Review in WoW", "Checking", "Awaiting eligibility", "Held", "Stale"
 VERIFIED_MEMBERS = "Verified members"
+VETERAN_STANDING = "Veteran standing"
+STANDING_FILE = "OlympusPromotionStanding"
+STANDING_LABELS = {
+    "knight": ("Knight or higher", "Yes"),
+    "non-knight": ("Below Knight", "No"),
+    "not-in-discord-server": ("Outside Discord server", "No"),
+}
 GUID = re.compile(r"Player-[0-9]{1,6}-[0-9a-fA-F]{4,16}")
 CONTROL = re.compile(r"([0-9]{9,11}):[0-9]{1,10}")
 
@@ -217,6 +224,33 @@ def project_checks(source, checks, now):
         return View("The Watcher files have different scopes or contain incomplete data. Waiting for an update.")
 
 
+def veteran_view(standing, digest, members, snapshot, realm, now):
+    """A dated Discord result remains readable for its original signed cohort."""
+    if (set(standing) != {"version", "displaySha256", "rows"} or type(standing["version"]) is not int
+            or standing["version"] != 1 or standing["displaySha256"] != digest):
+        raise ValueError
+    verified = list(members.values())
+    rows, seen = [], set()
+    for entry in items(standing["rows"], len(verified)):
+        if set(entry) != {"verifiedIndex", "kind", "standing", "checkedAt", "expiresAt"}:
+            raise ValueError
+        index = entry["verifiedIndex"]
+        checked, expires = timestamp(entry["checkedAt"]), timestamp(entry["expiresAt"])
+        if (type(index) is not int or not 0 <= index < len(verified) or index in seen
+                or entry["kind"] != "members" or entry["standing"] not in STANDING_LABELS
+                or not snapshot <= checked <= now or not checked < expires <= checked + 86400):
+            raise ValueError
+        seen.add(index)
+        if now < expires:
+            name, handle = verified[index]
+            label, qualifies = STANDING_LABELS[entry["standing"]]
+            rows.append(Row(name, handle if now < snapshot + 600 else "", label, qualifies, checked))
+    rows.sort(key=lambda row: row.name.casefold())
+    return View("Discord standing at the time shown. Promotion requires a fresh in-game check and an officer click."
+                if rows else "Waiting for a current Discord standing result for a verified Member.",
+                tuple(rows), snapshot, realm=realm)
+
+
 class Files:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -232,7 +266,7 @@ class Files:
         self.cached[key] = snap
         return snap
 
-    def get(self, now, *, verified_members=False):
+    def get(self, now, *, verified_members=False, veteran_standing=False):
         try:
             if now < self.last_clock:
                 return View("The local clock moved backward. Waiting for the clock to catch up.")
@@ -242,7 +276,7 @@ class Files:
             guild, realm, scope, snapshot, fetched, members = source
             if fetched > now:
                 raise ValueError
-            if verified_members and (guild != "OLYMPUS PRIME" or realm != launch.PRIME_REALM_LABEL):
+            if (verified_members or veteran_standing) and (guild != "OLYMPUS PRIME" or realm != launch.PRIME_REALM_LABEL):
                 return View("Waiting for a current OLYMPUS PRIME verification list.")
             # Track observed redactions even when the separate promotion file is missing.
             # Neither a stale restore nor a same-second conflicting file may revive an identity.
@@ -253,6 +287,11 @@ class Files:
                 self.display_receipts[scope] = (snapshot, fetched, None)
                 return View("Conflicting verification lists have the same timestamps. Waiting for a newer Watcher update.")
             self.display_receipts[scope] = (snapshot, fetched, display.digest)
+            if veteran_standing:
+                if now >= snapshot + 86400:
+                    return View("The dated Veteran checks have expired.", snapshot=snapshot, realm=realm)
+                return veteran_view(self.read(STANDING_FILE).data[STANDING_FILE], display.digest,
+                                    members, snapshot, realm, now)
             if now >= snapshot + 600:
                 return View("Roster expired. Waiting for a current verification list.", snapshot=snapshot, realm=realm)
             if verified_members:
@@ -263,6 +302,8 @@ class Files:
             return project_checks(source, self.read(CHECKS).data[CHECKS], now)
         except (AttributeError, KeyError, IndexError, OSError, TypeError, ValueError, OverflowError):
             self.cached.clear()
+            if veteran_standing:
+                return View("Waiting for the Watcher to match its Veteran checks to the verification list.")
             return View("Waiting for the Watcher’s roster and Initiate check files.")
 
 
@@ -292,7 +333,7 @@ def show(root, directory, clock=time.time):
     ttk.Entry(bar, textvariable=query).grid(row=0, column=1, sticky="ew")
     ttk.Label(bar, text="Show").grid(row=0, column=2, padx=(12, 6))
     ttk.Combobox(bar, state="readonly", width=17, textvariable=state,
-                 values=("All", REVIEW, CHECKING, WAITING, HELD, STALE, VERIFIED_MEMBERS)).grid(row=0, column=3)
+                 values=("All", REVIEW, CHECKING, WAITING, HELD, STALE, VERIFIED_MEMBERS, VETERAN_STANDING)).grid(row=0, column=3)
     tree = ttk.Treeview(body, columns=("name", "discord", "state", "target", "checked"), show="headings")
     tree.grid(row=2, column=0, sticky="nsew")
     scroll = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
@@ -308,9 +349,16 @@ def show(root, directory, clock=time.time):
     def draw(*_):
         nonlocal shown
         members = state.get() == VERIFIED_MEMBERS
-        visible = filtered(current.rows, query.get(), "All" if members else state.get())
+        veteran = state.get() == VETERAN_STANDING
+        tree.heading("target", text="Meets Knight rule?" if veteran else "Recommended rank")
+        visible = filtered(current.rows, query.get(), "All" if members or veteran else state.get())
         if not visible and current.rows:
-            message.set("No verified members match this search." if members else "No verified Initiates match these filters. Change the search or select All.")
+            if veteran:
+                message.set("No confirmed Veteran check matches this search. The Watcher retries unfinished checks automatically.")
+            elif members:
+                message.set("No verified members match this search.")
+            else:
+                message.set("No verified Initiates match these filters. Change the search or select All.")
         elif not current.rows and current.groups:
             message.set("Waiting for a verified roster member to match the latest Initiate checks.")
         else:
@@ -320,19 +368,24 @@ def show(root, directory, clock=time.time):
         shown = visible
         tree.delete(*tree.get_children())
         for row in visible:
-            checked = datetime.fromtimestamp(row.checked).strftime("%H:%M:%S") if row.checked else "—"
+            checked = datetime.fromtimestamp(row.checked).strftime("%b %d %H:%M" if veteran else "%H:%M:%S") if row.checked else "—"
             tree.insert("", "end", values=(row.name, row.discord or "—", row.state, row.target or "—", checked))
 
     def refresh(*_):
         nonlocal current
         now = int(clock())
         members = state.get() == VERIFIED_MEMBERS
-        current = files.get(now, verified_members=members)
+        veteran = state.get() == VETERAN_STANDING
+        current = files.get(now, verified_members=members, veteran_standing=veteran)
         if current.snapshot:
             age = now - current.snapshot
             prefix = f"OLYMPUS PRIME · {current.realm} · roster {age // 60}m {age % 60}s ago"
-            count = f"{len(current.rows)} verified members" if members else (
-                f"{len(current.rows)} verified Initiates · {current.completed}/{current.groups} groups checked")
+            if veteran:
+                count = f"{len(current.rows)} Members with dated Discord checks"
+            elif members:
+                count = f"{len(current.rows)} verified members"
+            else:
+                count = f"{len(current.rows)} verified Initiates · {current.completed}/{current.groups} groups checked"
             summary.set(f"{prefix} · {count}")
         else:
             summary.set("OLYMPUS PRIME")

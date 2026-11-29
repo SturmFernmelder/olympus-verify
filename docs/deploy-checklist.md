@@ -9019,3 +9019,9 @@ Publish OlympusVerify 0.6.60. Rollback uses the .320 Worker at `3ed364c6` and ad
 Install Watcher 0.6.52 with its two promotion-check modules after deploying the Worker. OlympusVerify 0.6.60 already signs the required requests. Exercise both automatic queues across a read deadline and process restart. For unfinished requests whose native evidence has expired, compare each original signed target with the Watcher's dated background result. Count checked, unavailable and still-pending subjects separately. The background reader checks current Discord standing against the last trusted roster and issues no promotion intent. A promotion requires fresh evidence and the named officer click in WoW.
 
 Keep the original controls' issue times and the server roster observation times in the release readback. Verify Discord cooldowns, a changed link, a missing member, and both blank-to-named and named-to-blank realm changes. Rollback uses Worker `666d6dc4` and Watcher 0.6.51 with the same database schema and addon.
+
+## 29 November 2026 — .323 Veteran Discord standing
+
+Install Watcher 0.6.53 after deploying the Worker. In the officer roster, select **Show → Veteran standing** and search for the character. Check the recorded time and whether the Member met the Discord Knight requirement. Preserve the original request expiry when resuming an unfinished check. Each promotion still requires an officer click in WoW.
+
+Exercise a retained .322 unavailable result using its original signed Member request. Compare the recovered ordinal and its settled siblings before and after restart, without another Sync. Check a successful Discord role read, Discord's explicit Unknown Member response, a temporary failure, a rate limit, and loss of authorization during the lookup. Verify that a change to the verification list invalidates mismatched display rows. Rollback uses Worker `ad462bc3` and Watcher 0.6.52 with the existing database schema and OlympusVerify 0.6.60.

@@ -10,7 +10,7 @@ import { captureLaunchVerification, type LaunchVerificationCapture } from './lau
 import { FLAGSHIP_GUILD_NAME, canonicalOlympusGuildName } from './guild-affiliation229';
 import { readOfficerInvites233 } from './officer-invites233';
 import { DISCOVERY_OPERATIONS_PROTOCOL235, projectRankHeldDiscovery235, type DiscoveryRankHold235, classifyKnightRoles229, needsLaunchRole229, projectLaunchOperations229, projectSelectedPromotions274, SELECTED_PROMOTION_TTL274, LAUNCH_ROLE_PAGE229, LAUNCH_ROLE_TTL229, LAUNCH_SCAN_TTL229, LAUNCH_OPERATIONS_PROTOCOL229, type KnightState229, type LaunchRosterRow229 } from './launch-operations229';
-import { LaunchRolePacer271 } from './launch-discord-reads271';
+import { LaunchRolePacer271, memberLookupFailure } from './launch-discord-reads271';
 import { captureRosterLineage275,rosterVerificationSql275,type RosterLineageCapture275 } from './roster-verification275';
 import { enrolledPrimeMaster } from './prime-realm-binding';
 
@@ -111,10 +111,11 @@ async function writeSelectionCursor276(value:SelectionCursor276,secret:string){
   const body=encoded229(JSON.stringify(value)),mac=hex(await crypto.subtle.sign('HMAC',await cursorKey229(secret),new TextEncoder().encode('promotion-selection-cursor|276|'+body)));
   return body+'.'+mac;
 }
-async function readSelectionCursor276(raw:string,secret:string,selection:BatchSelection276,at:number,resumeChecks=false):Promise<SelectionCursor276>{
+async function readSelectionCursor276(raw:string,secret:string,selection:BatchSelection276,at:number,resumeChecks=false,members=false):Promise<SelectionCursor276>{
   if(raw.length>4096||!/^[-_A-Za-z0-9]+\.[a-f0-9]{64}$/.test(raw))throw new LaunchCursor229('invalid_selection_cursor');
   const [body,mac]=raw.split('.');let v:SelectionCursor276;
   const allowedStates=resumeChecks?['knight','non-knight','unknown']:['knight','non-knight'];
+  if(resumeChecks && members) allowedStates.push('absent');
   try{v=JSON.parse(atob(body.replace(/-/g,'+').replace(/_/g,'/')));if(encoded229(JSON.stringify(v))!==body)throw Error();}catch{throw new LaunchCursor229('invalid_selection_cursor');}
   if(!await crypto.subtle.verify('HMAC',await cursorKey229(secret),bytes229(mac),new TextEncoder().encode('promotion-selection-cursor|276|'+body)))throw new LaunchCursor229('invalid_selection_cursor');
   if(!v||v.version!==5||Object.keys(v).sort().join(',')!=='expiresAt,issuedAt,offset,roleReads,roleScope,rowsDigest,scopeHash,selectionId,snapshotAt,snapshotId,targetsDigest,version'
@@ -230,7 +231,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const selectionSecret=configuration?JSON.stringify(['promotion-selection-cursor',batch?276:273,secret,configuration.guild,configuration.token]):null;
   if(selection&&(!selectionSecret||Number(selection.selectionId.split(':')[0])>at))return held229(at,'selection-source-not-current');
   const namedSelection=!!directive&&!boundPrime;
-  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at,directive?.resumeChecks):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,scheme,boundPrime,namedSelection),first=rows[0];
+  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at,directive?.resumeChecks,directive?.memberChecks):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,scheme,boundPrime,namedSelection),first=rows[0];
   if(!first||rows.length!==first.memberCount){if(captured)throw new LaunchCursor229('launch_cursor_source_changed',409);return held229(at,'native-snapshot-unavailable');}
   const nativeRankTable=nativeRankTableFromSource(first.nativeSource);
   if(!nativeRankTable||rows.some(row=>!Number.isInteger(row.currentSlot)||row.currentSlot===null||row.currentSlot<0||row.currentSlot>9||row.rank!==nativeRankTable.names[row.currentSlot]))return held229(at,'native-rank-scheme-unconfirmed');
@@ -318,7 +319,13 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
         const response=await credentialFetch(API+'/guilds/'+configuration.guild+'/members/'+id,{method:'GET',headers:{Authorization:'Bot '+configuration.token,'Content-Type':'application/json'}},current);
         current();
         if(response.status===429){rateLimited=true;retryAfterSeconds=await pacer.limited(response);current();}
-        else if(!response.ok){roleUnavailable=true;await response.body?.cancel();}
+        else if(!response.ok){
+          if(directive?.resumeChecks && directive.memberChecks) {
+            const failure=await memberLookupFailure(response);
+            if(failure==='not-in-discord-server') observation.state='absent';
+            else roleUnavailable=true;
+          } else {roleUnavailable=true;await response.body?.cancel();}
+        }
         else{
           pacer.success(response);
           const member=await response.json() as {user?:{id?:unknown};roles?:unknown};current();
@@ -390,6 +397,16 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
         row.verification==='pending'?'pending-verification':row.verification==='unknown'?'verification-unknown':'unverified-initiate'});
     }
   }
+  // A completed first-step Member page describes each nonqualifying subject
+  // explicitly. Absence from a recommendation cannot distinguish these cases.
+  if(directive?.resumeChecks && directive.memberChecks && !directive.confirmations.length &&
+      dto.status!=='held' && !readWindowHeld && !rateLimited) {
+    for(const row of page) {
+      if(row.verification==='unverified') dto.held.push({guid:row.guid,name:row.name,reason:'unverified-member'});
+      else if(row.verification==='verified' && states.get(row.guid)==='non-knight')
+        dto.held.push({guid:row.guid,name:row.name,reason:'below-knight'});
+    }
+  }
   if(directive?.resumeChecks && (readWindowHeld||rateLimited)){
     // A partial read is a private checkpoint. Only a completed, revalidated
     // page issues promotion intents to the officer.
@@ -402,13 +419,15 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
       if(!row || row.verification!=='verified'||initiatesOnly&&!selectedInitiate(row))continue;
       let recommendation=dto.promotions.find(value=>value.guid===guid),intent:PromotionIntent|null=null;
       if(confirmation){
+        const standing=states.get(guid)??'unknown';
+        if(standing==='absent') continue;
         const original=await readPromotionIntent(confirmation.token,directive.secret,now());
         if(original && (!originalMemberSelection||original.reason==='knight-veteran'
           &&(original.startSlot===9||original.startSlot===8)&&original.finalSlot===6
           &&original.rankProfile===scheme.profile&&original.rankSchemeDigest===scheme.digest)
           &&continuationAdmitted(original,{actorGuid:directive.actorGuid,guid:row.guid,name:row.name,
           subjectDigest:identities.get(guid)??'',snapshotId:first.snapshotId,snapshotAt:first.snapshotAt,slot:row.currentSlot!,
-          rankProfile:scheme.profile,rankSchemeDigest:scheme.digest,knight:states.get(guid)??'unknown',
+          rankProfile:scheme.profile,rankSchemeDigest:scheme.digest,knight:standing,
           confirmedFrom:confirmation.from,confirmedTo:confirmation.to,confirmedAt:confirmation.observedAt},now())){
           intent=Object.freeze({...original,acknowledgedSteps:original.acknowledgedSteps+1,lastSnapshotId:first.snapshotId,lastObservedAt:confirmation.observedAt});
           recommendation={guid:row.guid,name:row.name,currentSlot:row.currentSlot!,targetSlot:original.finalSlot,

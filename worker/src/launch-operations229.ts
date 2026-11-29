@@ -17,9 +17,9 @@ export const KNIGHT_ROLE_IDS229 = Object.freeze([
   '1301932500251312138', '1301938975052795966', '1301939231362515026',
   '1301939685316104275', '1301939929995149344', '1301940236695240825',
 ] as const);
-export type KnightState229 = 'knight' | 'non-knight' | 'unknown';
+export type KnightState229 = 'knight' | 'non-knight' | 'unknown' | 'absent';
 /** This classifier accepts only a fresh server response supplied by its caller, never user claims. */
-export function classifyKnightRoles229(roles: unknown): KnightState229 {
+export function classifyKnightRoles229(roles: unknown): 'knight' | 'non-knight' | 'unknown' {
   if (!Array.isArray(roles) || roles.length > 250 || roles.some(id => typeof id !== 'string' || !/^\d{17,20}$/.test(id)) || new Set(roles).size !== roles.length) return 'unknown';
   return roles.some(id => (KNIGHT_ROLE_IDS229 as readonly string[]).includes(id)) ? 'knight' : 'non-knight';
 }
@@ -99,6 +99,7 @@ function projectOperations229(source: LaunchRosterSource229 | null, rows: readon
     }
     if (slot <= scheme.veteran) continue;
     const knight = knightByGuid.get(row.guid) ?? 'unknown';
+    if (knight === 'absent') { held.push({...identity, reason: 'not-in-discord-server'}); continue; }
     if (knight === 'unknown') { held.push({...identity, reason: 'discord-entitlement-unknown'}); continue; }
     if (knight === 'knight' && slot > scheme.veteran) promotions.push({...identity, currentSlot: slot, targetSlot: scheme.veteran, targetName: 'Veteran', reason: 'knight-veteran'});
     else if (knight === 'non-knight' && slot === scheme.initiate && row.rank === 'Initiate') promotions.push({...identity, currentSlot: slot, targetSlot: scheme.member, targetName: 'Member', reason: 'verified-initiate'});

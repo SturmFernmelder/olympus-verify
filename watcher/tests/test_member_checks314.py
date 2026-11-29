@@ -544,6 +544,126 @@ class MemberChecks314(unittest.TestCase):
         self.w._defer_promotion_reads322(20)
         self.assertEqual(watcher.Watcher(self.w.cfg)._next_launch_read_at,self.f.at+800)
 
+    def write_verified_display(self):
+        roster=self.roster
+        report=dict(protocol=watcher.STRICT_DISPLAY_PROTOCOL,guild=roster['nativeGuild'],realm=watcher.PRIME_REALM_LABEL,
+                    fetchedAt=self.f.at,snapshotAt=roster['exportedAt'],unverified=[],unknown=[],
+                    verified=[dict(name=m['name'],guid=m['guid'],status='member',username='private-fixture-handle',
+                                   displayName=None) for m in roster['members'][1:]])
+        self.w.strict_display_file.write_text(watcher.Watcher.render_strict_display(report,self.f.at),encoding='utf-8')
+        return [m['guid'] for m in report['verified']]
+
+    def test_323_boot_recovers_only_unavailable_ordinal_despite_cleared_member_file(self):
+        display_order=self.write_verified_display()
+        self.start()
+        jobs=self.w.state.d[watcher.promotion_observations322.STATE_KEY]
+        for job in jobs.values():
+            c=job.pop('control')
+            job['results']={str(i):['non-knight',self.roster['exportedAt'],self.at+1] for i in range(len(c['targetGuids']))}
+            job['pending']=[]
+        key='members/'+self.controls[0]['id']
+        jobs[key]['results']['3'][0]='unavailable'
+        original=copy.deepcopy(jobs)
+        subject=self.controls[0]['targetGuids'][3]
+        self.w.state.save()
+        self.w.member_checks_file.write_text('OlympusMemberChecks=nil\n',encoding='utf-8')
+        self.f.at+=700
+        after=watcher.Watcher(self.w.cfg)
+        after.check_savedvars()
+        jobs=after.state.d[watcher.promotion_observations322.STATE_KEY]
+        self.assertEqual(sum(len(j['pending']) for j in jobs.values()),1)
+        self.assertEqual(jobs[key]['pending'],[3])
+        self.assertTrue(all(r.record is None or not r.running for r in after.member_checks))
+        def recovered(method,path,body,retries):
+            self.assertEqual((method,path,retries,body['guids']),('POST','/queue/promotion-observations?keyVersion=promotion-observations-v2',1,[subject]))
+            return True,dict(scopeHash=body['control']['scopeHash'],kind='members',snapshotId=body['snapshotId'],
+                             snapshotAt=body['snapshotAt'],rosterObservedAt=self.roster['exportedAt'],observedAt=self.f.at,
+                             results=[dict(guid=subject,status='not-in-discord-server')])
+        with patch.object(after.worker,'call',side_effect=recovered) as network:
+            after.pull_promotion_observations322()
+            network.assert_called_once()
+        jobs=after.state.d[watcher.promotion_observations322.STATE_KEY]
+        for k,j in jobs.items():
+            for i,result in j['results'].items():
+                if (k,i)!=(key,'3'):
+                    self.assertEqual(result,original[k]['results'][i])
+        safe=watcher.savedvars.parse_file(after.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual(safe['displaySha256'],watcher.savedvars_source280.read(after.strict_display_file).digest)
+        self.assertEqual([r['verifiedIndex'] for r in safe['rows'] if r['standing']=='not-in-discord-server'],[display_order.index(subject)])
+        self.assertEqual(len(safe['rows']),21)
+        raw=after.promotion_standing_file.read_text()
+        self.assertNotIn('Player-',raw)
+        self.assertNotIn('private-fixture',raw)
+        restarted=watcher.Watcher(self.w.cfg)
+        with patch.object(restarted.worker,'call') as network:
+            restarted.check_savedvars()
+            restarted.pull_promotion_observations322()
+            network.assert_not_called()
+
+    def test_fresh_323_normal_member_scan_shows_only_explicit_outcomes_and_rechecks_missing(self):
+        order=self.write_verified_display()
+        self.start()
+        native={r['guid']:r['name'] for r in self.roster['members']}
+        targets=self.controls[0]['targetGuids']
+        def answer(*args,**kw):
+            ok,reply=self.answer(*args,**kw)
+            p=reply['page']
+            p['promotions']=p['promotions'][:1]
+            reasons=['below-knight','not-in-discord-server','pending-verification','verification-unknown','discord-entitlement-unknown']
+            p['held']=[dict(guid=g,name=native[g],reason=r) for g,r in zip(targets[1:],reasons)]
+            return ok,reply
+        with patch.object(self.w.worker,'call',side_effect=answer):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        self.assertTrue(self.w.member_checks[0].record['completed'])
+        job=self.w.state.d[watcher.promotion_observations322.STATE_KEY]['members/'+self.controls[0]['id']]
+        self.assertEqual(job['pending'],list(range(5,len(targets))))
+
+        safe=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+        self.assertEqual({order[r['verifiedIndex']]:r['standing'] for r in safe['rows']},
+                         dict(zip(targets[:3],['knight','non-knight','not-in-discord-server'])))
+        restarted=watcher.Watcher(self.w.cfg)
+        restarted.check_savedvars()
+        job=restarted.state.d[watcher.promotion_observations322.STATE_KEY]['members/'+self.controls[0]['id']]
+        self.assertEqual(job['pending'],list(range(5,len(targets))))
+
+    def test_standing_retries_failed_publication_and_invalidation_on_unchanged_source(self):
+        self.write_verified_display()
+        self.start()
+        writer=self.w._write_projection280
+        fail_next=True
+        def write(path,body,inputs):
+            nonlocal fail_next
+            if path==self.w.promotion_standing_file and fail_next:
+                fail_next=False
+                return None
+            return writer(path,body,inputs)
+        def standing():
+            value=watcher.savedvars.parse_file(self.w.promotion_standing_file)['OlympusPromotionStanding']
+            return value['rows'] if value else None
+        with patch.object(self.w,'_write_projection280',side_effect=write):
+            with patch.object(self.w.worker,'call',side_effect=self.answer) as send:
+                self.w._pull_launch_selected(self.w.member_checks[0])
+                self.assertEqual(send.call_count,1)
+                self.assertFalse(standing())
+                self.f.at+=4
+                self.w.check_savedvars()
+                self.assertFalse(standing())
+                self.f.at+=1
+                self.w.check_savedvars()
+                self.assertEqual(len(standing()),20)
+                self.assertEqual(send.call_count,1)
+            fail_next=True
+            self.w.sv_file.unlink()
+            with patch.object(self.w.worker,'call') as send:
+                with self.assertRaises(watcher.SavedVariablesSourceUnavailable):
+                    self.w.check_savedvars()
+                self.assertEqual(len(standing()),20)
+                self.f.at+=5
+                with self.assertRaises(watcher.SavedVariablesSourceUnavailable):
+                    self.w.check_savedvars()
+                self.assertIsNone(standing())
+                send.assert_not_called()
+
     def test_rebased_partial_discards_its_cursor_and_keeps_unchanged_subject_deadline(self):
         self.roster['exportedAt'] = self.at
         self.start()

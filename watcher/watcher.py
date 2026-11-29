@@ -20,6 +20,7 @@ writes one data file WoW reads at load time — the same contract every addon-co
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import errno
 import hashlib
 import hmac
@@ -59,6 +60,7 @@ from native_membership227 import parse_membership_note, validate_membership  # n
 import launch_operations229  # noqa: E402
 import promotion_resume322
 import promotion_observations322
+import initiate_view
 import native_rank_attestation  # noqa: E402
 import officer_invites233  # noqa: E402
 
@@ -117,7 +119,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.52"
+WATCHER_VERSION = "0.6.53"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_PROTOCOL
 STRICT_DISPLAY_MAX_BYTES = 512 * 1024
@@ -674,6 +676,7 @@ class Watcher:
         self.launch_selected_file = self.queue_file.with_name("OlympusLaunchSelected.lua")
         self.initiate_checks_file = self.queue_file.with_name("OlympusInitiateChecks.lua")
         self.member_checks_file = self.queue_file.with_name("OlympusMemberChecks.lua")
+        self.promotion_standing_file = self.queue_file.with_name("OlympusPromotionStanding.lua")
         self.worker = Worker(cfg["worker_url"], cfg["watcher_token"])
         self.secret = cfg["verify_secret"]
         self.officer = cfg.get("officer_character", "")
@@ -733,6 +736,9 @@ class Watcher:
         self._observed_sv322 = None
         self._observation_scope322 = None
         self._observation_envelopes322 = {}
+        self._standing_native323 = None
+        self._standing_first323 = True
+        self._standing_retry_at323 = None
         self._member_checks_mac = None
         self._member_checks_witness = None
         self._member_waiting = None
@@ -1981,12 +1987,19 @@ class Watcher:
             return None
 
     def _load_observation_inputs322(self, snapshot, witness, source):
+        publish_due = self._standing_retry_at323 is not None and time.time() >= self._standing_retry_at323
         if not source:
             self._observation_scope322 = None
             self._observation_envelopes322 = {}
             self._observed_sv322 = None
+            if self._standing_native323 is not None or self._standing_first323 or publish_due:
+                self._standing_native323 = None
+                self._standing_first323 = False
+                self._publish_standing323()
             return
         if self._observed_sv322 == witness:
+            if publish_due:
+                self._publish_standing323()
             return
         db = snapshot.data['OlympusVerifyDB']
         r = db['roster']
@@ -1996,6 +2009,10 @@ class Watcher:
         self._observation_scope322 = (source['scopeHash'], source['officerGuid'])
         self._observed_sv322 = witness
         self._observation_envelopes322 = {}
+        counts = Counter(row.get('guid') for row in r['members'] if codes.is_guid(row.get('guid')))
+        self._standing_first323 = False
+        self._standing_native323 = (r['exportedAt'], {row.get('guid'):codes.normalize_character(row['name'])
+            for row in r['members'] if counts[row.get('guid')]==1 and row.get('rank')=='Member'})
         for members, field in ((False, 'primeInitiateChecks'), (True, 'memberPromotionChecks')):
             envelope = db.get(field)
             if not isinstance(envelope, dict):
@@ -2006,21 +2023,56 @@ class Watcher:
             try:
                 disk = savedvars_source280.read(path)
             except savedvars_source280.SourceUnavailable:
-                continue
-            self._seed_observations322(members, disk.data.get(var))
+                disk = None
+            self._seed_observations322(members, disk.data.get(var) if disk else None)
+        self._publish_standing323()
 
-    def _seed_observations322(self, members, projection):
+    def _seed_observations322(self, members, projection, fresh_controls=()):
         source = self._observation_envelopes322.get(members)
         if source:
             envelope, args = source
-            self._promotion_observations.seed(envelope, projection, **args, now=int(time.time()))
+            return self._promotion_observations.seed(envelope, projection, **args, now=int(time.time()),
+                roster_at=self._standing_native323[0] if self._standing_native323 else None, fresh_controls=fresh_controls)
+
+    def _publish_standing323(self):
+        source = self._observation_envelopes322.get(True)
+        payload = None
+        self._standing_retry_at323 = None
+        if source and self._standing_native323:
+            stamp, names = self._standing_native323
+            try:
+                display = savedvars_source280.read(self.strict_display_file)
+                guild, realm, scope, epoch, fetched, verified = initiate_view.read_display(display.data['OlympusVerifyLists'])
+                envelope, args = source
+                now = int(time.time())
+                if (self._observation_scope322 == (scope,args['actor']) and guild==args['guild'] and realm==args['realm']
+                        and epoch==stamp and epoch<=fetched<=now+5):
+                    indexes = {g:i for i,(g,(name,_)) in enumerate(verified.items()) if names.get(g)==codes.normalize_character(name)}
+                    rows = self._promotion_observations.standing_rows(envelope,indexes,**args,now=now,roster_at=epoch)
+                    payload = dict(version=1,displaySha256=display.digest,rows=rows)
+            except (savedvars_source280.SourceUnavailable, KeyError, TypeError, ValueError):
+                # A transiently unavailable strict roster may recover without
+                # another native export. Withhold the old published rows now.
+                self._standing_retry_at323 = time.time()+30
+        if payload is None:
+            try:
+                self.promotion_standing_file.lstat()
+            except FileNotFoundError:
+                return
+            except OSError:
+                self._standing_retry_at323 = time.time()+5
+                return
+        body = 'OlympusPromotionStanding=' + launch_operations229._lua(payload) + '\n'
+        if self._write_projection280(self.promotion_standing_file,body,payload) is None:
+            self._standing_retry_at323 = time.time()+5
 
     def pull_promotion_observations322(self):
         if not self.membership_only or self._custody_halted:
             return
         now = int(time.time())
         self._promotion_resume.expire(now)
-        self._promotion_observations.expire(now)
+        if self._promotion_observations.expire(now):
+            self._publish_standing323()
         if not self._observation_scope322 or self._observed_sv322 is None or self.worker.paused():
             return
         active_proof = any(not proof['attempted'] and not self._captured_verification_expired(item['path'], item['body'])
@@ -2031,8 +2083,9 @@ class Watcher:
                 or any(r.running and now < r.record['expiresAt'] for reads in (self.member_checks, self.initiate_checks) for r in reads)):
             return
         scope, actor = self._observation_scope322
-        self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
-            now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness())
+        if self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
+                now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness()):
+            self._publish_standing323()
         self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
                                         self._promotion_observations.cooldown_until(time.time()))
 
@@ -2045,6 +2098,7 @@ class Watcher:
             self._verification_roster = None
             self._verification_sv_source280 = None
             self._observation_scope322 = self._observed_sv322 = None
+            self._load_observation_inputs322(None,None,None)
             # Valid retained intake may progress independently of a broken source.
             # drain enforces its own original witnesses and global custody fence.
             intake242.drain(self, collect_inputs=False)
@@ -2697,7 +2751,9 @@ class Watcher:
             if result is not None:
                 self._promotion_resume.save(True, body)
                 if records:
-                    self._seed_observations322(True, dict(version=1, id=records[0]['controlId'], records=records))
+                    fresh = {r.record['controlId'] for r in self.member_checks if r.record['completed'] and not r.original_display}
+                    if self._seed_observations322(True, dict(version=1, id=records[0]['controlId'], records=records),fresh):
+                        self._publish_standing323()
                 self.remember_member_display(body, self._member_checks_mac, self._member_checks_witness)
 
     def _member_display_tag(self, envelope_mac, witness, digest):
@@ -3202,6 +3258,7 @@ class Watcher:
             return
         path = self.strict_display_file
         if self._write_projection280(path, body, response) is not None:
+            self._publish_standing323()
             self._next_strict_display_pull = at + cadence
             self._check_published_handles(response, int(time.time()))
             scope = hashlib.sha256(('native-scope|1|' + response['guild'] + '|' + response['realm']).encode()).hexdigest()[:16]

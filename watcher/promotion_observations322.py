@@ -8,7 +8,7 @@ import re
 
 import launch_operations229 as launch
 
-PATH = '/queue/promotion-observations?keyVersion=promotion-observations-v1'
+PATH = '/queue/promotion-observations?keyVersion=promotion-observations-v2'
 STATE_KEY = 'promotionObservations322'
 COOLDOWN_KEY = 'promotionObservationRetryAt322'
 SWEEPS_KEY = 'promotionObservationSweeps322'
@@ -20,7 +20,8 @@ RECHECKABLE = frozenset({
     'selection-read-expired', 'rate-limit-exceeds-scan', 'rate-limit-retries-exhausted',
     'native-snapshot-changed', 'launch-page-verification-changed', 'read-service-unavailable',
 })
-OUTCOMES = frozenset({'knight', 'non-knight', 'unverified', 'pending-verification', 'unavailable'})
+STANDINGS = frozenset({'knight','non-knight','not-in-discord-server'})
+OUTCOMES = STANDINGS | {'unverified','pending-verification','unavailable'}
 
 
 def _integer(value, low, high):
@@ -59,6 +60,48 @@ def _result_source(record, control, now):
             and _integer(record.get('snapshotId'), 1, 2**53-1)
             and _integer(snap, now-LIFETIME+1, now+5) and abs(snap-observed) < 600
             and record.get('expiresAt') == min(observed, snap)+600)
+
+
+def _same_job(job, kind, control, now):
+    return (isinstance(job, dict) and job.get('kind') == kind and job.get('scope') == control['scopeHash']
+            and job.get('issued') == control['observedAt'] and _integer(job.get('issued'), now-LIFETIME+1, now+5)
+            and _integer(job.get('snapshotId'),1,2**53-1) and _integer(job.get('snapshotAt'),now-LIFETIME+1,now+5)
+            and abs(job['snapshotAt']-job['issued']) < 600 and isinstance(job.get('results'),dict)
+            and isinstance(job.get('pending'),list) and job.get('control',control) == control
+            and job.get('targetsDigest') == launch.targets_digest276(control['targetGuids']))
+
+
+def _receipt(row, job, now):
+    return (isinstance(row,list) and len(row) in (3,4) and (len(row)==3 or type(row[3]) is int and row[3]==2)
+            and isinstance(row[0],str) and row[0] in OUTCOMES
+            and (row[0]!='not-in-discord-server' or len(row)==4)
+            and _integer(row[2],max(job['snapshotAt'],job['issued'])-5,min(now+5,job['issued']+LIFETIME-1))
+            and _integer(row[1],job['snapshotAt'],row[2]+5))
+
+
+def _fresh_member_outcomes(record,control):
+    """The caller supplies only selected reads admitted on this process's real Worker path."""
+    page=record['page']
+    targets=control['targetGuids']
+    if (not record['completed'] or record['running'] or record['coveredGuids']!=targets
+            or not isinstance(page,dict) or page['snapshotId']!=record['snapshotId'] or page['snapshotAt']!=record['snapshotAt']):
+        return None
+    outcomes={}
+    held={'below-knight':'non-knight','not-in-discord-server':'not-in-discord-server',
+          'unverified-member':'unverified','pending-verification':'pending-verification',
+          'discord-entitlement-unknown':'retry','discord-entitlement-unavailable':'retry'}
+    for key in ('promotions','held'):
+        for row in page[key]:
+            guid=row['guid']
+            if guid in outcomes or guid not in targets:
+                return None
+            if key=='promotions':
+                if row['reason']!='knight-veteran' or row['targetName']!='Veteran' or not row.get('intent'):
+                    return None
+                outcomes[guid]='knight'
+            else:
+                outcomes[guid]=held.get(row['reason'],'unavailable')
+    return [outcomes.get(guid,'retry') for guid in targets]
 
 
 class ObservationQueue:
@@ -145,15 +188,17 @@ class ObservationQueue:
         if self.report:
             records = [job for job in jobs.values() if job.get('kind') == kind]
             pending = sum(len(job['pending']) for job in records)
-            statuses = [row[0] for job in records for row in job['results'].values()]
+            statuses = [row[0] for job in records for i,row in job['results'].items() if int(i) not in job['pending']]
             retired = statuses.count('unavailable')
             self.report(f"background {kind} observations: {len(statuses)-retired} checked "
                         f"({statuses.count('knight')} Knight+, {statuses.count('non-knight')} below Knight, "
+                        f"{statuses.count('not-in-discord-server')} outside the Discord server, "
                         f"{statuses.count('unverified')} unverified, "
                         f"{statuses.count('pending-verification')} pending verification), "
                         f"{retired} changed or unavailable, {pending} pending (original requests from the last 24h)")
 
-    def seed(self, envelope, projection, *, secret, actor, guild, realm, prime_binding, kind, now):
+    def seed(self, envelope, projection, *, secret, actor, guild, realm, prime_binding, kind, now, roster_at=None,
+             fresh_controls=()):
         """Import traceable unfinished work, including a pre-upgrade result on disk.
 
         Verify original control bytes at issuance. This never passes an expired
@@ -161,12 +206,8 @@ class ObservationQueue:
         """
         now = int(now)
         if (kind not in ('members', 'initiates') or not isinstance(envelope, dict)
-                or not isinstance(projection, dict) or projection.get('version') != 1
-                or envelope.get('id') != projection.get('id')
                 or not isinstance(envelope.get('controls'), list) or not envelope['controls']
-                or not isinstance(envelope['controls'][0], dict)
-                or not isinstance(projection.get('records'), list)
-                or len(envelope['controls']) != len(projection['records'])):
+                or not isinstance(envelope['controls'][0], dict)):
             return False
         issued = envelope['controls'][0].get('observedAt')
         if (not _integer(issued, now-LIFETIME+1, now+5)
@@ -177,12 +218,71 @@ class ObservationQueue:
         jobs = self._jobs(now, scope)
         sweep = None if prime_binding else dict(id=envelope['id'],mac=envelope['mac'],
                                                 pageMacs=[c['mac'] for c in envelope['controls']])
-        for control, record in zip(envelope['controls'], projection['records']):
-            if (control['version'] not in (4, 5, 7) or control['confirmations'] != '[]'
-                    or not _result_source(record, control, now)):
+        records = (projection.get('records') if isinstance(projection,dict) and projection.get('version')==1
+                   and projection.get('id')==envelope['id'] else None)
+        if not isinstance(records,list) or len(records)!=len(envelope['controls']):
+            records = [None]*len(envelope['controls'])
+        for control, record in zip(envelope['controls'], records):
+            if control['version'] not in (4, 5, 7) or control['confirmations'] != '[]':
                 continue
             key = kind + '/' + control['id']
             earlier = jobs.get(key)
+            matching_record = _result_source(record,control,now)
+            if (matching_record and record['completed'] and isinstance(record.get('page'),dict)
+                    and _same_job(earlier,kind,control,now) and earlier['snapshotId']==record['snapshotId']
+                    and type(earlier.get('nativeResult323')) is int
+                    and earlier['nativeResult323']==record['page'].get('fetchedAt')):
+                # A reread of the original projection cannot drop omitted
+                # subjects queued by the authenticated normal-path selection.
+                continue
+            if matching_record and kind=='members' and control['id'] in fresh_controls and (earlier or len(jobs)<MAX_JOBS):
+                outcomes=_fresh_member_outcomes(record,control)
+                if outcomes is not None:
+                    fetched=record['page']['fetchedAt']
+                    same=(_same_job(earlier,kind,control,now) and earlier['snapshotId']==record['snapshotId']
+                          and earlier['snapshotAt']==record['snapshotAt'])
+                    if same and earlier.get('nativeResult323')==fetched:
+                        continue
+                    results=dict(earlier['results']) if same else {}
+                    pending=[]
+                    for i,status in enumerate(outcomes):
+                        past=results.get(str(i))
+                        if _receipt(past,earlier,now) and past[2]>fetched:
+                            continue
+                        if status=='retry':
+                            results.pop(str(i),None)
+                            pending.append(i)
+                        else:
+                            results[str(i)]=[status,record['snapshotAt'],fetched]+([2] if status in ('unavailable','not-in-discord-server') else [])
+                    row=dict(kind=kind,scope=scope,issued=issued,snapshotId=record['snapshotId'],snapshotAt=record['snapshotAt'],
+                             targetsDigest=record['targetsDigest'],pending=pending,results=results,nativeResult323=fetched,due=now)
+                    if pending:
+                        row['control']=copy.deepcopy(control)
+                        if control['version']==4:
+                            row['sweepMac']=envelope['mac']
+                    jobs[key]=row
+                    continue
+            if (kind == 'members' and _same_job(earlier,kind,control,now)
+                    and (matching_record and (earlier['snapshotId'],earlier['snapshotAt']) == (record['snapshotId'],record['snapshotAt'])
+                         and (record['running'] or record.get('stoppedReason') in RECHECKABLE)
+                         or record is None and type(roster_at) is int and roster_at == earlier['snapshotAt'])):
+                # Late .322 removed the raw control at completion. Restore only
+                # matching legacy ordinals from their existing durable receipt
+                # and the original signed envelope. No native authority is created.
+                legacy = []
+                results = dict(earlier['results'])
+                for i in range(len(control['targetGuids'])):
+                    row = results.get(str(i))
+                    if _receipt(row,earlier,now) and len(row)==3 and row[0]=='unavailable':
+                        results[str(i)] = [*row,2]
+                        legacy.append(i)
+                if legacy:
+                    pending = list(dict.fromkeys([*earlier['pending'],*legacy]))
+                    earlier = jobs[key] = dict(earlier,control=copy.deepcopy(control),results=results,pending=pending,due=now)
+                    if control['version']==4:
+                        earlier['sweepMac'] = envelope['mac']
+            if not matching_record:
+                continue
             if (earlier and earlier.get('control') == control and control['version']==4
                     and earlier.get('sweepMac') != envelope['mac']):
                 earlier = jobs[key] = dict(earlier,sweepMac=envelope['mac'],due=min(now,earlier['due']))
@@ -266,7 +366,19 @@ class ObservationQueue:
                 or launch.targets_digest276(targets) != job.get('targetsDigest')):
             del jobs[key]
             return self._commit(jobs)
-        indexes = pending[:MAX_BATCH]
+        backoff = job.get('retry323',{})
+        if not isinstance(backoff,dict):
+            backoff = {}
+        def retry_state(i):
+            pair = backoff.get(str(i))
+            if (isinstance(pair,list) and len(pair)==2 and _integer(pair[0],1,6)
+                    and _integer(pair[1],job['issued'],job['issued']+LIFETIME)):
+                return pair
+            return (0,0)
+        indexes = [i for i in pending if retry_state(i)[1] <= now][:MAX_BATCH]
+        if not indexes:
+            jobs[key] = dict(job,due=min(retry_state(i)[1] for i in pending))
+            return self._commit(jobs)
         guids = sorted(targets[i] for i in indexes)
         body = dict(kind=job['kind'], snapshotId=job['snapshotId'], snapshotAt=job['snapshotAt'],
                     control=control, guids=guids)
@@ -285,13 +397,15 @@ class ObservationQueue:
         ok, reply = call('POST', PATH, body, retries=1)
         received = math.ceil(self.clock()) if self.clock else now
         outcomes = self._validated(reply, job, guids, now) if ok else None
+        retry = []
+        minimum = 0
         if outcomes is None:
             delay = reply.get('retryAfterSeconds') if isinstance(reply, dict) else None
-            job['due'] = now + (max(5,delay) if _integer(delay, 1, LIFETIME) else 30)
+            minimum = delay if _integer(delay, 1, LIFETIME) else 0
+            retry = indexes
             if not ok and isinstance(reply,dict) and reply.get('httpStatus') == 429:
                 cooldown = received + (max(5,delay) if _integer(delay, 1, LIFETIME) else 60)
         else:
-            retry = []
             for index in indexes:
                 outcome = outcomes[targets[index]]
                 if outcome == 'retry':
@@ -299,18 +413,54 @@ class ObservationQueue:
                 else:
                     # Ordinals remain interpretable against their original signed
                     # group. Retired subjects leave no separate GUID/role lookup.
-                    job['results'][str(index)] = [outcome, reply['rosterObservedAt'], reply['observedAt']]
-            job['pending'] = pending[len(indexes):] + retry
-            job['due'] = now + (30 if retry and len(retry) == len(job['pending']) else 5)
-            if not job['pending']:
-                job.pop('control')
+                    receipt = [outcome, reply['rosterObservedAt'], reply['observedAt']]
+                    job['results'][str(index)] = receipt + ([2] if outcome in ('unavailable','not-in-discord-server') else [])
+                    backoff.pop(str(index),None)
             if 'retryAfterSeconds' in reply:
                 cooldown = received + reply['retryAfterSeconds']
+        for i in retry:
+            count = min(6,retry_state(i)[0]+1)
+            delay = max(minimum,min(900,30 * 2**(count-1)))
+            backoff[str(i)] = [count,min(job['issued']+LIFETIME,received+delay)]
+        job['pending'] = [i for i in pending if i not in indexes] + retry
+        job['due'] = max(received+5,min((retry_state(i)[1] for i in job['pending']),default=0))
+        if backoff:
+            job['retry323'] = backoff
+        else:
+            job.pop('retry323',None)
+        if not job['pending']:
+            job.pop('control')
         jobs[key] = job
         changed = self._commit(jobs,cooldown=cooldown)
         if changed and outcomes and any(status != 'retry' for status in outcomes.values()):
             self._report(jobs,job['kind'])
         return changed
+
+    def standing_rows(self, envelope, names, *, secret, actor, guild, realm, prime_binding, kind, roster_at, now):
+        """Map a dated binding to a verified-row ordinal for the officer viewer."""
+        controls = envelope.get('controls') if isinstance(envelope,dict) else None
+        if kind!='members' or not isinstance(controls,list) or not controls or not isinstance(controls[0],dict):
+            return []
+        issued=controls[0].get('observedAt')
+        if (not _integer(issued,now-LIFETIME+1,now+5) or not launch.valid_sweep(secret,envelope,issued,actor,
+                guild,realm,prime_binding,member_checks=True)):
+            return []
+        jobs=self._jobs(now,controls[0]['scopeHash'])
+        if any(j.get('kind')==kind and j['issued']>issued for j in jobs.values()):
+            return []
+        rows=[]
+        for control in controls:
+            job=jobs.get(kind+'/'+control['id'])
+            if control['confirmations']!='[]' or not _same_job(job,kind,control,now):
+                continue
+            for i,guid in enumerate(control['targetGuids']):
+                row=job['results'].get(str(i))
+                if (guid not in names or i in job['pending'] or not _receipt(row,job,now)
+                        or row[0] not in STANDINGS or row[1]!=roster_at):
+                    continue
+                rows.append(dict(verifiedIndex=names[guid],kind=kind,standing=row[0],checkedAt=row[2],
+                                 expiresAt=min(issued,job['snapshotAt'])+LIFETIME))
+        return sorted(rows,key=lambda r:r['verifiedIndex'])
 
     @staticmethod
     def _validated(reply, job, guids, now):
