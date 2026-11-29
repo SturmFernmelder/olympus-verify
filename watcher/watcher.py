@@ -114,7 +114,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.50"
+WATCHER_VERSION = "0.6.51"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_PROTOCOL
 STRICT_DISPLAY_MAX_BYTES = 512 * 1024
@@ -717,6 +717,7 @@ class Watcher:
         self.launch_selected = launch_operations229.SelectedRead(lambda: time.time())
         self.initiate_checks: list[launch_operations229.SelectedRead] = []
         self.member_checks: list[launch_operations229.SelectedRead] = []
+        self._member_last_attempt: dict[str, float] = {}
         self._member_checks_mac = None
         self._member_checks_witness = None
         self._member_waiting = None
@@ -2530,7 +2531,7 @@ class Watcher:
         return None
 
     def read_member_checks(self, db: dict, envelope: dict | None, witness: tuple | None) -> None:
-        """Admit an officer's exact selection against one trusted roster receipt."""
+        """Admit the signed Veteran checks against one trusted roster receipt."""
         if not witness:
             return
         self._member_projection_checked = True
@@ -2548,6 +2549,7 @@ class Watcher:
                     read.hold('native-roster-changed-or-expired')
             else:
                 self.member_checks = []
+                self._member_last_attempt.clear()
                 self._member_checks_mac = self._member_checks_witness = None
             self.write_member_checks()
             return
@@ -2566,22 +2568,38 @@ class Watcher:
         else:
             self.member_checks = [launch_operations229.SelectedRead(lambda: time.time(), member_checks=True)
                                   for _ in envelope['controls']]
+            # Remember scheduling order only for GUIDs still in this signed set.
+            # Neither a role decision nor a prior read transfers to a new export.
+            targets = {guid for control in envelope['controls'] for guid in control['targetGuids']}
+            self._member_last_attempt = {guid: last for guid, last in self._member_last_attempt.items() if guid in targets}
+        awaiting_new_receipt = False
         for read, control in zip(self.member_checks, envelope['controls']):
             waiting_for_ack = (read.record is not None and read.record['stoppedReason'] == 'native-roster-receipt-required'
                                and read.record['attempts'] == 0)
             if continuing and read.record and not waiting_for_ack:
-                if read.running and (not accepted or read.native_digest != digest
-                        or (read.record['snapshotId'], read.record['snapshotAt']) != (accepted['snapshot'], accepted['exportedAt'])):
+                if not read.running:
+                    continue
+                same_content = read.native_digest == digest
+                if (same_content and accepted and read.record['snapshotId'] == accepted['snapshot']
+                        and read.record['snapshotAt'] == accepted['exportedAt']):
+                    continue
+                # A timestamp-only reload can arrive before all 20-GUID pages run.
+                # An untouched page can use its first dispatch on that new receipt,
+                # with the original native contents, signed control and deadline.
+                if (not same_content or read.record['attempts'] or roster['exportedAt'] <= read.record['snapshotAt']
+                        or min(roster['exportedAt'], control['observedAt']) + 600 != read.record['expiresAt']):
                     read.hold('native-roster-changed-or-expired')
-                continue
+                    continue
+                if not accepted:
+                    awaiting_new_receipt = True
+                    continue
             read.request(control, accepted, roster, time.time(), sweep_source=(digest, set()))
             read.custody_key = 'member-promotion-check:' + control['mac']
             if self.state.was_seen(read.custody_key):
                 read.hold('source-unknown')  # A restarted process cannot reconstruct the earlier ACK/cursor.
         self._member_checks_mac, self._member_checks_witness = envelope['mac'], witness
-        self._member_waiting = ((roster, envelope, witness) if not accepted and
-                                any(read.record['stoppedReason'] == 'native-roster-receipt-required' for read in self.member_checks)
-                                else None)
+        needs_ack = awaiting_new_receipt or any(read.record['stoppedReason'] == 'native-roster-receipt-required' for read in self.member_checks)
+        self._member_waiting = (roster, envelope, witness) if not accepted and needs_ack else None
         self.write_member_checks()
 
     def write_member_checks(self) -> None:
@@ -2917,6 +2935,8 @@ class Watcher:
                 raise CustodyStopped("Member checks stopped before dispatch") from None
         changed = selected.step(self.worker.call, time.time(), current_source)
         if selected.record['attempts'] > attempts:
+            if selected.member_checks:
+                self._member_last_attempt.update(dict.fromkeys(selected.record['targetGuids'], at))
             self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0), selected.next_at)
         if changed:
             write()
@@ -2966,10 +2986,14 @@ class Watcher:
                 return 0
             selected = max((page for page in getattr(self, 'initiate_checks', ()) if page.running),
                            key=read_order, default=None)
-            # A manually requested batch gets a turn immediately, then alternates
-            # with routine Initiate pages on the existing shared source cooldown.
-            due_member = next((page for page in members if page.running and
-                               (at >= page.next_at or at >= page.record['expiresAt'])), None)
+            # .320: A new Sync can replace a large batch before the last pages
+            # run. Give the least recently attempted targets a turn first. For
+            # a known rate limit, finish the original read on its own schedule.
+            def member_order(page):
+                last = min(self._member_last_attempt.get(guid, 0) for guid in page.record['targetGuids'])
+                return (page.record['attempts'] == 0, last)
+            due_member = min((page for page in members if not self._member_waiting and page.running and
+                              (at >= page.next_at or at >= page.record['expiresAt'])), key=member_order, default=None)
             if due_member and (selected is None or not getattr(self, '_last_batch_member', False)
                                or at < selected.next_at):
                 self._pull_launch_selected(due_member)

@@ -253,12 +253,16 @@ event()
 check("duplicate, sparse and mismatched reviewed sets cannot expand or open",not desk.ReviewDeskSelection({pick(rapidA),pick(rapidA)},"initiate7")
   and not desk.ReviewDeskSelection({[2]=pick(rapidA)},"initiate7")
   and not desk.ReviewDeskSelection({{guid=rapidA.guid,name=pick(rapidB).name}},"initiate7"))
-assert(desk.ReviewDeskSelection({pick(rapidA),pick(rapidB)},"initiate7"))
+assert(desk.ReviewDeskSelection({pick(rapidB)},"initiate7"))
+check("the desk can replace an unclicked removal review with a new exact named selection",
+  desk.ReviewDeskSelection({pick(rapidA),pick(rapidB)},"initiate7") and #issued==2)
 local rapidButton=btn("Remove Rapid Alpha-Forever")
 local previousIssued=issued
 issued={}
 local start=0
 rapidButton:Click()
+check("a replacement cannot discard still-awaited removal receipts or dispatch anything",
+  not desk.ReviewDeskSelection({pick(rapidB)},"initiate7") and #issued==start+1)
 check("next distinct reviewed name can be clicked before the first departure receipt",rapidButton==btn("Remove Rapid Beta-Forever") and rapidButton:IsEnabled()
   and #issued==start+1 and noCommand(rapidButton))
 StaticPopup1=CreateFrame("Frame",nil,UIParent); StaticPopup1:Show(); rapidButton:Click()

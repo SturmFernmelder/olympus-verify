@@ -473,14 +473,15 @@ local function EnvelopeMac(envelope, macs, memberChecks)
   return CachedMac(envelope,purpose.."|1|"..envelope.id.."|"..table.concat(macs,","))
 end
 
-local function AllSweepReadsTerminal(envelope,identity,now)
+local function AllSweepReadsTerminal(envelope,identity,now,memberChecks)
   local data=OlympusInitiateChecks
+  if memberChecks then data=OlympusMemberChecks end
   local count=#envelope.controls
   if not ExactKeys(data,SWEEP_RESULT_KEYS) or data.version~=1 or data.id~=envelope.id
     or ArraySize(data.records,count)~=count then return false end
   for i,record in ipairs(data.records) do
     if type(record)~="table" or record.running~=false then return false end
-    local selection=SelectedCurrent(identity,now,envelope.controls[i],record,true)
+    local selection=SelectedCurrent(identity,now,envelope.controls[i],record,memberChecks and "members" or true)
     if not selection then return false end
     if not selection.completed and not (record.completed==false and SELECT_HOLDS[record.stoppedReason]
       and selection.state=="held" and selection.code==record.stoppedReason) then return false end
@@ -1447,6 +1448,7 @@ local function promotionConfirmFrame()
   if not Q.promotionConfirm then
     local frame=CreateFrame("Frame","OlympusPromotionConfirm",UIParent,"BasicFrameTemplateWithInset")
     frame:SetSize(420,140);frame:SetPoint("CENTER")
+    frame:SetFrameStrata("FULLSCREEN_DIALOG");frame:EnableMouse(true)
     local title=frame:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
     title:SetPoint("TOP",0,-12);title:SetText("Confirm one guild promotion")
     local info=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
@@ -1476,7 +1478,6 @@ local function promotionConfirmFrame()
   end
 end
 function Q.HardwarePromote(target)
-  if reviewedPromotions then return false end
   local prepared=PreparePromotion(target)
   if not prepared then return false end
   promotionConfirmFrame()
@@ -1488,9 +1489,15 @@ function Q.HardwarePromote(target)
   Say("Click the visible confirmation button for one player promotion command. No rank action has been sent yet.")
   return true
 end
-function Q.ReviewDeskPromotions(targets)
+function Q.PromotionLane(currentSlot,targetName,scheme)
+  if not scheme or not Number(currentSlot,0,9) or (targetName~="Member" and targetName~="Veteran") then return nil end
+  if currentSlot>scheme.member then return "Member" end
+  if targetName=="Veteran" and currentSlot>scheme.veteran then return "Veteran" end
+end
+function Q.ReviewDeskPromotions(targets,expectedTarget)
   local count=ArraySize(targets,1000)
-  if not count or count==0 or reviewedPromotions then return false,"Select a new set of eligible members." end
+  if not count or count==0 then return false,"Select at least one ready character in the officer desk." end
+  if expectedTarget~=nil and expectedTarget~="Member" and expectedTarget~="Veteran" then return false,"Choose Member or Veteran as the promotion target." end
   local current,roster=ActionContext()
   if not current then return false,roster end
   local frozen,seen={},{}
@@ -1499,13 +1506,18 @@ function Q.ReviewDeskPromotions(targets)
       or seen[target.guid] then return false,"The promotion selection must contain distinct native characters." end
     local p=PreparePromotion(target.guid,current,roster)
     if not p or p.native.name~=target.name then return false,"A selected character or signed recommendation changed. Review the list again." end
+    if expectedTarget and Q.PromotionLane(p.native.slot,p.row.targetName,current.nativeRankScheme)~=expectedTarget then
+      return false,"A character's next eligible step belongs to a different promotion queue. Review the ready list again."
+    end
     seen[target.guid]=true
     frozen[#frozen+1]={guid=target.guid,name=p.native.name,slot=p.native.slot,rank=p.native.rank,
       nextRank=current.nativeRankScheme.names[p.native.slot],identity=p.current.identity,token=p.row.intentToken,control=p.fresh.controlId}
   end
   promotionConfirmFrame()
+  -- A newly reviewed set replaces the remaining unclicked names. Sent commands
+  -- stay in the separate per-GUID ledger and cannot be issued again here.
   reviewedPromotions={items=frozen,index=1}
-  Q.promotionConfirm:Show();UpdatePromotionReview()
+  Q.promotionConfirm:Show();Q.promotionConfirm:Raise();UpdatePromotionReview()
   return true
 end
 function Q.RecordCurrentPromotionObservation(target)
@@ -1690,17 +1702,9 @@ function Q.Select(targetGuid)
   Say("Selected GUID read requested. This reload saves its fresh native source; sync later to load the dated result. Promotion needs a separate hardware click.")
   OlympusVerifyAPI.Sync();return true
 end
--- One officer request checks the complete native pool, independent of the
--- visible filters. The Watcher reads signed pages only after WoW saves them.
-function Q.CheckAllVeterans()
-  local identity=Identity() or PrimeInitiateIdentity()
-  local hold=ReadControlHold(identity)
-  if hold then return false,hold end
-  if Q.identityBaseline and not SameIdentity(Q.identityBaseline,identity) or Read(CanGuildPromote)~=true then
-    return false,"Open the officer desk on the character authorized to manage this guild's ranks."
-  end
-  local roster,why,scheme=NativeRoster(identity)
-  if not roster then return false,why end
+-- Both explicit checks and complete native exports use the same read-only
+-- request. A continuation always carries its original confirmed receipt.
+local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   if identity.rank>=scheme.veteran or identity.primeInitiates and (scheme.member~=8 or scheme.veteran~=6) then
     return false,"Check the guild's current rank names and your officer permissions before checking for Veteran."
   end
@@ -1711,10 +1715,6 @@ function Q.CheckAllVeterans()
     return false,"Open Guild activity and review the incomplete promotion history before starting a Veteran check."
   end
   local now=time()
-  local previous=BackgroundChecks(identity,now,true)
-  if previous and previous.pending>0 then
-    return false,"A Veteran check is already pending. Load the Watcher's results at the next login or reload."
-  end
   local starts,steps,continuations={},{},{}
   local held=0
   local context={identity=identity,promotions={},freshness={}}
@@ -1748,17 +1748,43 @@ function Q.CheckAllVeterans()
     return false,("No current Members or continuing Veteran steps can be checked. %d held for officer review."):format(held)
   end
   table.sort(starts);table.sort(steps)
+  -- Automatic reads are dated to the exact export being written. Large
+  -- native captures and hashing can cross a whole-second boundary.
+  local observedAt=exportedAt or now
+  local reusable=exportedAt and ExactKeys(old,SWEEP_KEYS) and type(prior)=="table" and prior.id==old.id
+    and old.version==1 and ArraySize(old.controls,1000)
+    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-599,now)
+  -- Importing a result also saves a new full roster. An unrelated login or
+  -- row reorder must not replace the request WoW is about to load. Bind the
+  -- actor, rank table, and every eligible GUID's exact name and native rank.
+  -- The signed controls below separately bind page order and continuation
+  -- receipts. Only the Watcher can approve a page against its full native ACK.
+  local subjects
+  if exportedAt then
+    subjects={identity.guid,identity.scopeHash,identity.rank,roster[identity.guid].name,scheme.digest}
+  end
   local controls,macs={},{}
   local function addPage(targets,confirmation)
-    db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
+    if subjects then
+      for _,guid in ipairs(targets) do
+        local row=roster[guid]
+        subjects[#subjects+1]=guid..":"..row.slot..":"..#row.name..":"..row.name
+      end
+    end
     local version,action=4,"select-directive"
     if identity.primeInitiates then
       if confirmation then version,action=6,"select-prime-member" else version,action=7,"select-prime-members" end
     end
-    local control={version=version,action=action,id=tostring(now)..":"..tostring(db.launchSequence),observedAt=now,
-      scopeHash=identity.scopeHash,guid=identity.guid,targetGuids=targets,confirmations=confirmation or "[]"}
-    control.mac=SelectedMac(control,table.concat(targets,","))
-    controls[#controls+1],macs[#macs+1]=control,control.mac
+    local control={version=version,action=action,observedAt=observedAt,scopeHash=identity.scopeHash,guid=identity.guid,
+      targetGuids=targets,confirmations=confirmation or "[]"}
+    controls[#controls+1]=control
+    if reusable then
+      local priorControl=old.controls[#controls]
+      local ids=ValidSelect(priorControl,identity,now,"members")
+      reusable=ids and priorControl.action==action and priorControl.confirmations==control.confirmations
+        and priorControl.observedAt==old.controls[1].observedAt and table.concat(ids,",")==table.concat(targets,",")
+      if reusable then macs[#controls]=priorControl.mac end
+    end
   end
   -- Interleave first checks with owned continuations so a long list of
   -- single-character steps cannot consume the entire shared source window.
@@ -1772,8 +1798,43 @@ function Q.CheckAllVeterans()
     local id=steps[index]
     if id then addPage({id},continuations[id]) end
   end
+  -- A completed negative may change on Discord alone. As soon as those
+  -- results have actually loaded, the next sync must ask again. Until then,
+  -- keep the exact pending reads loadable within their original deadline.
+  local subjectDigest=subjects and H.sha256hex(table.concat(subjects,"|"))
+  local function inputProof(envelope)
+    return H.hmacSha256hex(cfg.secret,"member-promotion-subjects|1|"..envelope.mac.."|"..subjectDigest):sub(1,32)
+  end
+  if reusable and #controls==#old.controls and EnvelopeMac(old,macs,true)==old.mac
+    and prior.proof==inputProof(old) and not AllSweepReadsTerminal(old,identity,now,true) then
+    return old,total,held,prior
+  end
+  for i,control in ipairs(controls) do
+    db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
+    control.id=tostring(observedAt)..":"..tostring(db.launchSequence)
+    control.mac=SelectedMac(control,table.concat(control.targetGuids,","))
+    macs[i]=control.mac
+  end
   local envelope={version=1,id=controls[1].id,controls=controls}
   envelope.mac=EnvelopeMac(envelope,macs,true)
+  return envelope,total,held,subjects and {id=envelope.id,proof=inputProof(envelope)} or nil
+end
+function Q.CheckAllVeterans()
+  local identity=Identity() or PrimeInitiateIdentity()
+  local hold=ReadControlHold(identity)
+  if hold then return false,hold end
+  if Q.identityBaseline and not SameIdentity(Q.identityBaseline,identity) or Read(CanGuildPromote)~=true then
+    return false,"Open the officer desk on the character authorized to manage this guild's ranks."
+  end
+  local roster,why,scheme=NativeRoster(identity)
+  if not roster then return false,why end
+  local previous=BackgroundChecks(identity,time(),true)
+  if previous and previous.pending>0 then
+    return false,"A Veteran check is already pending. Load the Watcher's results at the next login or reload."
+  end
+  local envelope,total,held=MemberCheckEnvelope(identity,roster,scheme)
+  if not envelope then return false,total end
+  local db=OlympusVerifyDB
   local old=db.memberPromotionChecks
   db.memberPromotionChecks=envelope
   if OlympusVerifyAPI.Sync()==false then
@@ -1820,11 +1881,13 @@ end
 -- Build the read request only when WoW is already saving a complete export.
 -- Include newly whispered and offline Initiates even when the previously
 -- loaded Discord display has not yet learned that they verified.
-function Q.PrepareInitiateChecks(roster)
+function Q.PrepareRosterChecks(roster)
   local db=OlympusVerifyDB
   if type(db)~="table" then return end
   local old=db.primeInitiateChecks
   local priorInputs=db.primeInitiateInputs
+  local oldMembers,memberInputs=db.memberPromotionChecks,db.memberPromotionInputs
+  db.memberPromotionChecks,db.memberPromotionInputs=nil,nil
   db.primeInitiateChecks=nil
   db.primeInitiateInputs=nil
   db.primeInitiateMissingGuids=nil
@@ -1851,6 +1914,7 @@ function Q.PrepareInitiateChecks(roster)
     end
   end
   local first,rest,seen,actor,missing={},{},{},nil,0
+  local members,names={},{}
   for _,row in ipairs(roster.members) do
     if type(row)~="table" or not Number(row.rankIndex,0,9) or row.rank~=ranks.names[row.rankIndex+1] then return end
     local id=Text(row.guid,40) and row.guid:match("^Player%-%d+%-%x+$")
@@ -1860,6 +1924,15 @@ function Q.PrepareInitiateChecks(roster)
       if id==identity.guid then actor=row.rankIndex end
     elseif identity.primeInitiates then return
     elseif row.rankIndex==ranks.initiate then missing=missing+1 end
+    if members then
+      local name=Text(row.full or row.name,100)
+      local key=name and H.normalizeCharacter(name)
+      if not id or not key or key=="" or names[key] then members=nil
+      else
+        members[id]={slot=row.rankIndex,rank=row.rank,name=name}
+        names[key]=true
+      end
+    end
     if id and id~=identity.guid and row.rankIndex==ranks.initiate and ledger[row.guid]==nil
       and not Q.pending[row.guid] and not (db.launchPromotionSaveHolds and db.launchPromotionSaveHolds[row.guid]) then
       local targets=known[row.guid] and first or rest
@@ -1868,11 +1941,15 @@ function Q.PrepareInitiateChecks(roster)
   end
   if actor~=identity.rank or actor>=ranks.member then return end
   db.primeInitiateMissingGuids=missing>0 and missing or nil
+  local facts=OlympusVerifyAPI and OlympusVerifyAPI.AutoSyncFacts and OlympusVerifyAPI.AutoSyncFacts(true)
+  local nativeDigest=facts and facts.strict and facts.exportedAt==roster.exportedAt and Text(facts.sweepDigest,64)
+  if members and nativeDigest and #nativeDigest==64 and Read(InCombatLockdown)==false then
+    local envelope,_,_,inputs=MemberCheckEnvelope(identity,members,ranks,oldMembers,memberInputs,roster.exportedAt)
+    if envelope then db.memberPromotionChecks,db.memberPromotionInputs=envelope,inputs end
+  end
   if #first+#rest==0 then return end
   table.sort(first);table.sort(rest)
   local knownDigest=H.sha256hex(table.concat(first,","))
-  local facts=OlympusVerifyAPI and OlympusVerifyAPI.AutoSyncFacts and OlympusVerifyAPI.AutoSyncFacts(true)
-  local nativeDigest=facts and facts.strict and facts.exportedAt==roster.exportedAt and Text(facts.sweepDigest,64)
   for _,id in ipairs(rest) do first[#first+1]=id end
   local controls,macs={},{}
   local reusable=ExactKeys(old,SWEEP_KEYS) and old.version==1 and ArraySize(old.controls,50)==math.ceil(#first/20)

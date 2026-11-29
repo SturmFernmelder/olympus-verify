@@ -79,6 +79,12 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".320", date: "2026-11-29", lines: [
+      "The officer desk has separate queues for Member promotions, Veteran promotions and inactive removals. Each guild action requires an officer click.",
+      "Sync checks eligible guild Members against current Discord Knight ranks for Veteran promotion.",
+    ],
+  },
+  {
     build: ".319", date: "2026-11-27", lines: [
       "Raid charter diagnostics distinguish the first access check, the automatic retry and a retry you request. These diagnostics contain no member or session identifiers.",
     ],

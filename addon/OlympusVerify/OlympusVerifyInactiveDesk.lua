@@ -621,8 +621,9 @@ function D.CandidatesForDesk(mode)
 end
 
 function D.ReviewDeskSelection(targets,mode,expectedOwner)
-  if review or mode~="policy" and mode~="initiate7" or type(targets)~="table" or getmetatable(targets)
-    or #targets<1 or #targets>1000 or InCombatLockdown()~=false then return false,"Select a new set of eligible members." end
+  if InCombatLockdown()~=false then return false,"Leave combat before reviewing removals." end
+  if mode~="policy" and mode~="initiate7" or type(targets)~="table" or getmetatable(targets)
+    or #targets<1 or #targets>1000 then return false,"Select at least one eligible inactive character in the officer desk." end
   local count=0
   for i in pairs(targets) do
     if type(i)~="number" or i~=math.floor(i) or i<1 or i>#targets then return false,"Invalid removal selection." end
@@ -633,6 +634,9 @@ function D.ReviewDeskSelection(targets,mode,expectedOwner)
   if not data then return false,why end
   if expectedOwner~=nil and (type(expectedOwner)~="table" or getmetatable(expectedOwner) or not sameScope(expectedOwner,data.owner)) then
     return false,"The officer or native guild changed. Review the current roster again."
+  end
+  if review and review.count>0 then
+    return false,"The open removal review has outstanding requests. Use its named Remove button for remaining characters, or wait for the roster to confirm departures."
   end
   local frozen,seen={},{}
   for _,picked in ipairs(targets) do

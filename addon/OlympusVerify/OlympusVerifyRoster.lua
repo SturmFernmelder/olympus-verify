@@ -332,13 +332,14 @@ local function PromotionCandidates()
 end
 
 local function Eligible(m, candidates)
+  if type(m.guid)~="string" or candidates[m.guid]~=true then return false end
   local action=ActionFor(m)
   local scheme=OlympusVerifyNativeRanks and OlympusVerifyNativeRanks.Profile(action.rankProfile,action.rankSchemeDigest)
   if type(issecretvalue)=="function" then
     local ok,secret=pcall(issecretvalue,m.rank);if not ok or secret then return false end
     ok,secret=pcall(issecretvalue,m.rankIndex);if not ok or secret then return false end
   end
-  return type(m.guid)=="string" and candidates[m.guid]==true and action.state=="ready" and scheme
+  return action.state=="ready" and scheme
     and type(m.rankIndex)=="number" and m.rankIndex==math.floor(m.rankIndex)
     and m.rankIndex>scheme.veteran and m.rankIndex<=scheme.initiate and m.rank==scheme.names[m.rankIndex+1] or false
 end
@@ -503,6 +504,7 @@ function Desk.matches(m,log)
 end
 function Desk.clearPicked()
   Desk.picked={}
+  Desk.checkedOnly=false
 end
 -- A header replaces the older shortcut predicate for the same dimension.
 -- Verification and native rank both participate in the verified-Initiates shortcut.
@@ -545,26 +547,14 @@ function Desk.target(m,candidates)
   end
   return Eligible(m,candidates)
 end
-function Desk.selection(list,candidates)
-  local chosen,remaining={},{}
-  local scope=Desk.scope()
-  if scope and Desk.selectedScope==scope then
-    for _,m in ipairs(list) do
-      local old=Desk.picked[m.guid]
-      if old and old.name==m.full and old.slot==m.rankIndex and Desk.target(m,candidates) then
-        remaining[m.guid]=old;chosen[#chosen+1]={guid=m.guid,name=m.full}
-      end
-    end
-  end
-  Desk.selectedScope=scope;Desk.picked=remaining
-  return chosen
-end
 function Desk.pick(m)
   local scope=Desk.scope()
   if not scope or not cache.paint or InCombatLockdown()~=false then return end
   if Desk.selectedScope~=scope then Desk.clearPicked();Desk.selectedScope=scope;return end
   if not Desk.target(m,cache.paint.candidates) then return end
   Desk.picked[m.guid]=not Desk.picked[m.guid] and {name=m.full,slot=m.rankIndex} or nil
+  -- Unchecking the last row means nobody. Only an explicit reset restores the whole filtered list.
+  Desk.checkedOnly=true
   W.Refresh()
 end
 function Desk.filterKey()
@@ -581,23 +571,56 @@ function Desk.filterKey()
   end
   return table.concat(pieces,"\030")
 end
-function Desk.review()
+-- Retain the exact displayed names, ranks and ordering until the officer opens
+-- their review. A changed filter or expired selection cannot silently widen it.
+function Desk.queues(list,candidates,scope,filter)
+  local lanes={Member={},Veteran={},Remove={},checked=0,eligible=false,scope=scope,filter=filter,mode=Desk.mode,preset=Desk.preset}
+  local previous=Desk.selectedScope==scope and Desk.picked or {}
+  Desk.selectedScope,Desk.picked=scope,{}
+  if not scope then return lanes end
+  local launch=OlympusLaunch229
+  for _,m in ipairs(list) do
+    if (Desk.preset=="inactive" or candidates[m.guid]) and Desk.target(m,candidates) then
+      lanes.eligible=true
+      local picked=previous[m.guid]
+      local named=picked and picked.name==m.full and picked.slot==m.rankIndex
+      if named then Desk.picked[m.guid]=picked;lanes.checked=lanes.checked+1 end
+      local lane
+      if Desk.preset=="inactive" then lane="Remove"
+      elseif launch and type(launch.PromotionLane)=="function" then
+        local action=ActionFor(m)
+        local scheme=OlympusVerifyNativeRanks.Profile(action.rankProfile,action.rankSchemeDigest)
+        lane=launch.PromotionLane(m.rankIndex,action.targetName,scheme)
+      end
+      if lane and (named or not Desk.checkedOnly and lane~="Remove") then
+        local rows=lanes[lane]
+        rows[#rows+1]={guid=m.guid,name=m.full,slot=m.rankIndex}
+      end
+    end
+  end
+  return lanes
+end
+function Desk.review(lane)
   if InCombatLockdown()~=false or not frame or not frame:IsShown() then return end
-  -- Recompute display eligibility, then pass only the surviving exact named set
-  -- to the independent native action review. Never dispatch from a table click.
-  local count=0;for _ in pairs(Desk.picked) do count=count+1 end
-  Reload()
-  local visible,candidates=Visible()
-  local chosen=Desk.selection(visible,candidates)
-  if #chosen~=count then Say("The selected members changed. Review the remaining eligible names again.");W.Refresh();return end
-  if #chosen==0 then Say("Select eligible rows in this view first.");W.Refresh();return end
+  local before=Desk.paintedQueues
+  if not before or not before[lane] or #before[lane]==0 then return end
+  Reload();W.Refresh()
+  local fresh=Desk.paintedQueues
+  local chosen=fresh[lane]
+  local same=fresh.scope==before.scope and fresh.filter==before.filter and fresh.preset==before.preset
+    and fresh.mode==before.mode and #chosen==#before[lane]
+  for i,m in ipairs(chosen) do
+    local old=before[lane][i]
+    if not old or old.guid~=m.guid or old.name~=m.name or old.slot~=m.slot then same=false;break end
+  end
+  if not same then Say("The roster or selection changed. Check the updated list and click again.");return end
   local fn
-  if Desk.preset=="inactive" then fn=OlympusVerifyInactiveDesk and OlympusVerifyInactiveDesk.ReviewDeskSelection
+  if lane=="Remove" then fn=OlympusVerifyInactiveDesk and OlympusVerifyInactiveDesk.ReviewDeskSelection
   else fn=OlympusLaunch229 and OlympusLaunch229.ReviewDeskPromotions end
   if type(fn)~="function" then Say("The named action review is unavailable.");return end
   local ok,why
-  if Desk.preset=="inactive" then ok,why=fn(chosen,Desk.mode,Desk.inactiveOwner)
-  else ok,why=fn(chosen) end
+  if lane=="Remove" then ok,why=fn(chosen,Desk.mode,Desk.inactiveOwner)
+  else ok,why=fn(chosen,lane) end
   if not ok then Say(why or "The review could not validate the selected members.") end
 end
 
@@ -835,8 +858,8 @@ function W.Refresh(scrolling)
     cache.paint={at=now,list=list,candidates=candidates,why=why,reminders=reminders,log=log}
   end
   local info = cache.info or {}
-  local chosen={}
-  if W.reviewSelection then
+  local checked=0
+  if W.memberQueue then
     local scope=Desk.scope()
     local baseline=Desk.preset=="inactive" and "inactiveScopeBaseline" or "scopeBaseline"
     if Desk[baseline] and scope and Desk[baseline]~=scope then
@@ -848,12 +871,23 @@ function W.Refresh(scrolling)
     if scope then Desk[baseline]=scope end
     local signature=Desk.filterKey()
     if signature~=Desk.lastFilter then Desk.clearPicked();Desk.lastFilter=signature end
-    chosen=Desk.selection(list,candidates)
-    W.reviewSelection:SetEnabled(#chosen>0)
-    SetButtonText(W.reviewSelection,(Desk.preset=="inactive" and "Review removals" or "Review promotions").." ("..#chosen..")")
-    W.clearSelection:SetEnabled(#chosen>0)
-    local any=false;for _,member in ipairs(list) do if Desk.target(member,candidates) then any=true;break end end
-    W.selectEligible:SetEnabled(Desk.selectedScope~=nil and any)
+    local lanes=cache.paint.lanes
+    if not lanes or lanes.scope~=scope or lanes.filter~=signature or lanes.mode~=Desk.mode or lanes.preset~=Desk.preset then
+      lanes=Desk.queues(list,candidates,scope,signature)
+      cache.paint.lanes=lanes
+    end
+    checked=lanes.checked
+    Desk.paintedQueues=lanes
+    local inactive=Desk.preset=="inactive"
+    W.memberQueue:SetShown(not inactive);W.veteranQueue:SetShown(not inactive);W.removalQueue:SetShown(inactive)
+    SetButtonText(W.memberQueue,"Promote to Member ("..#lanes.Member..")")
+    SetButtonText(W.veteranQueue,"Promote to Veteran ("..#lanes.Veteran..")")
+    SetButtonText(W.removalQueue,"Remove inactive ("..#lanes.Remove..")")
+    W.memberQueue:SetEnabled(#lanes.Member>0);W.veteranQueue:SetEnabled(#lanes.Veteran>0)
+    W.removalQueue:SetEnabled(#lanes.Remove>0)
+    W.clearSelection:SetEnabled(Desk.checkedOnly)
+    SetButtonText(W.clearSelection,inactive and "Clear selection" or "Use all shown")
+    W.selectEligible:SetEnabled(lanes.eligible)
     W.modeButton:SetShown(Desk.preset=="inactive")
     W.checkAllVeteransButton:SetShown(Desk.preset~="inactive")
     SetButtonText(W.readyInitiatesButton,(Desk.shortcut=="ready" and GOLD or WHITE).."Ready Initiates|r")
@@ -912,7 +946,7 @@ function W.Refresh(scrolling)
           string.format("%dd offline / %dd required",evidence.days,evidence.need) or "Eligible for review")
       end
       r.check:SetShown(Desk.preset~="inactive" and check==true)
-      if check then SetButtonText(r.check,action.state=="recheck" and "Check next step" or "Check Veteran eligibility") end
+      if check then SetButtonText(r.check,action.state=="recheck" and "Recheck next step" or "Recheck Veteran") end
       r.promote.member = m
       SetButtonText(r.promote,action.targetName and ("Promote to "..action.targetName) or "Promote")
       r.promote:SetShown(Desk.preset~="inactive" and Eligible(m, candidates))
@@ -1022,7 +1056,7 @@ function W.Refresh(scrolling)
   end end
   ShowDetail(match,selectedShown,log)
   RefreshHistory(log)
-  if W.reviewSelection then
+  if W.memberQueue then
     local normal=Desk.preset~="inactive"
     initiateBtn:Hide();readyBtn:Hide();W.onlineInitiatesButton:SetShown(normal)
     W.inactiveFilter:Hide();W.removeInactive:Hide()
@@ -1043,7 +1077,8 @@ function W.Refresh(scrolling)
     local active={}
     for _,col in ipairs(COLS) do local key,title=Column(col);if view.columns and view.columns[key] then active[#active+1]=title end end
     local summaryText=next(active) and "Filtered columns: "..table.concat(active,", ") or "All column values shown"
-    W.filterSummary:SetText(summaryText.."   ·   "..#list.." rows   ·   Sorted by "..sortLabel..(view.desc and " (descending)" or " (ascending)"))
+    local scopeText=Desk.checkedOnly and (checked.." checked") or normal and "Promotions use eligible rows shown" or "Check the names to remove"
+    W.filterSummary:SetText(summaryText.."   ·   "..#list.." rows   ·   Sorted by "..sortLabel..(view.desc and " (descending)" or " (ascending)").."   ·   "..scopeText)
   elseif W.inactiveFilter then
     if view.inactiveDays then
       SetButtonText(W.inactiveFilter,"Offline "..view.inactiveDays.."+ days v");W.inactiveFilter:Show()
@@ -1289,13 +1324,21 @@ function Layout.AddDeskControls(copy)
     Reload();local current,candidates=Visible();Desk.clearPicked();Desk.selectedScope=Desk.scope()
     if not Desk.selectedScope then W.Refresh();return end
     for _,m in ipairs(current) do if Desk.target(m,candidates) then Desk.picked[m.guid]={name=m.full,slot=m.rankIndex} end end
+    Desk.checkedOnly=true
     W.Refresh()
   end,"Select eligible filtered members","Select eligible names from all pages of this view. Review the named set before taking any guild action.")
   W.selectEligible:SetPoint("LEFT",W.inactiveInitiatesButton,"RIGHT",16,0)
   W.clearSelection=Button(tray,"Clear selection",110,24,function() Desk.clearPicked();W.Refresh() end)
   W.clearSelection:SetPoint("LEFT",W.selectEligible,"RIGHT",6,0)
-  W.reviewSelection=Button(tray,"Review promotions",190,24,Desk.review,"Review selected members","Open a named review. Each guild action requires a separate secure officer click.")
-  W.reviewSelection:SetPoint("LEFT",W.clearSelection,"RIGHT",6,0)
+  W.memberQueue=Button(tray,"Promote to Member",170,24,function() Desk.review("Member") end,
+    "Promote to Member","Review ready names in this filtered list, or tick specific rows first. Click the named promotion button once per person for one rank toward Member.")
+  W.memberQueue:SetPoint("LEFT",W.clearSelection,"RIGHT",6,0)
+  W.veteranQueue=Button(tray,"Promote to Veteran",170,24,function() Desk.review("Veteran") end,
+    "Promote to Veteran","Review ready Members and intermediate ranks in this filtered list, or tick specific rows first. Keep clicking the named promotion button for one rank per click.")
+  W.veteranQueue:SetPoint("LEFT",W.memberQueue,"RIGHT",6,0)
+  W.removalQueue=Button(tray,"Remove inactive",170,24,function() Desk.review("Remove") end,
+    "Remove checked inactive members","Check individual names or select all eligible filtered rows. Review them, then click the named Remove button once per person.")
+  W.removalQueue:SetPoint("LEFT",W.clearSelection,"RIGHT",6,0)
   W.modeButton=Button(tray,"Level policy v",145,24,function(self)
     local options={{value="policy",label="Level-based inactivity policy"},{value="initiate7",label="PRIME Initiates offline 7+ days"}}
     OpenMenu(self,"Removal policy",options,Desk.mode or "policy",function(value)
@@ -1303,16 +1346,16 @@ function Layout.AddDeskControls(copy)
       Desk.mode=value;Desk.inactiveRows=nil;Desk.clearPicked();offset=0;W.Refresh()
     end)
   end,"Inactivity policy","Choose the level-based limits or the PRIME Initiate seven-day rule. Protected ranks and hold notes stay excluded.")
-  W.modeButton:SetPoint("LEFT",W.reviewSelection,"RIGHT",6,0);W.modeButton:Hide()
-  W.checkAllVeteransButton=Button(tray,"Check all for Veteran",166,24,function()
+  W.modeButton:SetPoint("LEFT",W.removalQueue,"RIGHT",6,0);W.modeButton:Hide()
+  W.checkAllVeteransButton=Button(tray,"Recheck Veterans",150,24,function()
     if InCombatLockdown()~=false then return end
     local launch=OlympusLaunch229
     if not launch or type(launch.CheckAllVeterans)~="function" then Say("Veteran eligibility checks are unavailable. Open Sync to check your addon version.");return end
     local _,message=launch.CheckAllVeterans()
     if type(message)=="string" and message~="" then Say(message) end
     W.Refresh()
-  end,"Check everyone for Veteran eligibility","Request eligibility checks across the complete roster, including members outside the current filters. Each promotion still requires your click.")
-  W.checkAllVeteransButton:SetPoint("LEFT",W.reviewSelection,"RIGHT",12,0)
+  end,"Refresh Veteran eligibility","Sync already requests these Discord rank checks for the roster. Use this to request another check when needed.")
+  W.checkAllVeteransButton:SetPoint("LEFT",W.veteranQueue,"RIGHT",8,0)
 
 
   local scroll=CreateFrame("Slider",nil,frame)
@@ -1672,7 +1715,7 @@ local function Build()
     end
   end)
   frame:SetScript("OnHide",function()
-    CloseMenu();Desk.clearPicked()
+    CloseMenu();Desk.clearPicked();Desk.paintedQueues=nil
     if copyBox then copyBox:Hide() end
     if historyBox then historyBox:Hide() end
     reminderLog=nil

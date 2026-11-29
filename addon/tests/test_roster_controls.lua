@@ -507,7 +507,8 @@ do
   check("trailing native update reaches the desk without another event or Sync",not w.nativeDirty and w.rows[1].member.level==53 and syncs==1)
   s.tabs.inactive:Click()
   check("Inactive opens the same table under an explicit removal preset without Sync",s.section=="inactive" and s.active=="roster"
-    and w.frame:IsShown() and w.reviewSelection.label:GetText():find("Review removals",1,true) and not w.nextButton:IsShown() and syncs==1)
+    and w.frame:IsShown() and w.removalQueue:IsVisible() and not w.memberQueue:IsVisible() and not w.veteranQueue:IsVisible()
+    and not w.nextButton:IsShown() and syncs==1)
   w.Hide()
   check("closing the inactive table also closes its chrome",not s.IsShown() and not s.chrome:IsShown() and f.removals==0)
   ui.Toggle()
@@ -597,15 +598,16 @@ do
   e.OlympusLaunch229.CheckAllVeterans=function(...) assert(select("#",...)==0);bulkChecks=bulkChecks+1;return true,"Check requested." end
   w.checkAllVeteransButton:Click()
   check("one Veteran check covers the full roster without promoting or selecting filtered rows",bulkChecks==1
-    and w.view.text=="no matching name" and not w.reviewSelection:IsEnabled() and f.attempts==0 and f.reloads==0)
+    and w.view.text=="no matching name" and not w.memberQueue:IsEnabled() and not w.veteranQueue:IsEnabled() and f.attempts==0 and f.reloads==0)
   w.readyInitiatesButton:Click()
   local readyNames={}
   for _,m in ipairs(w.Visible()) do readyNames[m.name]=true end
   check("Ready Initiates clears conflicts and only includes the two current signed verified targets",#w.Visible()==2
-    and readyNames.Alpha and readyNames.Zulu and not w.reviewSelection:IsEnabled() and w.pageTitle:GetText():find("ready to promote",1,true))
+    and readyNames.Alpha and readyNames.Zulu and w.memberQueue:IsEnabled() and not w.veteranQueue:IsEnabled()
+    and w.memberQueue.label:GetText():find("(2)",1,true) and w.pageTitle:GetText():find("ready to promote",1,true))
   choose(values(3),"MAGE");w.selectEligible:Click();w.readyInitiatesButton:Click()
   check("reopening Ready Initiates resets its search, columns and selection",#w.Visible()==2
-    and not next(w.view.columns) and not w.reviewSelection:IsEnabled())
+    and not next(w.view.columns) and w.memberQueue:IsEnabled() and not w.grid.checkedOnly)
   w.ShowRoster()
   check("returning to Members restores its filters and keeps character searches session-only",
     w.view.text=="no matching name" and w.view.columns.class.DRUID and heldPreferences==e.OlympusVerifyDB.deskFilters313.roster
@@ -619,14 +621,22 @@ do
   s.viewButton:Click()
   check("preset menu and tool menu are separate from the table",s.navigation:IsShown() and s.tabs.promotions:IsShown() and not s.tabs.operations:IsShown())
   s.tabs.promotions:Click();w.selectEligible:Click()
-  local received
-  e.OlympusLaunch229.ReviewDeskPromotions=function(targets) received=targets;return true end
-  w.reviewSelection:Click()
-  check("promotion review receives only exact eligible named rows",received and #received==2 and received[1].name~=received[2].name
+  local received,lane
+  e.OlympusLaunch229.ReviewDeskPromotions=function(targets,target) received,lane=targets,target;return true end
+  w.memberQueue:Click()
+  check("Member promotion review receives only exact eligible named rows",lane=="Member" and received and #received==2 and received[1].name~=received[2].name
     and received[1].guid~=received[2].guid and f.attempts==0 and f.removals==0)
   w.selectEligible:Click()
   local options=values(1);choose(options,"Alpha")
-  check("filtering discards the old reviewed selection",not w.reviewSelection:IsEnabled() and not next(w.grid.picked))
+  check("filtering discards the old selection and narrows the Member queue to Alpha",w.memberQueue:IsEnabled() and not next(w.grid.picked)
+    and w.memberQueue.label:GetText():find("(1)",1,true))
+  w.memberQueue:Click()
+  check("a single filtered Member candidate reaches named review without a selection step",lane=="Member" and #received==1 and received[1].name==e.GetGuildRosterInfo(3))
+  local alpha=w.rows[1]
+  alpha.pick:Click();alpha.pick:Click()
+  check("unchecking the final Member keeps the queue empty",w.grid.checkedOnly and not w.memberQueue:IsEnabled())
+  w.clearSelection:Click()
+  check("Use all shown restores the one displayed Member",not w.grid.checkedOnly and w.memberQueue:IsEnabled())
   f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=7,final=5}}})
   w.clearButton:Click()
   local function veteranReady()
@@ -637,6 +647,13 @@ do
   check("clearing Promotions includes a signed native Member to Veteran recommendation",veteranReady())
   w.ShowRoster();w.ShowPromotions()
   check("the general Promotions view offers the exact Veteran target across ranks",veteranReady())
+  w.veteranQueue:Click()
+  check("only the Veteran queue opens the signed native Member's named review",not w.memberQueue:IsEnabled()
+    and w.veteranQueue:IsEnabled() and lane=="Veteran" and #received==1 and received[1].name==e.GetGuildRosterInfo(8))
+  received=nil
+  local earlierTime=e.NOW;e.NOW=f.sp.expiresAt;w.veteranQueue:Click()
+  check("expiry between Veteran queue paint and opening review cannot reuse a stale name",received==nil and not w.veteranQueue:IsEnabled())
+  e.NOW=earlierTime;w.Refresh()
   w.ShowReadyInitiates()
   check("the explicit ready-Initiates shortcut still excludes a signed Member",not veteranReady() and w.view.initiates)
   w.ShowPromotions()
@@ -652,19 +669,50 @@ do
   local removal
   e.OlympusVerifyInactiveDesk.ReviewDeskSelection=function(picked,mode,sourceOwner) removal={picked,mode,sourceOwner};return true end
   w.Refresh();w.selectEligible:Click()
-  w.reviewSelection:Click()
+  w.removalQueue:Click()
   check("removal preset calls only named removal review",removal and removal[2]=="policy" and removal[3]==owner and #removal[1]==1
     and removal[1][1].guid==nativeId and removal[1][1].name==nativeName and f.removals==0)
-  removal=nil;allowed=false;w.reviewSelection:Click()
+  removal=nil;allowed=false;w.removalQueue:Click()
   check("loss of eligibility before review cannot submit older selection",not removal and not next(w.grid.picked))
   allowed=true;w.Refresh();w.selectEligible:Click()
   owner.guild="Other Guild"
   w.Refresh()
   check("a confirmed change of guild cancels selection and holds the inactive preset",w.grid.scopeChanged and not next(w.grid.picked)
-    and not w.reviewSelection:IsEnabled() and #w.Visible()==0)
+    and not w.removalQueue:IsEnabled() and #w.Visible()==0)
   w.Refresh();w.ShowInactive()
   check("explicitly re-opening inactive releases the scope-change hold without reselecting names",not w.grid.scopeChanged and not next(w.grid.picked))
   check("changing presets never dispatches a promotion, kick or reload",f.attempts==0 and f.removals==0 and f.reloads==0)
+end
+do
+  local f=fixture(1000);local e=f.e
+  f.w.Hide();e.OlympusVerifyRoster=nil
+  for _,module in ipairs({"OlympusVerifyWorkspace","OlympusVerifyUI","OlympusVerifyInactiveDesk","OlympusVerifyRoster"}) do
+    setfenv(assert(loadfile("../OlympusVerify/"..module..".lua")),e)("OlympusVerify")
+  end
+  local w,q=e.OlympusVerifyRoster,e.OlympusLaunch229
+  f.selectInitiates();w.ShowRoster()
+  local scans,scan=0,w.grid.queues
+  w.grid.queues=function(...) scans=scans+1;return scan(...) end
+  w.Refresh()
+  local painted=w.grid.paintedQueues
+  for page=1,6 do w.scroll:GetScript("OnValueChanged")(w.scroll,page);end
+  check("scrolling through a thousand members reuses the same painted action lists",scans==1 and painted==w.grid.paintedQueues)
+  w.ShowReadyInitiates();w.search:SetText("Alpha");w.search:GetScript("OnTextChanged")(w.search)
+  w.memberQueue:Click()
+  check("a real one-name desk review opens the confirmation with Alpha's next rank",q.promotionConfirm:IsVisible()
+    and q.promotionConfirmInfo:GetText():find("Alpha%-Forever") and q.promotionConfirmInfo:GetText():find("Initiate > Alt",1,true) and f.attempts==0)
+  w.memberQueue:Click()
+  check("reopening the same review leaves the named button available without dispatch",q.promotionConfirmButton:IsEnabled() and f.attempts==0)
+  q.promotionConfirmButton:Click();q.promotionConfirmButton:Click()
+  check("repeated clicks on a completed Member set issue exactly one native grade",f.attempts==1
+    and f.promotions[1].guid==e.ROSTER[3].guid and not q.promotionConfirmButton:IsEnabled())
+  f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=7,final=5}}})
+  w.ShowPromotions();w.veteranQueue:Click()
+  check("a completed open Member review can be replaced by the named Veteran review",q.promotionConfirm:IsVisible()
+    and q.promotionConfirmButton:IsEnabled() and q.promotionConfirmInfo:GetText():find("Knight%-Forever") and f.attempts==1)
+  q.promotionConfirmButton:Click();q.promotionConfirmButton:Click()
+  check("repeated clicks on that Veteran set submit only Knight's reviewed grade",f.attempts==2
+    and f.promotions[2].guid==e.ROSTER[8].guid and not q.promotionConfirmButton:IsEnabled() and f.removals==0)
 end
 do
   local f=fixture(nil,"Fern Melder");local e=f.e
@@ -690,7 +738,7 @@ do
   for _,row in ipairs(w.rows) do if row.member then byName[row.member.name]=plain(row.cells.action:GetText()) end end
   check("Inactive Initiates uses the real native seven-day rule and reports each officer-review threshold",
     #w.Visible()==2 and byName.NameOnly=="15d offline / 7d required" and byName.Unlinked=="7d offline / 7d required"
-    and not byName.Zulu and not w.reviewSelection:IsEnabled() and not e.OlympusVerifyDB.roster and not w.checkAllVeteransButton:IsShown())
+    and not byName.Zulu and not w.removalQueue:IsEnabled() and not e.OlympusVerifyDB.roster and not w.checkAllVeteransButton:IsShown())
   w.sourceButton:Click()
   check("Inactive shows its own source explanation",w.sourceTip:IsShown() and w.actionInfo:IsShown()
     and plain(w.actionInfo:GetText()):find("native roster",1,true))
@@ -700,19 +748,19 @@ do
   w.ShowInactive()
   local function pick()
     for _,row in ipairs(w.rows) do if row.member and row.member.guid==e.ROSTER[4].guid then
-      if row.pick:IsEnabled() then row.pick:Click();return w.reviewSelection:IsEnabled() end
+      if row.pick:IsEnabled() then row.pick:Click();return w.removalQueue:IsEnabled() end
     end end
   end
   check("shared Inactive table can pick an eligible native name on blank realm with no export",
     not select(2,e.OlympusVerifyAPI.Roster.CurrentScope()) and pick())
-  allowed=false;w.reviewSelection:Click()
-  check("permission loss before native review clears the picks",not w.reviewSelection:IsEnabled() and not next(w.grid.picked) and e.OlympusVerifyWorkspace.active=="roster")
+  allowed=false;w.removalQueue:Click()
+  check("permission loss before native review clears the picks",not w.removalQueue:IsEnabled() and not next(w.grid.picked) and e.OlympusVerifyWorkspace.active=="roster")
   allowed=true;w.Refresh();assert(pick())
   local actor=e.UnitGUID
   e.UnitGUID=function() return "Player-1-0000FFFF" end
-  w.reviewSelection:Click()
+  w.removalQueue:Click()
   check("changed officer before review cannot reuse the complete native snapshot",not next(w.grid.picked) and e.OlympusVerifyWorkspace.active=="roster")
-  e.UnitGUID=actor;w.Refresh();assert(pick());w.reviewSelection:Click()
+  e.UnitGUID=actor;w.Refresh();assert(pick());w.removalQueue:Click()
   check("blank-realm named pick reaches real native removal review without Sync or guild mutation",
     e.OlympusVerifyWorkspace.active=="inactive" and not e.OlympusVerifyDB.roster and f.removals==0 and f.reloads==0)
 end

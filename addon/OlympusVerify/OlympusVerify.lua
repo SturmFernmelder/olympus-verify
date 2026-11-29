@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.58" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.59" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -3984,8 +3984,8 @@ frame:SetScript("OnEvent", function(self, event, ...)
     if OlympusVerifyLive242 then OlympusVerifyLive242.Flush("logout") end
     local count = ExportRoster(true)
     if count and OlympusVerifyAutoSync and OlympusVerifyAutoSync.RecordSavedRoster then OlympusVerifyAutoSync.RecordSavedRoster() end
-    if OlympusVerifyDB and OlympusLaunch229 and OlympusLaunch229.PrepareInitiateChecks then
-      Presence.Safely("preparing automatic Initiate checks", OlympusLaunch229.PrepareInitiateChecks, count and OlympusVerifyDB.roster)
+    if OlympusVerifyDB and OlympusLaunch229 and OlympusLaunch229.PrepareRosterChecks then
+      Presence.Safely("preparing automatic promotion checks", OlympusLaunch229.PrepareRosterChecks, count and OlympusVerifyDB.roster)
     end
     local db = OlympusVerifyDB
     if db and type(db.verificationExchange)=="table" and db.verificationExchange.phase=="sync-needed" then

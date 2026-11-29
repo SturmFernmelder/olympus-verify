@@ -723,7 +723,7 @@ local function VeteranCheckButton(parent, host)
   b:SetScript("OnEnter",function(self)
     if not GameTooltip then return end
     GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText("Check all for Veteran")
-    GameTooltip:AddLine("Checks all current Members, including offline Members, and continuing Veteran promotions. This saves the request with one Sync and reload. Open Promotions in /olv to review the results. Each rank change requires your click.",1,1,1,true)
+    GameTooltip:AddLine("Sync checks current Members, including offline Members, and eligible next steps. Use this button for a manual refresh. Open Promotions in /olv to review loaded results. Each rank change requires your click.",1,1,1,true)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
