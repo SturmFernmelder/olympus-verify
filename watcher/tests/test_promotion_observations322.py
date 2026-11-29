@@ -51,7 +51,7 @@ class ObservationTests(unittest.TestCase):
 
     def answer(self, f=lambda _: 'non-knight'):
         def http(method,path,body,retries):
-            self.assertEqual((method,path,retries),('POST', observations.PATH, 1))
+            self.assertEqual((method,path,retries),('POST', observations.MEMBER_PATH if body['kind']=='members' else observations.PATH, 1))
             expected={'kind','snapshotId','snapshotAt','control','guids'}
             if body['control']['version']==4:
                 expected.add('sweep')
@@ -62,7 +62,8 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(body['guids'], sorted(set(body['guids'])))
             return True,dict(kind=body['kind'],snapshotId=33,snapshotAt=self.issued,scopeHash=self.scope,
                              rosterObservedAt=self.issued+1,observedAt=self.now,
-                             results=[dict(guid=g,status=f(g)) for g in reversed(body['guids'])])
+                             results=[dict(guid=g,status=f(g),**({'bindingWitness':'a'*64} if body['kind']=='members' and f(g) in observations.STANDINGS else {}))
+                                      for g in reversed(body['guids'])])
         return http
 
     def job(self):
@@ -234,7 +235,8 @@ class ObservationTests(unittest.TestCase):
         self.tick(self.answer(lambda _:'not-in-discord-server'))
         def rows():
             return self.queue.standing_rows(env,{self.targets[0]:0},secret=self.secret,actor=self.actor,
-                guild=self.guild,realm=self.realm,prime_binding=True,kind='members',roster_at=self.issued+1,now=self.now)
+                guild=self.guild,realm=self.realm,prime_binding=True,kind='members',roster_at=self.issued+1,now=self.now,
+                display_witnesses={self.targets[0]:'a'*64})
         self.assertEqual(len(rows()),1)
         row=self.job()['results']['0']
         row[1]+=1
@@ -327,7 +329,8 @@ class ObservationTests(unittest.TestCase):
         witness = Mock(return_value='changed')
         http = Mock(side_effect=self.answer())
         owner = SimpleNamespace(membership_only=True, _custody_halted=False, _promotion_resume=Mock(),
-                                _promotion_observations=self.queue, _publish_standing323=Mock(), state=SimpleNamespace(d={'outbox':[]}),
+                                _promotion_observations=self.queue, _publish_standing323=Mock(), _capture_historical_display323=Mock(),
+                                state=SimpleNamespace(d={'outbox':[]}),
                                 launch_selected=SimpleNamespace(running=False), launch_scan=SimpleNamespace(phase='idle'),
                                 _member_waiting=None, _sweep_waiting=None, member_checks=[], initiate_checks=[],
                                 _observation_scope322=(self.scope,self.actor), _observed_sv322='original',

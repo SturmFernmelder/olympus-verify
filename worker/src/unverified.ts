@@ -19,17 +19,22 @@ import { linksNotBefore, now } from "./db";
 import type { LaunchVerificationCapture } from "./launch-verification227";
 import { captureRosterLineage275,rosterVerificationSql275 } from "./roster-verification275";
 import { nativeMembershipSourceSql } from './native-rank-schemes';
+import { captureStandingBindings, type StandingBindingRow } from './standing-binding';
 
 export const STRICT_ROSTER_DISPLAY_PROTOCOL = "launch-roster-display-v1";
 export const STRICT_ROSTER_DISPLAY_PROTOCOL_V2 = "launch-roster-display-v2";
+export const STRICT_ROSTER_DISPLAY_PROTOCOL_V3 = "launch-roster-display-v3";
 const STRICT_ROSTER_DISPLAY_AGE = 3600;
 
 /** One read against the exact latest admitted native scope. The result has no
  * invitation, moderation, signing or removal authority, even on a fresh read. */
 export async function strictRosterDisplay(env: Env, launch: LaunchVerificationCapture,
-  protocol: typeof STRICT_ROSTER_DISPLAY_PROTOCOL | typeof STRICT_ROSTER_DISPLAY_PROTOCOL_V2 = STRICT_ROSTER_DISPLAY_PROTOCOL) {
-  if (protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL && protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL_V2) return null;
+  protocol: typeof STRICT_ROSTER_DISPLAY_PROTOCOL | typeof STRICT_ROSTER_DISPLAY_PROTOCOL_V2 | typeof STRICT_ROSTER_DISPLAY_PROTOCOL_V3 = STRICT_ROSTER_DISPLAY_PROTOCOL) {
+  if (protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL && protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL_V2 && protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL_V3) return null;
   if (launch.mode !== "members-only" || !launch.scope || !launch.current()) return null;
+  const modern = protocol !== STRICT_ROSTER_DISPLAY_PROTOCOL;
+  const bindings = protocol === STRICT_ROSTER_DISPLAY_PROTOCOL_V3 ? captureStandingBindings(env,launch.scope.guild,launch.scope.realm) : null;
+  if (protocol === STRICT_ROSTER_DISPLAY_PROTOCOL_V3 && !bindings) return null;
   const at = now(), cutoff = linksNotBefore(env), lineage = captureRosterLineage275(env,launch);
   const verification = rosterVerificationSql275('?2','?3','?5','?6','?4');
   const rows = await env.DB.prepare(`WITH snapshot AS MATERIALIZED (
@@ -45,6 +50,7 @@ export async function strictRosterDisplay(env: Env, launch: LaunchVerificationCa
     WHERE rm.guid IS NOT NULL GROUP BY rm.guid
   )
   SELECT s.exported_at AS snapshotAt, s.member_count AS memberCount, rm.name, rm.guid,
+    ${bindings ? 's.id AS snapshotId,rm.name_key AS nativeNameKey,c.discord_id AS discordId,c.bound_at AS boundAt,c.verified_at AS verifiedAt,c.source AS linkSource,p.generation AS privacyGeneration,p.revision AS privacyRevision,' : ''}
     ${verification.status} AS status,
     ${verification.unknownReason} AS unknownReason,
     COALESCE(NULLIF(TRIM(m.username),''), NULLIF(TRIM(u.username),'')) AS username,
@@ -58,7 +64,7 @@ export async function strictRosterDisplay(env: Env, launch: LaunchVerificationCa
   LEFT JOIN site_users u ON u.discord_id = c.discord_id
   LEFT JOIN privacy_subjects p ON p.subject_id = c.discord_id
   ORDER BY rm.name_key LIMIT 1000`).bind(launch.scope.provenance, at, cutoff,
-    protocol === STRICT_ROSTER_DISPLAY_PROTOCOL_V2 ? 1 : 0, lineage.nativePolicy,lineage.canonicalPolicy).all<{
+    modern ? 1 : 0, lineage.nativePolicy,lineage.canonicalPolicy).all<StandingBindingRow & {
     snapshotAt: number; memberCount: number; name: string; guid: string | null;
     status: "pending" | "unverified" | "verified" | "unknown";
     unknownReason: "linked_before_cutoff" | "link_review";
@@ -68,15 +74,20 @@ export async function strictRosterDisplay(env: Env, launch: LaunchVerificationCa
   if (!launch.current() || !lineage.current() || cutoff !== linksNotBefore(env) || observedAt < at || !rows.success || !first
       || first.snapshotAt < observedAt - STRICT_ROSTER_DISPLAY_AGE || rows.results.length !== first.memberCount) return null;
   const verified = [], unverified = [], unknown = [];
+  const witnesses = bindings ? await Promise.all(rows.results.map(row => row.status === 'verified' ? bindings.witness(row) : undefined)) : [];
+  if (bindings && (!bindings.current() || !launch.current() || !lineage.current() || cutoff !== linksNotBefore(env) || first.snapshotAt < now() - STRICT_ROSTER_DISPLAY_AGE)) return null;
+  let index = 0;
   for (const row of rows.results) {
+    const bindingWitness = witnesses[index++];
     if (!row.guid || !/^Player-\d+-[0-9A-Fa-f]+$/.test(row.guid) || row.guid.length > 40) continue;
     if (row.status === "verified") {
       verified.push({ name: row.name, guid: row.guid, status: "member",
         username: isDiscordRosterLabel(row.username) ? row.username : null,
-        displayName: isDiscordRosterLabel(row.displayName) ? row.displayName : null });
+        displayName: isDiscordRosterLabel(row.displayName) ? row.displayName : null,
+        ...(bindingWitness ? { bindingWitness } : {}) });
     } else if (row.status === "unverified" || row.status === "pending") {
       unverified.push({ name: row.name, guid: row.guid, pending: row.status === "pending" });
-    } else if (protocol === STRICT_ROSTER_DISPLAY_PROTOCOL_V2) {
+    } else if (modern) {
       // Old clocks without recognized source lineage remain advisory. Current
       // roster presence alone supplies no verification or role authority.
       unknown.push({ name: row.name, guid: row.guid, reason: row.unknownReason });
@@ -84,7 +95,7 @@ export async function strictRosterDisplay(env: Env, launch: LaunchVerificationCa
   }
   const report = { protocol, fetchedAt: at, snapshotAt: first.snapshotAt,
     guild: launch.scope.guild, realm: launch.scope.realm, verified, unverified };
-  return protocol === STRICT_ROSTER_DISPLAY_PROTOCOL_V2 ? { ...report, unknown } : report;
+  return modern ? { ...report, unknown } : report;
 }
 
 export interface UnverifiedMember {

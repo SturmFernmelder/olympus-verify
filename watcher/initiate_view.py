@@ -231,8 +231,11 @@ def veteran_view(standing, digest, members, snapshot, realm, now):
         raise ValueError
     verified = list(members.values())
     rows, seen = [], set()
+    required = {"verifiedIndex", "kind", "standing", "checkedAt", "expiresAt"}
     for entry in items(standing["rows"], len(verified)):
-        if set(entry) != {"verifiedIndex", "kind", "standing", "checkedAt", "expiresAt"}:
+        character_only = "characterOnly" in entry
+        if set(entry) != (required | {"characterOnly"} if character_only else required) or (
+                character_only and entry["characterOnly"] is not True):
             raise ValueError
         index = entry["verifiedIndex"]
         checked, expires = timestamp(entry["checkedAt"]), timestamp(entry["expiresAt"])
@@ -244,7 +247,7 @@ def veteran_view(standing, digest, members, snapshot, realm, now):
         if now < expires:
             name, handle = verified[index]
             label, qualifies = STANDING_LABELS[entry["standing"]]
-            rows.append(Row(name, handle if now < snapshot + 600 else "", label, qualifies, checked))
+            rows.append(Row(name, handle if not character_only and now < snapshot + 600 else "", label, qualifies, checked))
     rows.sort(key=lambda row: row.name.casefold())
     return View("Discord standing at the time shown. Promotion requires a fresh in-game check and an officer click."
                 if rows else "Waiting for a current Discord standing result for a verified Member.",

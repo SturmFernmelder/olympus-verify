@@ -252,12 +252,12 @@ class InitiateViewTests(unittest.TestCase):
         self.assertEqual(tree.item(tree.get_children()[0], "values")[:4], ("Ñò Life", "@handle_20", "Knight or higher", "Yes"))
         self.assertEqual(tree.heading("target", "text"), "Meets Knight rule?")
 
-    def write_standings(self, outcomes, expires=None, checked=None):
+    def write_standings(self, outcomes, expires=None, checked=None, extra=""):
         digest = self.files.read(view.DISPLAY).digest
         rows = []
         for index, outcome in outcomes:
             rows.append(f'{{verifiedIndex={index},kind="members",standing="{outcome}",'
-                        f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}}}')
+                        f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{extra}}}')
         content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}",rows={{{",".join(rows)}}}}}'
         (self.directory / (view.STANDING_FILE + ".lua")).write_text(content, encoding="utf-8")
 
@@ -290,3 +290,12 @@ class InitiateViewTests(unittest.TestCase):
         self.assertFalse(self.files.get(self.at+1, veteran_standing=True).rows)
         self.write_standings(((0, "knight"),), expires=self.at+86400)
         self.assertFalse(self.files.get(self.at+86400, veteran_standing=True).rows)
+
+    def test_historical_character_check_never_attaches_a_handle_even_with_fresh_display(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        self.write_standings(((0, "knight"),), extra=",characterOnly=true")
+        self.assertEqual(self.files.get(self.at, veteran_standing=True).rows,
+                         (view.Row("Character 00", "", "Knight or higher", "Yes", self.at),))
+        self.write_standings(((0, "knight"),), extra=",characterOnly=1")
+        self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)

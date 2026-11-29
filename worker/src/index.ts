@@ -34,7 +34,7 @@ import { TREASURY_PLAN_ASSETS, treasuryAfterMemberGate } from "./site-treasury-a
 import { captureLaunchVerification,launchVerificationEnv } from './launch-verification227';
 import type { Env } from "./env";
 import {nativeErasureMode,nativeServingEnvironment} from './privacy-native-mode';
-import { STRICT_ROSTER_DISPLAY_PROTOCOL, STRICT_ROSTER_DISPLAY_PROTOCOL_V2, strictRosterDisplay, unverifiedReport } from "./unverified";
+import { STRICT_ROSTER_DISPLAY_PROTOCOL, STRICT_ROSTER_DISPLAY_PROTOCOL_V2, STRICT_ROSTER_DISPLAY_PROTOCOL_V3, strictRosterDisplay, unverifiedReport } from "./unverified";
 import { handleLaunchOperations229,handleDiscoveryOperations235 } from './site-launch229';
 import { handleInteraction, USER_MENU_LOOKUP } from "./interactions";
 import { DiscordError, INTERACTION_FAILED, json, readInteractionBody, reply, verifyInteraction, type Interaction } from "./discord";
@@ -731,9 +731,10 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     }
     if (query.has("cacheOnly242") || query.has("keyVersion") || (body !== null && typeof body === "object" && "keyVersion" in body)) {
       const versions=query.getAll('keyVersion');
-      if(request.method==='POST' && path==='/queue/promotion-observations' && query.size===1 && (versions[0]==='promotion-observations-v1'||versions[0]==='promotion-observations-v2')){
+      const standingBindings = versions[0]==='promotion-observations-v2' && query.get('standingBindings')==='1' && query.size===2;
+      if(request.method==='POST' && path==='/queue/promotion-observations' && versions.length===1 && (query.size===1||standingBindings) && (versions[0]==='promotion-observations-v1'||versions[0]==='promotion-observations-v2')){
         const {promotionObservations}=await import('./promotion-observations');
-        return promotionObservations(env,body,versions[0]==='promotion-observations-v2');
+        return promotionObservations(env,body,versions[0]==='promotion-observations-v2',standingBindings);
       }
       if(request.method==='POST'&&path==='/ingest/roster'&&versions.length===1&&versions[0]==='native-roster-v2'&&query.size===1&&body!==null&&!('keyVersion'in body)){
         const launch=captureLaunchVerification(env);
@@ -743,7 +744,7 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
       if(request.method==='GET'&&path==='/queue/launch-operations'&&versions.length===1&&versions[0]==='officer-operations-v234')return handleLaunchOperations229(request,env,true);
       if(request.method==='GET'&&path==='/queue/launch-operations'&&versions.length===1&&versions[0]==='officer-operations-v235')return handleDiscoveryOperations235(request,env,true);
       if(request.method==='POST'&&path==='/ingest/officer-invite'&&versions.length===1&&versions[0]==='officer-operations-v233'&&query.size===1&&body!==null&&!('keyVersion'in body))return postOfficerInvite233(env,body);
-      if (versions.length === 1 && (versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V2)
+      if (versions.length === 1 && (versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V2 || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V3)
           && request.method === "GET" && path === "/queue/unverified" && query.size === 1) {
         const report = await strictRosterDisplay(env, captureLaunchVerification(env), versions[0]);
         return new Response(JSON.stringify(report ?? { error: "strict_roster_display_unavailable" }), {

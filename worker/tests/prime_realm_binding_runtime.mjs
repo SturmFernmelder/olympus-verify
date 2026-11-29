@@ -45,8 +45,8 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     c.observedAt,scopeHash,c.guid,c.targetGuids.join(','),'[]'].join('|')))).slice(0,32);
   control.mac=await sign(control);
   const job={kind:'initiates',snapshotId:snapshot.id,snapshotAt:snapshot.exported_at,control,guids:control.targetGuids};
-  const observe=async(body,bearer=token,version=1)=>{
-    const response=await worker.fetch(new Request('https://verify.example/queue/promotion-observations?keyVersion=promotion-observations-v'+version,{
+  const observe=async(body,bearer=token,version=1,bind=false)=>{
+    const response=await worker.fetch(new Request('https://verify.example/queue/promotion-observations?keyVersion=promotion-observations-v'+version+(bind?'&standingBindings=1':''),{
       method:'POST',headers:{Authorization:'Bearer '+bearer,'content-type':'application/json'},body:JSON.stringify(body)}),selectedEnv,ctx);
     return {status:response.status,body:response.headers.get('content-type')?.includes('application/json')?await response.json():{}};
   };
@@ -181,9 +181,9 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     resumed.body.page.held.some(row=>row.guid===members[5].guid && row.reason==='not-in-discord-server') &&
     !resumed.body.page.promotions.length,resumed);
   selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-unlink-veteran';
-  const departedDuringCheck=await read({...group,targetGuids:onlyMember.targetGuids,resumeChecks:'1'});
+  const departedDuringCheck=await read({...group,targetGuids:onlyMember.targetGuids,resumeChecks:'1',standingBindings:'1'});
   check('Fresh negative Discord result is discarded when its bound Member changes during the GET',
-    departedDuringCheck.body.page?.status==='held' && !departedDuringCheck.body.page.promotions.length &&
+    departedDuringCheck.body.page?.status==='held' && !departedDuringCheck.body.standingWitnesses && !departedDuringCheck.body.page.promotions.length &&
     !departedDuringCheck.body.page.held.some(row=>row.reason==='not-in-discord-server'),departedDuringCheck);
   await writer.DB.prepare('UPDATE characters SET guid=?1 WHERE name_key=?2').bind(members[5].guid,members[5].name.toLowerCase()).run();
   selectedEnv.DISCORD_BOT_TOKEN='synthetic-blank-selected';
@@ -195,7 +195,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
       row.intent.acknowledgedSteps===0&&row.intentToken&&data.expiresAt<=clock+600&&data.actions.requiresNativeRecheck&&
       !data.actions.automatic&&!data.actions.roleGrants&&!data.actions.removals&&!data.invites.length&&!data.riskBuffer.length,result);
   }
-  const explicit=await read({...group,resumeChecks:'1'}),explicitPage=explicit.body.page;
+  const explicit=await read({...group,resumeChecks:'1',standingBindings:'1'}),explicitPage=explicit.body.page;
   const covered=new Set([...explicitPage.promotions,...explicitPage.held].map(row=>row.guid));
   check('Completed fresh Member checks issue an explicit outcome for every target',explicit.status===200 &&
     explicitPage.promotions.length===1 && explicitPage.promotions[0].guid===members[5].guid &&
@@ -203,7 +203,43 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     explicitPage.held.length===2 && explicitPage.held.some(row=>row.guid===members[6].guid && row.reason==='below-knight') &&
     explicitPage.held.some(row=>row.guid===members[7].guid && row.reason==='unverified-member') &&
     covered.size===veteranTargets.length && veteranTargets.every(guid=>covered.has(guid)),explicit);
+  const display=async(version,guid=members[5].guid)=>{
+    const response=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v'+version,
+      {headers:{Authorization:'Bearer '+token}}),selectedEnv,ctx);
+    return {status:response.status,row:(await response.json()).verified?.find(row=>row.guid===guid)};
+  };
+  const witness=explicit.body.standingWitnesses?.[members[5].guid], original=await display(3);
+  check('Fresh Member standing carries the same opaque binding as the authenticated strict v3 snapshot and omits unlinked subjects',
+    /^[0-9a-f]{64}$/.test(witness) && original.status===200 && original.row.bindingWitness===witness &&
+    Object.keys(explicit.body.standingWitnesses).length===2 && !explicit.body.standingWitnesses[members[7].guid] &&
+    !(await display(2)).row.bindingWitness && original.row.username===null && !JSON.stringify(original.row).includes('800000000000000015'));
+  const selectedControl={...control,version:7,action:'select-prime-members',targetGuids:[members[5].guid]};
+  selectedControl.mac=await sign(selectedControl);
+  const memberJob={...job,kind:'members',control:selectedControl,guids:selectedControl.targetGuids};
+  const dated=await observe(memberJob,token,2,true);
+  check('Authenticated signed Member observation carries only the same opaque binding for a definitive exact subject',
+    dated.status===200 && dated.body.results[0].status==='knight' && dated.body.results[0].bindingWitness===witness &&
+    Object.keys(dated.body.results[0]).sort().join(',')==='bindingWitness,guid,status',dated);
+  check('Initiate and legacy observation contracts cannot request named account bindings',
+    (await observe(job,token,2,true)).status===400 && (await observe(memberJob,token,1,true)).status===400);
+  try {
+    Date.now=()=>realClock()+4000000;
+    check('V3 respects the existing strict freshness limit even if a dated Member receipt stays valid',(await display(3)).status===409);
+  } finally {Date.now=realClock;}
+  const oldId='800000000000000015',otherId='800000000000000092',nameKey=members[5].name.toLowerCase();
+  await writer.DB.prepare('INSERT INTO members(discord_id) VALUES(?1)').bind(otherId).run();
+  for(const username of [null,'identical.handle']) {
+    await writer.DB.prepare('UPDATE members SET username=?1 WHERE discord_id IN (?2,?3)').bind(username,oldId,otherId).run();
+    await writer.DB.prepare('UPDATE characters SET discord_id=?1 WHERE name_key=?2').bind(otherId,nameKey).run();
+    const changed=await display(3);
+    check('Rebinding with '+(username?'the same visible handle':'two missing handles')+' cannot inherit the original Member standing',
+      changed.row?.username===username && /^[0-9a-f]{64}$/.test(changed.row.bindingWitness) && changed.row.bindingWitness!==witness);
+    await writer.DB.prepare('UPDATE characters SET discord_id=?1 WHERE name_key=?2').bind(oldId,nameKey).run();
+    check('Strict binding matches the original subject independently of its '+(username?'visible':'empty')+' label',
+      (await display(3)).row?.bindingWitness===witness);
+  }
   const checkedGroup=await read(group);
+  check('Unnegotiated Member response excludes private standing bindings',!('standingWitnesses' in checkedGroup.body));
   checkVeteranGroup('One enrolled blank-realm Veteran check handles a Knight, non-Knight and unlinked Member independently',
     checkedGroup,snapshot.exported_at);
   const memberStep={guid:memberPromotion.guid,token:memberPromotion.intentToken,from:8,to:7,observedAt:at};

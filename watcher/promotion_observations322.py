@@ -9,6 +9,7 @@ import re
 import launch_operations229 as launch
 
 PATH = '/queue/promotion-observations?keyVersion=promotion-observations-v2'
+MEMBER_PATH = PATH + '&standingBindings=1'
 STATE_KEY = 'promotionObservations322'
 COOLDOWN_KEY = 'promotionObservationRetryAt322'
 SWEEPS_KEY = 'promotionObservationSweeps322'
@@ -26,6 +27,10 @@ OUTCOMES = STANDINGS | {'unverified','pending-verification','unavailable'}
 
 def _integer(value, low, high):
     return type(value) is int and low <= value <= high
+
+
+def binding_witness(value):
+    return isinstance(value,str) and re.fullmatch('[a-f0-9]{64}',value) is not None
 
 
 def _named_sweep(proof, control, kind, secret):
@@ -244,18 +249,26 @@ class ObservationQueue:
                     if same and earlier.get('nativeResult323')==fetched:
                         continue
                     results=dict(earlier['results']) if same else {}
+                    bindings=dict(earlier.get('standingBindings323',{})) if same else {}
                     pending=[]
                     for i,status in enumerate(outcomes):
                         past=results.get(str(i))
                         if _receipt(past,earlier,now) and past[2]>fetched:
                             continue
+                        bindings.pop(str(i),None)
                         if status=='retry':
                             results.pop(str(i),None)
                             pending.append(i)
                         else:
                             results[str(i)]=[status,record['snapshotAt'],fetched]+([2] if status in ('unavailable','not-in-discord-server') else [])
+                            witnesses = fresh_controls.get(control['id'],{}) if isinstance(fresh_controls,dict) else {}
+                            witness = witnesses.get(control['targetGuids'][i])
+                            if status in STANDINGS and binding_witness(witness):
+                                bindings[str(i)] = {'binding':witness}
                     row=dict(kind=kind,scope=scope,issued=issued,snapshotId=record['snapshotId'],snapshotAt=record['snapshotAt'],
                              targetsDigest=record['targetsDigest'],pending=pending,results=results,nativeResult323=fetched,due=now)
+                    if bindings:
+                        row['standingBindings323']=bindings
                     if pending:
                         row['control']=copy.deepcopy(control)
                         if control['version']==4:
@@ -279,6 +292,7 @@ class ObservationQueue:
                 if legacy:
                     pending = list(dict.fromkeys([*earlier['pending'],*legacy]))
                     earlier = jobs[key] = dict(earlier,control=copy.deepcopy(control),results=results,pending=pending,due=now)
+                    earlier['legacyOrdinals323'] = sorted(set(earlier.get('legacyOrdinals323',[])) | set(legacy))
                     if control['version']==4:
                         earlier['sweepMac'] = envelope['mac']
             if not matching_record:
@@ -335,7 +349,7 @@ class ObservationQueue:
             self._report(jobs,kind)
         return changed
 
-    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None):
+    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None, legacy_display=None):
         """Service one small bounded slice. The Worker independently checks identity and privacy."""
         now = int(now)
         jobs = self._jobs(now, scope_hash)
@@ -394,7 +408,10 @@ class ObservationQueue:
         self.next_poll = now + 5
         if source_current is not None and not source_current():
             return self._commit(jobs,cooldown=0)
-        ok, reply = call('POST', PATH, body, retries=1)
+        capture = (legacy_display if job['kind']=='members' and any(i in job.get('legacyOrdinals323',[]) for i in indexes)
+                   else None)
+        before = capture(job) if capture else None
+        ok, reply = call('POST', MEMBER_PATH if job['kind']=='members' else PATH, body, retries=1)
         received = math.ceil(self.clock()) if self.clock else now
         outcomes = self._validated(reply, job, guids, now) if ok else None
         retry = []
@@ -406,8 +423,12 @@ class ObservationQueue:
             if not ok and isinstance(reply,dict) and reply.get('httpStatus') == 429:
                 cooldown = received + (max(5,delay) if _integer(delay, 1, LIFETIME) else 60)
         else:
+            historic = before if before and capture(job)==before else None
+            witnesses = {r['guid']:r.get('bindingWitness') for r in reply['results']}
             for index in indexes:
                 outcome = outcomes[targets[index]]
+                bindings = job.setdefault('standingBindings323',{})
+                bindings.pop(str(index),None)
                 if outcome == 'retry':
                     retry.append(index)
                 else:
@@ -416,6 +437,15 @@ class ObservationQueue:
                     receipt = [outcome, reply['rosterObservedAt'], reply['observedAt']]
                     job['results'][str(index)] = receipt + ([2] if outcome in ('unavailable','not-in-discord-server') else [])
                     backoff.pop(str(index),None)
+                    witness = witnesses[targets[index]]
+                    if outcome in STANDINGS and binding_witness(witness):
+                        link = {'binding':witness}
+                        if (historic and index in job.get('legacyOrdinals323',[])
+                                and historic['fetchedAt']<=reply['observedAt']):
+                            link['historicalDisplay']=historic['key']
+                        bindings[str(index)] = link
+            if not job['standingBindings323']:
+                job.pop('standingBindings323')
             if 'retryAfterSeconds' in reply:
                 cooldown = received + reply['retryAfterSeconds']
         for i in retry:
@@ -436,7 +466,8 @@ class ObservationQueue:
             self._report(jobs,job['kind'])
         return changed
 
-    def standing_rows(self, envelope, names, *, secret, actor, guild, realm, prime_binding, kind, roster_at, now):
+    def standing_rows(self, envelope, names, *, secret, actor, guild, realm, prime_binding, kind, roster_at, now,
+                      display_witnesses=None, historical_display=None):
         """Map a dated binding to a verified-row ordinal for the officer viewer."""
         controls = envelope.get('controls') if isinstance(envelope,dict) else None
         if kind!='members' or not isinstance(controls,list) or not controls or not isinstance(controls[0],dict):
@@ -458,8 +489,19 @@ class ObservationQueue:
                 if (guid not in names or i in job['pending'] or not _receipt(row,job,now)
                         or row[0] not in STANDINGS or row[1]!=roster_at):
                     continue
-                rows.append(dict(verifiedIndex=names[guid],kind=kind,standing=row[0],checkedAt=row[2],
-                                 expiresAt=min(issued,job['snapshotAt'])+LIFETIME))
+                link = job.get('standingBindings323',{}).get(str(i))
+                if not isinstance(link,dict) or not binding_witness(link.get('binding')):
+                    continue
+                entry=dict(verifiedIndex=names[guid],kind=kind,standing=row[0],checkedAt=row[2],
+                           expiresAt=min(issued,job['snapshotAt'])+LIFETIME)
+                if display_witnesses is not None:
+                    if link['binding'] != display_witnesses.get(guid):
+                        continue
+                elif historical_display and link.get('historicalDisplay')==historical_display:
+                    entry['characterOnly']=True
+                else:
+                    continue
+                rows.append(entry)
         return sorted(rows,key=lambda r:r['verifiedIndex'])
 
     @staticmethod
@@ -476,7 +518,10 @@ class ObservationQueue:
             return None
         outcomes = {}
         for row in reply['results']:
-            if (not isinstance(row, dict) or set(row) != {'guid','status'} or row['guid'] not in guids
+            if (not isinstance(row, dict) or set(row) not in ({'guid','status'},{'guid','status','bindingWitness'})
+                    or 'bindingWitness' in row and (job['kind']!='members' or not isinstance(row.get('status'),str) or row['status'] not in STANDINGS
+                                                     or not binding_witness(row['bindingWitness']))
+                    or row['guid'] not in guids
                     or not isinstance(row['status'], str) or row['status'] not in OUTCOMES | {'retry'}
                     or row['guid'] in outcomes):
                 return None
