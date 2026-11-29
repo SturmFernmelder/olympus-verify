@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import hmac
 import re
 
@@ -62,10 +63,11 @@ def _result_source(record, control, now):
 
 class ObservationQueue:
     """Private state is saved by the Watcher's existing atomic, single-writer store."""
-    def __init__(self, state_dict, save, report=None):
+    def __init__(self, state_dict, save, report=None, clock=None):
         self.state = state_dict
         self.save = save
         self.report = report
+        self.clock = clock
         self.next_poll = 0
 
     def _commit(self, jobs, cooldown=None, sweep=None):
@@ -113,7 +115,19 @@ class ObservationQueue:
         return True
 
     def clear(self):
-        return self._commit({}, cooldown=0)
+        # Replacing an officer or roster retires their jobs. The upstream
+        # Discord role-read bucket still has its original deadline.
+        return self._commit({})
+
+    def cooldown_until(self, now):
+        due = self.state.get(COOLDOWN_KEY)
+        return due if _integer(due, math.floor(now)+1, math.floor(now)+LIFETIME+1) else 0
+
+    def defer_role_reads(self, delay, now):
+        if _integer(delay, 1, LIFETIME):
+            until = max(self.cooldown_until(now), math.ceil(now)+delay)
+            self._commit(self._jobs(int(now),None), cooldown=until)
+        return self.cooldown_until(now)
 
     def _jobs(self, now, scope):
         stored = self.state.get(STATE_KEY)
@@ -125,9 +139,7 @@ class ObservationQueue:
 
     def expire(self, now):
         """Drop private records at their original deadline even when service is paused."""
-        now = int(now)
-        cooldown = self.state.get(COOLDOWN_KEY)
-        return self._commit(self._jobs(now, None), cooldown=cooldown if _integer(cooldown, now+1, now+LIFETIME) else 0)
+        return self._commit(self._jobs(int(now), None), cooldown=self.cooldown_until(now))
 
     def _report(self, jobs, kind):
         if self.report:
@@ -227,8 +239,7 @@ class ObservationQueue:
         """Service one small bounded slice. The Worker independently checks identity and privacy."""
         now = int(now)
         jobs = self._jobs(now, scope_hash)
-        cooldown = self.state.get(COOLDOWN_KEY)
-        if now < self.next_poll or _integer(cooldown, now+1, now+LIFETIME):
+        if now < self.next_poll or self.cooldown_until(self.clock() if self.clock else now):
             return self._commit(jobs)
         cooldown = 0
         eligible = [(job['due'], key) for key, job in jobs.items()
@@ -272,12 +283,13 @@ class ObservationQueue:
         if source_current is not None and not source_current():
             return self._commit(jobs,cooldown=0)
         ok, reply = call('POST', PATH, body, retries=1)
+        received = math.ceil(self.clock()) if self.clock else now
         outcomes = self._validated(reply, job, guids, now) if ok else None
         if outcomes is None:
             delay = reply.get('retryAfterSeconds') if isinstance(reply, dict) else None
             job['due'] = now + (max(5,delay) if _integer(delay, 1, LIFETIME) else 30)
             if not ok and isinstance(reply,dict) and reply.get('httpStatus') == 429:
-                cooldown = job['due'] if _integer(delay, 1, LIFETIME) else now+60
+                cooldown = received + (max(5,delay) if _integer(delay, 1, LIFETIME) else 60)
         else:
             retry = []
             for index in indexes:
@@ -293,7 +305,7 @@ class ObservationQueue:
             if not job['pending']:
                 job.pop('control')
             if 'retryAfterSeconds' in reply:
-                cooldown = now + reply['retryAfterSeconds']
+                cooldown = received + reply['retryAfterSeconds']
         jobs[key] = job
         changed = self._commit(jobs,cooldown=cooldown)
         if changed and outcomes and any(status != 'retry' for status in outcomes.values()):

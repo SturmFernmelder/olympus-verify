@@ -347,7 +347,7 @@ class Scan:
         if self.phase != 'idle':
             self.rate_retry = (offset, cursor)
 
-    def step(self, call: Callable[..., tuple[bool, Any]], at: float) -> bool:
+    def step(self, call: Callable[..., tuple[bool, Any]], at: float, on_rate_limit=None) -> bool:
         if self.phase == 'idle':
             return False
         if self.expire(at):
@@ -387,6 +387,8 @@ class Scan:
         self.next_at = self.clock() + 5
         if not okay:
             if isinstance(page, dict) and type(page.get('httpStatus')) is int and page['httpStatus'] == 429:
+                if on_rate_limit:
+                    on_rate_limit(page.get('retryAfterSeconds'))
                 self._rate_wait(offset, cursor, page.get('retryAfterSeconds')); return True
             if (isinstance(page, dict) and type(page.get('httpStatus')) is int and page['httpStatus'] == 409
                     and isinstance(page.get('error'), str) and page['error'] in SOURCE_CHANGED_ERRORS):
@@ -406,6 +408,8 @@ class Scan:
             self._stop('duplicate-identity'); return True
         self.pages[offset] = page
         if page['entitlements']['retryAfterSeconds'] is not None:
+            if on_rate_limit:
+                on_rate_limit(page['entitlements']['retryAfterSeconds'])
             self._rate_wait(offset, page['pageCursor'], page['entitlements']['retryAfterSeconds']); return True
         self.rate_retry = None; self.stopped = None
         if self.phase == 'discover':
@@ -760,7 +764,8 @@ class SelectedRead:
         self.record['stoppedReason'] = 'rate-limited-wait'
         return True
 
-    def step(self, call: Callable[..., tuple[bool, Any]], at: float, source_current: Callable[[], bool] | None = None) -> bool:
+    def step(self, call: Callable[..., tuple[bool, Any]], at: float, source_current: Callable[[], bool] | None = None,
+             on_rate_limit=None) -> bool:
         if not self.running:
             return False
         if self.expire_admission(at):
@@ -796,13 +801,17 @@ class SelectedRead:
             self.next_at = self.clock()+5
             return self.hold('source-unknown')
         self.next_at = self.clock()+5
-        if self.expire(self.clock()):
-            return True
+        expired = self.clock() >= r['expiresAt']
         if not okay:
+            limited = isinstance(reply, dict) and type(reply.get('httpStatus')) is int and reply['httpStatus'] == 429
+            if limited and on_rate_limit:
+                on_rate_limit(reply.get('retryAfterSeconds'))
+            if expired:
+                return self.hold('scan-expired')
             if automatic and (reply == 'read-service-unavailable' or isinstance(reply, dict)
                               and type(reply.get('httpStatus')) is int and 500 <= reply['httpStatus'] < 600):
                 return self.hold('read-service-unavailable')
-            if isinstance(reply, dict) and type(reply.get('httpStatus')) is int and reply['httpStatus'] == 429:
+            if limited:
                 self.rate_limits += 1
                 if self.rate_limits >= 3 or not automatic and r['attempts'] >= 3:
                     return self.hold('rate-limit-retries-exhausted')
@@ -838,7 +847,7 @@ class SelectedRead:
             return self.hold('source-held')
         observation = {**r, 'protocol': reply['protocol']}
         scheme = rank_scheme(page.get('rankProfile'), page.get('rankSchemeDigest')) if isinstance(page, dict) else None
-        if (not _selected_page(page, observation, covered, int(self.clock())) or not set(covered) <= self.native_guids
+        if (not _selected_page(page, observation, covered, int(self.clock()), allow_stale=expired) or not set(covered) <= self.native_guids
                 or (self.prime_binding and not self.member_read or self.automatic_initiates) and any(row['currentSlot'] != 9
                     or row['intent']['startSlot'] != 9 or row['intent']['acknowledgedSteps'] != 0 for row in page['promotions'])
                 or self.member_read and (not scheme or scheme != self.member_scheme)
@@ -851,13 +860,17 @@ class SelectedRead:
                 or self.resume_scan_id is not None and page['scan']['id'] != self.resume_scan_id
                 or r['page'] is not None and page['scan']['id'] != r['page']['scan']['id']):
             return self.hold('invalid-selected-page')
+        marker = 'launch-read-window-continuation' in page['heldReasons']
+        if not partial and not marker and on_rate_limit and page['entitlements']['retryAfterSeconds'] is not None:
+            on_rate_limit(page['entitlements']['retryAfterSeconds'])
+        if expired:
+            return self.hold('scan-expired')
         if source_current is not None:
             try:
                 if not source_current():
                     return self.hold('native-roster-changed-or-expired')
             except Exception:
                 return self.hold('source-unknown')
-        marker = 'launch-read-window-continuation' in page['heldReasons']
         if partial or marker:
             progress = reply.get('progressGuids')
             if (not partial or not marker or page['status'] != 'partial' or page['entitlements']['retryAfterSeconds'] != 1

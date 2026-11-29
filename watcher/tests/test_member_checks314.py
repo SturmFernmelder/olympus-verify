@@ -446,6 +446,104 @@ class MemberChecks314(unittest.TestCase):
         self.assertEqual(read.record['stoppedReason'], 'rate-limit-retries-exhausted')
         self.assertFalse(read.running or read.record['completed'] or read.record['page'])
 
+    def test_200_discord_cooldown_blocks_other_pages_both_lanes_and_history_after_restart(self):
+        guids = ['Player-1-000BB001', 'Player-1-000BB002']
+        controls = []
+        for i, guid in enumerate(guids):
+            self.roster['members'].append(dict(self.roster['members'][1],name=f'Initiate {i}',guid=guid,
+                                               rankIndex=9,rank='Initiate'))
+            c = dict(self.controls[0], version=5, action=launch.PRIME_INITIATE_ACTION,
+                     id=f'{self.at}:{101+i}', targetGuids=[guid])
+            c['mac'] = launch.selected_control_mac(prime.sources.SECRET,c)
+            controls.append(c)
+        self.roster['total'] = len(self.roster['members'])
+        self.f.db['primeInitiateChecks'] = dict(version=1, id=controls[0]['id'], controls=controls,
+            mac=launch.sweep_mac(prime.sources.SECRET,controls[0]['id'],controls))
+        self.start()
+        self.w.initiate_checks[1].hold('launch-read-window-exhausted')
+        self.w.write_initiate_checks()  # A genuine historical job is due now.
+        def limited(*args, **kwargs):
+            okay, reply = self.answer(*args, **kwargs)
+            reply['page'].update(status='partial', promotions=[])
+            reply['page']['heldReasons'].append('discord-rate-limited')
+            reply['page']['entitlements']['retryAfterSeconds'] = 90
+            return okay, reply
+        with patch.object(self.w.worker,'call',side_effect=limited):
+            self.w._pull_launch_selected(self.w.member_checks[0])
+        self.assertEqual(self.w.member_checks[0].record['stoppedReason'],'rate-limited-wait')
+        self.f.at += 89
+        after = watcher.Watcher(self.w.cfg)
+        after.check_savedvars()
+        self.assertEqual(after._next_launch_read_at,self.at+90)
+        self.assertIsNone(after.worker.paused())  # No Worker-wide pause on roster, whisper or health calls.
+        with patch.object(after.worker,'call') as network:
+            after._pull_launch_selected(after.initiate_checks[0])
+            after._pull_launch_selected(after.member_checks[1])
+            after.pull_launch_operations()
+            scope, actor = after._observation_scope322
+            after._promotion_observations.tick(network,scope_hash=scope,actor=actor,secret=after.secret,now=self.f.at)
+            network.assert_not_called()
+        self.f.at += 1
+        with patch.object(after.worker,'call',side_effect=self.answer) as network:
+            after._pull_launch_selected(after.member_checks[1])
+        network.assert_called_once()
+        self.assertTrue(after.member_checks[1].record['completed'])
+        after._promotion_observations.expire(self.f.at)
+        self.assertNotIn(watcher.promotion_observations322.COOLDOWN_KEY,after.state.d)
+
+    def test_historical_outage_cooldown_outlives_old_envelope_and_blocks_fresh_sweep(self):
+        self.start()
+        for read in self.w.member_checks:
+            read.hold('launch-read-window-exhausted')
+        self.w.write_member_checks()
+        def historical(method,path,body,retries):
+            self.assertEqual((method,path),('POST',watcher.promotion_observations322.PATH))
+            self.f.at += 4  # Retry-After begins on receipt.
+            return True, dict(scopeHash=body['control']['scopeHash'],kind=body['kind'],snapshotId=body['snapshotId'],
+                              snapshotAt=body['snapshotAt'],rosterObservedAt=body['snapshotAt'],observedAt=self.f.at,
+                              retryAfterSeconds=800,results=[dict(guid=g,status='retry') for g in body['guids']])
+        with patch.object(self.w.worker,'call',side_effect=historical) as network:
+            self.w.pull_promotion_observations322()
+        network.assert_called_once()
+        until = self.f.at+800
+        self.w._promotion_observations.clear()  # A change in guild/actor retires old jobs, not the provider's deadline.
+        self.f.at += 650
+        self.roster['exportedAt'] = self.f.at
+        for i,c in enumerate(self.controls):
+            c.update(id=f'{self.f.at}:{i+1}',observedAt=self.f.at)
+        self.install(self.controls)
+        self.f.write()
+        after = watcher.Watcher(self.w.cfg)
+        with patch.object(after.worker,'call',side_effect=self.f.transport) as network:
+            after.check_savedvars()
+            self.assertEqual([args.args[1] for args in network.call_args_list],['/ingest/roster'])
+        self.assertTrue(after.member_checks[0].running)
+        self.assertEqual(after._next_launch_read_at,until)
+        self.f.at = until-1
+        with patch.object(after.worker,'call') as network:
+            after.pull_launch_operations()
+            network.assert_not_called()
+        self.f.at = until
+        with patch.object(after.worker,'call',side_effect=self.answer) as network:
+            after.pull_launch_operations()
+            network.assert_called_once()
+
+    def test_final_rate_limit_preserves_deadline_after_original_page_closes(self):
+        self.start()
+        read = self.w.member_checks[0]
+        with patch.object(self.w.worker,'call',side_effect=self.sliced_answer(1)):
+            self.w._pull_launch_selected(read)
+        key = watcher.promotion_observations322.COOLDOWN_KEY
+        self.assertNotIn(key,self.w.state.d)  # A productive one-second slice is ordinary scheduling.
+        for delay in (6,6,800):
+            self.f.at += 6
+            with patch.object(self.w.worker,'call',return_value=(False,{'httpStatus':429,'retryAfterSeconds':delay})):
+                self.w._pull_launch_selected(read)
+        self.assertEqual(read.record['stoppedReason'],'rate-limit-retries-exhausted')
+        self.assertEqual(self.w.state.d[key],self.f.at+800)
+        self.w._defer_promotion_reads322(20)
+        self.assertEqual(watcher.Watcher(self.w.cfg)._next_launch_read_at,self.f.at+800)
+
     def test_rebased_partial_discards_its_cursor_and_keeps_unchanged_subject_deadline(self):
         self.roster['exportedAt'] = self.at
         self.start()

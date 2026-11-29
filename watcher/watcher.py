@@ -729,7 +729,7 @@ class Watcher:
         self.member_checks: list[launch_operations229.SelectedRead] = []
         self._member_last_attempt: dict[str, float] = {}
         self._promotion_resume = promotion_resume322.ResumeStore(self)
-        self._promotion_observations = promotion_observations322.ObservationQueue(self.state.d, self._save_state280, log)
+        self._promotion_observations = promotion_observations322.ObservationQueue(self.state.d, self._save_state280, log, lambda: time.time())
         self._observed_sv322 = None
         self._observation_scope322 = None
         self._observation_envelopes322 = {}
@@ -749,7 +749,7 @@ class Watcher:
         self._notice_history = initiate_notice.NoticeHistory(self.state.path)
         self._notice_check_at = None
         self._launch_selected_control = None  # A consumed control identity; never read/admission authority.
-        self._next_launch_read_at = 0.0  # Shared across discovery and new-source selected reads.
+        self._next_launch_read_at = self._promotion_observations.cooldown_until(time.time())
         self._launch_roster_candidate = None
         self._launch_accepted_roster = None  # same-process positive receipt only; never inferred after restart
         self._verification_roster = None
@@ -2033,6 +2033,8 @@ class Watcher:
         scope, actor = self._observation_scope322
         self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
             now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness())
+        self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
+                                        self._promotion_observations.cooldown_until(time.time()))
 
     def check_savedvars(self) -> None:
         self.purge_treasury_receipts()
@@ -2950,6 +2952,10 @@ class Watcher:
         if json.dumps(selected.record, sort_keys=True) != before:
             self._selected_writer(selected)()
 
+    def _defer_promotion_reads322(self, delay):
+        until = self._promotion_observations.defer_role_reads(delay, time.time())
+        self._next_launch_read_at = max(self._next_launch_read_at, until)
+
     def _selected_writer(self, selected):
         if selected.member_checks:
             return self.write_member_checks
@@ -3039,7 +3045,7 @@ class Watcher:
             except Exception:
                 self._custody_halted = True
                 raise CustodyStopped("Member checks stopped before dispatch") from None
-        changed = selected.step(self.worker.call, time.time(), current_source)
+        changed = selected.step(self.worker.call, time.time(), current_source, self._defer_promotion_reads322)
         if selected.dispatches > dispatches:
             if automatic:
                 self._promotion_resume.note(selected, at)
@@ -3168,7 +3174,7 @@ class Watcher:
         if time.time() < getattr(self, '_next_launch_read_at', 0):
             return
         calls = self.launch_scan.calls
-        changed = self.launch_scan.step(self.worker.call, time.time())
+        changed = self.launch_scan.step(self.worker.call, time.time(), self._defer_promotion_reads322)
         if self.launch_scan.calls > calls:
             self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0), self.launch_scan.next_at)
         if changed:
