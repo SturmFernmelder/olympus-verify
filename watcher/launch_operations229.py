@@ -347,7 +347,7 @@ class Scan:
         if self.phase != 'idle':
             self.rate_retry = (offset, cursor)
 
-    def step(self, call: Callable[..., tuple[bool, Any]], at: float) -> bool:
+    def step(self, call: Callable[..., tuple[bool, Any]], at: float, on_rate_limit=None) -> bool:
         if self.phase == 'idle':
             return False
         if self.expire(at):
@@ -387,6 +387,8 @@ class Scan:
         self.next_at = self.clock() + 5
         if not okay:
             if isinstance(page, dict) and type(page.get('httpStatus')) is int and page['httpStatus'] == 429:
+                if on_rate_limit:
+                    on_rate_limit(page.get('retryAfterSeconds'))
                 self._rate_wait(offset, cursor, page.get('retryAfterSeconds')); return True
             if (isinstance(page, dict) and type(page.get('httpStatus')) is int and page['httpStatus'] == 409
                     and isinstance(page.get('error'), str) and page['error'] in SOURCE_CHANGED_ERRORS):
@@ -406,6 +408,8 @@ class Scan:
             self._stop('duplicate-identity'); return True
         self.pages[offset] = page
         if page['entitlements']['retryAfterSeconds'] is not None:
+            if on_rate_limit:
+                on_rate_limit(page['entitlements']['retryAfterSeconds'])
             self._rate_wait(offset, page['pageCursor'], page['entitlements']['retryAfterSeconds']); return True
         self.rate_retry = None; self.stopped = None
         if self.phase == 'discover':
@@ -615,13 +619,44 @@ class SelectedRead:
         self.native_guids: set[str] = set()
         self.prime_binding = False
         self.member_read = False
+        self.progress_guids: set[str] = set()
+        self.dispatches = 0
+        self.rate_limits = 0
+        self.stalled_slices = 0
+        self.resume_scan_id = None
+        self.retry_checkpoint = False
+        self.original_display = False
+        self.resume_witness = None
+        self.subject_digest = None
+
+    @staticmethod
+    def subjects(control, roster):
+        watched = set(control['targetGuids']) | {control['guid']}
+        rows = [(r['guid'], r.get('full'), r.get('name'), r.get('rankIndex'), r.get('rank'), r.get('level'))
+                for r in roster['members'] if r.get('guid') in watched]
+        rows.sort(key=lambda row: row[0])
+        if len(rows) != len(watched) or len({row[0] for row in rows}) != len(watched):
+            return None
+        value = [roster.get('nativeGuild'), roster.get('nativeRealm'), roster.get('nativeScopeBinding'),
+                 roster.get('nativeRankTable'), rows]
+        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+    def can_rebase(self, control, roster, at):
+        """A fresh read of unchanged subjects; never reparents an old result or cursor."""
+        r = self.record
+        return (r is not None and not r['completed'] and (r['running'] or
+                r['stoppedReason'] in {'native-roster-changed-or-expired', 'launch-read-window-exhausted'})
+                and (not self.dispatches or self.retry_checkpoint or r['stoppedReason'] == 'launch-read-window-exhausted')
+                and self.subject_digest and r['snapshotAt'] < roster['exportedAt']
+                and at < r['expiresAt'] == min(control['observedAt'], roster['exportedAt']) + 600
+                and self.subject_digest == self.subjects(control, roster))
 
     @property
     def running(self) -> bool:
         return self.record is not None and self.record['running']
 
     def request(self, control: dict[str, Any], accepted: Any, roster: Any, at: float,
-                *, sweep_source: tuple[str | None, set[str]] | None = None) -> None:
+                *, sweep_source: tuple[str | None, set[str]] | None = None, rebase=False) -> None:
         self.prime_binding = control.get('version') in (5, 6, 7)
         self.member_read = self.member_checks or control.get('version') == 6
         self.member_start_batch = control.get('version') == 7
@@ -639,6 +674,14 @@ class SelectedRead:
         else:
             self.record['targetGuid'] = control['targetGuid']
         self.cursor = None
+        self.progress_guids.clear()
+        self.dispatches = self.stalled_slices = 0
+        if not rebase:
+            self.rate_limits = 0
+        self.resume_scan_id = None
+        self.retry_checkpoint = False
+        self.original_display = False
+        self.resume_witness = None
         self.native_digest = None
         self.native_guids = set()
         digest = (sweep_source[0] if sweep_source is not None else
@@ -649,6 +692,8 @@ class SelectedRead:
                 or not 0 <= at-roster['exportedAt'] < 600):
             return
         r = self.record
+        if self.member_checks or self.automatic_initiates:
+            self.subject_digest = self.subjects(control, roster)
         r.update(snapshotId=accepted['snapshot'], snapshotAt=accepted['exportedAt'],
                  expiresAt=min(control['observedAt']+600, accepted['exportedAt']+600))
         if self.member_read:
@@ -719,7 +764,8 @@ class SelectedRead:
         self.record['stoppedReason'] = 'rate-limited-wait'
         return True
 
-    def step(self, call: Callable[..., tuple[bool, Any]], at: float, source_current: Callable[[], bool] | None = None) -> bool:
+    def step(self, call: Callable[..., tuple[bool, Any]], at: float, source_current: Callable[[], bool] | None = None,
+             on_rate_limit=None) -> bool:
         if not self.running:
             return False
         if self.expire_admission(at):
@@ -727,7 +773,8 @@ class SelectedRead:
         r = self.record
         if at < self.next_at:
             return False
-        if r['attempts'] >= 3:
+        automatic = self.automatic_initiates or self.member_checks
+        if self.rate_limits >= 3 or not automatic and r['attempts'] >= 3:
             return self.hold('rate-limit-retries-exhausted')
         batch = r['protocol'] == DIRECTIVE_PROTOCOL
         query = dict(selectionId=r['controlId'], snapshotId=r['snapshotId'], snapshotAt=r['snapshotAt'], actorGuid=r['actorGuid'], confirmations=r['confirmations'])
@@ -735,28 +782,47 @@ class SelectedRead:
             query['autoInitiates'] = '1'
         if self.member_checks:
             query['memberChecks'] = '1'
+        if automatic:
+            query['resumeChecks'] = '1'
         if self.prime_binding:
             query['primeBinding'] = ('prime-guild-master-members' if self.member_start_batch else
                                      'prime-guild-master-member' if self.member_read else 'prime-guild-master')
         query.update(targetGuids=json.dumps(r['targetGuids'], separators=(',', ':'))) if batch else query.update(targetGuid=r['targetGuid'])
         if self.cursor:
             query['cursor'] = self.cursor
-        r['attempts'] += 1  # Spend before transport; no unknown outcome is automatically retried.
+        self.dispatches += 1
+        self.retry_checkpoint = False
+        # The addon protocol reports up to three delivery attempts. Productive
+        # read slices have a separate bounded budget and never grant an action.
+        r['attempts'] = min(3, self.dispatches)
         try:
             okay, reply = call('GET', PATH+'&'+urllib.parse.urlencode(query), retries=1)
         except Exception:
             self.next_at = self.clock()+5
             return self.hold('source-unknown')
         self.next_at = self.clock()+5
-        if self.expire(self.clock()):
-            return True
+        expired = self.clock() >= r['expiresAt']
         if not okay:
-            if isinstance(reply, dict) and type(reply.get('httpStatus')) is int and reply['httpStatus'] == 429:
-                if r['attempts'] >= 3:
+            limited = isinstance(reply, dict) and type(reply.get('httpStatus')) is int and reply['httpStatus'] == 429
+            if limited and on_rate_limit:
+                on_rate_limit(reply.get('retryAfterSeconds'))
+            if expired:
+                return self.hold('scan-expired')
+            if automatic and (reply == 'read-service-unavailable' or isinstance(reply, dict)
+                              and type(reply.get('httpStatus')) is int and 500 <= reply['httpStatus'] < 600):
+                return self.hold('read-service-unavailable')
+            if limited:
+                self.rate_limits += 1
+                if self.rate_limits >= 3 or not automatic and r['attempts'] >= 3:
                     return self.hold('rate-limit-retries-exhausted')
-                return self.defer_rate_limit(reply.get('retryAfterSeconds'))
+                changed = self.defer_rate_limit(reply.get('retryAfterSeconds'))
+                self.retry_checkpoint = self.running
+                return changed
             return self.hold('source-refused')
         keys = {'version', 'protocol', 'controlId', 'coveredGuids', 'page', 'actorGuid', 'coverageKind', 'targetGuids', 'targetsDigest'}
+        partial = automatic and isinstance(reply, dict) and 'progressGuids' in reply
+        if partial:
+            keys.add('progressGuids')
         if (not isinstance(reply, dict) or set(reply) != keys
                 or type(reply['version']) is not int or reply['version'] != 2 or reply['actorGuid'] != r['actorGuid']
                 or reply['protocol'] != DIRECTIVE_PROTOCOL
@@ -781,7 +847,7 @@ class SelectedRead:
             return self.hold('source-held')
         observation = {**r, 'protocol': reply['protocol']}
         scheme = rank_scheme(page.get('rankProfile'), page.get('rankSchemeDigest')) if isinstance(page, dict) else None
-        if (not _selected_page(page, observation, covered, int(self.clock())) or not set(covered) <= self.native_guids
+        if (not _selected_page(page, observation, covered, int(self.clock()), allow_stale=expired) or not set(covered) <= self.native_guids
                 or (self.prime_binding and not self.member_read or self.automatic_initiates) and any(row['currentSlot'] != 9
                     or row['intent']['startSlot'] != 9 or row['intent']['acknowledgedSteps'] != 0 for row in page['promotions'])
                 or self.member_read and (not scheme or scheme != self.member_scheme)
@@ -791,22 +857,47 @@ class SelectedRead:
                     or self.member_step and row['currentSlot'] != self.member_step['to']
                     or (self.member_step is None) != (row['intent']['acknowledgedSteps'] == 0)
                     or not self.member_step and row['currentSlot'] != scheme['member'] for row in page['promotions'])
+                or self.resume_scan_id is not None and page['scan']['id'] != self.resume_scan_id
                 or r['page'] is not None and page['scan']['id'] != r['page']['scan']['id']):
             return self.hold('invalid-selected-page')
-        r['page'] = json.loads(json.dumps(page))
-        r['coveredGuids'] = list(covered)
-        r['protocol'] = reply['protocol']
-        self.cursor = page['pageCursor']
-        if page['entitlements']['retryAfterSeconds'] is not None:
-            if r['attempts'] >= 3:
-                return self.hold('rate-limit-retries-exhausted')
-            return self.defer_rate_limit(page['entitlements']['retryAfterSeconds'])
+        marker = 'launch-read-window-continuation' in page['heldReasons']
+        if not partial and not marker and on_rate_limit and page['entitlements']['retryAfterSeconds'] is not None:
+            on_rate_limit(page['entitlements']['retryAfterSeconds'])
+        if expired:
+            return self.hold('scan-expired')
         if source_current is not None:
             try:
                 if not source_current():
                     return self.hold('native-roster-changed-or-expired')
             except Exception:
                 return self.hold('source-unknown')
+        if partial or marker:
+            progress = reply.get('progressGuids')
+            if (not partial or not marker or page['status'] != 'partial' or page['entitlements']['retryAfterSeconds'] != 1
+                    or not isinstance(progress, list) or len(progress) > len(covered)
+                    or not all(isinstance(g, str) and g in covered for g in progress) or sorted(set(progress)) != progress):
+                return self.hold('invalid-selected-page')
+            new = set(progress) - self.progress_guids
+            self.stalled_slices = 0 if new else self.stalled_slices + 1
+            self.progress_guids.update(progress)
+            if self.stalled_slices >= 3 or self.dispatches >= 3 * (len(covered) + 1):
+                return self.hold('launch-read-window-exhausted')
+            self.cursor, self.resume_scan_id = page['pageCursor'], page['scan']['id']
+            self.retry_checkpoint = True
+            r.update(page=None, coveredGuids=[], stoppedReason=None)
+            return True
+        r['page'] = json.loads(json.dumps(page))
+        r['coveredGuids'] = list(covered)
+        r['protocol'] = reply['protocol']
+        self.cursor = page['pageCursor']
+        if page['entitlements']['retryAfterSeconds'] is not None:
+            self.rate_limits += 1
+            if self.rate_limits >= 3 or not automatic and r['attempts'] >= 3:
+                return self.hold('rate-limit-retries-exhausted')
+            changed = self.defer_rate_limit(page['entitlements']['retryAfterSeconds'])
+            self.resume_scan_id = page['scan']['id']
+            self.retry_checkpoint = self.running
+            return changed
         r.update(running=False, completed=True, stoppedReason=None)
         return True
 
@@ -857,7 +948,8 @@ def member_projection_text(control_id: str, sanitized_records: list[dict]) -> st
     return 'OlympusMemberChecks=' + _lua(dict(version=1, id=control_id, records=sanitized_records)) + '\n'
 
 
-def render_sweep(records: list[dict], at: int, empty_receipt: dict | None = None, *, member_checks: bool = False) -> str | None:
+def render_sweep(records: list[dict], at: int, empty_receipt: dict | None = None, *, member_checks: bool = False,
+                 original_displays=()) -> str | None:
     if not records:
         if member_checks:
             return None
@@ -868,9 +960,13 @@ def render_sweep(records: list[dict], at: int, empty_receipt: dict | None = None
         return 'OlympusInitiateChecks=' + _lua(dict(version=1, kind='no-native-initiates', records=[], **empty_receipt)) + '\n'
     if len(records) > (1000 if member_checks else MAX_PAGES):
         return None
-    pages = [selected_projection(record, at) for record in records]
+    pages = [record if id(record) in original_displays else selected_projection(record, at) for record in records]
     if any(page is None for page in pages):
         return None
+    # Existing installed addons recognize a closed read window; the private
+    # checkpoint retains the more precise cause for observational follow-up.
+    pages = [dict(page, stoppedReason='launch-read-window-exhausted')
+             if page['stoppedReason'] == 'read-service-unavailable' else page for page in pages]
     if member_checks:
         return member_projection_text(records[0]['controlId'], pages)
     return 'OlympusInitiateChecks=' + _lua(dict(version=1, id=records[0]['controlId'], records=pages)) + '\n'

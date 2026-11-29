@@ -731,6 +731,10 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     }
     if (query.has("cacheOnly242") || query.has("keyVersion") || (body !== null && typeof body === "object" && "keyVersion" in body)) {
       const versions=query.getAll('keyVersion');
+      if(request.method==='POST' && path==='/queue/promotion-observations' && query.size===1 && versions[0]==='promotion-observations-v1'){
+        const {promotionObservations}=await import('./promotion-observations');
+        return promotionObservations(env,body);
+      }
       if(request.method==='POST'&&path==='/ingest/roster'&&versions.length===1&&versions[0]==='native-roster-v2'&&query.size===1&&body!==null&&!('keyVersion'in body)){
         const launch=captureLaunchVerification(env);
         if(launch.mode!=='members-only'||!launch.scope||!launch.current())return json({error:'unsupported_protocol',message:'The native roster protocol requires the current members-only configuration.'},400);
@@ -840,7 +844,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-11-29.321 Initiate promotion results after Sync";
+const BUILD = "2026-11-29.322 Resumable promotion checks";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

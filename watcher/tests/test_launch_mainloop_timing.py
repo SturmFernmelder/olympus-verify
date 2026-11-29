@@ -41,7 +41,7 @@ class MainLoopTiming(unittest.TestCase):
         instance._custody_halted = False
         instance._ack_settlement_pending = None
         instance._last_lag_report = self.at
-        instance.state = SimpleNamespace(d={'lag': {}, 'sv_mtime': 0})
+        instance.state.d.update(lag={}, sv_mtime=0)
         instance.chat_log = Path(temporary.name)/'synthetic-chat.log'
         instance.sv_file = Path(temporary.name)/'synthetic-savedvariables.lua'
         instance.sv_file.write_text('OlympusVerifyDB = { events = {} }', encoding='utf-8')

@@ -23,14 +23,14 @@ type SourceRow229 = LaunchRosterRow229 & {
   banned: number; denied: number; privacyGeneration: string | null;
   privacyState: string | null; privacyRevision: number | null; lineageAnchorId:string|null;
 };
-type RoleRead229 = [guid: string, state: 'knight' | 'non-knight', observedAt: number, identityDigest?: string];
+type RoleRead229 = [guid: string, state: KnightState229, observedAt: number, identityDigest?: string];
 type Cursor229 = {version: 1 | 2 | 3; snapshotId: number; snapshotAt: number; scopeHash: string; rowsDigest: string; offset: number; issuedAt: number; expiresAt: number; roleScope?: string; roleReads?: RoleRead229[]};
 export type PromotionSelection273 = Readonly<{selectionId:string;targetGuid:string;snapshotId:number;snapshotAt:number}>;
 export type PromotionSelections276 = Readonly<{selectionId:string;targetGuids:readonly string[];snapshotId:number;snapshotAt:number}>;
 type BatchSelection276 = PromotionSelections276 & Readonly<{targetsDigest:string}>;
 type ReadSelection276 = PromotionSelection273 | BatchSelection276;
 type DirectiveConfirmation = Readonly<{guid:string;token:string;from:number;to:number;observedAt:number}>;
-type DirectiveSelection = Readonly<{actorGuid:string;confirmations:readonly DirectiveConfirmation[];secret:string;primeInitiates:boolean;primeMember:boolean;autoInitiates:boolean;memberChecks:boolean}>;
+type DirectiveSelection = Readonly<{actorGuid:string;confirmations:readonly DirectiveConfirmation[];secret:string;primeInitiates:boolean;primeMember:boolean;autoInitiates:boolean;memberChecks:boolean;resumeChecks:boolean}>;
 type SelectionCursor273 = Omit<Cursor229,'version'|'roleReads'|'roleScope'> & PromotionSelection273 & {version:4;roleScope:string;roleReads:RoleRead229[]};
 const SELECTION_PROTOCOL274='promotion-selection-v274';
 type SelectionCursor276 = Omit<Cursor229,'version'|'roleReads'|'roleScope'> & {version:5;selectionId:string;targetsDigest:string;roleScope:string;roleReads:RoleRead229[]};
@@ -111,19 +111,20 @@ async function writeSelectionCursor276(value:SelectionCursor276,secret:string){
   const body=encoded229(JSON.stringify(value)),mac=hex(await crypto.subtle.sign('HMAC',await cursorKey229(secret),new TextEncoder().encode('promotion-selection-cursor|276|'+body)));
   return body+'.'+mac;
 }
-async function readSelectionCursor276(raw:string,secret:string,selection:BatchSelection276,at:number):Promise<SelectionCursor276>{
+async function readSelectionCursor276(raw:string,secret:string,selection:BatchSelection276,at:number,resumeChecks=false):Promise<SelectionCursor276>{
   if(raw.length>4096||!/^[-_A-Za-z0-9]+\.[a-f0-9]{64}$/.test(raw))throw new LaunchCursor229('invalid_selection_cursor');
   const [body,mac]=raw.split('.');let v:SelectionCursor276;
+  const allowedStates=resumeChecks?['knight','non-knight','unknown']:['knight','non-knight'];
   try{v=JSON.parse(atob(body.replace(/-/g,'+').replace(/_/g,'/')));if(encoded229(JSON.stringify(v))!==body)throw Error();}catch{throw new LaunchCursor229('invalid_selection_cursor');}
   if(!await crypto.subtle.verify('HMAC',await cursorKey229(secret),bytes229(mac),new TextEncoder().encode('promotion-selection-cursor|276|'+body)))throw new LaunchCursor229('invalid_selection_cursor');
   if(!v||v.version!==5||Object.keys(v).sort().join(',')!=='expiresAt,issuedAt,offset,roleReads,roleScope,rowsDigest,scopeHash,selectionId,snapshotAt,snapshotId,targetsDigest,version'
     ||v.selectionId!==selection.selectionId||v.targetsDigest!==selection.targetsDigest||v.snapshotId!==selection.snapshotId||v.snapshotAt!==selection.snapshotAt
     ||v.issuedAt!==Number(selection.selectionId.split(':')[0])||v.issuedAt>at||!Number.isSafeInteger(v.expiresAt)||v.expiresAt!==Math.min(v.issuedAt+LAUNCH_SCAN_TTL229,v.snapshotAt+LAUNCH_SCAN_TTL229)||v.expiresAt<=at
     ||v.offset!==0||!/^[a-f0-9]{16}$/.test(v.scopeHash)||!/^[a-f0-9]{64}$/.test(v.rowsDigest)||!/^[a-f0-9]{64}$/.test(v.roleScope)
-    ||!Array.isArray(v.roleReads)||v.roleReads.length>LAUNCH_ROLE_PAGE229||v.roleReads.some(r=>!Array.isArray(r)||r.length!==4||typeof r[0]!=='string'||!GUID273.test(r[0])||!['knight','non-knight'].includes(r[1])||!Number.isSafeInteger(r[2])||r[2]<v.issuedAt||r[2]>at||typeof r[3]!=='string'||!/^[a-f0-9]{64}$/.test(r[3]))||new Set(v.roleReads.map(r=>r[0])).size!==v.roleReads.length)throw new LaunchCursor229('invalid_selection_cursor');
+    ||!Array.isArray(v.roleReads)||v.roleReads.length>LAUNCH_ROLE_PAGE229||v.roleReads.some(r=>!Array.isArray(r)||r.length!==4||typeof r[0]!=='string'||!GUID273.test(r[0])||!allowedStates.includes(r[1])||!Number.isSafeInteger(r[2])||r[2]<v.issuedAt||r[2]>at||typeof r[3]!=='string'||!/^[a-f0-9]{64}$/.test(r[3]))||new Set(v.roleReads.map(r=>r[0])).size!==v.roleReads.length)throw new LaunchCursor229('invalid_selection_cursor');
   return v;
 }
-async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: number, cutoff: number,lineage:RosterLineageCapture275,scheme:NativeRankScheme,boundPrime=false,verifyNamedReceipt=false): Promise<SourceRow229[]> {
+export async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: number, cutoff: number,lineage:RosterLineageCapture275,scheme:NativeRankScheme,boundPrime=false,verifyNamedReceipt=false,observationGuids?:readonly string[]): Promise<SourceRow229[]> {
   const verification=rosterVerificationSql275('?2','?3','?4','?5');
   // A named export can refresh the same snapshot ID. Only the clock actually
   // acknowledged for a blank-realm observation belongs to this selected read.
@@ -135,7 +136,7 @@ async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: nu
   const rows=await env.DB.prepare(`WITH snapshot AS MATERIALIZED (
     SELECT id,exported_at,member_count,source,content_hash FROM roster_snapshots
     WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND source=?1 AND complete=1 AND trusted=1
-      AND member_count BETWEEN 1 AND 1000 AND exported_at BETWEEN MAX(?3,?2-599) AND ?2
+      AND member_count BETWEEN 1 AND 1000 AND exported_at BETWEEN MAX(?3,?2-${observationGuids ? 86400 : 599}) AND ?2
       AND member_count=(SELECT COUNT(*) FROM roster_members WHERE snapshot_id=roster_snapshots.id)
       ${primeReceipt}
   ), linked_guids AS MATERIALIZED (SELECT guid,COUNT(*) AS links FROM characters WHERE guid IS NOT NULL GROUP BY guid),
@@ -157,7 +158,9 @@ async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: nu
   LEFT JOIN native_guids ng ON ng.guid=rm.guid
   LEFT JOIN members m ON m.discord_id=c.discord_id LEFT JOIN site_users u ON u.discord_id=c.discord_id
   LEFT JOIN privacy_subjects p ON p.subject_id=c.discord_id
-  ORDER BY rm.name_key LIMIT 1000`).bind(qualifiedNativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,scheme),at,cutoff,lineage.nativePolicy,lineage.canonicalPolicy).all<SourceRow229>();
+  ${observationGuids ? "WHERE rm.guid IN (SELECT value FROM json_each(?6)) OR rm.rank_index=0 OR rm.rank='Guild Master'" : ''}
+  ORDER BY rm.name_key LIMIT 1000`).bind(qualifiedNativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,scheme),at,cutoff,lineage.nativePolicy,lineage.canonicalPolicy,
+    ...(observationGuids ? [JSON.stringify(observationGuids)] : [])).all<SourceRow229>();
   if(!rows.success)throw Error('launch_source_read_unavailable');return rows.results;
 }
 /** V1/V2 keep their original global authority digest; never reinterpret an old cache. */
@@ -172,12 +175,12 @@ function nativeRows272(rows: readonly SourceRow229[]) {
     row.nativeNameKey,row.name,row.guid,row.rank,row.currentSlot,row.level,row.nativeClass,
     row.publicNote,row.officerNote,row.lastOnlineSeconds]);
 }
-function roleIdentity272(row: SourceRow229) {
+export function roleIdentity272(row: SourceRow229) {
   return digest229(JSON.stringify(['launch-role-subject',272,row.guid,row.verification,row.discordId,
     row.linkedGuid,row.linkStatus,row.linkSource,row.verifiedAt,row.boundAt,row.guidLinks,row.banned,row.denied,
     row.privacyGeneration,row.privacyState,row.privacyRevision,row.lineageAnchorId]));
 }
-function roleConfiguration229(env: Env) {
+export function roleConfiguration229(env: Env) {
   const keys=['SITE_GUILD_ID','DISCORD_BOT_TOKEN'] as const,values=keys.map(key=>Object.getOwnPropertyDescriptor(env,key));
   if(values.some(d=>!d||!Object.hasOwn(d,'value')||typeof d.value!=='string'||!d.value))return null;
   const guild=values[0]!.value as string,token=values[1]!.value as string;if(!/^\d{17,20}$/.test(guild))return null;
@@ -195,7 +198,7 @@ export async function readPromotionSelections276(env:Env,input:unknown,cursor:st
   const page=await readLaunchPage229(env,cursor,selection,guids=>{coveredGuids=guids;});
   return {version:1 as const,protocol:SELECTION_PROTOCOL276,coverageKind:'selected-guids' as const,controlId:selection.selectionId,targetGuids:selection.targetGuids,targetsDigest,coveredGuids,page};
 }
-async function readLaunchPage229(env: Env, cursor: string | null = null,selection:ReadSelection276|null=null,coverage?:(guids:string[])=>void,directive?:DirectiveSelection) {
+async function readLaunchPage229(env: Env, cursor: string | null = null,selection:ReadSelection276|null=null,coverage?:(guids:string[],progressGuids?:string[])=>void,directive?:DirectiveSelection) {
   const at=now(),launch=captureLaunchVerification(env),secret=secret229(env);
   const rankPolicy=captureCanonicalRankConfig233(env);
   const batch=selection&&'targetGuids' in selection?selection:null,single=selection&&!('targetGuids' in selection)?selection:null;
@@ -227,7 +230,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const selectionSecret=configuration?JSON.stringify(['promotion-selection-cursor',batch?276:273,secret,configuration.guild,configuration.token]):null;
   if(selection&&(!selectionSecret||Number(selection.selectionId.split(':')[0])>at))return held229(at,'selection-source-not-current');
   const namedSelection=!!directive&&!boundPrime;
-  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,scheme,boundPrime,namedSelection),first=rows[0];
+  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at,directive?.resumeChecks):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,scheme,boundPrime,namedSelection),first=rows[0];
   if(!first||rows.length!==first.memberCount){if(captured)throw new LaunchCursor229('launch_cursor_source_changed',409);return held229(at,'native-snapshot-unavailable');}
   const nativeRankTable=nativeRankTableFromSource(first.nativeSource);
   if(!nativeRankTable||rows.some(row=>!Number.isInteger(row.currentSlot)||row.currentSlot===null||row.currentSlot<0||row.currentSlot>9||row.rank!==nativeRankTable.names[row.currentSlot]))return held229(at,'native-rank-scheme-unconfirmed');
@@ -283,7 +286,10 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const roleScope=await digest229('launch-role-scope|271|'+(configuration?.guild??'')+'|'+(configuration?.token??''));
   const reads=new Map<string,RoleRead229>();
   if(captured&&captured.version!==1){
-    if(captured.roleScope!==roleScope||captured.roleReads!.some(r=>!roleRows.some(row=>row.guid===r[0])))throw new LaunchCursor229('launch_cursor_role_source_changed',409);
+    // A newly unverified subject still belongs to the exact request, but has
+    // no current role identity. Ignore its old read and finish the other rows.
+    const cursorSubjects=directive?.resumeChecks?page:roleRows;
+    if(captured.roleScope!==roleScope||captured.roleReads!.some(r=>!cursorSubjects.some(row=>row.guid===r[0])))throw new LaunchCursor229('launch_cursor_role_source_changed',409);
     for(const read of captured.roleReads!)if(read[2]+LAUNCH_ROLE_TTL229>at
       &&(captured.version===2||read[3]===identities.get(read[0])))reads.set(read[0],read);
   }
@@ -295,7 +301,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const readDeadline=Math.min(Date.now()/1000+10,expiresAt,scanExpiresAt);
   for(const row of roleRows){
     const saved=reads.get(row.guid);
-    if(saved){states.set(row.guid,saved[1]);expiresAt=Math.min(expiresAt,saved[2]+observationTtl);continue;}
+    if(saved){states.set(row.guid,saved[1]);if(saved[1]==='unknown')roleUnavailable=true;expiresAt=Math.min(expiresAt,saved[2]+observationTtl);continue;}
     const id=row.discordId??'';
     if(!configuration||!/^\d{17,20}$/.test(id)||rateLimited||readWindowHeld){states.set(row.guid,'unknown');continue;}
     let observation=accountStates.get(id);
@@ -323,7 +329,9 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
       accountStates.set(id,observation);
     }
     states.set(row.guid,observation.state);
-    if(observation.state!=='unknown'){
+    // A completed unavailable read can carry only a hold. A 429 never counts
+    // as an observation: the same account still needs its first answer.
+    if(observation.state!=='unknown'||directive?.resumeChecks&&!rateLimited){
       reads.set(row.guid,legacy?[row.guid,observation.state,observation.observedAt]
         :[row.guid,observation.state,observation.observedAt,identities.get(row.guid)!]);
       expiresAt=Math.min(expiresAt,observation.observedAt+observationTtl);
@@ -347,7 +355,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const afterPage=batch?batch.targetGuids.map(guid=>after.find(row=>row.guid===guid)):after.slice(offset,offset+LAUNCH_ROLE_PAGE229);
   if(await digest229(JSON.stringify(afterPage))!==pageDigest)return held229(now(),'launch-page-verification-changed');
   if(selection&&now()>=scanExpiresAt)return held229(now(),'selection-read-expired');
-  if(readWindowHeld)return held229(now(),'launch-read-window-exhausted');
+  if(readWindowHeld&&!directive?.resumeChecks)return held229(now(),'launch-read-window-exhausted');
   const project=selection?projectSelectedPromotions274:projectLaunchOperations229;
   const dto=project({snapshotId:first.snapshotId,snapshotAt:first.snapshotAt,memberCount:first.memberCount,guild:launch.scope.guild,realm:launch.scope.realm,scopeHash,nativeRankTable},rows,states,now(),expiresAt);
   if(originalMemberSelection){
@@ -382,7 +390,11 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
         row.verification==='pending'?'pending-verification':row.verification==='unknown'?'verification-unknown':'unverified-initiate'});
     }
   }
-  if(directive && selection && dto.status!=='held'){
+  if(directive?.resumeChecks && (readWindowHeld||rateLimited)){
+    // A partial read is a private checkpoint. Only a completed, revalidated
+    // page issues promotion intents to the officer.
+    dto.promotions.splice(0);
+  }else if(directive && selection && dto.status!=='held'){
     const prior=new Map(directive.confirmations.map(value=>[value.guid,value]));
     const intended=[] as typeof dto.promotions;
     for(const guid of requested){
@@ -425,11 +437,12 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
     dto.held.splice(0,dto.held.length,...dto.held.filter(value=>!intended.some(row=>row.guid===value.guid)
       ||originalMemberSelection&&value.reason!=='directive-rank-policy-held'));
   }
+  if(readWindowHeld){dto.heldReasons.push('launch-read-window-continuation');retryAfterSeconds=1;}
   dto.entitlements={offset,pageSize:LAUNCH_ROLE_PAGE229,scanned:page.length,total:rows.length,unscanned:Math.max(0,rows.length-offset-page.length),retryAfterSeconds};
   if(rateLimited)dto.heldReasons.push('discord-rate-limited');if(roleUnavailable||!configuration)dto.heldReasons.push('discord-entitlement-unavailable');
   if(dto.status!=='held'){
     const source={snapshotId:first.snapshotId,snapshotAt:first.snapshotAt,scopeHash,rowsDigest,issuedAt,expiresAt:scanExpiresAt};
-    if(batch){dto.pageCursor=await writeSelectionCursor276({version:5,...source,selectionId:batch.selectionId,targetsDigest:batch.targetsDigest,offset:0,roleScope,roleReads:rateLimited?[...reads.values()]:[]},selectionSecret!);}
+    if(batch){dto.pageCursor=await writeSelectionCursor276({version:5,...source,selectionId:batch.selectionId,targetsDigest:batch.targetsDigest,offset:0,roleScope,roleReads:rateLimited||readWindowHeld?[...reads.values()]:[]},selectionSecret!);}
     else if(single){dto.pageCursor=await writeSelectionCursor273({version:4,...source,...single,offset,roleScope,roleReads:rateLimited?[...reads.values()]:[]},selectionSecret!);}
     else{
       const roleSecret=legacy?roleSecret271:roleSecret272;
@@ -438,12 +451,12 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
       if(offset+page.length<rows.length&&!rateLimited)dto.nextCursor=await writeCursor229({...witness,offset:offset+page.length},roleSecret??secret);
     }
   }
-  if(dto.status!=='held')dto.status=dto.entitlements.unscanned||dto.held.some(r=>r.reason==='discord-entitlement-unknown')?'partial':'ready';
+  if(dto.status!=='held')dto.status=readWindowHeld||dto.entitlements.unscanned||dto.held.some(r=>r.reason==='discord-entitlement-unknown')?'partial':'ready';
   const finalRows=directive?await sourceRows229(env,launch,now(),cutoff,lineage,scheme,boundPrime,namedSelection):null;
   const finalPage=finalRows && (batch?batch.targetGuids.map(guid=>finalRows.find(row=>row.guid===guid)):finalRows.slice(offset,offset+LAUNCH_ROLE_PAGE229));
   if(!launch.current()||!rankPolicy.current()||!lineage.current()||configuration&&!configuration.current()||secret229(env)!==secret||linksNotBefore(env)!==cutoff
     ||selection&&now()>=dto.expiresAt||finalRows && (await digest229(JSON.stringify(nativeRows272(finalRows)))!==nativeDigest || await digest229(JSON.stringify(finalPage))!==pageDigest))return held229(now(),'native-snapshot-changed');
-  if(selection)coverage?.(coveredGuids as string[]);
+  if(selection)coverage?.(coveredGuids as string[],readWindowHeld?[...reads.keys()].sort():undefined);
   return dto;
 }
 /** New-purpose actor/plan-bound cursor. The inner historical pagination grammar is never reinterpreted. */
@@ -458,9 +471,11 @@ async function directiveCursor(raw:string,secret:string,requestDigest:string,at:
     return value.inner;
   }catch{throw new LaunchCursor229('invalid_selection_cursor');}
 }
-export async function readDirectivePromotions(env:Env,input:{selectionId:unknown;targetGuids:unknown;snapshotId:unknown;snapshotAt:unknown;actorGuid:unknown;confirmations:unknown;primeBinding?:unknown;autoInitiates?:boolean;memberChecks?:boolean},cursor:string|null=null){
+export async function readDirectivePromotions(env:Env,input:{selectionId:unknown;targetGuids:unknown;snapshotId:unknown;snapshotAt:unknown;actorGuid:unknown;confirmations:unknown;primeBinding?:unknown;autoInitiates?:boolean;memberChecks?:boolean;resumeChecks?:boolean},cursor:string|null=null){
   const autoInitiates=input.autoInitiates===true;
   const memberChecks=input.memberChecks===true;
+  const resumeChecks=input.resumeChecks===true;
+  if(input.resumeChecks!==undefined&&(!resumeChecks||!autoInitiates&&!memberChecks))throw new LaunchCursor229('invalid_selection_request');
   if(input.memberChecks!==undefined&&(!memberChecks||autoInitiates))throw new LaunchCursor229('invalid_selection_request');
   if(input.autoInitiates!==undefined&&(!autoInitiates||!Array.isArray(input.confirmations)||input.confirmations.length!==0))
     throw new LaunchCursor229('invalid_selection_request');
@@ -492,26 +507,29 @@ export async function readDirectivePromotions(env:Env,input:{selectionId:unknown
   if(primeInitiates||primeMember)requestContext.push(input.primeBinding);
   if(autoInitiates)requestContext.push('automatic-initiate-check');
   if(memberChecks)requestContext.push('officer-veteran-check');
+  if(resumeChecks)requestContext.push('resumable-entitlement-read');
   const requestDigest=await digest229(JSON.stringify(requestContext));
   const inner=cursor?await directiveCursor(cursor,serverSecret,requestDigest,at):null;
-  const targetsDigest=await digest229(JSON.stringify(selected.targetGuids)),selection:BatchSelection276=Object.freeze({...selected,targetsDigest});let coveredGuids:string[]=[];
-  const page=await readLaunchPage229(env,inner,selection,guids=>{coveredGuids=guids;},{actorGuid:input.actorGuid,confirmations,secret:serverSecret,primeInitiates,primeMember,autoInitiates,memberChecks});
+  const targetsDigest=await digest229(JSON.stringify(selected.targetGuids)),selection:BatchSelection276=Object.freeze({...selected,targetsDigest});
+  let coveredGuids:string[]=[],progressGuids:string[]|undefined;
+  const page=await readLaunchPage229(env,inner,selection,(guids,progress)=>{coveredGuids=guids;progressGuids=progress;},{actorGuid:input.actorGuid,confirmations,secret:serverSecret,primeInitiates,primeMember,autoInitiates,memberChecks,resumeChecks});
   if(page.pageCursor){const body=encoded229(JSON.stringify({version:6,requestDigest,expiresAt:page.scan.expiresAt,inner:page.pageCursor}));page.pageCursor=body+'.'+hex(await crypto.subtle.sign('HMAC',await cursorKey229(serverSecret),new TextEncoder().encode('promotion-selection-cursor|directive1|'+body)));}
   if(!configuration.current()||secret229(env)!==secret||!policy.current())return {version:2,protocol:'promotion-selection-directive-v1',coverageKind:'selected-guids',actorGuid:input.actorGuid,controlId:selected.selectionId,targetGuids:selected.targetGuids,targetsDigest,coveredGuids:[],page:held229(now(),'promotion-seal-source-changed')};
-  return {version:2,protocol:'promotion-selection-directive-v1',coverageKind:'selected-guids',actorGuid:input.actorGuid,controlId:selected.selectionId,targetGuids:selected.targetGuids,targetsDigest,coveredGuids,page};
+  return {version:2,protocol:'promotion-selection-directive-v1',coverageKind:'selected-guids',actorGuid:input.actorGuid,controlId:selected.selectionId,targetGuids:selected.targetGuids,targetsDigest,coveredGuids,page,...(progressGuids?{progressGuids}:{})};
 }
 export async function handleLaunchOperations229(request: Request, env: Env, watcher = false): Promise<Response> {
   if(!watcher)return handleDiscoveryOperations235(request,env,false);
-  const q=new URL(request.url).searchParams,selected=['selectionId','targetGuids','snapshotId','snapshotAt','actorGuid','confirmations'],hasSelection=selected.some(key=>q.has(key)),allowed=watcher?['keyVersion','cursor','primeBinding','autoInitiates','memberChecks',...selected]:['cursor'];
+  const q=new URL(request.url).searchParams,selected=['selectionId','targetGuids','snapshotId','snapshotAt','actorGuid','confirmations'],hasSelection=selected.some(key=>q.has(key)),allowed=watcher?['keyVersion','cursor','primeBinding','autoInitiates','memberChecks','resumeChecks',...selected]:['cursor'];
   if(request.method!=='GET'||[...q.keys()].some(k=>!allowed.includes(k))||[...new Set(q.keys())].some(k=>q.getAll(k).length!==1)
     ||q.has('autoInitiates')&&(!hasSelection||q.get('autoInitiates')!=='1')
     ||q.has('memberChecks')&&(!hasSelection||q.get('memberChecks')!=='1')
+    ||q.has('resumeChecks')&&(q.get('resumeChecks')!=='1'||!q.has('autoInitiates')&&!q.has('memberChecks'))
     ||q.has('primeBinding')&&(!hasSelection||!['prime-guild-master','prime-guild-master-member','prime-guild-master-members'].includes(q.get('primeBinding')!))
     ||watcher&&q.get('keyVersion')!==LAUNCH_OPERATIONS_PROTOCOL229||q.has('cursor')&&!q.get('cursor')
     ||hasSelection&&(!watcher||selected.some(key=>!q.get(key))||!/^\d{1,16}$/.test(q.get('snapshotId')!)||!/^\d{1,16}$/.test(q.get('snapshotAt')!)))return apiJson({error:'invalid_launch_query'},400);
   try{
     if((q.get('targetGuids')?.length??0)>1024||(q.get('confirmations')?.length??0)>65536)return apiJson({error:'invalid_launch_query'},400);
-    const result=hasSelection?await readDirectivePromotions(env,{selectionId:q.get('selectionId'),targetGuids:JSON.parse(q.get('targetGuids')!),snapshotId:Number(q.get('snapshotId')),snapshotAt:Number(q.get('snapshotAt')),actorGuid:q.get('actorGuid'),confirmations:JSON.parse(q.get('confirmations')!),primeBinding:q.get('primeBinding')??undefined,autoInitiates:q.has('autoInitiates')?true:undefined,memberChecks:q.has('memberChecks')?true:undefined},q.get('cursor')):await readLaunchOperations229(env,q.get('cursor'));
+    const result=hasSelection?await readDirectivePromotions(env,{selectionId:q.get('selectionId'),targetGuids:JSON.parse(q.get('targetGuids')!),snapshotId:Number(q.get('snapshotId')),snapshotAt:Number(q.get('snapshotAt')),actorGuid:q.get('actorGuid'),confirmations:JSON.parse(q.get('confirmations')!),primeBinding:q.get('primeBinding')??undefined,autoInitiates:q.has('autoInitiates')?true:undefined,memberChecks:q.has('memberChecks')?true:undefined,resumeChecks:q.has('resumeChecks')?true:undefined},q.get('cursor')):await readLaunchOperations229(env,q.get('cursor'));
     return apiJson(result,200,{'Cache-Control':'private, no-store, no-transform'});
   }catch(error){if(error instanceof LaunchCursor229)return apiJson({error:error.code},error.status);if(error instanceof SyntaxError)return apiJson({error:'invalid_launch_query'},400);throw error;}
 }

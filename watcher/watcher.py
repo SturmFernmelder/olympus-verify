@@ -29,6 +29,7 @@ import math
 import os
 import random
 import re
+import socket
 import stat
 import statistics
 import subprocess
@@ -56,6 +57,8 @@ from custody_recovery import StateLease  # noqa: E402
 from treasury_receipts227 import TreasuryJournal, normalize_name as treasury_name, parse_note as treasury_note  # noqa: E402
 from native_membership227 import parse_membership_note, validate_membership  # noqa: E402
 import launch_operations229  # noqa: E402
+import promotion_resume322
+import promotion_observations322
 import native_rank_attestation  # noqa: E402
 import officer_invites233  # noqa: E402
 
@@ -114,7 +117,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.51"
+WATCHER_VERSION = "0.6.52"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_PROTOCOL
 STRICT_DISPLAY_MAX_BYTES = 512 * 1024
@@ -386,6 +389,9 @@ class Worker:
             log(f"worker {method}: refused a request path that is not local to the origin")
             return False, "invalid_path"
         log_path = path.split("?", 1)[0]  # Opaque launch cursors must never enter logs.
+        resume_read = (method == 'GET' and log_path == '/queue/launch-operations'
+                       and urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).get('resumeChecks') == ['1'])
+        read_outage = False
         data = None if body is None else json.dumps(body).encode("utf-8")
         wire_path = path
         if getattr(self, 'membership_only', False) and ((method == 'GET' and path.split('?', 1)[0] == '/queue') or (method == 'POST' and path in ('/ingest/verify', '/ingest/roster', '/ingest/events', '/ingest/intake242'))):
@@ -427,6 +433,7 @@ class Worker:
                     return True, result
             except urllib.error.HTTPError as e:
                 code = e.code
+                read_outage = 500 <= code < 600
                 self.last_startup_transient280 = method == "GET" and log_path == "/health" and code in (502, 503, 504)
                 if 300 <= code < 400:
                     self._pause_for(code, self.PAUSE_REDIRECT, f"worker {method} {log_path} -> {code} redirect refused; worker_url must be the Worker's own HTTPS origin; all requests paused for 15 minutes")
@@ -484,13 +491,16 @@ class Worker:
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
                 # the exception's class only: its text can carry response bytes (0.6.6, Codex 03:07)
                 reason = e.reason if isinstance(e, urllib.error.URLError) else e
+                read_outage = (isinstance(reason, (ConnectionError, TimeoutError, http.client.IncompleteRead))
+                               or isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN
+                               or isinstance(reason, OSError) and reason.errno in (errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH))
                 self.last_startup_transient280 = (method == "GET" and log_path == "/health"
                     and isinstance(reason, (TimeoutError, ConnectionResetError, ConnectionRefusedError, http.client.RemoteDisconnected)))
                 log(f"worker {method} {log_path} unreachable ({type(e).__name__}), retry {attempt + 1}/{retries}")
             if not (method == "GET" and log_path == "/health" and attempt+1 == retries):
                 time.sleep(delay)
             delay *= 2
-        return False, "unreachable"
+        return False, 'read-service-unavailable' if resume_read and read_outage else 'unreachable'
 
     def _wake_pause264(self, status: int, headers: Any) -> None:
         if 300 <= status < 400:
@@ -718,6 +728,11 @@ class Watcher:
         self.initiate_checks: list[launch_operations229.SelectedRead] = []
         self.member_checks: list[launch_operations229.SelectedRead] = []
         self._member_last_attempt: dict[str, float] = {}
+        self._promotion_resume = promotion_resume322.ResumeStore(self)
+        self._promotion_observations = promotion_observations322.ObservationQueue(self.state.d, self._save_state280, log, lambda: time.time())
+        self._observed_sv322 = None
+        self._observation_scope322 = None
+        self._observation_envelopes322 = {}
         self._member_checks_mac = None
         self._member_checks_witness = None
         self._member_waiting = None
@@ -725,6 +740,7 @@ class Watcher:
         self._member_projection_checked = False
         self._member_display_present = False
         self._sweep_witness = None
+        self._sweep_waiting = None
         self._sweep_mac = None
         self._sweep_native_digest = None
         self._sweep_empty_receipt = None
@@ -733,7 +749,7 @@ class Watcher:
         self._notice_history = initiate_notice.NoticeHistory(self.state.path)
         self._notice_check_at = None
         self._launch_selected_control = None  # A consumed control identity; never read/admission authority.
-        self._next_launch_read_at = 0.0  # Shared across discovery and new-source selected reads.
+        self._next_launch_read_at = self._promotion_observations.cooldown_until(time.time())
         self._launch_roster_candidate = None
         self._launch_accepted_roster = None  # same-process positive receipt only; never inferred after restart
         self._verification_roster = None
@@ -1964,6 +1980,62 @@ class Watcher:
         except savedvars_source280.SourceUnavailable:
             return None
 
+    def _load_observation_inputs322(self, snapshot, witness, source):
+        if not source:
+            self._observation_scope322 = None
+            self._observation_envelopes322 = {}
+            self._observed_sv322 = None
+            return
+        if self._observed_sv322 == witness:
+            return
+        db = snapshot.data['OlympusVerifyDB']
+        r = db['roster']
+        bound = 'nativeScopeBinding' in r
+        if self._observation_scope322 and self._observation_scope322 != (source['scopeHash'], source['officerGuid']):
+            self._promotion_observations.clear()
+        self._observation_scope322 = (source['scopeHash'], source['officerGuid'])
+        self._observed_sv322 = witness
+        self._observation_envelopes322 = {}
+        for members, field in ((False, 'primeInitiateChecks'), (True, 'memberPromotionChecks')):
+            envelope = db.get(field)
+            if not isinstance(envelope, dict):
+                continue
+            lane, _, _, _, path, var = self._promotion_resume.lane(members)
+            self._observation_envelopes322[members] = (envelope, dict(secret=self.secret, actor=source['officerGuid'],
+                guild=r['nativeGuild'], realm=PRIME_REALM_LABEL if bound else r['nativeRealm'], prime_binding=bound, kind=lane))
+            try:
+                disk = savedvars_source280.read(path)
+            except savedvars_source280.SourceUnavailable:
+                continue
+            self._seed_observations322(members, disk.data.get(var))
+
+    def _seed_observations322(self, members, projection):
+        source = self._observation_envelopes322.get(members)
+        if source:
+            envelope, args = source
+            self._promotion_observations.seed(envelope, projection, **args, now=int(time.time()))
+
+    def pull_promotion_observations322(self):
+        if not self.membership_only or self._custody_halted:
+            return
+        now = int(time.time())
+        self._promotion_resume.expire(now)
+        self._promotion_observations.expire(now)
+        if not self._observation_scope322 or self._observed_sv322 is None or self.worker.paused():
+            return
+        active_proof = any(not proof['attempted'] and not self._captured_verification_expired(item['path'], item['body'])
+                           for item in self.state.d.get('outbox', ())
+                           if (proof := self._verification_originals.get(id(item))) and not item.get('refusal_status'))
+        if (self.launch_selected.running or self.launch_scan.phase != 'idle' or active_proof
+                or self._member_waiting or self._sweep_waiting
+                or any(r.running and now < r.record['expiresAt'] for reads in (self.member_checks, self.initiate_checks) for r in reads)):
+            return
+        scope, actor = self._observation_scope322
+        self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
+            now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness())
+        self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
+                                        self._promotion_observations.cooldown_until(time.time()))
+
     def check_savedvars(self) -> None:
         self.purge_treasury_receipts()
         try:
@@ -1972,6 +2044,7 @@ class Watcher:
             self._launch_consumed_sv_witness = None
             self._verification_roster = None
             self._verification_sv_source280 = None
+            self._observation_scope322 = self._observed_sv322 = None
             # Valid retained intake may progress independently of a broken source.
             # drain enforces its own original witnesses and global custody fence.
             intake242.drain(self, collect_inputs=False)
@@ -1984,13 +2057,19 @@ class Watcher:
                 self._verification_roster["fileSource280"].update(descriptor=current_source["descriptor"], digest=current_source["digest"])
         self._verification_sv_source280 = current_source
         witness = snapshot.witness + (snapshot.digest,) if self.membership_only else None
+        if self.membership_only:
+            self._load_observation_inputs322(snapshot, witness, current_source)
         intake242.collect(self, snapshot)
         mtime = snapshot.mtime
         if mtime <= self.state.d["sv_mtime"]:
             if getattr(self, "_launch_consumed_sv_witness", None) != witness:
                 self._launch_consumed_sv_witness = None
             if witness and getattr(self, '_member_projection_checked', True) is False:
-                self.restore_member_display(snapshot.data.get('OlympusVerifyDB'), witness)
+                db = snapshot.data.get('OlympusVerifyDB')
+                if isinstance(db, dict):
+                    self._promotion_resume.restore(db, witness, False)
+                if not isinstance(db, dict) or not self._promotion_resume.restore(db, witness, True):
+                    self.restore_member_display(db, witness)
             intake242.drain(self, collect_inputs=False)
             return
         self._launch_consumed_sv_witness = None
@@ -2556,7 +2635,7 @@ class Watcher:
         roster = db['roster']
         bound = 'nativeScopeBinding' in roster
         accepted = self._verification_roster if bound else self._launch_accepted_roster
-        if accepted and (accepted['exportedAt'] != self.state.d['roster_sent']
+        if accepted and (accepted['exportedAt'] != roster.get('exportedAt') or accepted['exportedAt'] != self.state.d['roster_sent']
                          or bound and not self._verification_source_current280(accepted)):
             accepted = None
         digest = (launch_operations229.roster_content_digest(roster) if bound
@@ -2576,7 +2655,11 @@ class Watcher:
         for read, control in zip(self.member_checks, envelope['controls']):
             waiting_for_ack = (read.record is not None and read.record['stoppedReason'] == 'native-roster-receipt-required'
                                and read.record['attempts'] == 0)
-            if continuing and read.record and not waiting_for_ack:
+            rebase = continuing and read.can_rebase(control, roster, time.time())
+            if rebase and not (accepted and accepted['exportedAt'] == roster['exportedAt']):
+                awaiting_new_receipt = True
+                continue
+            if continuing and read.record and not waiting_for_ack and not rebase:
                 if not read.running:
                     continue
                 same_content = read.native_digest == digest
@@ -2593,10 +2676,11 @@ class Watcher:
                 if not accepted:
                     awaiting_new_receipt = True
                     continue
-            read.request(control, accepted, roster, time.time(), sweep_source=(digest, set()))
+            read.request(control, accepted, roster, time.time(), sweep_source=(digest, set()), rebase=rebase)
             read.custody_key = 'member-promotion-check:' + control['mac']
-            if self.state.was_seen(read.custody_key):
+            if not rebase and self.state.was_seen(read.custody_key):
                 read.hold('source-unknown')  # A restarted process cannot reconstruct the earlier ACK/cursor.
+            read.fresh_receipt = bool(rebase)
         self._member_checks_mac, self._member_checks_witness = envelope['mac'], witness
         needs_ack = awaiting_new_receipt or any(read.record['stoppedReason'] == 'native-roster-receipt-required' for read in self.member_checks)
         self._member_waiting = (roster, envelope, witness) if not accepted and needs_ack else None
@@ -2604,12 +2688,16 @@ class Watcher:
 
     def write_member_checks(self) -> None:
         records = [read.record for read in self.member_checks]
-        body = (launch_operations229.render_sweep(records, int(time.time()), member_checks=True) if records else
+        originals = {id(r.record) for r in self.member_checks if r.original_display}
+        body = (launch_operations229.render_sweep(records, int(time.time()), member_checks=True, original_displays=originals) if records else
                 'OlympusMemberChecks=nil\n')
         if body is not None:
             result = self._write_projection280(self.member_checks_file, body, records)
             self._member_publish_retry = time.time()+5 if result is None else None
             if result is not None:
+                self._promotion_resume.save(True, body)
+                if records:
+                    self._seed_observations322(True, dict(version=1, id=records[0]['controlId'], records=records))
                 self.remember_member_display(body, self._member_checks_mac, self._member_checks_witness)
 
     def _member_display_tag(self, envelope_mac, witness, digest):
@@ -2658,6 +2746,7 @@ class Watcher:
         if not witness:
             return
         if sweep is None:
+            self._sweep_waiting = None
             # A trusted complete roster can retire old positive observations
             # when there are no native Initiates left to sign a new batch for.
             roster = db.get('roster') or {}
@@ -2680,7 +2769,7 @@ class Watcher:
             return
         continuing = self._sweep_mac == sweep['mac']
         if continuing:
-            if witness == self._sweep_witness or not any(page.running for page in self.initiate_checks):
+            if witness == self._sweep_witness and not self._sweep_waiting:
                 return
         else:
             # A restarted process cannot reconstruct read attempts or their ACK.
@@ -2696,16 +2785,11 @@ class Watcher:
         roster = db['roster']
         bound = 'nativeScopeBinding' in roster
         accepted = self._verification_roster if bound else self._launch_accepted_roster
-        if (accepted and (accepted['exportedAt'] != self.state.d['roster_sent']
+        if (accepted and (accepted['exportedAt'] != roster.get('exportedAt') or accepted['exportedAt'] != self.state.d['roster_sent']
                 or bound and not self._verification_source_current280(accepted))):
             accepted = None
         digest = (launch_operations229.roster_content_digest(roster) if bound
                   else launch_operations229.complete_roster_digest(roster))
-        if continuing and (not digest or digest != self._sweep_native_digest):
-            for page in self.initiate_checks:
-                page.hold('native-roster-changed-or-expired')
-            self.write_initiate_checks()
-            return
         # Reuse a single native index across up to fifty independent pages.
         guids = {row['guid'] for row in roster.get('members', []) if type(row) is dict
                  and codes.is_guid(row.get('guid')) and row.get('rankIndex') == 9 and row.get('rank') == 'Initiate'}
@@ -2715,23 +2799,39 @@ class Watcher:
                                     for _ in sweep['controls']]
         self._sweep_mac, self._sweep_native_digest = sweep['mac'], digest
         self._sweep_witness = witness
+        self._sweep_waiting = None
         for read, control in zip(self.initiate_checks, sweep['controls']):
-            if continuing:
-                if not read.running:
+            rebase = continuing and read.can_rebase(control, roster, time.time())
+            needs_receipt = read.record is None or read.record['stoppedReason'] == 'native-roster-receipt-required'
+            if (rebase or needs_receipt) and not (accepted and accepted['exportedAt'] == roster['exportedAt']):
+                self._sweep_waiting = (roster, sweep, witness)
+                if read.record is not None:
+                    continue
+            if continuing and not rebase:
+                if not read.running and not needs_receipt:
                     continue  # Completed, refused or unknown reads retain their own clocks and outcome.
+                if not needs_receipt and (not digest or digest != read.native_digest):
+                    read.hold('native-roster-changed-or-expired')
+                    continue
                 if read.record['attempts']:
                     if not accepted or (accepted['snapshot'], accepted['exportedAt']) != (read.record['snapshotId'], read.record['snapshotAt']):
                         read.hold('native-roster-changed-or-expired')
                     continue
-            read.request(control, accepted, roster, time.time(), sweep_source=(digest, guids))
+            read.request(control, accepted, roster, time.time(), sweep_source=(digest, guids), rebase=rebase)
+            read.custody_key = 'initiate-page:' + control['mac']
         self.write_initiate_checks()
 
     def write_initiate_checks(self) -> None:
         records = [read.record for read in self.initiate_checks]
-        body = launch_operations229.render_sweep(records, int(time.time()), self._sweep_empty_receipt)
+        originals = {id(r.record) for r in self.initiate_checks if r.original_display}
+        body = launch_operations229.render_sweep(records, int(time.time()), self._sweep_empty_receipt, original_displays=originals)
         if body is not None:
             result = self._write_projection280(self.initiate_checks_file, body, records or self._sweep_empty_receipt)
             self._sweep_publish_retry = time.time() + 5 if result is None else None
+            if result is not None:
+                self._promotion_resume.save(False, body)
+                if records:
+                    self._seed_observations322(False, dict(version=1, id=records[0]['controlId'], records=records))
             self._notice_check_at = (0 if result is not None and not any(read.running for read in self.initiate_checks) else None)
 
     def check_initiate_notice(self) -> None:
@@ -2852,6 +2952,10 @@ class Watcher:
         if json.dumps(selected.record, sort_keys=True) != before:
             self._selected_writer(selected)()
 
+    def _defer_promotion_reads322(self, delay):
+        until = self._promotion_observations.defer_role_reads(delay, time.time())
+        self._next_launch_read_at = max(self._next_launch_read_at, until)
+
     def _selected_writer(self, selected):
         if selected.member_checks:
             return self.write_member_checks
@@ -2876,7 +2980,8 @@ class Watcher:
             self._selected_pause280(paused, selected)
             return
         witness = self._launch_savedvars_witness()
-        if witness is None or witness != getattr(self, '_launch_consumed_sv_witness', None):
+        resumed = automatic and selected.resume_witness is not None and selected.resume_witness == witness
+        if witness is None or not resumed and witness != getattr(self, '_launch_consumed_sv_witness', None):
             return
         if automatic and witness != (self._member_checks_witness if selected.member_checks else self._sweep_witness):
             for page in sweep:
@@ -2904,8 +3009,11 @@ class Watcher:
             return
         def current_source():
             if (self._custody_halted or self._launch_savedvars_witness() != witness
-                    or witness != getattr(self, '_launch_consumed_sv_witness', None)):
+                    or not resumed and witness != getattr(self, '_launch_consumed_sv_witness', None)):
                 return False
+            if resumed:
+                return (self.state.d['roster_sent'] == selected.record['snapshotAt']
+                        and 0 <= time.time() - selected.record['snapshotAt'] < 600)
             if not selected.prime_binding and not automatic:
                 return True
             accepted = self._verification_roster if selected.prime_binding else self._launch_accepted_roster
@@ -2919,22 +3027,28 @@ class Watcher:
             selected.hold('native-roster-changed-or-expired')
             write()
             return
-        attempts = selected.record['attempts']
-        if selected.member_checks and not attempts and time.time() >= selected.next_at:
+        dispatches = selected.dispatches
+        if automatic and time.time() >= selected.next_at:
             # Own this exact original before transport. Known 429 retries stay in-process
             # on that same read. An uncertain request is never dispatched after restart.
-            if self.state.was_seen(selected.custody_key):
+            key = promotion_resume322.dispatch_key(selected)
+            if self.state.was_seen(key) or (selected.member_checks and not dispatches and not resumed
+                    and not getattr(selected, 'fresh_receipt', False) and self.state.was_seen(selected.custody_key)):
                 selected.hold('source-unknown')
                 write()
                 return
             try:
-                self.state.seen(selected.custody_key)
+                self.state.seen(key)
+                if selected.member_checks:
+                    self.state.seen(selected.custody_key)
                 self._save_state280()
             except Exception:
                 self._custody_halted = True
                 raise CustodyStopped("Member checks stopped before dispatch") from None
-        changed = selected.step(self.worker.call, time.time(), current_source)
-        if selected.record['attempts'] > attempts:
+        changed = selected.step(self.worker.call, time.time(), current_source, self._defer_promotion_reads322)
+        if selected.dispatches > dispatches:
+            if automatic:
+                self._promotion_resume.note(selected, at)
             if selected.member_checks:
                 self._member_last_attempt.update(dict.fromkeys(selected.record['targetGuids'], at))
             self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0), selected.next_at)
@@ -2955,6 +3069,15 @@ class Watcher:
             self._pull_launch_selected()
             return
         at = time.time()
+        waiting = getattr(self, '_sweep_waiting', None)
+        if waiting:
+            roster, envelope, witness = waiting
+            accepted = self._verification_roster if 'nativeScopeBinding' in roster else self._launch_accepted_roster
+            if at >= min(roster['exportedAt'], envelope['controls'][0]['observedAt']) + 600:
+                self._sweep_waiting = None
+            elif (accepted and accepted['exportedAt'] == roster['exportedAt']
+                    and witness == self._launch_consumed_sv_witness == self._launch_savedvars_witness()):
+                self.read_initiate_checks({'roster': roster}, envelope, witness)
         waiting = getattr(self, '_member_waiting', None)
         if waiting:
             roster, envelope, witness = waiting
@@ -2979,19 +3102,20 @@ class Watcher:
                 # new reads, favor signed pages with the most linked Initiates
                 # on this exact roster. Ties retain the original page order.
                 record = page.record
+                checked, tried = self._promotion_resume.order(page)
                 if record['attempts']:
-                    return 21
+                    return (1, 0, 0, 0)
                 if priority and (record['scopeHash'], record['snapshotAt']) == priority[:2]:
-                    return sum(guid in priority[2] for guid in record['targetGuids'])
-                return 0
-            selected = max((page for page in getattr(self, 'initiate_checks', ()) if page.running),
+                    return (0, -checked, sum(guid in priority[2] for guid in record['targetGuids']), -tried)
+                return (0, -checked, -tried, 0)
+            selected = max((page for page in getattr(self, 'initiate_checks', ()) if page.running and not self._sweep_waiting),
                            key=read_order, default=None)
             # .320: A new Sync can replace a large batch before the last pages
             # run. Give the least recently attempted targets a turn first. For
             # a known rate limit, finish the original read on its own schedule.
             def member_order(page):
                 last = min(self._member_last_attempt.get(guid, 0) for guid in page.record['targetGuids'])
-                return (page.record['attempts'] == 0, last)
+                return (page.record['attempts'] == 0, self._promotion_resume.order(page), last)
             due_member = min((page for page in members if not self._member_waiting and page.running and
                               (at >= page.next_at or at >= page.record['expiresAt'])), key=member_order, default=None)
             if due_member and (selected is None or not getattr(self, '_last_batch_member', False)
@@ -3050,7 +3174,7 @@ class Watcher:
         if time.time() < getattr(self, '_next_launch_read_at', 0):
             return
         calls = self.launch_scan.calls
-        changed = self.launch_scan.step(self.worker.call, time.time())
+        changed = self.launch_scan.step(self.worker.call, time.time(), self._defer_promotion_reads322)
         if self.launch_scan.calls > calls:
             self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0), self.launch_scan.next_at)
         if changed:
@@ -3455,6 +3579,7 @@ class Watcher:
                         tail_started = time.monotonic()
                         launch_seconds = max(0.0, tail_started - launch_started)
                 self.pull_queue()
+                self.pull_promotion_observations322()
                 self.scan_diag_logs()
                 if time.time() - self._last_lag_report > 1800 and self.state.d.get("lag"):
                     self._last_lag_report = time.time()

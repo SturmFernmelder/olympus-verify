@@ -34,6 +34,49 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   }
   const query={keyVersion:LAUNCH_OPERATIONS_PROTOCOL229,selectionId:at+':17',targetGuids:JSON.stringify(targets.map(row=>row.guid)),
     actorGuid:members[0].guid,snapshotId:String(snapshot.id),snapshotAt:String(snapshot.exported_at),confirmations:'[]',primeBinding:marker.kind};
+  // A valid expired guild check can authorize a dated observation only. An
+  // action token, a fresh roster clock or a name must never come back from this route.
+  const enc=new TextEncoder(),hex=buf=>Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('');
+  const scopeHash=hex(await crypto.subtle.digest('SHA-256',enc.encode('native-scope|1|'+scope.guild+'|'+scope.realm))).slice(0,16);
+  const control={version:5,action:'select-prime-initiates',observedAt:at,id:at+':19',
+    guid:members[0].guid,scopeHash,targetGuids:targets.map(row=>row.guid),confirmations:'[]'};
+  const key=await crypto.subtle.importKey('raw',enc.encode(selectedEnv.VERIFY_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const sign=async c=>hex(await crypto.subtle.sign('HMAC',key,enc.encode(['launch-selected-read',c.version,c.action,c.id,
+    c.observedAt,scopeHash,c.guid,c.targetGuids.join(','),'[]'].join('|')))).slice(0,32);
+  control.mac=await sign(control);
+  const job={kind:'initiates',snapshotId:snapshot.id,snapshotAt:snapshot.exported_at,control,guids:control.targetGuids};
+  const observe=async(body,bearer=token)=>{
+    const response=await worker.fetch(new Request('https://verify.example/queue/promotion-observations?keyVersion=promotion-observations-v1',{
+      method:'POST',headers:{Authorization:'Bearer '+bearer,'content-type':'application/json'},body:JSON.stringify(body)}),selectedEnv,ctx);
+    return {status:response.status,body:response.headers.get('content-type')?.includes('application/json')?await response.json():{}};
+  };
+  const realClock=Date.now;
+  try {
+    Date.now=()=>realClock()+700000;
+    const observed=await observe(job);
+    check('Expired native source yields dated background observations without action authority',
+      observed.status===200 && observed.body.rosterObservedAt===snapshot.exported_at && observed.body.observedAt-snapshot.exported_at>=700 &&
+      Object.keys(observed.body).sort().join(',')==='kind,observedAt,results,rosterObservedAt,scopeHash,snapshotAt,snapshotId' &&
+      observed.body.results.every((row,i)=>row.guid===job.guids[i] && Object.keys(row).sort().join(',')==='guid,status') &&
+      observed.body.results.map(row=>row.status).join(',')==='non-knight,knight,unverified,unavailable',observed);
+    check('Background check requires officer Watcher authentication', (await observe(job,'invalid')).status===401);
+    check('Background selection rejects an unsigned target',(await observe({...job,guids:[members[6].guid]})).status===400);
+    check('Background selection rejects forged source authority',(await observe({...job,control:{...control,mac:'0'.repeat(32)}})).status===409);
+    check('Background observation cannot cross the original rank lane',(await observe({...job,kind:'members'})).status===400);
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-interrupt-observation';
+    const interrupted=await observe(job);
+    check('A target unlinked while another account is read is held before its Discord lookup',
+      interrupted.status===200 && interrupted.body.results[1].status==='unavailable',interrupted);
+    await writer.DB.prepare('UPDATE characters SET guid=?1 WHERE name_key=?2').bind(members[3].guid,members[3].name.toLowerCase()).run();
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-observation-limited';
+    const limited=await observe(job);
+    check('A real provider cooldown retains completed observations on the same page',
+      limited.status===200 && limited.body.results.map(r=>r.status).join(',')==='non-knight,retry,unverified,unavailable' &&
+      limited.body.retryAfterSeconds>=65,limited);
+    selectedEnv.DISCORD_BOT_TOKEN='synthetic-blank-selected';
+    Date.now=()=>realClock()+86400000;
+    check('Background observation discards expired retained work',(await observe(job)).status===400);
+  } finally {Date.now=realClock;}
   const read=async(params={},bearer=token)=>{
     const q=new URLSearchParams({...query,...params});
     for(const [k,v] of Object.entries(params))if(v===null)q.delete(k);
@@ -200,6 +243,23 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     guid:members[3].guid,token:currentAuto.body.page.promotions.find(r=>r.guid===members[3].guid).intentToken,from:9,to:8,observedAt:at}])};
   const named=await refreshNamed();
   check('A genuine named upload refreshes its original snapshot with a distinct clock',named.id===snapshot.id&&named.exported_at>snapshot.exported_at,named);
+  const blankToNamed=await observe({...job,guids:[members[4].guid]});
+  check('An original blank-realm check can finish against a later named roster',blankToNamed.status===200&&
+    blankToNamed.body.rosterObservedAt===named.exported_at&&blankToNamed.body.results[0].status==='pending-verification',blankToNamed);
+  const namedControl={...control,version:4,action:'select-directive',id:at+':22'};
+  namedControl.mac=await sign(namedControl);
+  const namedPage={...job,snapshotAt:named.exported_at,control:namedControl,guids:[members[4].guid]};
+  const pageMacs=[control.mac,namedControl.mac];
+  const sweepMac=hex(await crypto.subtle.sign('HMAC',key,enc.encode(['prime-initiate-sweep',1,control.id,pageMacs.join(',')].join('|')))).slice(0,32);
+  const sweep={id:control.id,mac:sweepMac,pageMacs};
+  const namedJob={...namedPage,sweep};
+  check('A named manual selection cannot authorize a historical automatic check',(await observe(namedPage)).status===400);
+  check('A signed sweep cannot cross rank lanes',(await observe({...namedJob,kind:'members'})).status===409);
+  check('Reordering signed sweep pages invalidates the proof',(await observe({...namedJob,sweep:{...sweep,pageMacs:[...pageMacs].reverse()}})).status===409);
+  check('A named control cannot claim a blank-realm ACK by supplying its timestamp',
+    (await observe({...namedJob,snapshotAt:snapshot.exported_at})).status===409);
+  check('A named control cannot invent an unrecorded export clock',
+    (await observe({...namedJob,snapshotAt:named.exported_at-8})).status===409);
   const namedQuery={...automatic,primeBinding:null,snapshotAt:String(named.exported_at)};
   assertAutoPage('Named-realm background read enforces the same per-Initiate eligibility and click restrictions',await read(namedQuery));
   const namedGroup={...group,primeBinding:null,snapshotAt:String(named.exported_at)};
@@ -216,6 +276,9 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   check('Automatic eligibility never changes the native character links',
     JSON.stringify((await writer.DB.prepare('SELECT name_key,guid,status FROM characters ORDER BY name_key').all()).results)===JSON.stringify(before.results));
   return async next=>{
+    const namedToBlank=await observe(namedJob);
+    check('An original named check can finish against a later bound blank-realm roster',namedToBlank.status===200&&
+      namedToBlank.body.rosterObservedAt===next.exported_at&&namedToBlank.body.results[0].status==='pending-verification',namedToBlank);
     const params={...onlyMember,snapshotId:String(next.id),snapshotAt:String(next.exported_at)};
     const noOwner=await read(params);
     check('Current Alt cannot start a Knight promotion',noOwner.body.page?.heldReasons.includes('selected-target-unavailable')&&
@@ -255,6 +318,11 @@ export default {async fetch(request,bindings,ctx) {
   try {
     const path=new URL(request.url).pathname;
     const layout=path.endsWith('/recorded-live')?'recorded-live-pre-seal-20261017':'canonical';
+    if(path.startsWith('/fixture-unlink/')){
+      const writer=createPrivacyWriteAdmissionDatabase(db,'writer',layout,EPOCH);
+      await writer.prepare('UPDATE characters SET guid=NULL WHERE name_key=?1').bind(members[3].name.toLowerCase()).run();
+      return new Response(null,{status:204});
+    }
     if(path.startsWith('/fixture-advance/')){
       const writer=createPrivacyWriteAdmissionDatabase(db,'writer',layout,EPOCH);
       await writer.prepare('UPDATE roster_snapshots SET exported_at=exported_at+1 WHERE id=(SELECT MAX(id) FROM roster_snapshots)').run();
