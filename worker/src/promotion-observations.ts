@@ -78,29 +78,8 @@ async function authentic(job:Job, secret:string) {
     sweep.id,sweep.pageMacs.join(',')].join('|'),sweep.mac);
 }
 
-export async function promotionObservations(env:Env, input:unknown, detailed=false, standingBindings=false):Promise<Response> {
-  const at=now(),job=parseJob(input,at);
-  if (!job) return apiJson({error:'invalid_observation_request'},400);
-  const {control,kind,snapshotId,snapshotAt,guids}=job;
-  if (standingBindings && (!detailed || kind !== 'members')) return apiJson({error:'invalid_observation_request'},400);
-  const launch=captureLaunchVerification(env),policy=captureCanonicalRankConfig233(env),provider=roleConfiguration229(env);
-  const profile=policy.policy?.profile;
-  const scheme=currentOriginalCanonicalPolicy233(policy.policy) ? nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)
-    : currentDirectiveCanonicalPolicy233(policy.policy) ? nativeRankSchemeForCanonical(profile) : null;
-  const secret=env.VERIFY_SECRET;
-  const denied=()=>apiJson({error:'observation_source_unavailable'},409);
-  if (!secret || !scheme || !policy.policy || !provider || provider.guild!==policy.policy.guildId ||
-      launch.mode!=='members-only' || !launch.scope || !await enrolledPrimeMaster(env,launch.scope,control.guid) ||
-      control.scopeHash!==(await sha256('native-scope|1|'+launch.scope.guild+'|'+launch.scope.realm)).slice(0,16) ||
-      !await authentic(job,secret)) return denied();
-  const cutoff=linksNotBefore(env),lineage=captureRosterLineage275(env,launch);
-  const bindings=standingBindings ? captureStandingBindings(env,launch.scope.guild,launch.scope.realm) : null;
-  if (standingBindings && !bindings) return denied();
-  if(Math.min(snapshotAt,control.observedAt)<cutoff) return denied();
-  const current=()=>launch.current() && policy.current() && provider.current() && lineage.current() && env.VERIFY_SECRET===secret &&
-    linksNotBefore(env)===cutoff && now()<Math.min(snapshotAt,control.observedAt)+DAY;
-  const slot=kind==='initiates' ? scheme.initiate : scheme.member,rank=kind==='initiates'?'Initiate':'Member';
-  const originalSource=qualifiedNativeSnapshotSource(launch.scope.guild,launch.scope.realm,scheme);
+async function originalTargets(env:Env,job:Job,originalSource:string,slot:number,rank:string) {
+  const {snapshotId,snapshotAt,guids,control}=job;
   // An identical re-export may advance exported_at on the same immutable roster contents.
   const original=await env.DB.prepare(`SELECT rm.guid,rm.rank_index AS slot,rm.rank FROM roster_snapshots s JOIN roster_members rm ON rm.snapshot_id=s.id
     WHERE s.id=?1 AND s.source=?2 AND s.complete=1 AND s.trusted=1 AND s.exported_at>=?3 AND s.first_received_at<=?3+600
@@ -115,20 +94,73 @@ export async function promotionObservations(env:Env, input:unknown, detailed=fal
     .all<{guid:string;slot:number;rank:string}>();
   const masters=original.results.filter(r=>r.slot===0 || r.rank==='Guild Master');
   if (!original.success || masters.length!==1 || masters[0]!.guid!==control.guid || masters[0]!.slot!==0 || masters[0]!.rank!=='Guild Master' ||
-      original.results.filter(r=>r.guid===control.guid).length!==1 || !current()) return denied();
-  const originalGuids=new Set(guids.filter(guid=>{
+      original.results.filter(r=>r.guid===control.guid).length!==1) return null;
+  return new Set(guids.filter(guid=>{
     const same=original.results.filter(row=>row.guid===guid);
     return same.length===1 && same[0]!.slot===slot && same[0]!.rank===rank;
   }));
+}
+
+type DisplayRequest = {actorGuid:string;snapshotAt:number;witnesses:Map<string,string>};
+
+export function desktopStanding(env:Env,input:unknown):Promise<Response> | Response {
+  const invalid=()=>apiJson({error:'invalid_observation_request'},400);
+  if (!object(input) || Object.keys(input).sort().join(',')!=='actorGuid,snapshotAt,targets' ||
+      !positive(input.snapshotAt) || typeof input.actorGuid!=='string' || !GUID.test(input.actorGuid) ||
+      !Array.isArray(input.targets) || !input.targets.length || input.targets.length>5) return invalid();
+  const witnesses=new Map<string,string>();
+  let previous='';
+  for(const target of input.targets){
+    if(!object(target) || Object.keys(target).sort().join(',')!=='bindingWitness,guid' ||
+       typeof target.guid!=='string' || !GUID.test(target.guid) || target.guid===input.actorGuid || target.guid<=previous ||
+       typeof target.bindingWitness!=='string' || !/^[0-9a-f]{64}$/.test(target.bindingWitness)) return invalid();
+    witnesses.set(target.guid,target.bindingWitness);
+    previous=target.guid;
+  }
+  return readStanding(env,{actorGuid:input.actorGuid,snapshotAt:input.snapshotAt,witnesses},true,true);
+}
+
+export async function promotionObservations(env:Env,input:unknown,detailed=false,standingBindings=false):Promise<Response> {
+  const job=parseJob(input,now());
+  if (!job || standingBindings && (!detailed || job.kind!=='members')) return apiJson({error:'invalid_observation_request'},400);
+  return readStanding(env,job,detailed,standingBindings);
+}
+
+async function readStanding(env:Env,source:Job|DisplayRequest,detailed:boolean,standingBindings:boolean):Promise<Response> {
+  const {snapshotAt}=source;
+  const signedSelection='control' in source;
+  const actor=signedSelection ? source.control.guid : source.actorGuid;
+  const guids=signedSelection ? source.guids : [...source.witnesses.keys()];
+  const kind=signedSelection ? source.kind : 'members';
+  const issued=signedSelection ? source.control.observedAt : snapshotAt;
+  const launch=captureLaunchVerification(env),policy=captureCanonicalRankConfig233(env),provider=roleConfiguration229(env);
+  const profile=policy.policy?.profile;
+  const scheme=currentOriginalCanonicalPolicy233(policy.policy) ? nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)
+    : currentDirectiveCanonicalPolicy233(policy.policy) ? nativeRankSchemeForCanonical(profile) : null;
+  const secret=env.VERIFY_SECRET;
+  const denied=()=>apiJson({error:'observation_source_unavailable'},409);
+  if (!secret || !scheme || !policy.policy || !provider || provider.guild!==policy.policy.guildId ||
+      launch.mode!=='members-only' || !launch.scope || !await enrolledPrimeMaster(env,launch.scope,actor)) return denied();
+  if (signedSelection && (source.control.scopeHash!==(await sha256('native-scope|1|'+launch.scope.guild+'|'+launch.scope.realm)).slice(0,16) ||
+      !await authentic(source,secret))) return denied();
+  const cutoff=linksNotBefore(env),lineage=captureRosterLineage275(env,launch);
+  const bindings=standingBindings ? captureStandingBindings(env,launch.scope.guild,launch.scope.realm) : null;
+  if (standingBindings && !bindings || Math.min(snapshotAt,issued)<cutoff) return denied();
+  const current=()=>launch.current() && policy.current() && provider.current() && lineage.current() && env.VERIFY_SECRET===secret &&
+    linksNotBefore(env)===cutoff && now()>=snapshotAt && now()<Math.min(snapshotAt,issued)+DAY;
+  if (!current()) return denied();
+  const slot=kind==='initiates' ? scheme.initiate : scheme.member,rank=kind==='initiates'?'Initiate':'Member';
+  const originalGuids=signedSelection ? await originalTargets(env,source,qualifiedNativeSnapshotSource(launch.scope.guild,launch.scope.realm,scheme),slot,rank) : null;
+  if (signedSelection && !originalGuids || !current()) return denied();
   // The later trusted snapshot may have reported the real realm after the original blank-realm ACK, or vice versa.
-  const read=(ids:readonly string[]=guids)=>sourceRows229(env,launch,now(),cutoff,lineage,scheme,false,false,[...ids,control.guid]);
+  const read=(ids:readonly string[]=guids)=>sourceRows229(env,launch,now(),cutoff,lineage,scheme,false,false,[...ids,actor]);
   const rows=await read();
   const hasMaster=(list:NativeRow[])=>{
     const masters=list.filter(r=>r.currentSlot===0 || r.rank==='Guild Master');
-    return masters.length===1 && masters[0]!.guid===control.guid && masters[0]!.rank==='Guild Master' && masters[0]!.currentSlot===0 &&
-      list.filter(row=>row.guid===control.guid).length===1;
+    return masters.length===1 && masters[0]!.guid===actor && masters[0]!.rank==='Guild Master' && masters[0]!.currentSlot===0 &&
+      list.filter(row=>row.guid===actor).length===1;
   };
-  if (!hasMaster(rows) || !current() || rows[0]!.snapshotAt<snapshotAt) return denied();
+  if (!hasMaster(rows) || !current() || rows[0]!.snapshotAt<snapshotAt || !signedSelection && rows[0]!.snapshotAt!==snapshotAt) return denied();
   const pacer=new LaunchRolePacer271(await sha256('launch-role-scope|271|'+provider.guild+'|'+provider.token));
   const deadline=Date.now()/1000+8;
   const rosterObservedAt=rows[0]!.snapshotAt;
@@ -138,12 +170,13 @@ export async function promotionObservations(env:Env, input:unknown, detailed=fal
   for (const guid of guids) {
     const row=selectedRow(rows,guid);
     let status:Status='unavailable';
-    if (originalGuids.has(guid) && row && row.currentSlot===slot && row.rank===rank) {
+    if (row && row.currentSlot===slot && row.rank===rank &&
+        (signedSelection ? originalGuids!.has(guid) : row.verification==='verified' && await bindings!.matches(row,source.witnesses.get(guid)!))) {
       const linkedAt=row.boundAt ?? row.verifiedAt;
       if(row.verification==='unverified') status='unverified';
       else if(row.verification==='pending') status='pending-verification';
       else if(row.verification==='verified' && row.discordId && /^\d{17,20}$/.test(row.discordId) &&
-          positive(linkedAt) && linkedAt<=control.observedAt) {
+          positive(linkedAt) && linkedAt<=(signedSelection ? issued : now())) {
         status='retry';
         if(providerAccessUnavailable) {results.push({guid,status});continue;}
         const guard=()=>{if(!current())throw Error('observation_source_changed');};
@@ -190,11 +223,13 @@ export async function promotionObservations(env:Env, input:unknown, detailed=fal
     const before=selectedRow(rows,result.guid),later=selectedRow(after,result.guid);
     if(!before || !later || before.currentSlot!==later.currentSlot || before.rank!==later.rank || before.nativeNameKey!==later.nativeNameKey ||
        await roleIdentity272(before)!==await roleIdentity272(later)) result.status='unavailable';
-    else if(bindings && (result.status==='knight'||result.status==='non-knight'||result.status==='not-in-discord-server')) {
+    else if(signedSelection && bindings && (result.status==='knight'||result.status==='non-knight'||result.status==='not-in-discord-server')) {
       result.bindingWitness=await bindings.witness(later);
     }
   }
   if(detailed && (!current() || bindings && !bindings.current()))return denied();
-  return apiJson({scopeHash:control.scopeHash,kind,snapshotId,snapshotAt,rosterObservedAt,observedAt:now(),results,
+  if (!signedSelection) return apiJson({snapshotAt,observedAt:now(),results:results.map(r=>r.status),
+    ...(retryAfterSeconds ? {retryAfterSeconds} : {})},200,{'Cache-Control':'private, no-store, no-transform'});
+  return apiJson({scopeHash:source.control.scopeHash,kind,snapshotId:source.snapshotId,snapshotAt,rosterObservedAt,observedAt:now(),results,
     ...(retryAfterSeconds ? {retryAfterSeconds} : {})});
 }

@@ -233,9 +233,11 @@ def project_checks(source, checks, now):
 
 
 def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
-    """A dated Discord result remains readable for its original signed cohort."""
+    """Read dated Discord standing and distinguish a current signed promotion."""
     fields = {"version", "displaySha256", "rows"}
-    if (set(standing) not in (fields, fields | {"memberChecksSha256"}) or type(standing["version"]) is not int
+    desktop_only = "desktopOnly" in standing
+    if (set(standing) not in (fields, fields | {"memberChecksSha256"}, fields | {"desktopOnly"})
+            or desktop_only and standing["desktopOnly"] is not True or type(standing["version"]) is not int
             or standing["version"] != 1 or standing["displaySha256"] != digest):
         raise ValueError
     has_stage_file = "memberChecksSha256" in standing
@@ -248,7 +250,7 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
         character_only = "characterOnly" in entry
         optional = {"characterOnly", "stagedUntil", "previousStanding", "changedAt"}
         if (not required <= set(entry) <= required | optional or character_only and entry["characterOnly"] is not True
-                or ("previousStanding" in entry) != ("changedAt" in entry)):
+                or desktop_only and "stagedUntil" in entry or ("previousStanding" in entry) != ("changedAt" in entry)):
             raise ValueError
         index = entry["verifiedIndex"]
         checked, expires = timestamp(entry["checkedAt"]), timestamp(entry["expiresAt"])
@@ -274,7 +276,7 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
                 next_step = "Await Knight rank"
             elif deadline and now < deadline and deadline <= (staged or {}).get((guid, name), 0):
                 next_step = "Reload to review"
-            elif character_only or now >= snapshot + 600:
+            elif desktop_only or character_only or now >= snapshot + 600:
                 next_step = "Sync when idle"
             else:
                 next_step = "Await promotion check"
@@ -396,7 +398,7 @@ def filtered(rows, query, state):
 def veteran_guidance(row):
     instructions = {
         "Reload to review": "After a safe reload or login, open Promotions → Promote to Veteran. Review the name and click to promote.",
-        "Sync when idle": "When safely idle, use Sync in WoW to send the current roster. Wait for the Watcher to stage the promotion before reloading to review it.",
+        "Sync when idle": "The Member met the Discord requirement. To promote, use Sync in WoW while safely idle to send a fresh signed checklist. When the viewer says Reload to review, open the named promotion in WoW.",
         "Await promotion check": "The Knight requirement was met. Wait for “Reload to review” here. If no current promotion check arrives, use Sync in WoW when safely idle.",
         "Await Discord rejoin": "The Watcher will recheck their Discord membership automatically. Veteran requires a Knight-or-higher Discord role.",
         "Await Knight rank": "The Member is in Discord and was below Knight at the last check. The Watcher will recheck their roles automatically.",

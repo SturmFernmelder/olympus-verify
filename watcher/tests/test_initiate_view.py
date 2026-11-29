@@ -257,15 +257,27 @@ class InitiateViewTests(unittest.TestCase):
         state.set(view.VETERAN_CANDIDATES)
         self.assertEqual([tree.item(i, "values")[0] for i in tree.get_children()], ["Ñò Life"])
 
-    def write_standings(self, outcomes, expires=None, checked=None, extra="", staged_digest=None):
+    def write_standings(self, outcomes, expires=None, checked=None, extra="", staged_digest=None, desktop=False):
         digest = self.files.read(view.DISPLAY).digest
         rows = []
         for index, outcome in outcomes:
             rows.append(f'{{verifiedIndex={index},kind="members",standing="{outcome}",'
                         f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{extra}}}')
         member_checks = f',memberChecksSha256="{staged_digest}"' if staged_digest else ""
-        content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}"{member_checks},rows={{{",".join(rows)}}}}}'
+        mode = ",desktopOnly=true" if desktop else ""
+        content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}"{member_checks}{mode},rows={{{",".join(rows)}}}}}'
         (self.directory / (view.STANDING_FILE + ".lua")).write_text(content, encoding="utf-8")
+
+    def test_desktop_only_knight_appears_without_arming_a_promotion(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        self.write_standings(((0, "knight"), (1, "non-knight")), desktop=True)
+        rows = self.files.get(self.at, veteran_standing=True).rows
+        self.assertEqual([(r.target, r.next_step, r.staged_until) for r in rows],
+                         [("Yes", "Sync when idle", 0), ("No", "Await Knight rank", 0)])
+        for extra, digest in [("", "a"*64), (f",stagedUntil={self.at+60}", None)]:
+            self.write_standings(((0, "knight"),), desktop=True, extra=extra, staged_digest=digest)
+            self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
 
     def test_dated_standings_without_sync_hide_old_handles_and_reflect_redaction(self):
         self.display["realm"] = launch.PRIME_REALM_LABEL

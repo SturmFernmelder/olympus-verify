@@ -1,4 +1,5 @@
 import worker from '../src/index.ts';
+import {countingD1,fullScans} from './d1_statement_budget.mjs';
 import {raidAdmissionCatalogue316} from '../src/raid-schema316.ts';
 import {ADMISSION_PROTOCOL} from '../src/privacy-write-admission-catalogue.ts';
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
@@ -19,10 +20,168 @@ const marker={version:1,kind:'prime-guild-master',observerGuid:members[0].guid};
 const scope={version:1,...NATIVE_SCOPE232};
 const endpoint='/ingest/roster?keyVersion=native-roster-v2';
 
-async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
-  const selectedEnv={...env,SITE_GUILD_ID:CANONICAL_GUILD233,DISCORD_BOT_TOKEN:'synthetic-blank-selected',
+function standingEnv(env,token) {
+  return {...env,SITE_GUILD_ID:CANONICAL_GUILD233,DISCORD_BOT_TOKEN:token,
     CANONICAL_RANKS233:JSON.stringify({version:1,enabled:true,profile:CANONICAL_PROFILE233,guildId:CANONICAL_GUILD233,
       ranks:CANONICAL_RANKS233.map(row=>({...row,permissions:'0'}))})};
+}
+
+async function checkDesktopScale(check,env,ctx,call,latest,named) {
+  const stamp=named.exportedAt+100, team=[members[0],...Array.from({length:999},(_,i)=>({
+    name:'Scale Member '+String(i+1).padStart(4,'0'),guid:'Player-9998-'+String(i+1).padStart(8,'0'),rank:'Member',rankIndex:8}))];
+  const uploaded=await call({...named,exportedAt:stamp,members:team});
+  const snapshot=await latest();
+  check('Full route admits one thousand native rows with the enrolled GM',uploaded.status===200&&snapshot.member_count===1000&&snapshot.exported_at===stamp,uploaded);
+  const db=env.DB, writer=createPrivacyWriteAdmissionDatabase(db,'writer','canonical',EPOCH);
+  const links=JSON.stringify(team.slice(1).map((row,i)=>({...row,id:String(820000000000000001n+BigInt(i))})));
+  await writer.batch([
+    writer.prepare("INSERT INTO members(discord_id) SELECT json_extract(value,'$.id') FROM json_each(?1)").bind(links),
+    writer.prepare(`INSERT INTO characters(name_key,name,discord_id,status,bound_at,verified_at,source,guid)
+      SELECT lower(json_extract(value,'$.name')),json_extract(value,'$.name'),json_extract(value,'$.id'),'member',?2,?2,'whisper',json_extract(value,'$.guid')
+      FROM json_each(?1)`).bind(links,stamp-30),
+    writer.prepare(`INSERT INTO roster_snapshots(id,exported_at,received_at,source,member_count,complete,trusted)
+      SELECT value,?1+value,?1+value,'fixture historical',1000,1,1 FROM json_each('[-1,-2,-3,-4,-5,-6,-7,-8,-9]')`).bind(stamp),
+    writer.prepare(`INSERT INTO roster_members(snapshot_id,name_key,name,guid,rank,rank_index)
+      SELECT s.id,r.name_key,r.name,r.guid,r.rank,r.rank_index FROM roster_snapshots s
+      CROSS JOIN roster_members r WHERE s.id<0 AND r.snapshot_id=?1`).bind(snapshot.id)
+  ]);
+  await db.prepare('ANALYZE').run();
+  const history=await db.prepare('SELECT COUNT(*) AS n FROM roster_members WHERE snapshot_id<0').first();
+  const app=standingEnv(env,'synthetic-member-lookup-desktop-scale'), headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const response=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v3',{headers}),app,ctx);
+  const display=await response.json(), witnesses=new Map((display.verified??[]).map(row=>[row.guid,row.bindingWitness]));
+  check('Genuine strict display produces 999 distinct linked Member witnesses next to 9,000 historical rows',
+    response.status===200&&history.n===9000&&witnesses.size===999&&new Set(witnesses.values()).size===999);
+  const targets=team.slice(1,6).map(({guid})=>({guid,bindingWitness:witnesses.get(guid)}));
+  const counter=countingD1(db);
+  counter.start();
+  const view=await worker.fetch(new Request('https://verify.example/queue/desktop-standing?keyVersion=desktop-standing-v1',
+    {method:'POST',headers,body:JSON.stringify({actorGuid:team[0].guid,snapshotAt:stamp,targets})}),{...app,DB:counter.native},ctx);
+  const report=await view.json(), log=counter.stop();
+  check('Five actual status reads in a 1,000-member roster retain positional output and never issue a native action',
+    view.status===200&&JSON.stringify(report.results)===JSON.stringify(Array(5).fill('non-knight'))&&
+    Object.keys(report).sort().join(',')==='observedAt,results,snapshotAt',report);
+  const plans=await fullScans(db,log,['characters','roster_members']);
+  check('At maximum batch size '+log.length+' physical D1 statements include '+plans.explained+' link/roster checks with zero whole-history table scans',
+    log.length>0&&log.length<100&&plans.explained>=7&&plans.scans.length===0,plans);
+  // Construct the tie directly in the fixture: the normal ingestion path prevents
+  // creating two different snapshots from the same replayed upload.
+  await writer.batch([
+    writer.prepare(`INSERT INTO roster_snapshots(id,exported_at,received_at,source,member_count,content_hash,complete,trusted)
+      SELECT id+1,exported_at,received_at,source,member_count,content_hash,complete,trusted FROM roster_snapshots WHERE id=?1`).bind(snapshot.id),
+    writer.prepare(`INSERT INTO roster_members(snapshot_id,name_key,name,guid,rank,rank_index)
+      SELECT snapshot_id+1,name_key,name,guid,rank,rank_index FROM roster_members WHERE snapshot_id=?1`).bind(snapshot.id),
+  ]);
+  const sameClock=await worker.fetch(new Request('https://verify.example/queue/desktop-standing?keyVersion=desktop-standing-v1',
+    {method:'POST',headers,body:JSON.stringify({actorGuid:team[0].guid,snapshotAt:stamp,targets:[targets[0]]})}),app,ctx);
+  const replacement=await sameClock.json();
+  check('A different current snapshot with the same clock, character and account retires the original witness before Discord',
+    sameClock.status===200&&replacement.results?.length===1&&replacement.results[0]==='unavailable',replacement);
+}
+
+async function checkDesktopStanding(check,env,db,snapshot,ctx) {
+  const subject=members[5], sibling=members[6], actorGuid=members[0].guid;
+  const route='/queue/desktop-standing?keyVersion=desktop-standing-v1';
+  const stamp=snapshot.exported_at;
+  const bearer=value=>({Authorization:'Bearer '+value,'Content-Type':'application/json'});
+  const call=async(body,credential=token)=>{
+    const request=new Request('https://verify.example'+route,{method:'POST',headers:bearer(credential),body:JSON.stringify(body)});
+    const response=await worker.fetch(request,env,ctx);
+    return {status:response.status,body:response.headers.get('content-type')?.includes('application/json')?await response.json():await response.text()};
+  };
+  const display=async()=>{
+    const response=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v3',
+      {headers:bearer(token)}),env,ctx);
+    const view=await response.json();
+    return {status:response.status,rows:new Map((view.verified??[]).map(row=>[row.guid,row.bindingWitness]))};
+  };
+  const request=(rows,people=[subject])=>({actorGuid,snapshotAt:stamp,targets:people.map(({guid})=>({guid,bindingWitness:rows.get(guid)}))});
+  const result=(reply,statuses,limited=false)=>reply.status===200 && reply.body.snapshotAt===stamp &&
+    Number.isSafeInteger(reply.body.observedAt) && reply.body.observedAt<=Math.floor(Date.now()/1000) &&
+    reply.body.observedAt>=Math.floor(Date.now()/1000)-5 && JSON.stringify(reply.body.results)===JSON.stringify(statuses) &&
+    Object.keys(reply.body).sort().join(',')===(limited?'observedAt,results,retryAfterSeconds,snapshotAt':'observedAt,results,snapshotAt');
+  const ledger=()=>db.prepare('SELECT (SELECT COUNT(*) FROM role_settlements) AS roles,(SELECT COUNT(*) FROM invite_queue) AS invites,(SELECT COUNT(*) FROM pending) AS tickets').first();
+  const before=await ledger(), previous=env.DISCORD_BOT_TOKEN, realClock=Date.now;
+  try {
+    env.DISCORD_BOT_TOKEN='synthetic-member-lookup-desktop-cycle';
+    const displayResult=await display(), rows=displayResult.rows, job=request(rows);
+    check('Desktop standing receives a real strict v3 subject witness before any signed promotion selection exists',
+      displayResult.status===200 && /^[0-9a-f]{64}$/.test(rows.get(subject.guid)) && rows.get(subject.guid)!==rows.get(sibling.guid));
+    const expected=['not-in-discord-server','non-knight','knight','non-knight'];
+    for(let i=0;i<expected.length;i++) {
+      Date.now=()=>(stamp+[3700,4000,4300,86399][i])*1000;
+      const answer=await call(job);
+      check('Original v3 witness alone reads '+expected[i]+' at desktop observation '+(i+1)+' without emitting any native authority',
+        result(answer,[expected[i]]),answer);
+    }
+    check('An older still-valid witness works after the strict display itself closes',(await display()).status===409);
+    Date.now=realClock;
+    check('Desktop standing requires a valid Watcher bearer before any provider I/O',(await call(job,'invalid')).status===401);
+    for(const targets of [[],[{}],[{guid:subject.guid,bindingWitness:'bad'}],[...job.targets,...job.targets],
+      [...request(rows,[subject,sibling]).targets].reverse(),members.slice(1,7).map(m=>({guid:m.guid,bindingWitness:'0'.repeat(64)}))]) {
+      const invalid=await call({...job,targets});
+      check('Desktop refuses malformed or unsupported target selection '+targets.length+'/'+Object.keys(targets[0]??{}).length,invalid.status===400,invalid);
+    }
+    const wrongMaster=await call({...job,actorGuid:members[3].guid}), older=await call({...job,snapshotAt:stamp-1});
+    check('An unenrolled officer cannot use a genuine strict witness',wrongMaster.status===409,wrongMaster);
+    await db.prepare("UPDATE roster_members SET rank_index=8,rank='Member' WHERE snapshot_id=?1 AND guid=?2").bind(snapshot.id,actorGuid).run();
+    const departedMaster=await call(job);
+    check('The enrolled actor must also occupy the current trusted guild master seat',departedMaster.status===409,departedMaster);
+    await db.prepare("UPDATE roster_members SET rank_index=0,rank='Guild Master' WHERE snapshot_id=?1 AND guid=?2").bind(snapshot.id,actorGuid).run();
+    check('A mismatched native epoch cannot reuse the witness',older.status===409,older);
+    await db.prepare('UPDATE roster_snapshots SET exported_at=?1 WHERE id=?2').bind(stamp+1,snapshot.id).run();
+    const superseded=await call(job);
+    check('An authentic display from an older exact native epoch cannot query the retimestamped snapshot',superseded.status===409,superseded);
+    await db.prepare('UPDATE roster_snapshots SET exported_at=?1 WHERE id=?2').bind(stamp,snapshot.id).run();
+    const wrongTarget=await call({...job,targets:[{guid:subject.guid,bindingWitness:rows.get(sibling.guid)}]});
+    check('Another verified character’s witness cannot select the subject',result(wrongTarget,['unavailable']),wrongTarget);
+    const initiate=await call(request(rows,[members[3]]));
+    check('A verified Initiate with a valid display proof cannot enter the desktop Member lane',result(initiate,['unavailable']),initiate);
+    await db.prepare('UPDATE members SET banned=1 WHERE discord_id=?1').bind('800000000000000015').run();
+    const denied=await call(job);
+    check('A ban withdraws this exact display subject before any Discord read',result(denied,['unavailable']),denied);
+    await db.prepare('UPDATE members SET banned=0 WHERE discord_id=?1').bind('800000000000000015').run();
+    await db.prepare('INSERT INTO site_users(discord_id,first_login,last_login,denied) VALUES(?1,?2,?2,1)').bind('800000000000000015',stamp).run();
+    const siteDenied=await call(job);
+    check('A verified but permanently denied site account is excluded before the provider lookup',result(siteDenied,['unavailable']),siteDenied);
+    await db.prepare('UPDATE site_users SET denied=0 WHERE discord_id=?1').bind('800000000000000015').run();
+    await db.prepare('UPDATE characters SET discord_id=?1 WHERE guid=?2').bind('800000000000000016',subject.guid).run();
+    const rebound=await call(job);
+    check('A changed account with the same character, GUID and null label cannot use the old witness',result(rebound,['unavailable']),rebound);
+    await db.prepare('UPDATE characters SET discord_id=?1 WHERE guid=?2').bind('800000000000000015',subject.guid).run();
+    for(const offset of [-1,86400]) {
+      Date.now=()=>(stamp+offset)*1000;
+      const refused=await call(job);
+      check('Desktop scope rejects native clock offset '+offset+' without issuing a lookup',refused.status===409,refused);
+    }
+    Date.now=realClock;
+    env.DISCORD_BOT_TOKEN='synthetic-member-lookup-desktop-position';
+    const composite=request((await display()).rows,[subject,sibling]);
+    composite.targets[0].bindingWitness=composite.targets[1].bindingWitness;
+    const positioned=await call(composite);
+    check('An invalid first target does not borrow or discard its independently admissible sibling result',
+      result(positioned,['unavailable','non-knight']),positioned);
+    for(const [mode,expectedStatuses,backoff] of [
+      ['desktop-auth',['retry','retry'],900],['desktop-limit',['retry','retry'],65],['desktop-ambiguous',['retry'],0],
+      ['desktop-race',['unavailable'],0]]) {
+      env.DISCORD_BOT_TOKEN='synthetic-member-lookup-'+mode;
+      const current=await display(), peers=expectedStatuses.length===2?[subject,sibling]:[subject];
+      const payload=request(current.rows,peers), reply=await call(payload);
+      check('Desktop '+mode+' preserves uncertainty and exact subject before disclosing a positional result',
+        result(reply,expectedStatuses,!!backoff) && (!backoff || reply.body.retryAfterSeconds>=backoff),reply);
+      if(mode==='desktop-limit') {
+        const next=await call(payload);
+        check('A second request during the same provider cooldown performs zero further member lookups',
+          result(next,['retry','retry'],true) && next.body.retryAfterSeconds>0,next);
+      }
+    }
+    await db.prepare('UPDATE characters SET guid=?1 WHERE name_key=?2').bind(subject.guid,subject.name.toLowerCase()).run();
+    check('Desktop-only reads leave the role, invitation and verification ticket ledgers untouched',JSON.stringify(before)===JSON.stringify(await ledger()));
+  } finally {Date.now=realClock;env.DISCORD_BOT_TOKEN=previous;}
+}
+
+async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
+  const selectedEnv=standingEnv(env,'synthetic-blank-selected');
   const targets=members.slice(2,6),at=Math.floor(Date.now()/1000);
   // Two verified Initiates (a Knight and non-Knight), an unverified Initiate,
   // and a verified Member whose selection became stale. Only the first two qualify.
@@ -32,6 +191,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
       writer.DB.prepare(`INSERT INTO characters(name_key,name,discord_id,status,bound_at,verified_at,source,guid)
         VALUES(?1,?2,?3,'member',?4,?4,'whisper',?5)`).bind(row.name.toLowerCase(),row.name,id,at-55,row.guid)]);
   }
+  await checkDesktopStanding(check,selectedEnv,writer.DB,snapshot,ctx);
   const query={keyVersion:LAUNCH_OPERATIONS_PROTOCOL229,selectionId:at+':17',targetGuids:JSON.stringify(targets.map(row=>row.guid)),
     actorGuid:members[0].guid,snapshotId:String(snapshot.id),snapshotAt:String(snapshot.exported_at),confirmations:'[]',primeBinding:marker.kind};
   // A valid expired guild check can authorize a dated observation only. An
@@ -468,6 +628,10 @@ export default {async fetch(request,bindings,ctx) {
     check('Normal named realm upload creates trusted canonical snapshot',original.status===200&&base?.trusted===1&&base?.complete===1,original);
     if (new URL(request.url).pathname==='/production') {
       await reject('Unmodified production enrollment refuses the synthetic guild master',body);
+      return Response.json({checks});
+    }
+    if(path==='/desktop-scale'){
+      await checkDesktopScale(check,env,ctx,call,latest,named);
       return Response.json({checks});
     }
     await reject('A named upload cannot stand in for an attested same-second replay',{...body,exportedAt:named.exportedAt},{},422);
