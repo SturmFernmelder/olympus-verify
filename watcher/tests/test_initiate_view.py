@@ -251,14 +251,20 @@ class InitiateViewTests(unittest.TestCase):
         state.set(view.VETERAN_STANDING)
         self.assertEqual(tree.item(tree.get_children()[0], "values")[:4], ("Ñò Life", "@handle_20", "Knight or higher", "Yes"))
         self.assertEqual(tree.heading("target", "text"), "Meets Knight rule?")
+        self.assertEqual(tree.item(tree.get_children()[0], "values")[-1], "Await promotion check")
+        query.set("")
+        self.write_standings(((0, "non-knight"), (20, "knight")))
+        state.set(view.VETERAN_CANDIDATES)
+        self.assertEqual([tree.item(i, "values")[0] for i in tree.get_children()], ["Ñò Life"])
 
-    def write_standings(self, outcomes, expires=None, checked=None, extra=""):
+    def write_standings(self, outcomes, expires=None, checked=None, extra="", staged_digest=None):
         digest = self.files.read(view.DISPLAY).digest
         rows = []
         for index, outcome in outcomes:
             rows.append(f'{{verifiedIndex={index},kind="members",standing="{outcome}",'
                         f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{extra}}}')
-        content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}",rows={{{",".join(rows)}}}}}'
+        member_checks = f',memberChecksSha256="{staged_digest}"' if staged_digest else ""
+        content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}"{member_checks},rows={{{",".join(rows)}}}}}'
         (self.directory / (view.STANDING_FILE + ".lua")).write_text(content, encoding="utf-8")
 
     def test_dated_standings_without_sync_hide_old_handles_and_reflect_redaction(self):
@@ -296,6 +302,51 @@ class InitiateViewTests(unittest.TestCase):
         self.write()
         self.write_standings(((0, "knight"),), extra=",characterOnly=true")
         self.assertEqual(self.files.get(self.at, veteran_standing=True).rows,
-                         (view.Row("Character 00", "", "Knight or higher", "Yes", self.at),))
+                         (view.Row("Character 00", "", "Knight or higher", "Yes", self.at, "Sync when idle"),))
         self.write_standings(((0, "knight"),), extra=",characterOnly=1")
         self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+
+    def test_rejoin_below_knight_gives_dated_guidance_without_promotion(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        self.write_standings(((0, "non-knight"),), extra=f',previousStanding="not-in-discord-server",changedAt={self.at}')
+        row, = self.files.get(self.at, veteran_standing=True).rows
+        self.assertEqual((row.change, row.changed_at, row.next_step), ("Rejoined Discord", self.at, "Await Knight rank"))
+        self.assertIn("below Knight", view.veteran_guidance(row))
+        for extra in (',previousStanding="knight"', f',changedAt={self.at}',
+                      f',previousStanding="non-knight",changedAt={self.at}', f',previousStanding="knight",changedAt={self.at+1}'):
+            self.write_standings(((0, "non-knight"),), extra=extra)
+            self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+
+    def test_staged_veteran_requires_matching_sealed_projection_and_expires_on_screen(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        source = view.read_display(self.files.read(view.DISPLAY).data[view.DISPLAY])
+        record = copy.deepcopy(self.records[0])
+        record["scopeHash"] = source[2]
+        page = record["page"]
+        page.update(realm=source[1], scopeHash=source[2])
+        scheme = launch.rank_scheme(page["rankProfile"], page["rankSchemeDigest"])
+        for row in page["promotions"]:
+            row.update(currentSlot=scheme["member"], targetSlot=scheme["veteran"], targetName="Veteran", reason="knight-veteran")
+            row["intent"].update(startSlot=scheme["member"], finalSlot=scheme["veteran"], reason="knight-veteran")
+        path = self.directory / (view.MEMBER_CHECKS + ".lua")
+        def publish():
+            path.write_text(launch.render_sweep([record], self.at, member_checks=True), encoding="utf-8")
+            return self.files.read(view.MEMBER_CHECKS).digest
+        deadline = self.at + 20
+        digest = publish()
+        self.write_standings(((0, "knight"),), expires=self.at+5, extra=f',stagedUntil={deadline}', staged_digest=digest)
+        row, = self.files.get(self.at, veteran_standing=True).rows
+        self.assertEqual((row.next_step, row.staged_until), ("Reload to review", self.at + 5))
+        self.assertIn("local time", view.veteran_guidance(row))
+        self.assertFalse(self.files.get(self.at+5, veteran_standing=True).rows)
+        self.write_standings(((0, "knight"), (20, "knight")), extra=f',stagedUntil={deadline}', staged_digest=digest)
+        def next_steps(at):
+            return [r.next_step for r in self.files.get(at, veteran_standing=True).rows]
+        self.assertEqual(next_steps(self.at+5), ["Reload to review", "Await promotion check"])
+        path.unlink()
+        self.assertEqual(next_steps(self.at+5), ["Await promotion check"] * 2)
+        publish()
+        self.assertEqual(next_steps(deadline), ["Await promotion check"] * 2)
+        self.assertEqual(next_steps(self.at+600), ["Sync when idle"] * 2)

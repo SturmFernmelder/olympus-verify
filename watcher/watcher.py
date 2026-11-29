@@ -59,6 +59,7 @@ from treasury_receipts227 import TreasuryJournal, normalize_name as treasury_nam
 from native_membership227 import parse_membership_note, validate_membership  # noqa: E402
 import launch_operations229  # noqa: E402
 import promotion_resume322
+import veteran_staging
 import promotion_observations322
 import initiate_view
 import native_rank_attestation  # noqa: E402
@@ -119,7 +120,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.53"
+WATCHER_VERSION = "0.6.54"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v3"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -467,6 +468,10 @@ class Worker:
                     log(f"worker {method} {log_path} -> {code}")
                     self.last_refusal = code
                     return False, refusal
+                if method=='POST' and log_path=='/queue/promotion-observations' and code in (400,404,409,422):
+                    e.close()
+                    self.last_refusal=code
+                    return False,{'httpStatus':code}
                 if code == 409 and method == "POST" and path == "/ingest/verify":
                     # .227: a known closed-request refusal is not an unknown
                     # provider effect. Settle this original so it cannot block all
@@ -1990,6 +1995,7 @@ class Watcher:
     def _load_observation_inputs322(self, snapshot, witness, source):
         publish_due = self._standing_retry_at323 is not None and time.time() >= self._standing_retry_at323
         if not source:
+            self._promotion_observations.reset_member_source()
             self._observation_scope322 = None
             self._observation_envelopes322 = {}
             self._observed_sv322 = None
@@ -2009,6 +2015,7 @@ class Watcher:
             self._promotion_observations.clear()
         self._observation_scope322 = (source['scopeHash'], source['officerGuid'])
         self._observed_sv322 = witness
+        self._promotion_observations.reset_member_source()
         self._observation_envelopes322 = {}
         counts = Counter(row.get('guid') for row in r['members'] if codes.is_guid(row.get('guid')))
         self._standing_first323 = False
@@ -2035,6 +2042,9 @@ class Watcher:
             return self._promotion_observations.seed(envelope, projection, **args, now=int(time.time()),
                 roster_at=self._standing_native323[0] if self._standing_native323 else None, fresh_controls=fresh_controls)
 
+    def _stage_veterans324(self):
+        return veteran_staging.respond(self)
+
     def _publish_standing323(self):
         source = self._observation_envelopes322.get(True)
         payload = None
@@ -2053,7 +2063,10 @@ class Watcher:
                     archive = self._historical_display_key323(display) if binding_map is None and now>=epoch+600 else None
                     rows = self._promotion_observations.standing_rows(envelope,indexes,**args,now=now,roster_at=epoch,
                         display_witnesses=binding_map,historical_display=archive)
+                    staged = veteran_staging.annotate(self,rows,envelope,indexes,binding_map,epoch,now)
                     payload = dict(version=1,displaySha256=display.digest,rows=rows)
+                    if staged:
+                        payload['memberChecksSha256'] = staged
             except (savedvars_source280.SourceUnavailable, KeyError, TypeError, ValueError):
                 # A transiently unavailable strict roster may recover without
                 # another native export. Withhold the old published rows now.
@@ -2123,13 +2136,19 @@ class Watcher:
                            for item in self.state.d.get('outbox', ())
                            if (proof := self._verification_originals.get(id(item))) and not item.get('refusal_status'))
         if (self.launch_selected.running or self.launch_scan.phase != 'idle' or active_proof
-                or self._member_waiting or self._sweep_waiting
-                or any(r.running and now < r.record['expiresAt'] for reads in (self.member_checks, self.initiate_checks) for r in reads)):
+                or self._member_waiting or self._sweep_waiting):
+            return
+        active=any(r.running and now < r.record['expiresAt'] for reads in (self.member_checks,self.initiate_checks) for r in reads)
+        if active and (now<getattr(self,'_active_recurring_at324',0)
+                or not any(r.dispatches for reads in (self.member_checks,self.initiate_checks) for r in reads)):
             return
         scope, actor = self._observation_scope322
         if self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
                 now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness(),
-                legacy_display=self._capture_historical_display323):
+                legacy_display=self._capture_historical_display323,only_recurring=active):
+            if active:
+                self._active_recurring_at324=int(time.time())+30
+            self._stage_veterans324()
             self._publish_standing323()
         self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
                                         self._promotion_observations.cooldown_until(time.time()))
@@ -2795,12 +2814,12 @@ class Watcher:
             self._member_publish_retry = time.time()+5 if result is None else None
             if result is not None:
                 self._promotion_resume.save(True, body)
+                self.remember_member_display(body, self._member_checks_mac, self._member_checks_witness)
                 if records:
                     fresh = {r.record['controlId']:r.standing_witnesses for r in self.member_checks
                              if r.record['completed'] and not r.original_display}
-                    if self._seed_observations322(True, dict(version=1, id=records[0]['controlId'], records=records),fresh):
-                        self._publish_standing323()
-                self.remember_member_display(body, self._member_checks_mac, self._member_checks_witness)
+                    self._seed_observations322(True, dict(version=1, id=records[0]['controlId'], records=records),fresh)
+                self._publish_standing323()
 
     def _member_display_tag(self, envelope_mac, witness, digest):
         content = f'member-display|1|{envelope_mac}|{witness[-1]}|{digest}'
@@ -2830,8 +2849,12 @@ class Watcher:
             if disk and type(receipt) is str and hmac.compare_digest(
                     self._member_display_tag(envelope['mac'], witness, disk.digest), receipt):
                 records = disk.data['OlympusMemberChecks']['records']
+                facts = veteran_staging.saved_observations(self,envelope,db['roster']['exportedAt'],time.time())
+                strict = veteran_staging.current_display(self,db['roster']['exportedAt'])
                 for row, control in zip(records, envelope['controls'], strict=True):
-                    if row['running']:
+                    if veteran_staging.original_conflicted(row,facts,strict):
+                        row.update(running=False, completed=False, page=None, coveredGuids=[], stoppedReason='source-unknown')
+                    elif row['running']:
                         reason = ('source-unknown' if self.state.was_seen('member-promotion-check:' + control['mac'])
                                   else 'native-roster-receipt-required')
                         row.update(running=False, completed=False, page=None, coveredGuids=[], stoppedReason=reason)
@@ -2934,6 +2957,8 @@ class Watcher:
                 self._promotion_resume.save(False, body)
                 if records:
                     self._seed_observations322(False, dict(version=1, id=records[0]['controlId'], records=records))
+                if self.member_checks:
+                    self._publish_standing323()
             self._notice_check_at = (0 if result is not None and not any(read.running for read in self.initiate_checks) else None)
 
     def check_initiate_notice(self) -> None:
@@ -3041,6 +3066,8 @@ class Watcher:
         path = self.launch_selected_file
         if not self._write_projection280(path, body, self.launch_selected.record):
             return
+        if self.member_checks:
+            self._publish_standing323()
         r = self.launch_selected.record
         log(f"selected promotion read: {r['attempts']}/3 attempts; {'complete' if r['completed'] else r['stoppedReason'] or 'pending'}; reload to load")
 
@@ -3217,12 +3244,18 @@ class Watcher:
             # a known rate limit, finish the original read on its own schedule.
             def member_order(page):
                 last = min(self._member_last_attempt.get(guid, 0) for guid in page.record['targetGuids'])
-                return (page.record['attempts'] == 0, self._promotion_resume.order(page), last)
+                # Reserve alternate Member turns for first-pass work when
+                # many independent standing changes arrive during a full scan.
+                same_lane = bool(page.standing_refresh) == getattr(self, '_last_member_recheck324',False)
+                return (same_lane, page.record['attempts'] == 0, self._promotion_resume.order(page), last)
             due_member = min((page for page in members if not self._member_waiting and page.running and
                               (at >= page.next_at or at >= page.record['expiresAt'])), key=member_order, default=None)
             if due_member and (selected is None or not getattr(self, '_last_batch_member', False)
                                or at < selected.next_at):
+                before_dispatch = due_member.dispatches
                 self._pull_launch_selected(due_member)
+                if due_member.dispatches > before_dispatch:
+                    self._last_member_recheck324 = bool(due_member.standing_refresh)
                 if not due_member.running or due_member.next_at > at:
                     self._last_batch_member = True
             elif selected is not None:
@@ -3332,6 +3365,9 @@ class Watcher:
         if prior!=receipt:
             self.state.d['standingDisplayBindings323']=receipt
             self._save_state280()
+        if (bound and self.member_checks and self._standing_native323
+                and response['snapshotAt']==self._standing_native323[0]):
+            veteran_staging.respond(self,(response['fetchedAt'],set(bindings)))
         if self._write_projection280(path, body, inputs) is not None:
             self._publish_standing323()
             self._next_strict_display_pull = at + cadence

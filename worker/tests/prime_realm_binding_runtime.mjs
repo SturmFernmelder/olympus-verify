@@ -222,6 +222,29 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     Object.keys(dated.body.results[0]).sort().join(',')==='bindingWitness,guid,status',dated);
   check('Initiate and legacy observation contracts cannot request named account bindings',
     (await observe(job,token,2,true)).status===400 && (await observe(memberJob,token,1,true)).status===400);
+  const recurringRequest={...group,selectionId:selectedControl.id,targetGuids:onlyMember.targetGuids,resumeChecks:'1',standingBindings:'1'};
+  selectedEnv.DISCORD_BOT_TOKEN='synthetic-member-lookup-recurring';
+  try {
+    const recurringWitness=(await display(3)).row?.bindingWitness;
+    for(const [offset,status] of [[0,'not-in-discord-server'],[121,'non-knight'],[242,'knight'],[364,'non-knight']]) {
+      Date.now=()=>(at+offset)*1000;
+      const answer=await observe(memberJob,token,2,true), row=answer.body.results?.[0];
+      check('Rechecking the same signed roster at +'+offset+'s returns current Discord standing '+status,
+        answer.status===200 && answer.body.snapshotId===snapshot.id && answer.body.rosterObservedAt===snapshot.exported_at &&
+        answer.body.observedAt===at+offset && row?.status===status && row.guid===members[5].guid && /^[0-9a-f]{64}$/.test(recurringWitness) && row.bindingWitness===recurringWitness &&
+        !row.intentToken && !answer.body.promotions,answer);
+      if(offset===242 || offset===364) {
+        const fresh=await read(recurringRequest), page=fresh.body.page, promotion=page?.promotions?.[0];
+        check('Current '+status+' is independently checked on the original native source before staging',
+          fresh.status===200 && fresh.body.coveredGuids.join()===members[5].guid && fresh.body.standingWitnesses?.[members[5].guid]===recurringWitness &&
+          page.actions.requiresNativeRecheck && !page.actions.automatic && (status==='knight'?
+            (promotion?.intentToken && promotion.intent.originSnapshotId===snapshot.id && promotion.intent.originSnapshotAt===snapshot.exported_at &&
+             promotion.intent.actorGuid===members[0].guid && promotion.currentSlot===8 && promotion.targetSlot===6 &&
+             page.expiresAt<=Math.min(at,snapshot.exported_at)+600):
+            (!page.promotions.length && page.held.some(entry=>entry.guid===members[5].guid && entry.reason==='below-knight'))),fresh);
+      }
+    }
+  } finally {Date.now=realClock;selectedEnv.DISCORD_BOT_TOKEN='synthetic-blank-selected';}
   try {
     Date.now=()=>realClock()+4000000;
     check('V3 respects the existing strict freshness limit even if a dated Member receipt stays valid',(await display(3)).status===409);
