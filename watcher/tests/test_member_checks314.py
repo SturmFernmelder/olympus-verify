@@ -1,4 +1,4 @@
-"""Officer-selected Veteran reads across the real SavedVariables and projection boundary."""
+"""Signed Veteran reads across the real SavedVariables and projection boundary."""
 import copy
 import json
 import unittest
@@ -108,6 +108,32 @@ class MemberChecks314(unittest.TestCase):
         self.f.db['memberPromotionChecks'] = dict(original, mac='0'*32)
         self.assertIsNone(self.w.valid_initiate_checks(self.f.db, member_checks=True))
 
+    def test_new_sync_checks_the_missed_page_first_without_reusing_old_authority(self):
+        self.start()
+        with patch.object(self.w.worker, 'call', side_effect=self.answer):
+            self.w.pull_launch_operations()
+        self.assertEqual([read.record['completed'] for read in self.w.member_checks], [True, False])
+
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        self.controls = [dict(control, id=f'{self.f.at}:{index}', observedAt=self.f.at)
+                         for index, control in enumerate(self.controls, 1)]
+        self.install(self.controls)
+        self.start()
+        self.assertTrue(all(read.running and not read.record['page'] for read in self.w.member_checks))
+        with patch.object(self.w.worker, 'call', side_effect=self.answer) as send:
+            self.w.pull_launch_operations()
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual([read.record['completed'] for read in self.w.member_checks], [False, True])
+            self.w.pull_launch_operations()
+            self.assertEqual(send.call_count, 1)
+            self.f.at += 10
+            self.w.pull_launch_operations()
+        self.assertTrue(all(read.record['completed'] for read in self.w.member_checks))
+        records = watcher.savedvars.parse_file(self.w.member_checks_file)['OlympusMemberChecks']['records']
+        self.assertEqual([row['controlId'] for row in records], [control['id'] for control in self.controls])
+        self.assertTrue(all(row['snapshotAt'] == self.roster['exportedAt'] for row in records))
+
     def test_uncertain_read_never_replayed_and_remaining_pages_hold_at_expiry(self):
         self.start()
         with patch.object(self.w.worker, 'call', side_effect=OSError()) as http:
@@ -120,6 +146,64 @@ class MemberChecks314(unittest.TestCase):
         records = watcher.savedvars.parse_file(self.w.member_checks_file)['OlympusMemberChecks']['records']
         self.assertEqual([r['stoppedReason'] for r in records], ['source-unknown', 'scan-expired'])
         self.assertEqual([r['attempts'] for r in records], [1, 0])
+
+    def test_timestamp_only_sync_finishes_only_unstarted_pages_on_their_original_deadline(self):
+        self.roster['exportedAt'] = self.at
+        self.start()
+        with patch.object(self.w.worker, 'call', side_effect=self.answer):
+            self.w.pull_launch_operations()
+        finished = copy.deepcopy(self.w.member_checks[0].record)
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        self.start()
+        with patch.object(self.w.worker, 'call', side_effect=self.answer) as send:
+            self.w.pull_launch_operations()
+        self.assertEqual(send.call_count, 1)
+        first, second = [r.record for r in self.w.member_checks]
+        self.assertEqual(first, finished)
+        self.assertTrue(second['completed'])
+        self.assertEqual((second['snapshotAt'], second['expiresAt']), (self.f.at, first['expiresAt']))
+
+    def test_same_signed_set_cannot_extend_an_older_roster_deadline(self):
+        self.start()  # This roster originally predates the controls by one second.
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        self.start()
+        with patch.object(self.w.worker, 'call') as send:
+            self.w.pull_launch_operations()
+        send.assert_not_called()
+        self.assertTrue(all(r.record['stoppedReason'] == 'native-roster-changed-or-expired' for r in self.w.member_checks))
+
+    def test_timestamp_only_export_waits_for_its_own_positive_receipt_before_first_dispatch(self):
+        self.roster['exportedAt'] = self.at
+        self.start()
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        with patch.object(self.w, 'note_verification_roster_receipt') as delayed:
+            self.start()
+        self.assertTrue(self.w._member_waiting)
+        with patch.object(self.w.worker, 'call', side_effect=self.answer) as send:
+            self.w.pull_launch_operations()
+            send.assert_not_called()
+            self.w.note_verification_roster_receipt(*delayed.call_args.args)
+            self.w.pull_launch_operations()
+        self.assertFalse(self.w._member_waiting)
+        self.assertEqual(send.call_count, 1)
+        first = self.w.member_checks[0].record
+        self.assertTrue(first['completed'])
+        self.assertEqual((first['snapshotAt'], first['expiresAt']), (self.f.at, self.at + 600))
+
+    def test_same_signed_set_cannot_move_untouched_pages_across_native_content_changes(self):
+        self.roster['exportedAt'] = self.at
+        self.start()
+        self.f.at += 15
+        self.roster['exportedAt'] = self.f.at
+        self.roster['members'][1]['level'] += 1
+        self.start()
+        with patch.object(self.w.worker, 'call') as send:
+            self.w.pull_launch_operations()
+        send.assert_not_called()
+        self.assertTrue(all(r.record['stoppedReason'] == 'native-roster-changed-or-expired' for r in self.w.member_checks))
 
     def test_named_realm_directive_starts_at_member_seven(self):
         fixture = directive.DirectiveTransition()

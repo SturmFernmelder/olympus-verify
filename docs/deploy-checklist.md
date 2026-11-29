@@ -9001,3 +9001,9 @@ In a signed-in test tab, interrupt the initial charter access GET with a tempora
 ## 27 November 2026 — .319 Raid charter access diagnostics
 
 Open a charter normally and verify the first check in the production Worker log. Repeat the .318 browser checks with failures confined to the test tab. Confirm that the GETs reaching the Worker after those simulated failures carry the automatic and manual retry labels, respectively. Check a signed-out charter read for the corresponding refusal and ensure the ordinary directory read has no charter label. Use local Workerd and D1 for database faults. Inspect the application log fields for fixed labels and confirm the form still opens without a write. Rollback uses the reviewed .318 source at `6af2da13` on the same schema.
+
+## 29 November 2026 — .320 Officer promotion and removal queues
+
+On a complete officer roster, use Sync with no rows selected. Verify that the Watcher processes Veteran eligibility for offline and online Members and retains the original authority for continuing steps. In the desk, compare both promotion counts with the names offered for review. Open another review after submitting a selection. Check that each hardware click acts on one named character and that a repeated click after the last name is inert. Inactive removals use the selected names, policy and class filters. Exercise rank changes and departures with fixtures. In the live client, inspect the controls and cancel the review.
+
+Publish OlympusVerify 0.6.59 and install it with Watcher 0.6.51, preserving the private configuration, projection files and SavedVariables. Rollback uses the .319 Worker at `b549d009` on the same schema and the previously installed public addon and Watcher files.

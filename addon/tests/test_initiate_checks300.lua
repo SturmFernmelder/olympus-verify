@@ -39,7 +39,7 @@ local function client(count,blank)
     local roster={members=rows,total=#rows,exportedAt=e.NOW,nativeGuild=f.guild,nativeRealm=e.GetRealmName(),
       nativeRankTable=e.OlympusVerifyNativeRanks.Observe(),online=1}
     e.OlympusVerifyDB.roster=roster
-    f.q.PrepareInitiateChecks(roster)
+    f.q.PrepareRosterChecks(roster)
     return e.OlympusVerifyDB.primeInitiateChecks
   end
   local function record(control,snapshot,positive)
@@ -89,13 +89,14 @@ for _,blank in ipairs({false,true}) do
   f.emit("GUILD_ROSTER_UPDATE")
   local initiates=assert(prepare())
   local manual=db.launchControl
-  local ok,message=f.q.CheckAllVeterans()
-  check(mode.." one click starts one read-only Veteran sweep and reports its result",ok==true and type(message)=="string" and #message>0
-    and f.syncs==1 and f.promote==0 and f.restricted==0 and f.invites==0 and f.removals==0)
   local sweep=assert(db.memberPromotionChecks)
+  check(mode.." a complete save prepares Veteran and Initiate checks without a click or recursive sync",
+    not f.syncs and f.promote==0 and f.restricted==0 and f.invites==0 and f.removals==0)
+  check(mode.." a second save of unchanged facts keeps the pending Veteran results loadable",
+    prepare()==initiates and db.memberPromotionChecks==sweep and not f.syncs)
   local again,waitMessage=f.q.CheckAllVeterans()
   check(mode.." repeated checks while pages are pending preserve the cycle and request no second Sync",again==false and type(waitMessage)=="string"
-    and db.memberPromotionChecks==sweep and f.syncs==1)
+    and db.memberPromotionChecks==sweep and not f.syncs)
   check(mode.." Veteran check leaves the manual request and simultaneous Initiate checks in place",db.primeInitiateChecks==initiates and db.launchControl==manual)
   check(mode.." 41 offline Members span three independent pages",#sweep.controls==3 and #sweep.controls[1].targetGuids==20
     and #sweep.controls[2].targetGuids==20 and #sweep.controls[3].targetGuids==1)
@@ -167,7 +168,7 @@ for _,blank in ipairs({false,true}) do
   local detail=f.q.Current()
   check(mode.." public observation and UI inspection preserve manual and Initiate inputs",detail.selectedByGuid[positive].completed
     and detail.selectedByGuid[e.ROSTER[46].guid] and db.primeInitiateChecks==initiates and db.launchControl==manual
-    and f.syncs==1 and not f.click(negative) and not f.click(uncertain) and not f.click(missing))
+    and not f.syncs and not f.click(negative) and not f.click(uncertain) and not f.click(missing))
   local target
   for _,r in ipairs(e.ROSTER) do if r.guid==positive then target=r end end
   e.SECURE_MACRO_EXECUTE=function(body)
@@ -178,11 +179,11 @@ for _,blank in ipairs({false,true}) do
   e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
   check(mode.." continuation uses an individual confirmed-step control",f.q.Select(positive)
     and db.launchControl.version==(blank and 6 or 4) and #db.launchControl.targetGuids==1 and db.launchControl.targetGuids[1]==positive
-    and db.launchControl.confirmations~="[]" and db.memberPromotionChecks==sweep and f.syncs==2 and f.promote==1)
+    and db.launchControl.confirmations~="[]" and db.memberPromotionChecks==sweep and f.syncs==1 and f.promote==1)
   local individual=db.launchControl
   for i=2,#sweep.controls do e.OlympusMemberChecks.records[i]=publish(sweep.controls[i]) end
   e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
-  ok,message=f.q.CheckAllVeterans()
+  prepare()
   local nextSweep=db.memberPromotionChecks
   local continuations=0
   for _,c in ipairs(nextSweep.controls) do
@@ -194,12 +195,55 @@ for _,blank in ipairs({false,true}) do
       for _,id in ipairs(c.targetGuids) do assert(id~=positive) end
     end
   end
-  check(mode.." bulk recheck separates the confirmed intermediate rank from new Member checks",ok and nextSweep~=sweep and continuations==1
-    and db.launchControl==individual and db.primeInitiateChecks==initiates and f.syncs==3 and f.promote==1)
+  check(mode.." automatic recheck separates the confirmed intermediate rank from new Member checks",nextSweep~=sweep and continuations==1
+    and db.launchControl==individual and db.primeInitiateChecks==initiates and f.syncs==1 and f.promote==1)
   check(mode.." a full Member page, one confirmed continuation, and the next Member page are interleaved",
     #nextSweep.controls==3 and #nextSweep.controls[1].targetGuids==20 and nextSweep.controls[1].confirmations=="[]"
     and nextSweep.controls[2].confirmations==individual.confirmations and #nextSweep.controls[2].targetGuids==1
     and #nextSweep.controls[3].targetGuids==20 and nextSweep.controls[3].confirmations=="[]")
+end
+do
+  local f,e,prepare=client(3,true)
+  local profile=e.OlympusVerifyNativeRankConstants.profiles[2]
+  for i,name in ipairs(profile.names) do f.names[i]=name end
+  for i=2,#e.ROSTER do e.ROSTER[i].rankIndex=profile.member end
+  local db=e.OlympusVerifyDB
+  f.emit("GUILD_ROSTER_UPDATE")
+  check("an all-Member roster automatically requests Veteran checks without any Initiates",prepare()==nil
+    and db.memberPromotionChecks and #db.memberPromotionChecks.controls[1].targetGuids==3 and not f.syncs)
+  local function publishNegatives(envelope)
+    local data,page=D.publish(e,{control=envelope.controls[1],realm=f.realm,guild=f.guild,total=#e.ROSTER,specs={},ttl=600})
+    page.rankNames,page.rankSchemeDigest,page.rankProfile={unpack(profile.names)},profile.digest,profile.profile
+    e.OlympusMemberChecks={version=1,id=envelope.id,records={data}}
+  end
+  local start=db.memberPromotionChecks
+  publishNegatives(start)
+  local terminal=e.OlympusMemberChecks
+  e.OlympusMemberChecks=nil -- File written by the Watcher; yet to be loaded by this client.
+  e.NOW=e.NOW+1;prepare()
+  check("importing unseen Veteran results keeps the exact pending signed reads",db.memberPromotionChecks==start)
+  e.OlympusMemberChecks=terminal
+  e.NOW=e.NOW+1;prepare()
+  local changed=db.memberPromotionChecks
+  check("immediate Sync after loaded negatives checks Discord again on unchanged native facts",
+    changed and changed.id~=start.id and changed.controls[1].observedAt==e.NOW and f.promote==0)
+  f.content="b";prepare()
+  local replaced=db.memberPromotionChecks
+  check("changed native contents immediately replace outstanding automatic Veteran checks",replaced.id~=changed.id)
+  e.NOW=e.NOW+599;prepare()
+  check("an outstanding identical Member sweep stays loadable at its original age of 599 seconds",db.memberPromotionChecks==replaced)
+  e.NOW=e.NOW+1;prepare()
+  check("an outstanding Member sweep cannot extend its original ten-minute deadline",db.memberPromotionChecks.id~=replaced.id)
+  local exported=db.roster.exportedAt
+  e.NOW=e.NOW+2
+  e.OlympusVerifyAPI.AutoSyncFacts=function() return {strict=true,sweepDigest=string.rep("a",64),exportedAt=exported} end
+  f.q.PrepareRosterChecks(db.roster)
+  local fresh=db.memberPromotionChecks.controls[1]
+  check("hashing across a second signs the original export timestamp in both the ID and deadline",
+    fresh.observedAt==exported and fresh.id:match("^(%d+):")==tostring(exported))
+  f.q.PrepareRosterChecks(nil)
+  check("a failed complete export clears automatic checks while preserving manual evidence",not db.memberPromotionChecks
+    and not db.memberPromotionInputs and db.launchControl==f.discovery and f.promote==0 and not f.syncs)
 end
 for _,problem in ipairs({"offline rows hidden","rank table changed","native GUID missing","no Members","global custody conflict","combat"}) do
   local f,e,prepare=client(2,true)
@@ -209,6 +253,7 @@ for _,problem in ipairs({"offline rows hidden","rank table changed","native GUID
   f.emit("GUILD_ROSTER_UPDATE")
   local init=assert(prepare())
   local db=e.OlympusVerifyDB
+  local original=db.memberPromotionChecks
   if problem=="offline rows hidden" then e.GetGuildRosterShowOffline=function() return false end
   elseif problem=="rank table changed" then f.names[3]="Unrecognized rank"
   elseif problem=="native GUID missing" then e.ROSTER[2].guid=nil
@@ -216,7 +261,7 @@ for _,problem in ipairs({"offline rows hidden","rank table changed","native GUID
   elseif problem=="combat" then e.InCombatLockdown=function() return true end end
   local ok,message=f.q.CheckAllVeterans()
   check(problem.." returns an explanation and preserves all existing controls",ok==false and type(message)=="string" and #message>0
-    and db.memberPromotionChecks==nil and db.primeInitiateChecks==init and db.launchControl==f.discovery and not f.syncs and f.promote==0)
+    and db.memberPromotionChecks==original and db.primeInitiateChecks==init and db.launchControl==f.discovery and not f.syncs and f.promote==0)
 end
 local function reviewedPair()
   local f,e,prepare,record=client(43,true)
@@ -235,6 +280,24 @@ local function reviewedPair()
   e.SECURE_MACRO_EXECUTE=function(text) sent[#sent+1]=text end
   local b=f.q.promotionConfirmButton
   return f,e,first,row1,second,row2,b,sent
+end
+do
+  local f,e,first,_,second,_,b,sent=reviewedPair()
+  check("an open review is above the roster and can be explicitly reopened",f.q.promotionConfirm:GetFrameStrata()=="FULLSCREEN_DIALOG"
+    and f.q.ReviewDeskPromotions({first},"Member") and f.q.confirmGuid==first.guid and #sent==0)
+  check("a Veteran button cannot replace the current review with an Initiate promotion",
+    not f.q.ReviewDeskPromotions({second},"Veteran") and f.q.confirmGuid==first.guid and #sent==0)
+  b:Click()
+  check("a reviewed second set opens even when a submitted review still owns the dialog",
+    f.q.ReviewDeskPromotions({second},"Member") and f.q.confirmGuid==second.guid and f.q.pending[first.guid] and #sent==1)
+  b:Click();b:Click()
+  check("reopening the review preserves custody and refuses replay",#sent==2 and sent[2]=="/gpromote "..second.name
+    and f.q.pending[first.guid] and f.q.pending[second.guid] and not f.q.ReviewDeskPromotions({first},"Member"))
+  local scheme={member=8,veteran=6}
+  check("a Knight Initiate's next action stays in the Member lane until Member is reached",
+    f.q.PromotionLane(9,"Veteran",scheme)=="Member" and f.q.PromotionLane(8,"Veteran",scheme)=="Veteran"
+    and f.q.PromotionLane(7,"Veteran",scheme)=="Veteran" and not f.q.PromotionLane(6,"Veteran",scheme)
+    and not f.q.PromotionLane(8,"Member",scheme))
 end
 do
   local f,e,first,row1,second,row2,b,sent=reviewedPair()

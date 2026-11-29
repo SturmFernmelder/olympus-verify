@@ -242,7 +242,7 @@ function M.Promotions(list, launchAPI, now)
     elseif seen[id] ~= 1 then info = detail("duplicate_guid", "Duplicate native GUID", "Open the WoW guild roster and wait for one complete list. If the same character still appears twice, ask the Guild Master to review both rows.")
     elseif not whole(row.rankIndex, 0, 9) then info = detail("unavailable", "Native rank unavailable", "Open the WoW guild roster, wait for this character's rank to appear, then select the row again.")
     elseif memberMayCheck and not selected then
-      info=detail("check","Check Veteran eligibility","Check this Member’s current Discord Knight rank. The officer reviews each promotion separately.")
+      info=detail("check","Veteran check due","Open the WoW guild roster, let offline members load, then click Sync. The Watcher checks Discord ranks for all Members. Load the results at login or reload, then use Promote to Veteran for ready members.")
     elseif (attemptStatus=="settled" and not (boundMember and selected) or attemptStatus=="confirmed") then info=detail("wrong_rank","Target rank observed (history retained)","A complete native roster previously confirmed this original target. Its command history is retained; this historical fact never enables a repeat.")
     elseif rankScheme and readable(row.rank)
       and (row.rankIndex==rankScheme.member and row.rank=="Member" or row.rankIndex==rankScheme.veteran and row.rank=="Veteran")
@@ -255,7 +255,7 @@ function M.Promotions(list, launchAPI, now)
     elseif attemptStatus=="blocked" then info=detail("held","Client promotion action blocked","The client reported a blocked promotion API. Original attempt history is retained; this view cannot clear the block or send a fallback.")
     elseif launchAPI.pending[id] ~= nil or attemptStatus=="pending"
       or not attemptStatus and type(launchAPI.AttemptHeld)=="function" and launchAPI.AttemptHeld(id,current,row.rankIndex) then info = detail("pending", "Prior attempt pending", "An earlier promotion attempt for this member is pending or unconfirmed. The addon does not repeat it. Review that attempt's unresolved history and check the member's current rank in the game's guild window. Only if staff review confirms a promotion is still due, do it there by hand. The earlier attempt and its uncertainty stay on record.")
-    elseif attemptStatus=="recheck" then info=detail("recheck","Check next original step","The last rank change is confirmed. Select this character and click Check next step. A fresh result unlocks one click for their next rank.")
+    elseif attemptStatus=="recheck" then info=detail("recheck","Next rank check due","The last rank change is confirmed. In PRIME, Sync checks the next Veteran step. You can also recheck this character now. Load the fresh result, then click once for the next rank.")
     elseif selected and not selected.completed then
       if selected.state=="pending" then
         local label = selected.code=="awaiting-result" and "Awaiting Watcher result"
@@ -275,9 +275,9 @@ function M.Promotions(list, launchAPI, now)
     elseif memberMayCheck and selected and selected.completed and selected.page and whole(selected.page.expiresAt,1,2147483647)
       and not sourceHeld[id] and not riskReview[id]
       and (recommendations[id]==nil or recommendations[id] and now>=selected.page.expiresAt) then
-      info=detail("check","Check Veteran eligibility",recommendations[id]
-        and "The last Knight recommendation expired. Check again for a current result."
-        or "The last check found no eligible promotion. Check again if this Member's Discord rank changes.")
+      info=detail("check",recommendations[id] and "Veteran check expired" or "No Veteran promotion",recommendations[id]
+        and "The last Knight recommendation expired. Sync the complete guild roster to check all Members again, then load the result at login or reload."
+        or "The last check found no Veteran promotion for this Member. The Watcher checks their current Discord rank again on Sync.")
     elseif checkedWithoutPromotion and selected.page and whole(selected.page.expiresAt,1,2147483647) and now>=selected.page.expiresAt then
       info=detail("expired","Eligibility check expired","This character's last completed check has expired. The next complete roster export can request a fresh result.")
     elseif current.actionHeld and not checkedWithoutPromotion
