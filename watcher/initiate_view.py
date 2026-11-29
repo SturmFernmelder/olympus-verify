@@ -235,9 +235,9 @@ def project_checks(source, checks, now):
 def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
     """Read dated Discord standing and distinguish a current signed promotion."""
     fields = {"version", "displaySha256", "rows"}
-    desktop_only = "desktopOnly" in standing
+    desktop_page = "desktopOnly" in standing
     if (set(standing) not in (fields, fields | {"memberChecksSha256"}, fields | {"desktopOnly"})
-            or desktop_only and standing["desktopOnly"] is not True or type(standing["version"]) is not int
+            or desktop_page and standing["desktopOnly"] is not True or type(standing["version"]) is not int
             or standing["version"] != 1 or standing["displaySha256"] != digest):
         raise ValueError
     has_stage_file = "memberChecksSha256" in standing
@@ -245,10 +245,17 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
         raise ValueError
     verified = list(members.items())
     rows, seen = [], set()
+    desktop_rows = 0
     required = {"verifiedIndex", "kind", "standing", "checkedAt", "expiresAt"}
+    optional = {"characterOnly", "stagedUntil", "previousStanding", "changedAt", "desktopOnly"}
     for entry in items(standing["rows"], len(verified)):
         character_only = "characterOnly" in entry
-        optional = {"characterOnly", "stagedUntil", "previousStanding", "changedAt"}
+        marked_desktop = "desktopOnly" in entry
+        if marked_desktop:
+            if desktop_page or entry["desktopOnly"] is not True:
+                raise ValueError
+            desktop_rows += 1
+        desktop_only = desktop_page or marked_desktop
         if (not required <= set(entry) <= required | optional or character_only and entry["characterOnly"] is not True
                 or desktop_only and "stagedUntil" in entry or ("previousStanding" in entry) != ("changedAt" in entry)):
             raise ValueError
@@ -288,6 +295,8 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
             rows.append(Row(name, handle if not character_only and now < snapshot + 600 else "",
                             label, qualifies, checked, next_step, change, change_time,
                             min(deadline, expires) if next_step == "Reload to review" else 0))
+    if desktop_rows and desktop_rows == len(seen):
+        raise ValueError  # A page of desktop observations uses the top-level marker.
     rows.sort(key=lambda row: row.name.casefold())
     return View("Select a Member for the next step. Each promotion requires an officer click in WoW."
                 if rows else "Waiting for the Watcher to check verified Members’ Discord standing.",

@@ -398,28 +398,38 @@ class ObservationQueue:
             self._report(jobs,kind)
         return changed
 
-    def member_priority_until(self,epoch,now):
-        """Reserve the native read window, or use signed work bound to this exact roster."""
-        until=0
-        jobs=self.state.get(STATE_KEY,{})
+    def member_ownership(self,epoch,now):
+        """Return each GUID the signed lane can still check, its deadline and known account witness."""
+        owners={}
+        jobs=self._jobs(now,None)
         for key,(control,stamp) in self.member_source.items():
             issued=control['observedAt']
             if stamp!=epoch or abs(issued-epoch)>=600:
                 continue
-            # A signed control can still acquire its first Worker snapshot
-            # within its original window. Timestamp proximity alone cannot
-            # keep a completed page from an older roster in charge afterward.
             bound=min(issued,epoch)
-            deadline=bound+600
             job=jobs.get(key)
-            if (job and job.get('snapshotAt')==epoch and _same_job(job,'members',control,now)
-                    and (job['pending'] and job.get('control')==control or any(
-                        _receipt(r,job,now) and r[0] in STANDINGS and r[1]==epoch for r in job['results'].values()))):
-                deadline=bound+LIFETIME
-            until=max(until,deadline)
-        return until if now<until else None
+            current=_same_job(job,'members',control,now) and job['snapshotAt']==epoch
+            for i,guid in enumerate(control['targetGuids']):
+                deadline=bound+600   # A first signed read can still acquire this snapshot.
+                witness=None
+                if current:
+                    row=job['results'].get(str(i))
+                    if i in job['pending'] and job.get('control')==control:
+                        deadline=bound+LIFETIME
+                    elif _receipt(row,job,now):
+                        if row[0] not in STANDINGS or row[1]!=epoch:
+                            continue
+                        deadline=bound+LIFETIME
+                    link=job.get('standingBindings323',{}).get(str(i))
+                    if isinstance(link,dict) and binding_witness(link.get('binding')):
+                        witness=link['binding']
+                elif job and job.get('snapshotAt')!=epoch and not job.get('pending'):
+                    continue   # A completed page on an earlier roster cannot rebase.
+                if now<deadline:
+                    owners[guid]=(deadline,witness)
+        return owners
 
-    def _due_member_refresh(self, jobs, now):
+    def _due_member_refresh(self, jobs, now, desktop_guids):
         if not self.member_source or now < self.next_refresh:
             return None
         selected = None
@@ -432,7 +442,7 @@ class ObservationQueue:
             candidates = []
             for i in range(len(control['targetGuids'])):
                 receipt = job['results'].get(str(i))
-                if (i in job['pending'] or not _receipt(receipt,job,now)
+                if (control['targetGuids'][i] in desktop_guids or i in job['pending'] or not _receipt(receipt,job,now)
                         or receipt[0] not in STANDINGS or receipt[1]!=epoch):
                     continue
                 due = _refresh_due(job,receipt)
@@ -450,16 +460,27 @@ class ObservationQueue:
         self.next_refresh=earliest if earliest>now else now+5
         return selected
 
-    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None, legacy_display=None, only_recurring=False):
+    def tick(self, call, *, scope_hash, now, secret, actor, source_current=None, legacy_display=None,
+             only_recurring=False, desktop_guids=()):
         """Service one small bounded slice. The Worker independently checks identity and privacy."""
         now = int(now)
         jobs = self._jobs(now, scope_hash)
         if now < self.next_poll or self.cooldown_until(self.clock() if self.clock else now):
             return self._commit(jobs)
         cooldown = 0
-        eligible = [(job['due'], key) for key, job in jobs.items()
-                    if not only_recurring and job.get('pending') and type(job.get('due')) is int and job['due'] <= now]
-        refresh = self._due_member_refresh(jobs,now)
+        pending_by_key={}
+        for key,job in jobs.items():
+            if only_recurring or not job.get('pending') or type(job.get('due')) is not int or job['due']>now:
+                continue
+            indexes=job['pending']
+            control=job.get('control')
+            targets=control.get('targetGuids') if isinstance(control,dict) else None
+            if desktop_guids and job.get('kind')=='members' and isinstance(targets,list) and isinstance(indexes,list):
+                indexes=[i for i in indexes if not _integer(i,0,len(targets)-1) or targets[i] not in desktop_guids]
+            if indexes:
+                pending_by_key[key]=indexes
+        eligible=[(jobs[key]['due'],key) for key in pending_by_key]
+        refresh = self._due_member_refresh(jobs,now,desktop_guids)
         last = self.state.get(LAST_RECURRING_READ)
         if type(last) is int and now < last+(30 if only_recurring else 5):
             refresh = None
@@ -469,7 +490,7 @@ class ObservationQueue:
         # A scheduled repeat older than the next retry of a failed subject can run.
         first = min(eligible) if eligible else None
         untreated=[pair for pair in eligible if any(str(i) not in jobs[pair[1]].get('retry323',{})
-                   for i in jobs[pair[1]]['pending'])]
+                   for i in pending_by_key[pair[1]])]
         if untreated:
             first=min(untreated)
         recurring = refresh is not None and not untreated and (first is None or refresh[0] < first[0])
@@ -502,9 +523,9 @@ class ObservationQueue:
                     and _integer(pair[1],job['issued'],job['issued']+LIFETIME)):
                 return pair
             return (0,0)
-        indexes = refresh[2] if recurring else [i for i in pending if retry_state(i)[1] <= now][:MAX_BATCH]
+        indexes = refresh[2] if recurring else [i for i in pending_by_key[key] if retry_state(i)[1] <= now][:MAX_BATCH]
         if not indexes:
-            jobs[key] = dict(job,due=min(retry_state(i)[1] for i in pending))
+            jobs[key] = dict(job,due=min(retry_state(i)[1] for i in pending_by_key[key]))
             return self._commit(jobs)
         guids = sorted(targets[i] for i in indexes)
         body = dict(kind=job['kind'], snapshotId=job['snapshotId'], snapshotAt=job['snapshotAt'],

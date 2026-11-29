@@ -121,7 +121,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.55"
+WATCHER_VERSION = "0.6.56"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v3"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -2063,12 +2063,12 @@ class Watcher:
 
     def _signed_standing_source325(self):
         if not self._standing_native323:
-            return None
-        return self._promotion_observations.member_priority_until(self._standing_native323[0],int(time.time()))
+            return {}
+        return self._promotion_observations.member_ownership(self._standing_native323[0],int(time.time()))
 
-    def _desktop_source325(self,now):
+    def _desktop_source325(self,now,owners=None):
         native=self._desktop_native325
-        if (not native or self._signed_standing_source325() or self._custody_halted
+        if (not native or self._custody_halted
                 or not self._standing_native323 or not self._observation_scope322):
             return None
         stamp,names=self._standing_native323
@@ -2085,7 +2085,10 @@ class Watcher:
         # Files are re-opened and byte-hashed before and after every POST.
         # Reuse parsing and the complete member intersection only when the
         # authenticated inputs are still exactly the same.
-        key=(native,display.digest,receipt.get('tag'),receipt.get('digest'),receipt.get('expiresAt'),tuple(receipt['bindings']))
+        if owners is None:
+            owners=self._signed_standing_source325()
+        key=(native,display.digest,receipt.get('tag'),receipt.get('digest'),receipt.get('expiresAt'),
+             tuple(receipt['bindings']),frozenset(owners.items()))
         if key==self._desktop_display_key325:
             return self._desktop_inputs325 if display.data['OlympusVerifyLists']['verified']['fetchedAt']<=now+5 else None
         guild,realm,scope,epoch,fetched,verified=initiate_view.read_display(display.data['OlympusVerifyLists'])
@@ -2095,7 +2098,8 @@ class Watcher:
                 or len(set(bindings.values()))!=len(bindings)):
             return None
         targets={g:(bindings[g],i) for i,(g,(name,_)) in enumerate(verified.items())
-                 if g in bindings and names.get(g)==codes.normalize_character(name)}
+                 if g in bindings and names.get(g)==codes.normalize_character(name)
+                 and (g not in owners or owners[g][1] not in (None,bindings[g]))}
         self._desktop_display_key325=key
         self._desktop_inputs325=(native,epoch,self._observation_scope322[1],display.digest,targets)
         return self._desktop_inputs325
@@ -2109,25 +2113,31 @@ class Watcher:
 
     def _publish_standing323(self):
         source = self._observation_envelopes322.get(True)
-        payload = None
+        payload=desktop_payload=None
+        now=int(time.time())
         signed=self._signed_standing_source325()
-        self._standing_retry_at323 = signed
-        if self._desktop_native325 and not signed:
-            now=int(time.time())
+        deadlines=[until for until,_ in signed.values()]
+        previous=self._desktop_standing325.context
+        if self._desktop_native325:
             try:
-                desktop=self._desktop_source325(now) if self._observed_sv322==self._launch_savedvars_witness() else None
-                if desktop:
+                desktop=self._desktop_source325(now,signed) if self._observed_sv322==self._launch_savedvars_witness() else None
+                if desktop and (desktop[-1] or not signed):
                     self._desktop_standing325.bind(*desktop)
-                    payload,self._standing_retry_at323=self._desktop_standing325.projection(now)
+                    desktop_payload,visible_at=self._desktop_standing325.projection(now)
+                    if visible_at:
+                        deadlines.append(visible_at)
                 else:
                     self._desktop_standing325.clear()
-                    if self._standing_native323 and now<self._standing_native323[0]+promotion_observations322.LIFETIME:
-                        self._standing_retry_at323=time.time()+30
+                    if not desktop and self._standing_native323 and now<self._standing_native323[0]+promotion_observations322.LIFETIME:
+                        deadlines.append(time.time()+30)
             except (savedvars_source280.SourceUnavailable,KeyError,TypeError,ValueError):
                 self._desktop_standing325.clear()
-                self._standing_retry_at323=time.time()+30
+                deadlines.append(time.time()+30)
         else:
             self._desktop_standing325.clear()
+        desktop_context=self._desktop_standing325.context
+        if desktop_context!=previous:
+            self._promotion_observations.next_refresh=0
         if self._desktop_standing325.context is None:
             self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
         if source and signed and self._standing_native323:
@@ -2139,7 +2149,8 @@ class Watcher:
                 now = int(time.time())
                 if (self._observation_scope322 == (scope,args['actor']) and guild==args['guild'] and realm==args['realm']
                         and epoch==stamp and epoch<=fetched<=now+5):
-                    indexes = {g:i for i,(g,(name,_)) in enumerate(verified.items()) if names.get(g)==codes.normalize_character(name)}
+                    indexes = {g:i for i,(g,(name,_)) in enumerate(verified.items()) if g in signed
+                               and names.get(g)==codes.normalize_character(name) and not (desktop_context and g in desktop_context[-1])}
                     binding_map = self._standing_bindings323(display, verified)
                     archive = self._historical_display_key323(display) if binding_map is None and now>=epoch+600 else None
                     rows = self._promotion_observations.standing_rows(envelope,indexes,**args,now=now,roster_at=epoch,
@@ -2151,7 +2162,19 @@ class Watcher:
             except (savedvars_source280.SourceUnavailable, KeyError, TypeError, ValueError):
                 # A transiently unavailable strict roster may recover without
                 # another native export. Withhold the old published rows now.
-                self._standing_retry_at323 = time.time()+30
+                deadlines.append(time.time()+30)
+        if desktop_payload:
+            if not payload:
+                payload=desktop_payload
+            elif payload['displaySha256']!=desktop_payload['displaySha256']:
+                payload=None   # The verified roster changed between the two reads.
+                deadlines.append(time.time()+5)
+            elif not payload['rows']:
+                payload=desktop_payload
+            elif desktop_payload['rows']:
+                payload['rows']=sorted([*payload['rows'],*(dict(row,desktopOnly=True) for row in desktop_payload['rows'])],
+                                       key=lambda row:row['verifiedIndex'])
+        self._standing_retry_at323=min(deadlines,default=None)
         if payload is None:
             try:
                 self.promotion_standing_file.lstat()
@@ -2223,22 +2246,54 @@ class Watcher:
         if (self.launch_selected.running or self.launch_scan.phase != 'idle' or active_proof
                 or self._member_waiting or self._sweep_waiting):
             return
-        active=any(r.running and now < r.record['expiresAt'] for reads in (self.member_checks,self.initiate_checks) for r in reads)
-        if active and (now<getattr(self,'_active_recurring_at324',0)
-                or not any(r.dispatches for reads in (self.member_checks,self.initiate_checks) for r in reads)):
+        pages=[r for reads in (self.member_checks,self.initiate_checks) for r in reads
+               if r.running and now<r.record['expiresAt']]
+        active=bool(pages)
+        if active and (now<getattr(self,'_active_recurring_at324',0) or not any(r.dispatches for r in pages)
+                and all(now<r.record.get('startedAt',now)+30 for r in pages)):
             return
         scope, actor = self._observation_scope322
-        next_before=self._promotion_observations.next_poll
-        if self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
-                now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness(),
-                legacy_display=self._capture_historical_display323,only_recurring=active):
-            if active:
-                self._active_recurring_at324=int(time.time())+30
-            self._stage_veterans324()
-            self._publish_standing323()
-        elif (desktop and desktop.context and not active and self._promotion_observations.next_poll==next_before
-                and desktop.tick(self.worker.call,now,time.time,self._desktop_source_current325,self._promotion_observations)):
-            self._publish_standing323()
+        desktop_targets=desktop.context[-1] if desktop and desktop.context else {}
+        turn=self.state.d.get('standingReadTurn326')
+        valid_turn=(isinstance(turn,list) and len(turn)==2 and type(turn[0]) is int
+                    and now-promotion_observations322.LIFETIME<turn[0]<=now+5 and turn[1] in ('desktop','signed'))
+        if valid_turn and now<turn[0]+(30 if active else 5):
+            return
+        sent=False
+        def send(method,path,body,retries):
+            nonlocal sent
+            sent=True
+            if desktop_targets:
+                # Reserve the turn before network I/O so restart cannot always favor one lane.
+                before=self.state.d.get('standingReadTurn326')
+                self.state.d['standingReadTurn326']=[now,'desktop' if path==desktop_standing.PATH else 'signed']
+                try:
+                    self._save_state280()
+                except Exception:
+                    if before is None:
+                        self.state.d.pop('standingReadTurn326',None)
+                    else:
+                        self.state.d['standingReadTurn326']=before
+                    raise
+            return self.worker.call(method,path,body,retries=retries)
+        lanes=('desktop','signed') if valid_turn and turn[1]=='signed' else ('signed','desktop')
+        for lane in lanes:
+            if lane=='desktop':
+                changed=bool(desktop_targets and desktop.tick(send,now,time.time,self._desktop_source_current325,
+                                                              self._promotion_observations))
+            else:
+                changed=self._promotion_observations.tick(send,scope_hash=scope,actor=actor,secret=self.secret,now=now,
+                    source_current=lambda:self._observed_sv322==self._launch_savedvars_witness(),
+                    legacy_display=self._capture_historical_display323,only_recurring=active,desktop_guids=desktop_targets)
+                if changed:
+                    self._stage_veterans324()
+            if changed:
+                self._publish_standing323()
+                desktop_targets=desktop.context[-1] if desktop and desktop.context else {}
+            if sent:
+                if active:
+                    self._active_recurring_at324=int(time.time())+30
+                break
         self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
                                         self._promotion_observations.cooldown_until(time.time()))
 

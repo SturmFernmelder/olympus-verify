@@ -257,12 +257,13 @@ class InitiateViewTests(unittest.TestCase):
         state.set(view.VETERAN_CANDIDATES)
         self.assertEqual([tree.item(i, "values")[0] for i in tree.get_children()], ["Ñò Life"])
 
-    def write_standings(self, outcomes, expires=None, checked=None, extra="", staged_digest=None, desktop=False):
+    def write_standings(self, outcomes, expires=None, checked=None, extra="", staged_digest=None, desktop=False, per_row=None):
         digest = self.files.read(view.DISPLAY).digest
         rows = []
         for index, outcome in outcomes:
+            suffix = extra + (per_row or {}).get(index, "")
             rows.append(f'{{verifiedIndex={index},kind="members",standing="{outcome}",'
-                        f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{extra}}}')
+                        f'checkedAt={checked or self.at},expiresAt={expires or self.at + 3600}{suffix}}}')
         member_checks = f',memberChecksSha256="{staged_digest}"' if staged_digest else ""
         mode = ",desktopOnly=true" if desktop else ""
         content = f'{view.STANDING_FILE}={{version=1,displaySha256="{digest}"{member_checks}{mode},rows={{{",".join(rows)}}}}}'
@@ -318,6 +319,34 @@ class InitiateViewTests(unittest.TestCase):
         self.write_standings(((0, "knight"),), extra=",characterOnly=1")
         self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
 
+    def test_mixed_sources_distinguish_current_signed_and_desktop_only_knights(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        outcomes = ((0, "knight"), (1, "knight"), (2, "non-knight"), (3, "not-in-discord-server"))
+        self.write_standings(outcomes, per_row={1: ",desktopOnly=true,characterOnly=true",
+                                                2: ",desktopOnly=true", 3: ",desktopOnly=true"})
+        current = self.files.get(self.at, veteran_standing=True).rows
+        self.assertEqual([r.next_step for r in current],
+                         ["Await promotion check", "Sync when idle", "Await Knight rank", "Await Discord rejoin"])
+        self.assertEqual([r.discord for r in current], ["@handle_0", "", "@handle_2", "@handle_3"])
+        self.assertTrue(all(not r.discord for r in self.files.get(self.at+600, veteran_standing=True).rows))
+
+    def test_mixed_source_refuses_ambiguous_provenance_authority_or_duplicates(self):
+        self.display["realm"] = launch.PRIME_REALM_LABEL
+        self.write()
+        outcomes = ((0, "knight"), (1, "knight"))
+        for suffix in (",desktopOnly=false", ",desktopOnly=1", ',desktopOnly="true"',
+                       f",desktopOnly=true,stagedUntil={self.at+1}", ',desktopOnly=true,bindingWitness="private"'):
+            with self.subTest(suffix=suffix):
+                self.write_standings(outcomes, per_row={1: suffix}, staged_digest="a" * 64)
+                self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+        # All-desktop uses an envelope marker; a mixed page uses exact per-row markers.
+        for kwargs in ({"extra": ",desktopOnly=true"}, {"desktop": True, "per_row": {1: ",desktopOnly=true"}}):
+            self.write_standings(outcomes, **kwargs)
+            self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+        self.write_standings(((0, "knight"), (0, "non-knight"), (1, "knight")), per_row={1: ",desktopOnly=true"})
+        self.assertFalse(self.files.get(self.at, veteran_standing=True).rows)
+
     def test_rejoin_below_knight_gives_dated_guidance_without_promotion(self):
         self.display["realm"] = launch.PRIME_REALM_LABEL
         self.write()
@@ -348,6 +377,13 @@ class InitiateViewTests(unittest.TestCase):
             return self.files.read(view.MEMBER_CHECKS).digest
         deadline = self.at + 20
         digest = publish()
+        # Both GUIDs are in the same actual sealed current MemberChecks file. The
+        # mixed receipt grants the staged label only to the selected signed row.
+        self.write_standings(((0, "knight"), (1, "knight")), staged_digest=digest,
+                             per_row={0: f",stagedUntil={deadline}", 1: ",desktopOnly=true"})
+        signed, desktop = self.files.get(self.at, veteran_standing=True).rows
+        self.assertEqual((signed.next_step, signed.staged_until), ("Reload to review", deadline))
+        self.assertEqual((desktop.next_step, desktop.staged_until), ("Sync when idle", 0))
         self.write_standings(((0, "knight"),), expires=self.at+5, extra=f',stagedUntil={deadline}', staged_digest=digest)
         row, = self.files.get(self.at, veteran_standing=True).rows
         self.assertEqual((row.next_step, row.staged_until), ("Reload to review", self.at + 5))
