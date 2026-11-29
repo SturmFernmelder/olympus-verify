@@ -16,13 +16,14 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
     plugin.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const PRIME_GUILD_MASTER_SHA256 = '${fixtureHash}';`}));
   }};
   try {
-    for (const scenario of ['production','canonical','recorded-live']) {
+    for (const scenario of ['production','canonical','recorded-live','desktop-scale']) {
       const productionPin=scenario==='production';
+      const desktopScale=scenario==='desktop-scale';
       const bundle = await build({entryPoints:[path.join(__dirname,'prime_realm_binding_runtime.mjs')],absWorkingDir:root,
         bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['node:async_hooks'],
         tsconfig:path.join(root,'tsconfig.json'),plugins:productionPin?[]:[fixtureEnrollment],logLevel:'silent'});
       const outbound=[],standingReads=[];
-      let cursorMemberAttempts=0, recurringReads=0;
+      let cursorMemberAttempts=0, recurringReads=0, desktopReads=0;
       const mf = new Miniflare(convertV4MiniflareOptions({rootPath:temp,script:bundle.outputFiles[0].text,modules:true,
         compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],host:'127.0.0.1',port:0,cf:false,
         telemetry:{enabled:false},log:new Log(LogLevel.WARN),logRequests:false,unsafeRegisterWorker:false,
@@ -37,6 +38,25 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
             assert.equal(url.pathname,'/api/v10/guilds/236932545793490944/members/'+id);
             standingReads.push(standing+':'+id.slice(-2));
             switch(standing) {
+              case 'desktop-cycle': {
+                assert.equal(id,'800000000000000015');
+                const status=['absent','ordinary','knight','ordinary'][desktopReads++];
+                assert.ok(status,'unscoped or duplicate desktop member lookup');
+                if(status==='absent')return Response.json({code:10007},{status:404});
+                return Response.json({user:{id},roles:status==='knight'?['1299841745550311535']:[]});
+              }
+              case 'desktop-auth': return Response.json({code:0},{status:401});
+              case 'desktop-scale':
+                assert.match(id,/^82000000000000000[1-5]$/);
+                return Response.json({user:{id},roles:[]});
+              case 'desktop-limit': return Response.json({retry_after:65},{status:429,headers:{'Retry-After':'65'}});
+              case 'desktop-ambiguous': return new Response(null,{status:404});
+              case 'desktop-position':
+                assert.equal(id,'800000000000000016');
+                return Response.json({user:{id},roles:[]});
+              case 'desktop-race':
+                assert.equal((await mf.dispatchFetch('http://fixture.invalid/fixture-unlink-veteran/'+scenario)).status,204);
+                return Response.json({user:{id},roles:['1299841745550311535']});
               case 'recurring': {
                 assert.equal(id,'800000000000000015');
                 const transitions=['absent','ordinary','knight','knight','ordinary','ordinary'];
@@ -96,11 +116,12 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         // Count what actually reached the external transport. Any lookup for a pending
         // Initiate or changed rank, or any role mutation, fails this assertion.
         const bulkVeteran=[15,16],attended=[12,13,12,13,15,15,...bulkVeteran,...bulkVeteran,12],background=[12,13,12,13,12,13];
-        assert.deepEqual(outbound,productionPin?[]:[12,13,12,12,13,...attended.slice(0,8),15,...attended.slice(8),...background,...bulkVeteran,15,15,15].map(id=>
+        assert.deepEqual(outbound,productionPin||desktopScale?[]:[12,13,12,12,13,...attended.slice(0,8),15,...attended.slice(8),...background,...bulkVeteran,15,15,15].map(id=>
           'GET /api/v10/guilds/236932545793490944/members/8000000000000000'+id));
         const standingCases=['absent','bare404','guild404','other404','forbidden','unauthorized','bad-code',
           'bad-json','bad-utf8','oversized','html','wrong-id','malformed-roles','unavailable','found','absent'];
-        assert.deepEqual(standingReads,productionPin?[]:[...standingCases.map(value=>value+':13'),
+        assert.deepEqual(standingReads,productionPin?[]:desktopScale?[1,2,3,4,5].map(n=>'desktop-scale:0'+n):[...Array(4).fill('desktop-cycle:15'),
+          'desktop-position:16','desktop-auth:15','desktop-limit:15','desktop-ambiguous:15','desktop-race:15',...standingCases.map(value=>value+':13'),
           'forbidden:12','unlink:13','absent:15','bare404:15','other404:15','cursor:15','cursor:16','cursor:16','unlink-veteran:15',
           ...Array(6).fill('recurring:15')]);
         for (const row of payload.checks)console.log('PASS ['+scenario+'] '+row);

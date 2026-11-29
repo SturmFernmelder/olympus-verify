@@ -398,6 +398,27 @@ class ObservationQueue:
             self._report(jobs,kind)
         return changed
 
+    def member_priority_until(self,epoch,now):
+        """Reserve the native read window, or use signed work bound to this exact roster."""
+        until=0
+        jobs=self.state.get(STATE_KEY,{})
+        for key,(control,stamp) in self.member_source.items():
+            issued=control['observedAt']
+            if stamp!=epoch or abs(issued-epoch)>=600:
+                continue
+            # A signed control can still acquire its first Worker snapshot
+            # within its original window. Timestamp proximity alone cannot
+            # keep a completed page from an older roster in charge afterward.
+            bound=min(issued,epoch)
+            deadline=bound+600
+            job=jobs.get(key)
+            if (job and job.get('snapshotAt')==epoch and _same_job(job,'members',control,now)
+                    and (job['pending'] and job.get('control')==control or any(
+                        _receipt(r,job,now) and r[0] in STANDINGS and r[1]==epoch for r in job['results'].values()))):
+                deadline=bound+LIFETIME
+            until=max(until,deadline)
+        return until if now<until else None
+
     def _due_member_refresh(self, jobs, now):
         if not self.member_source or now < self.next_refresh:
             return None

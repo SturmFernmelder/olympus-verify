@@ -1,6 +1,6 @@
 # Olympus Verify officer addon download
 
-Current package **Olympus Verify 0.6.60** pairs with **Watcher 0.6.54**.
+Current package **Olympus Verify 0.6.60** pairs with **Watcher 0.6.55**.
 
 The unified addon setup page links to `/static/olympus-verify/olympus-verify-0.6.60.zip` and `/static/olympus-verify/version.json`. These are the only two files the Worker serves under `/static/olympus-verify/` (`worker/src/verify-addon-download.ts`). They accept public GET and HEAD on the site host only, need no cookie and never query the database. Any other path under that folder, and either file on another host, answers 404; a method other than GET or HEAD on either file answers 405. The earlier ZIPs still in the folder are kept in Git but never served. Other static files keep their own access rules.
 
@@ -12,7 +12,7 @@ On Fern's Watcher PC, open **Olympus Initiates.pyw** in the Watcher folder. Choo
 
 When a fresh Worker response supplies a newly available handle for a character observed on Fern's trusted roster, Windows can show an anonymous notification while WoW is open. Open the local viewer to see the handle. Windows can suppress the notification. If WoW has buffered the original whisper, click **Sync** once while safely idle to export it. The Windows viewer needs no second reload. The verification and Initiate filters hide names and handles when the verification roster expires. A stale promotion decision can still show a handle if the separate verification roster is current. WoW imports the updated list at the next login or UI reload.
 
-Choose **Show → Veteran standing** for a Member’s latest recorded Discord standing, or **Show → Veteran candidates** for Members who met the Knight requirement. The Watcher rechecks Members for up to 24 hours on the original signed request, including after a Discord rejoin or role change. You can search by character after the ten-minute handle display expires. **Reload to review** means a signed recommendation is ready to load in WoW. **Sync when idle** means the Watcher needs a fresh native roster before it can stage a promotion. Each promotion requires an officer click.
+Choose **Show → Veteran standing** for a Member’s latest recorded Discord standing, or **Show → Veteran candidates** for Members who met the Knight requirement. The Watcher can check a verified Member’s Discord rejoin or role change for up to 24 hours from the roster export. If WoW saved a roster without a signed promotion checklist, the Watcher uses the verified account on that roster for the desktop check. You can search by character after the ten-minute handle display expires. **Reload to review** means a signed recommendation is ready to load in WoW. **Sync when idle** means the Watcher needs a fresh native roster before it can stage a promotion. Each promotion requires an officer click.
 
 A fresh complete export also starts background promotion checks for eligible PRIME Initiates. A changed native roster starts a new check against that roster. When Windows reports a ready recommendation, use `/olv ready sync` while safely idle to import it and open the list, or `/olv ready` to return to the loaded list. Each promotion requires an officer click in WoW.
 

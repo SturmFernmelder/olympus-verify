@@ -60,6 +60,7 @@ from native_membership227 import parse_membership_note, validate_membership  # n
 import launch_operations229  # noqa: E402
 import promotion_resume322
 import veteran_staging
+import desktop_standing
 import promotion_observations322
 import initiate_view
 import native_rank_attestation  # noqa: E402
@@ -120,7 +121,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.54"
+WATCHER_VERSION = "0.6.55"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v3"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -468,7 +469,7 @@ class Worker:
                     log(f"worker {method} {log_path} -> {code}")
                     self.last_refusal = code
                     return False, refusal
-                if method=='POST' and log_path=='/queue/promotion-observations' and code in (400,404,409,422):
+                if method=='POST' and log_path in ('/queue/promotion-observations','/queue/desktop-standing') and code in (400,404,409,422):
                     e.close()
                     self.last_refusal=code
                     return False,{'httpStatus':code}
@@ -739,6 +740,9 @@ class Watcher:
         self._member_last_attempt: dict[str, float] = {}
         self._promotion_resume = promotion_resume322.ResumeStore(self)
         self._promotion_observations = promotion_observations322.ObservationQueue(self.state.d, self._save_state280, log, lambda: time.time())
+        self._desktop_standing325=desktop_standing.DesktopStanding(self.state.d,self._save_state280,self._promotion_resume.key)
+        self._desktop_native325=None
+        self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
         self._observed_sv322 = None
         self._observation_scope322 = None
         self._observation_envelopes322 = {}
@@ -1996,6 +2000,7 @@ class Watcher:
         publish_due = self._standing_retry_at323 is not None and time.time() >= self._standing_retry_at323
         if not source:
             self._promotion_observations.reset_member_source()
+            self._desktop_native325=None
             self._observation_scope322 = None
             self._observation_envelopes322 = {}
             self._observed_sv322 = None
@@ -2021,6 +2026,17 @@ class Watcher:
         self._standing_first323 = False
         self._standing_native323 = (r['exportedAt'], {row.get('guid'):codes.normalize_character(row['name'])
             for row in r['members'] if counts[row.get('guid')]==1 and row.get('rank')=='Member'})
+        self._desktop_native325=None
+        if (r.get('nativeGuild')=='OLYMPUS PRIME' and (bound or r.get('nativeRealm')==PRIME_REALM_LABEL)
+                and source['officer']==codes.normalize_character('Fern Melder')
+                and hashlib.sha256(('prime-guild-master|1|'+source['officerGuid']).encode()).hexdigest()==PRIME_GUILD_MASTER_PIN
+                and native_rank_attestation.qualified(r.get('nativeRankTable'))):
+            ranks=r['nativeRankTable']['names']
+            if (len(counts)==len(r['members']) and all(type(m.get('rankIndex')) is int and 0<=m['rankIndex']<len(ranks)
+                    and m.get('rank')==ranks[m['rankIndex']] for m in r['members'])
+                    and [m.get('guid') for m in r['members'] if m['rankIndex']==0]==[source['officerGuid']]):
+                self._desktop_native325=self._promotion_resume.key('desktop-native-v1|'+source['scopeHash']+'|'
+                    +source['officerGuid']+'|'+str(r['exportedAt'])+'|'+source['rosterDigest'])
         for members, field in ((False, 'primeInitiateChecks'), (True, 'memberPromotionChecks')):
             envelope = db.get(field)
             if not isinstance(envelope, dict):
@@ -2045,11 +2061,76 @@ class Watcher:
     def _stage_veterans324(self):
         return veteran_staging.respond(self)
 
+    def _signed_standing_source325(self):
+        if not self._standing_native323:
+            return None
+        return self._promotion_observations.member_priority_until(self._standing_native323[0],int(time.time()))
+
+    def _desktop_source325(self,now):
+        native=self._desktop_native325
+        if (not native or self._signed_standing_source325() or self._custody_halted
+                or not self._standing_native323 or not self._observation_scope322):
+            return None
+        stamp,names=self._standing_native323
+        if not stamp<=now<stamp+promotion_observations322.LIFETIME or self.state.d.get('roster_sent')!=stamp:
+            return None
+        # The local watermark identifies the export but never proves admission.
+        # The authenticated v3 response and the dedicated Worker both verify
+        # the current accepted native D1 snapshot and exact account bindings.
+        display=savedvars_source280.read(self.strict_display_file,self._desktop_display325)
+        self._desktop_display325=display
+        receipt=self.state.d.get('standingDisplayBindings323')
+        if not isinstance(receipt,dict) or not isinstance(receipt.get('bindings'),list):
+            return None
+        # Files are re-opened and byte-hashed before and after every POST.
+        # Reuse parsing and the complete member intersection only when the
+        # authenticated inputs are still exactly the same.
+        key=(native,display.digest,receipt.get('tag'),receipt.get('digest'),receipt.get('expiresAt'),tuple(receipt['bindings']))
+        if key==self._desktop_display_key325:
+            return self._desktop_inputs325 if display.data['OlympusVerifyLists']['verified']['fetchedAt']<=now+5 else None
+        guild,realm,scope,epoch,fetched,verified=initiate_view.read_display(display.data['OlympusVerifyLists'])
+        bindings=self._standing_bindings323(display,verified)
+        if (scope!=self._observation_scope322[0] or guild!='OLYMPUS PRIME' or realm!=PRIME_REALM_LABEL
+                or epoch!=stamp or not epoch<=fetched<=min(epoch+3600,now+5) or not bindings
+                or len(set(bindings.values()))!=len(bindings)):
+            return None
+        targets={g:(bindings[g],i) for i,(g,(name,_)) in enumerate(verified.items())
+                 if g in bindings and names.get(g)==codes.normalize_character(name)}
+        self._desktop_display_key325=key
+        self._desktop_inputs325=(native,epoch,self._observation_scope322[1],display.digest,targets)
+        return self._desktop_inputs325
+
+    def _desktop_source_current325(self):
+        try:
+            return (self._observed_sv322 is not None and self._observed_sv322==self._launch_savedvars_witness()
+                    and self._desktop_standing325.context==self._desktop_source325(int(time.time())))
+        except (savedvars_source280.SourceUnavailable,KeyError,TypeError,ValueError):
+            return False
+
     def _publish_standing323(self):
         source = self._observation_envelopes322.get(True)
         payload = None
-        self._standing_retry_at323 = None
-        if source and self._standing_native323:
+        signed=self._signed_standing_source325()
+        self._standing_retry_at323 = signed
+        if self._desktop_native325 and not signed:
+            now=int(time.time())
+            try:
+                desktop=self._desktop_source325(now) if self._observed_sv322==self._launch_savedvars_witness() else None
+                if desktop:
+                    self._desktop_standing325.bind(*desktop)
+                    payload,self._standing_retry_at323=self._desktop_standing325.projection(now)
+                else:
+                    self._desktop_standing325.clear()
+                    if self._standing_native323 and now<self._standing_native323[0]+promotion_observations322.LIFETIME:
+                        self._standing_retry_at323=time.time()+30
+            except (savedvars_source280.SourceUnavailable,KeyError,TypeError,ValueError):
+                self._desktop_standing325.clear()
+                self._standing_retry_at323=time.time()+30
+        else:
+            self._desktop_standing325.clear()
+        if self._desktop_standing325.context is None:
+            self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
+        if source and signed and self._standing_native323:
             stamp, names = self._standing_native323
             try:
                 display = savedvars_source280.read(self.strict_display_file)
@@ -2081,7 +2162,8 @@ class Watcher:
                 return
         body = 'OlympusPromotionStanding=' + launch_operations229._lua(payload) + '\n'
         if self._write_projection280(self.promotion_standing_file,body,payload) is None:
-            self._standing_retry_at323 = time.time()+5
+            retry=time.time()+5
+            self._standing_retry_at323 = min(self._standing_retry_at323 or retry,retry)
 
     def _historical_display_key323(self, display):
         # Bind to the original file generation as well as its bytes; restoring
@@ -2130,6 +2212,9 @@ class Watcher:
             self._publish_standing323()
         if self._promotion_observations.expire(now):
             self._publish_standing323()
+        desktop=getattr(self,'_desktop_standing325',None)
+        if desktop and desktop.context and now>=desktop.context[1]+promotion_observations322.LIFETIME:
+            self._publish_standing323()
         if not self._observation_scope322 or self._observed_sv322 is None or self.worker.paused():
             return
         active_proof = any(not proof['attempted'] and not self._captured_verification_expired(item['path'], item['body'])
@@ -2143,12 +2228,16 @@ class Watcher:
                 or not any(r.dispatches for reads in (self.member_checks,self.initiate_checks) for r in reads)):
             return
         scope, actor = self._observation_scope322
+        next_before=self._promotion_observations.next_poll
         if self._promotion_observations.tick(self.worker.call, scope_hash=scope, actor=actor, secret=self.secret,
                 now=now, source_current=lambda: self._observed_sv322 == self._launch_savedvars_witness(),
                 legacy_display=self._capture_historical_display323,only_recurring=active):
             if active:
                 self._active_recurring_at324=int(time.time())+30
             self._stage_veterans324()
+            self._publish_standing323()
+        elif (desktop and desktop.context and not active and self._promotion_observations.next_poll==next_before
+                and desktop.tick(self.worker.call,now,time.time,self._desktop_source_current325,self._promotion_observations)):
             self._publish_standing323()
         self._next_launch_read_at = max(getattr(self, '_next_launch_read_at', 0),
                                         self._promotion_observations.cooldown_until(time.time()))
