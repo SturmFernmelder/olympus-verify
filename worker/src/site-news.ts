@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".328", date: "2026-12-03", lines: [
+      "PRIME application channel setup now recognizes the server’s Muted and Quarantine restrictions and identifies unexpected permission changes for the owner to review.",
+    ],
+  },
+  {
     build: ".327", date: "2026-12-03", lines: [
       "Apply for OLYMPUS PRIME membership in Discord or on the website. Both show the same application and moderator decision.",
     ],

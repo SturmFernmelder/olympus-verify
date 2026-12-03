@@ -9049,3 +9049,7 @@ Check mixed-list duplicate and account-binding guards, source replacement, expir
 Verify the applicant and moderator journeys against the same Member application in Workerd/D1, including a website edit racing a Discord decision. Check that ordinary server members can submit privately, that only the designated reviewers can read answers and decide, and that applicant answers stay out of the interaction replay log. Check a first-time application, duplicate submission, current decision and a closed intake.
 
 In Asmongold, the configured owner can open `/olympus-intros status` and select **Set up PRIME application channels**. Verify the existing guild-announcements channel ID and announcement type, both pinned panels, and the review-channel overwrites. Check the applicant modal and reviewer queue without submitting a real person's application or deciding one for testing. A rollback to .326 uses `fc2628b8`; existing website applications remain accessible there.
+
+## 3 December 2026 — .328 PRIME channel permission readback
+
+Rerun **Set up PRIME application channels** from `/olympus-intros status`. Verify that Discord returns the original announcement channel and both existing pinned panels. The intake and review channel checks must accept the server’s Muted and Quarantine deny-only role overwrites and identify any unexpected grant, missing required permission, or channel custody change. Confirm that repeat setup preserves the channel IDs, messages and permissions.
