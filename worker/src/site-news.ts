@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".329", date: "2026-12-03", lines: [
+      "The owner can recheck 📋prime-applications and 🔍prime-application-review by their original Discord channel IDs. Setup verifies each channel’s permissions and pinned application buttons.",
+    ],
+  },
+  {
     build: ".328", date: "2026-12-03", lines: [
       "PRIME application channel setup now recognizes the server’s Muted and Quarantine restrictions and identifies unexpected permission changes for the owner to review.",
     ],

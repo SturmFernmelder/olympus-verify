@@ -9053,3 +9053,9 @@ In Asmongold, the configured owner can open `/olympus-intros status` and select 
 ## 3 December 2026 — .328 PRIME channel permission readback
 
 Rerun **Set up PRIME application channels** from `/olympus-intros status`. Verify that Discord returns the original announcement channel and both existing pinned panels. The intake and review channel checks must accept the server’s Muted and Quarantine deny-only role overwrites and identify any unexpected grant, missing required permission, or channel custody change. Confirm that repeat setup preserves the channel IDs, messages and permissions.
+
+## 3 December 2026 — .329 PRIME application channel names
+
+In Asmongold, open `/olympus-intros status` as the owner and select **Set up PRIME application channels**. Confirm that the response points to the original applicant and review channels under their emoji names. Compare their IDs and pinned message IDs with the .327 records, then open the character form and the private moderator queue. Use fixtures to check that a matching name on another channel, an ambiguous name, or a changed permission stops setup.
+
+For rollback, redeploy .328 from `367d54d4`. Its owner setup check expects the plain names. Applicants and moderators can continue using the original pinned buttons.
