@@ -1,5 +1,6 @@
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { APPLICATION_SPECS_219 } from './application-specs219';
+import { primeReviewWebsite } from './prime-application-review';
 import {captureBetaRoleDispatch,type BetaRoleDispatch} from './beta-reset-policy';
 import {assertOriginalSiteSessionRead,type OriginalSiteSession} from './privacy-site-session-incarnation';
 import { requestServingErasure, erasureRequestStatus, privacyBoundSiteEnv,readErasureProof } from './privacy-serving-authority';
@@ -175,6 +176,10 @@ export async function handleApi(request: Request, env: Env, path: string, waitUn
       return current===FENCE_REFUSED?apiJson({error:'account_changed',message:'Your account state changed. Reload before verifying.'},409):null;
     };
     return handleSiteVerification242(request, env, {id:user.discord_id}, (_label, work) => waitUntil(work),admitWrite);
+  }
+  if (path === '/api/prime-applications') {
+    if (user.denied || !user.in_server) return apiJson({error:'forbidden'},403);
+    return primeReviewWebsite(request,env,user.discord_id);
   }
   if (path.startsWith("/api/admin/")) {
     if (!admin) return apiJson({ error: "forbidden" }, 403);
@@ -509,6 +514,12 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
 
   const raw = (body.answers ?? {}) as Record<string, unknown>;
   const answers: Record<string, unknown> = {};
+  if (raw.characterLevel != null) {
+    const level = raw.characterLevel;
+    if (!character) return fail('character', 'Enter the character name that goes with this level.');
+    if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > 60) return fail('characterLevel', 'Enter a character level from 1 to 60.');
+    answers.characterLevel = level;
+  }
   if (intent199) {
     answers.applicationTrack = intent199.applicationTrack;
     answers.targetOffice = intent199.targetOffice;
@@ -617,7 +628,10 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
   };
 }
 
-async function saveApplication(env: Env, user: SiteUser, body: Record<string, unknown>): Promise<Response> {
+export interface ApplicationWriteReceipt {
+  commit(statement: D1PreparedStatement, audit: 'site.application_submitted' | 'site.application_updated' | 'site.application_withdrawn'): Promise<D1Result>;
+}
+export async function saveApplication(env: Env, user: {discord_id:string}, body: Record<string, unknown>, receipt?: ApplicationWriteReceipt): Promise<Response> {
   if (Object.hasOwn(body, 'consentOnly')) return withdrawApplicationBoardConsent(env, user, body);
   const s = await loadSettings(env);
   const existing = await env.DB.prepare("SELECT * FROM site_applications WHERE discord_id = ?1").bind(user.discord_id).first<AppRow>();
@@ -699,6 +713,14 @@ async function saveApplication(env: Env, user: SiteUser, body: Record<string, un
   }
   // A page from before .45 sends no professions at all (the form always sends a list, empty or not): keep the stored ones.
   const sent = (body.answers ?? {}) as Record<string, unknown>;
+  if (sent.characterLevel === undefined && existing && a.char_key === existing.char_key && previousAnswers.characterLevel !== undefined) {
+    (answers as Record<string, unknown>).characterLevel = previousAnswers.characterLevel;
+    changed = true;
+  }
+  if (!existing && receipt) {
+    answers[APPLICATION_OPENING_ANSWER_KEY] = crypto.randomUUID();
+    changed = true;
+  }
   const kept = existing && sent.professions === undefined ? parseAnswers(existing.answers).professions : undefined;
   if (Array.isArray(kept) && kept.length) {
     answers.professions = PROFESSIONS.filter((p) => kept.includes(p.key)).map((p) => p.key);
@@ -720,7 +742,7 @@ async function saveApplication(env: Env, user: SiteUser, body: Record<string, un
   // reference lookup. Admit both inserts and edits against the live switches
   // in this statement, preserving the settings parser's exact boolean rules.
   // board_at keeps the first time they agreed; an application with no voted leadership role left has nothing on the board.
-  const saved = await env.DB.prepare(
+  const statement = env.DB.prepare(
     `INSERT INTO site_applications (discord_id, position, class_lead, backup1, backup2, fallback, character, char_key, class, role, region, avail, avail_tz, fit_na, fit_eu, board_at, answers, status, created_at, updated_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, CASE WHEN ?16 = 1 THEN ?18 END, ?17, 'submitted', ?18, ?18
      WHERE ${original} AND (EXISTS(SELECT 1 FROM site_applications WHERE discord_id=?1 AND status IN('submitted','reviewing')) OR COALESCE((SELECT value FROM site_settings WHERE key='applicationsOpen'), '1') IN ('1', 'true'))
@@ -731,8 +753,8 @@ async function saveApplication(env: Env, user: SiteUser, body: Record<string, un
        status = CASE WHEN site_applications.status = 'withdrawn' THEN 'submitted' ELSE site_applications.status END
      WHERE site_applications.status NOT IN ('accepted','declined') AND ${existing ? applicationEditWhere219(21, 'site_applications.') : '0'}`,
   )
-    .bind(user.discord_id, a.position, a.class_lead, a.backup1, a.backup2, a.fallback, a.character, a.char_key, a.class, a.role, a.region, a.avail, a.avail_tz, a.fit_na, a.fit_eu, a.board ? 1 : 0, a.answers, t, answers.applicationTrack ?? '', retainingPatron ? 1 : 0, ...expectedValues, existing ? 1 : 0)
-    .run();
+    .bind(user.discord_id, a.position, a.class_lead, a.backup1, a.backup2, a.fallback, a.character, a.char_key, a.class, a.role, a.region, a.avail, a.avail_tz, a.fit_na, a.fit_eu, a.board ? 1 : 0, a.answers, t, answers.applicationTrack ?? '', retainingPatron ? 1 : 0, ...expectedValues, existing ? 1 : 0);
+  const saved = receipt ? await receipt.commit(statement,existing ? 'site.application_updated' : 'site.application_submitted') : await statement.run();
   // .114 (Codex, log 19:56 UTC): a decision that landed while this save was being prepared (the read above, the reference
   // labels) wins: the decided application is not overwritten with answers nobody reviewed, and the member is told so.
   // A rename hold's approval relies on the accepted application being the one the member submitted (rename-review.ts).
@@ -749,6 +771,7 @@ async function saveApplication(env: Env, user: SiteUser, body: Record<string, un
     return apiJson({ error: 'application_changed', message: 'Application availability changed while this save was pending. Nothing was saved. Reload the page before editing again.' }, 409);
   }
   forgetBoardCounts(); // this isolate's cached board counts: the applicant sees their own change at once
+  if (receipt) return apiJson({ ok: true });
   await audit(env, user.discord_id, existing ? "site.application_updated" : "site.application_submitted", undefined, { position: a.position, backups: [a.backup1, a.backup2].filter(Boolean) });
   const row = await env.DB.prepare("SELECT * FROM site_applications WHERE discord_id = ?1").bind(user.discord_id).first<AppRow>();
   return apiJson({ ok: true, application: row ? await ownApplicationOut219(row) : null });
@@ -758,7 +781,7 @@ async function saveApplication(env: Env, user: SiteUser, body: Record<string, un
  * without resubmitting its role or rewriting the answers leadership reviewed.
  * The original authenticated, incarnation-bound write route supplies env/user.
  * Only this explicit envelope can bypass ordinary application edit admission. */
-async function withdrawApplicationBoardConsent(env: Env, user: SiteUser, body: Record<string, unknown>): Promise<Response> {
+async function withdrawApplicationBoardConsent(env: Env, user: {discord_id:string}, body: Record<string, unknown>): Promise<Response> {
   const choices = [
     ['boardPortrait', 'boardPortraitOptIn'],
     ['boardTalentBuilds', 'boardTalentBuildsOptIn'],
@@ -807,7 +830,7 @@ async function withdrawApplicationBoardConsent(env: Env, user: SiteUser, body: R
   return apiJson({ ok: true, application: row ? await ownApplicationOut219(row) : null });
 }
 
-async function withdrawApplication(env: Env, user: SiteUser, editToken?: unknown): Promise<Response> {
+export async function withdrawApplication(env: Env, user: {discord_id:string}, editToken?: unknown, receipt?: ApplicationWriteReceipt): Promise<Response> {
   let expected: ReturnType<typeof applicationEditValues219> | null = null;
   const changed = () => apiJson({ error: 'application_changed', message: 'Your saved application changed. Reopen it before choosing to withdraw.' }, 409);
   if (editToken !== undefined) {
@@ -815,14 +838,15 @@ async function withdrawApplication(env: Env, user: SiteUser, editToken?: unknown
     if (!current || !openApplication219(current) || !await matchesApplicationEditToken219(current, editToken)) return changed();
     expected = applicationEditValues219(current);
   }
-  const r = await env.DB.prepare(
+  const statement = env.DB.prepare(
     "UPDATE site_applications SET status = 'withdrawn', updated_at = ?2 WHERE discord_id = ?1 AND status IN ('submitted','reviewing')" +
       (expected ? ' AND ' + applicationEditWhere219(3) : ''),
   )
-    .bind(user.discord_id, now(), ...(expected ?? []))
-    .run();
+    .bind(user.discord_id, now(), ...(expected ?? []));
+  const r = receipt ? await receipt.commit(statement,'site.application_withdrawn') : await statement.run();
   if (!r.meta.changes) return expected ? changed() : apiJson({ error: "nothing", message: "There is no open application to withdraw." }, 409);
   forgetBoardCounts();
+  if (receipt) return apiJson({ ok: true });
   await audit(env, user.discord_id, "site.application_withdrawn");
   const row = await env.DB.prepare("SELECT * FROM site_applications WHERE discord_id = ?1").bind(user.discord_id).first<AppRow>();
   return apiJson({ ok: true, application: row ? await ownApplicationOut219(row) : null });

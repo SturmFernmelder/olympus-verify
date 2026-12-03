@@ -14,14 +14,14 @@ type Snapshot = {exported_at:number; source:string; complete:number; trusted:num
 type RosterRow = {name:string; rank:string|null; level?:number|null; class?:string|null};
 export const ROSTER_PAGE_SIZE = 50;
 const latest = 'SELECT MAX(id) FROM roster_snapshots';
-const disallowed = (subject:string) => `
+export const guildReaderUnavailableSql = (subject:string) => `
   EXISTS(SELECT 1 FROM members m WHERE m.discord_id=${subject} AND m.banned=1)
   OR EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=${subject} AND u.denied=1)
   OR EXISTS(SELECT 1 FROM privacy_subjects p WHERE p.subject_id=${subject} AND p.state<>'active')
   OR EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=${subject} AND j.state<>'complete' AND j.state IN ('held','erasing','waiting_role'))`;
 
 export function rosterReaderProbe(env:Env, viewer:string) {
-  return env.DB.prepare(`SELECT NOT (${disallowed('?1')}) AS allowed`).bind(viewer);
+  return env.DB.prepare(`SELECT NOT (${guildReaderUnavailableSql('?1')}) AS allowed`).bind(viewer);
 }
 
 export function rosterReaderAllowed(result:D1Result|undefined):boolean {
@@ -37,7 +37,7 @@ export function guildRosterRowsSql(officer:boolean,account:boolean):string {
     : "r.name_key LIKE ?1 ESCAPE '\\'";
   return `WITH hidden AS MATERIALIZED (${directoryOptOutsSql()}),
       withheld AS MATERIALIZED (
-        SELECT c.name_key,c.guid FROM characters c WHERE ${disallowed('c.discord_id')}
+        SELECT c.name_key,c.guid FROM characters c WHERE ${guildReaderUnavailableSql('c.discord_id')}
           OR json_extract((SELECT value FROM hidden),'$."'||c.discord_id||'"') IN
              ('discord-only-optout-v1',(SELECT u.account_incarnation FROM site_users u WHERE u.discord_id=c.discord_id)))
       SELECT ${fields} FROM roster_members r WHERE r.snapshot_id=(${latest})

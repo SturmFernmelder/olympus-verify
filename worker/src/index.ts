@@ -63,6 +63,7 @@ import { immutablePolicyAsset, POLICY_ASSET_DIGEST_PREFIX } from "./policy-asset
 import { ensureSchema } from "./schema";
 import { recordRelay, relayReportFromQuery, relayStatus, ticketsReady } from "./relays";
 import { handleIntros, INTROS, INTROS_COMMAND, parseChannels } from "./intros";
+import { handlePrimeInteraction, isPrimeInteraction } from "./prime-discord";
 import { handleSite } from "./site";
 import { apiJson, rateLimited, siteAdmins, siteHost, siteLegacyHosts, securityHeaders } from "./site-core";
 import {botResponse280} from "./bot-response280";
@@ -644,6 +645,7 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
       }
       // Lookups in Asmongold's server, routed ahead of the "only serves Olympus" guard like the intros (lookup.ts).
       if (i.type===2 && i.data?.name===PROFILE_COMMAND) return handleMemberProfile(env,i,Number(request.headers.get('X-Signature-Timestamp')),ctx?work=>deferOriginalServing(ctx,'interaction_member_profile',work):undefined);
+      if (isPrimeInteraction(i)) return handlePrimeInteraction(env, i, ctx ? work => deferOriginalServing(ctx, "prime_application", work) : undefined);
       if (isAsmongoldLookup(env, i)) return await handleLookup(env, i);
       // Build .39: the channel intros live in INTROS_GUILD_ID (Asmongold's server) while verification still serves
       // GUILD_ID, so this is routed ahead of handleInteraction's "only serves Olympus" guard; intros.ts checks the guild.
@@ -683,7 +685,10 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
       console.error("interaction failed", i.type, i.data?.name ?? idNamespace(i.data?.custom_id), errorRef(e));
       res = reply(INTERACTION_FAILED);
     }
-    await storeInteractionResponse(env, i.id, res).catch((e) => console.error("seen_interactions store failed", errorRef(e)));
+    // A private form or review can contain applicant answers. Keep the replay
+    // claim, but do not copy those answers into the general interaction ledger.
+    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") : res;
+    await storeInteractionResponse(env, i.id, replayResponse).catch((e) => console.error("seen_interactions store failed", errorRef(e)));
     return res;
   }
   // .90 (P-17): the OAuth entry points on the bot host, limited per client address, in memory (a first filter)
@@ -849,7 +854,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-11-29.326 Mixed roster Veteran checks";
+const BUILD = "2026-12-03.327 Discord PRIME applications";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

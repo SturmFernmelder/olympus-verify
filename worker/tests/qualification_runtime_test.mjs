@@ -15,6 +15,8 @@ import {D1_PERFORMANCE_INDEX_NAME, D1_PERFORMANCE_INDEX_DDL} from '../src/d1-per
 import {readOriginalCompleteSchema} from '../src/privacy-schema-source-plan.ts';
 import {originalCanonicalSmoke280} from './canonical_v1_compat280_smoke.mjs';
 import {checkTeamCalendar316} from './raid_team_calendar316_runtime.mjs';
+import {checkPrimeApplicationDispatch} from './prime_application_dispatch_runtime.mjs';
+import {checkPrimeDiscordIntake} from './prime_discord_intake_runtime.mjs';
 import {raidTeamsReadback316} from './raid_teams316_runtime.mjs';
 import {raidCalendarReadback} from './raid_calendar307_runtime.mjs';
 import {createObligation,openWeeklyObligations,recordReceipt,ensurePolicy,ledgerView,setObligationState} from '../src/community-contributions.ts';
@@ -104,7 +106,9 @@ export default {async fetch(request,bindings,ctx){
       await raidCalendarReadback(env,check,db,ctx);
       await guildDirectoryReadback(env,db,ctx,check);
       await raidTeamsReadback316(env,db,ctx,check);
+      await checkPrimeApplicationDispatch(env,check,ctx);
       await checkTeamCalendar316(env,db,ctx,check);
+      await checkPrimeDiscordIntake(env,db,check);
     }else if(kind==='lease'){
       const now=(await db.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS t").first()).t;
       const owner=freshLeaseValue(now+FRESH_LEASE_SECONDS,'d'.repeat(32)),foreign=freshLeaseValue(now+FRESH_LEASE_SECONDS,'e'.repeat(32));

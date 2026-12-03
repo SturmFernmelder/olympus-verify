@@ -9043,3 +9043,9 @@ Exercise the read-only route in genuine Workerd/D1 with a rejoin, a Knight gain 
 Install Watcher 0.6.56 alongside addon 0.6.60. Use a current complete PRIME roster with a mix of current signed checks, superseded checks, and verified Members outside those checks. Confirm that both groups receive new dated observations on the same roster. Inspect a named Member across repeated background checks and compare the native file fingerprint. In the desktop candidate list, verify the different next steps for a current signed recommendation and a desktop-only Knight. Every promotion requires an officer click in WoW.
 
 Check mixed-list duplicate and account-binding guards, source replacement, expiry, rate limits and fair scheduling. Rollback uses Worker f85d52c1 and Watcher 0.6.55 on the existing schema.
+
+## 3 December 2026 — .327 Discord PRIME membership applications
+
+Verify the applicant and moderator journeys against the same Member application in Workerd/D1, including a website edit racing a Discord decision. Check that ordinary server members can submit privately, that only the designated reviewers can read answers and decide, and that applicant answers stay out of the interaction replay log. Check a first-time application, duplicate submission, current decision and a closed intake.
+
+In Asmongold, the configured owner can open `/olympus-intros status` and select **Set up PRIME application channels**. Verify the existing guild-announcements channel ID and announcement type, both pinned panels, and the review-channel overwrites. Check the applicant modal and reviewer queue without submitting a real person's application or deciding one for testing. A rollback to .326 uses `fc2628b8`; existing website applications remain accessible there.

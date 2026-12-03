@@ -79,6 +79,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    build: ".327", date: "2026-12-03", lines: [
+      "Apply for OLYMPUS PRIME membership in Discord or on the website. Both show the same application and moderator decision.",
+    ],
+  },
+  {
     build: ".326", date: "2026-11-29", lines: [
       "The Watcher checks each verified Member’s Discord standing even when WoW saves only part of the current promotion checklist. Officers can see which candidates need a fresh checklist before promotion.",
     ],
