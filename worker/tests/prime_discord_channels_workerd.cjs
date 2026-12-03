@@ -7,11 +7,18 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
 const worker = path.resolve(__dirname,'..');
 const guild='236932545793490944', announcement='1554265182379839669', lobby='1554264786055987200';
 const category='300000000000000001', bot='300000000000000002', mod='300000000000000003', officer='300000000000000004';
+const muted='1313930158406766674', quarantine='1399774654893133864';
 async function main() {
   const role = {id:guild,type:0,allow:'65536',deny:'1024'};
   const chan = (id,type,name,parent_id) => ({id,type,name,guild_id:guild,parent_id,topic:null,permission_overwrites:[role]});
   const channels = [chan(announcement,0,'guild-announcements',category),chan(lobby,0,'join-olympus',category),chan(category,4,'Guild',null)];
   const messages=new Map(), writes=[];
+  const restricted = [
+    {id:muted,type:0,allow:'0',deny:'2098966421764945'},
+    {id:quarantine,type:0,allow:'0',deny:'377957125121'},
+  ];
+  const liveRoles=[mod,officer,guild,muted,quarantine];
+  let addRestrictionsAfterPin=true;
   let seq=0, providerCalls=0, refuseChannel=false, loseChannel=false, loseMessage=false, community=true;
   const next=()=>String(710000000000000000n+BigInt(++seq));
   const bundle=buildSync({stdin:{contents:
@@ -27,9 +34,16 @@ async function main() {
       if(method!=='GET')writes.push(method+' '+p);
       if(p==='/users/@me')return Response.json({id:bot,bot:true});
       if(p==='/guilds/'+guild)return Response.json({id:guild,features:community?['COMMUNITY']:[]});
-      if(p==='/guilds/'+guild+'/roles')return Response.json([mod,officer,guild].map(id=>({id})));
+      if(p==='/guilds/'+guild+'/roles')return Response.json(liveRoles.map(id=>({id})));
       if(p==='/guilds/'+guild+'/channels'){
-        if(method==='GET')return Response.json(channels);
+        if(method==='GET'){
+          if(addRestrictionsAfterPin && messages.size===2 && [...messages.values()].every(m=>m.pinned)){
+            for (const channel of channels.filter(c=>c.name==='prime-applications'||c.name==='prime-application-review'))
+              channel.permission_overwrites.push(...restricted.map(row=>({...row})));
+            addRestrictionsAfterPin=false;
+          }
+          return Response.json(channels);
+        }
         assert.equal(method,'POST');
         if(refuseChannel){refuseChannel=false;return Response.json({code:50013,message:'Missing Permissions'},{status:403});}
         const created={...await req.json(),id:next(),guild_id:guild};
@@ -88,6 +102,8 @@ async function main() {
     const ids=(await call('/ids')).body;
     assert.equal(ids.applicant,configured.body.applicant.channelId);assert.equal(ids.review,configured.body.review.channelId);
     const pub=channels.find(c=>c.id===ids.applicant), priv=channels.find(c=>c.id===ids.review);
+    assert.equal(addRestrictionsAfterPin,false);
+    for (const channel of [pub,priv]) assert.deepEqual(channel.permission_overwrites.slice(-2),restricted);
     const view=1n<<10n;
     assert.ok((BigInt(pub.permission_overwrites.find(r=>r.id===guild).allow)&view)!==0n);
     assert.ok((BigInt(priv.permission_overwrites.find(r=>r.id===guild).deny)&view)!==0n);
@@ -96,13 +112,34 @@ async function main() {
     assert.deepEqual([...messages.values()].flatMap(m=>m.components[0].components.map(b=>b.custom_id)),['primeapp:apply','primeapp:status','primeapp:queue']);
     const n=writes.length;
     assert.deepEqual((await Promise.all([call('/','POST'),call('/','POST')])).map(r=>r.status),[200,200]);assert.equal(writes.length,n);
-    priv.permission_overwrites.push({id:'300000000000000008',type:0,allow:'1024',deny:'0'});
-    assert.equal((await call('/','POST')).status,409);assert.equal(writes.length,n);
+    const original=priv.permission_overwrites;
+    const rejected=async (rows,reason)=>{
+      priv.permission_overwrites=rows;
+      try {
+        const res=await call('/','POST');
+        assert.equal(res.status,409);assert.ok(res.body.error.includes(reason),res.body.error);
+        assert.equal(writes.length,n);
+      } finally { priv.permission_overwrites=original; }
+    };
+    const change=(id,values)=>original.map(r=>r.id===id?{...r,...values}:r);
+    await rejected(change(muted,{allow:'1024'}),'Muted overwrite grants a permission');
+    await rejected(change(quarantine,{allow:'2048'}),'Quarantine overwrite grants a permission');
+    await rejected(change(muted,{deny:'0'}),'Muted overwrite has no restriction');
+    for(const deny of ['-1','00','1.0','18446744073709551616',1]) await rejected(change(muted,{deny}),'malformed permission overwrite');
+    await rejected(change(quarantine,{type:1}),'unexpected member-specific');
+    await rejected([...original,restricted[1]],'duplicate permission overwrite');
+    for(const allow of ['0','1024'])
+      await rejected([...original,{id:'300000000000000008',type:0,allow,deny:'2048'}],'unexpected role overwrite for 300000000000000008');
+    await rejected(change(guild,{allow:'1024'}),'required permissions changed for @everyone');
+    await rejected(original.filter(r=>r.id!==bot),'missing required permissions for the bot');
+    liveRoles.pop();
+    await rejected(original,'unexpected role overwrite for '+quarantine);
+    liveRoles.push(quarantine);
     channels.splice(3);channels[0].type=0;messages.clear();await db.prepare('DELETE FROM intro_posts').run();
     const before=providerCalls;
     assert.equal((await call('/','POST')).status,200);
     assert.equal(providerCalls-before,15);
-    console.log('Workerd/D1 passed: read-only preview, Community and collision guards, recovery after lost channel and message replies, announcement custody, private review ACL, public lobby, pinned panels and repeat setup. Fresh configuration used 15 Discord requests.');
+    console.log('Workerd/D1 passed: preview, Community and custody guards, lost-reply recovery, exact intake and review permissions, injected moderation restrictions after both pins, rejection of grants, unknown and malformed overwrites, and repeat setup. Fresh configuration used 15 Discord requests.');
   } finally {await mf.dispose();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

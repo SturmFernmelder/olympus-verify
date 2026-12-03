@@ -8,6 +8,11 @@ const LOBBY = '1554264786055987200';
 const VIEW = 1n << 10n, SEND = 1n << 11n, HISTORY = 1n << 16n, PIN = 1n << 51n;
 const THREAD_WRITES = (1n << 35n) | (1n << 36n) | (1n << 38n);
 const names = { applicant: 'prime-applications', review: 'prime-application-review' } as const;
+// Stable Asmongold role IDs, documented in member-experience154-integration-review.txt.
+const moderationRoles = new Map([
+  ['1313930158406766674', 'Muted'],
+  ['1399774654893133864', 'Quarantine'],
+]);
 type Lane = keyof typeof names;
 type Overwrite = { id: string; type: number; allow: string; deny: string };
 type Channel = { id: string; guild_id: string; type: number; name: string; parent_id: string | null; topic?: string | null; permission_overwrites: Overwrite[] };
@@ -81,11 +86,39 @@ function topic(lane: Lane, key: string) {
   return label + ' • Olympus panel ' + key;
 }
 
-function checkChannel(env: Env, lane: Lane, channel: Channel, parent: string, key: string) {
-  if (!snow(channel.id) || channel.guild_id !== GUILD || channel.type !== 0 || channel.name !== names[lane] ||
-      channel.parent_id !== parent || channel.topic !== topic(lane, key) || overwriteKey(channel.permission_overwrites) !== overwriteKey(permissions(env, lane))) {
-    throw new PrimeChannelSetupError('#' + names[lane] + ' has an unexpected identity, location or permission overwrite. Inspect the channel before continuing.');
+function validMask(value: unknown): value is string {
+  return typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn;
+}
+
+function checkChannel(env: Env, lane: Lane, channel: Channel, parent: string, key: string, liveModeration: ReadonlyMap<string,string>) {
+  function fail(reason: string): never {
+    throw new PrimeChannelSetupError('#' + names[lane] + ': ' + reason + '. Inspect the channel before continuing.');
   }
+  if (!snow(channel.id) || channel.guild_id !== GUILD || channel.type !== 0 || channel.name !== names[lane]) fail('unexpected channel identity or type');
+  if (channel.parent_id !== parent) fail('parent category changed');
+  if (channel.topic !== topic(lane,key)) fail('topic or saved panel marker changed');
+  if (!Array.isArray(channel.permission_overwrites)) fail('Discord omitted the permission overwrites');
+
+  const required = new Map(permissions(env,lane).map(row => [row.id,row]));
+  const describe = (id:string) => id === GUILD ? '@everyone' : id === env.DISCORD_APP_ID ? 'the bot' : 'reviewer role ' + id;
+  const seen = new Set<string>();
+  for (const row of channel.permission_overwrites) {
+    if (!row || !snow(row.id) || (row.type !== 0 && row.type !== 1) || !validMask(row.allow) || !validMask(row.deny)) fail('malformed permission overwrite');
+    if (seen.has(row.id)) fail('duplicate permission overwrite');
+    seen.add(row.id);
+    const expected = required.get(row.id);
+    if (expected) {
+      if (row.type !== expected.type || row.allow !== expected.allow || row.deny !== expected.deny) fail('required permissions changed for ' + describe(row.id));
+      required.delete(row.id);
+      continue;
+    }
+    if (row.type !== 0) fail('unexpected member-specific permission overwrite');
+    const role = liveModeration.get(row.id);
+    if (!role) fail('unexpected role overwrite for ' + row.id);
+    if (row.allow !== '0') fail(role + ' overwrite grants a permission');
+    if (row.deny === '0') fail(role + ' overwrite has no restriction');
+  }
+  for (const id of required.keys()) fail('missing required permissions for ' + describe(id));
 }
 
 function ownsPanel(env: Env, lane: Lane, channel: string, msg: Message): boolean {
@@ -112,7 +145,7 @@ function bindingKey(row: Binding) {
 
 type PanelReadback = {channelId:string|null; messageId:string|null; pinned:boolean};
 async function panel(env: Env, api: DiscordApi, lane: Lane, parent: string, existing: Channel | undefined,
-  previous: Binding | undefined, apply: boolean): Promise<PanelReadback> {
+  previous: Binding | undefined, apply: boolean, liveModeration: ReadonlyMap<string,string>): Promise<PanelReadback> {
   let record = previous;
   if (!record) {
     if (!apply) return {channelId:null,messageId:null,pinned:false};
@@ -132,7 +165,7 @@ async function panel(env: Env, api: DiscordApi, lane: Lane, parent: string, exis
   }
   if (!existing) throw new PrimeChannelSetupError('Discord has no matching #' + names[lane] + ' for its saved creation request. Check the original request before retrying.');
   const key = bindingKey(record);
-  checkChannel(env,lane,existing,parent,key);
+  checkChannel(env,lane,existing,parent,key,liveModeration);
   const channelId = existing.id;
   if (record.channel_id && record.channel_id !== channelId) throw new PrimeChannelSetupError('The original channel ID differs from the channel found.');
   if (!record.channel_id && apply) {
@@ -192,6 +225,7 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
   ]);
   if (guild.id !== GUILD || !guild.features.includes('COMMUNITY') || bot.id !== env.DISCORD_APP_ID || !bot.bot ||
       primeReviewRoles(env).some(id => !roles.some(role => role.id === id))) throw new PrimeChannelSetupError('The server, Community feature, bot identity or reviewer roles could not be verified.');
+  const liveModeration = new Map([...moderationRoles].filter(([id]) => roles.some(role => role.id === id)));
   const announcement = channels.find(c => c.id === ANNOUNCEMENTS);
   const lobby = channels.find(c => c.id === LOBBY);
   const parent = channels.find(c => c.id === lobby?.parent_id);
@@ -205,7 +239,7 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
       throw new PrimeChannelSetupError('Ambiguous or unmanaged #' + names[lane] + '. Inspect the channels before changing anything.');
     if (row) {
       if (!matches.length || row.channel_id && row.channel_id !== matches[0].id) throw new PrimeChannelSetupError('The original #' + names[lane] + ' could not be identified.');
-      checkChannel(env,lane,matches[0],parent.id,bindingKey(row));
+      checkChannel(env,lane,matches[0],parent.id,bindingKey(row),liveModeration);
     }
     return {lane,channel:matches[0],row};
   });
@@ -219,7 +253,7 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
     throw new PrimeChannelSetupError('The announcement channel identity, settings or permissions changed during readback.');
   }
   const results = {} as Record<Lane,PanelReadback>;
-  for (const {lane,channel,row} of candidates) results[lane] = await panel(env,api,lane,parent.id,channel,row,apply);
+  for (const {lane,channel,row} of candidates) results[lane] = await panel(env,api,lane,parent.id,channel,row,apply,liveModeration);
   if (apply) {
     const bound = await readPrimeDiscordChannels(env);
     if (!bound || lanes.some(lane => bound[lane] !== results[lane].channelId)) throw new PrimeChannelSetupError('Both application panels have not yet been recorded.');
@@ -228,7 +262,7 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
       const match = final.filter(c => c.name === names[lane]);
       const row = saved.find(item => item.intro_key === names[lane]);
       if (!row || match.length !== 1 || match[0].id !== bound[lane]) throw new PrimeChannelSetupError('Final application channel inventory changed.');
-      checkChannel(env,lane,match[0],parent.id,bindingKey(row));
+      checkChannel(env,lane,match[0],parent.id,bindingKey(row),liveModeration);
     }
   }
   return {guildId:GUILD,categoryId:parent.id,announcement:{id:ANNOUNCEMENTS,type:verified.type},...results};
