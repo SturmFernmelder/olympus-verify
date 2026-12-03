@@ -8,6 +8,8 @@ const worker = path.resolve(__dirname,'..');
 const guild='236932545793490944', announcement='1554265182379839669', lobby='1554264786055987200';
 const category='300000000000000001', bot='300000000000000002', mod='300000000000000003', officer='300000000000000004';
 const muted='1313930158406766674', quarantine='1399774654893133864';
+const applicantLabel='📋prime-applications', reviewLabel='🔍prime-application-review';
+const originalIds={'prime-applications':'1578158756397719562','prime-application-review':'1578158761640468621'};
 async function main() {
   const role = {id:guild,type:0,allow:'65536',deny:'1024'};
   const chan = (id,type,name,parent_id) => ({id,type,name,guild_id:guild,parent_id,topic:null,permission_overwrites:[role]});
@@ -19,6 +21,7 @@ async function main() {
   ];
   const liveRoles=[mod,officer,guild,muted,quarantine];
   let addRestrictionsAfterPin=true;
+  let afterPin;
   let seq=0, providerCalls=0, refuseChannel=false, loseChannel=false, loseMessage=false, community=true;
   const next=()=>String(710000000000000000n+BigInt(++seq));
   const bundle=buildSync({stdin:{contents:
@@ -46,7 +49,8 @@ async function main() {
         }
         assert.equal(method,'POST');
         if(refuseChannel){refuseChannel=false;return Response.json({code:50013,message:'Missing Permissions'},{status:403});}
-        const created={...await req.json(),id:next(),guild_id:guild};
+        const payload=await req.json();
+        const created={...payload,id:originalIds[payload.name]??next(),guild_id:guild};
         channels.push(created);
         if(loseChannel){loseChannel=false;return new Response('',{status:502});}
         return Response.json(created);
@@ -59,7 +63,9 @@ async function main() {
         return Response.json(ch);
       }
       if(kind==='messages'&&mid==='pins'){
-        assert.equal(method,'PUT');messages.get(pinId).pinned=true;return new Response(null,{status:204});
+        assert.equal(method,'PUT');messages.get(pinId).pinned=true;
+        if(afterPin) afterPin(cid);
+        return new Response(null,{status:204});
       }
       if(kind==='messages'&&method==='POST'){
         const payload=await req.json();assert.deepEqual(payload.allowed_mentions,{parse:[]});assert.equal(payload.enforce_nonce,true);
@@ -84,6 +90,12 @@ async function main() {
     community=false;assert.equal((await call('/','POST')).status,409);community=true;
     channels.push(chan(next(),0,'prime-application-review',category));
     assert.equal((await call('/','POST')).status,409);channels.pop();assert.equal(writes.length,0);
+    for(const [name,label] of [['prime-applications',applicantLabel],['prime-application-review',reviewLabel]]){
+      channels.push(chan(originalIds[name],0,label,category));
+      assert.equal((await call('/','POST')).status,409);
+      assert.equal(writes.length,0);
+      channels.pop();
+    }
     assert.equal((await call('/ids')).body,null);
     refuseChannel=true;
     assert.equal((await call('/','POST')).status,409);
@@ -92,6 +104,13 @@ async function main() {
     assert.equal((await call('/','POST')).status,409);
     assert.equal(channels.filter(c=>c.name==='prime-applications').length,1);
     assert.equal((await call('/ids')).body,null);
+    const unbound=channels.find(c=>c.name==='prime-applications');
+    assert.equal(await db.prepare('SELECT channel_id FROM intro_posts WHERE intro_key=?').bind(unbound.name).first('channel_id'),'');
+    unbound.name=applicantLabel;
+    const beforeUnbound=writes.length;
+    assert.equal((await call('/','POST')).status,409);
+    assert.equal(writes.length,beforeUnbound);
+    unbound.name='prime-applications';
     loseMessage=true;
     assert.equal((await call('/','POST')).status,409);
     assert.equal(messages.size,1);assert.equal((await call('/ids')).body,null);
@@ -112,6 +131,34 @@ async function main() {
     assert.deepEqual([...messages.values()].flatMap(m=>m.components[0].components.map(b=>b.custom_id)),['primeapp:apply','primeapp:status','primeapp:queue']);
     const n=writes.length;
     assert.deepEqual((await Promise.all([call('/','POST'),call('/','POST')])).map(r=>r.status),[200,200]);assert.equal(writes.length,n);
+    pub.name=applicantLabel;
+    priv.name=reviewLabel;
+    for(const method of ['GET','POST']){
+      const res=await call('/',method);
+      assert.equal(res.status,200,JSON.stringify(res.body));assert.deepEqual(res.body,configured.body);
+      assert.equal(writes.length,n);
+    }
+    async function expectIdentityHold(){
+      const res=await call('/','POST');
+      assert.equal(res.status,409,JSON.stringify(res.body));assert.equal(writes.length,n);
+      assert.deepEqual((await call('/ids')).body,ids);
+    }
+    for(const [channel,plain,decorated] of [[pub,'prime-applications',applicantLabel],[priv,'prime-application-review',reviewLabel]]){
+      for(const competingName of [plain,decorated]){
+        channels.push({...channel,id:next(),name:competingName});
+        await expectIdentityHold();channels.pop();
+      }
+      const boundId=channel.id;
+      channel.id=next();
+      await expectIdentityHold();
+      await db.prepare('UPDATE intro_posts SET channel_id=? WHERE intro_key=?').bind(channel.id,plain).run();
+      const wrongBoundRoom=await call('/','POST');
+      assert.equal(wrongBoundRoom.status,409);assert.equal(writes.length,n);
+      await db.prepare('UPDATE intro_posts SET channel_id=? WHERE intro_key=?').bind(boundId,plain).run();
+      channel.id=boundId;
+      channel.name='📎'+plain;
+      await expectIdentityHold();channel.name=decorated;
+    }
     const original=priv.permission_overwrites;
     const rejected=async (rows,reason)=>{
       priv.permission_overwrites=rows;
@@ -135,11 +182,20 @@ async function main() {
     liveRoles.pop();
     await rejected(original,'unexpected role overwrite for '+quarantine);
     liveRoles.push(quarantine);
+    const reviewPin=configured.body.review.messageId;
+    messages.get(reviewPin).pinned=false;
+    afterPin=cid=>{assert.equal(cid,ids.review);priv.name='📎prime-application-review';};
+    const renamedAfterPin=await call('/','POST');
+    assert.equal(renamedAfterPin.status,409,JSON.stringify(renamedAfterPin.body));
+    assert.deepEqual(writes.slice(n),['PUT /channels/'+ids.review+'/messages/pins/'+reviewPin]);
+    assert.deepEqual((await call('/ids')).body,ids);
+    afterPin=undefined;priv.name=reviewLabel;
+    assert.deepEqual((await call('/','POST')).body,configured.body);
     channels.splice(3);channels[0].type=0;messages.clear();await db.prepare('DELETE FROM intro_posts').run();
     const before=providerCalls;
     assert.equal((await call('/','POST')).status,200);
     assert.equal(providerCalls-before,15);
-    console.log('Workerd/D1 passed: preview, Community and custody guards, lost-reply recovery, exact intake and review permissions, injected moderation restrictions after both pins, rejection of grants, unknown and malformed overwrites, and repeat setup. Fresh configuration used 15 Discord requests.');
+    console.log('Workerd/D1 passed: preview, Community and custody guards, lost-reply recovery, original IDs and pins after approved emoji renames, rejection of unbound or ambiguous names and post-pin drift, exact intake and review permissions, injected moderation restrictions, and repeat setup. Fresh configuration used 15 Discord requests.');
   } finally {await mf.dispose();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

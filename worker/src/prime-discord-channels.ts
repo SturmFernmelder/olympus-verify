@@ -8,6 +8,11 @@ const LOBBY = '1554264786055987200';
 const VIEW = 1n << 10n, SEND = 1n << 11n, HISTORY = 1n << 16n, PIN = 1n << 51n;
 const THREAD_WRITES = (1n << 35n) | (1n << 36n) | (1n << 38n);
 const names = { applicant: 'prime-applications', review: 'prime-application-review' } as const;
+// The owner approved these names for the two original Discord channels (3 December 2026).
+const decorated = {
+  applicant: { id:'1578158756397719562', name:'📋prime-applications' },
+  review: { id:'1578158761640468621', name:'🔍prime-application-review' },
+} as const;
 // Stable Asmongold role IDs, documented in member-experience154-integration-review.txt.
 const moderationRoles = new Map([
   ['1313930158406766674', 'Muted'],
@@ -90,13 +95,20 @@ function validMask(value: unknown): value is string {
   return typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn;
 }
 
-function checkChannel(env: Env, lane: Lane, channel: Channel, parent: string, key: string, liveModeration: ReadonlyMap<string,string>) {
+function matchingChannels(channels: Channel[], lane: Lane) {
+  return channels.filter(channel => channel.name === names[lane] || channel.name === decorated[lane].name);
+}
+
+function checkChannel(env: Env, lane: Lane, channel: Channel, parent: string, binding: Binding, liveModeration: ReadonlyMap<string,string>) {
   function fail(reason: string): never {
     throw new PrimeChannelSetupError('#' + names[lane] + ': ' + reason + '. Inspect the channel before continuing.');
   }
-  if (!snow(channel.id) || channel.guild_id !== GUILD || channel.type !== 0 || channel.name !== names[lane]) fail('unexpected channel identity or type');
+  const original = decorated[lane];
+  const approvedName = channel.name === names[lane] ||
+    (channel.name === original.name && channel.id === original.id && binding.channel_id === original.id);
+  if (!snow(channel.id) || channel.guild_id !== GUILD || channel.type !== 0 || !approvedName) fail('unexpected channel identity or type');
   if (channel.parent_id !== parent) fail('parent category changed');
-  if (channel.topic !== topic(lane,key)) fail('topic or saved panel marker changed');
+  if (channel.topic !== topic(lane,bindingKey(binding))) fail('topic or saved panel marker changed');
   if (!Array.isArray(channel.permission_overwrites)) fail('Discord omitted the permission overwrites');
 
   const required = new Map(permissions(env,lane).map(row => [row.id,row]));
@@ -165,7 +177,7 @@ async function panel(env: Env, api: DiscordApi, lane: Lane, parent: string, exis
   }
   if (!existing) throw new PrimeChannelSetupError('Discord has no matching #' + names[lane] + ' for its saved creation request. Check the original request before retrying.');
   const key = bindingKey(record);
-  checkChannel(env,lane,existing,parent,key,liveModeration);
+  checkChannel(env,lane,existing,parent,record,liveModeration);
   const channelId = existing.id;
   if (record.channel_id && record.channel_id !== channelId) throw new PrimeChannelSetupError('The original channel ID differs from the channel found.');
   if (!record.channel_id && apply) {
@@ -233,13 +245,13 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
       ![0,5].includes(lobby.type) || !parent || parent.guild_id !== GUILD || parent.type !== 4) throw new PrimeChannelSetupError('Could not verify the configured announcement channel or the join lobby category.');
 
   const candidates = lanes.map(lane => {
-    const matches = channels.filter(c => c.name === names[lane]);
+    const matches = matchingChannels(channels,lane);
     const row = stored.find(r => r.intro_key === names[lane]);
     if (matches.length > 1 || matches.length && !row || row && row.parent_id !== parent.id)
       throw new PrimeChannelSetupError('Ambiguous or unmanaged #' + names[lane] + '. Inspect the channels before changing anything.');
     if (row) {
       if (!matches.length || row.channel_id && row.channel_id !== matches[0].id) throw new PrimeChannelSetupError('The original #' + names[lane] + ' could not be identified.');
-      checkChannel(env,lane,matches[0],parent.id,bindingKey(row),liveModeration);
+      checkChannel(env,lane,matches[0],parent.id,row,liveModeration);
     }
     return {lane,channel:matches[0],row};
   });
@@ -259,10 +271,10 @@ export async function setupPrimeDiscordChannels(env: Env, apply: boolean, api: D
     if (!bound || lanes.some(lane => bound[lane] !== results[lane].channelId)) throw new PrimeChannelSetupError('Both application panels have not yet been recorded.');
     const final = await api<Channel[]>('GET','/guilds/'+GUILD+'/channels'), saved = await bindings(env);
     for (const lane of lanes) {
-      const match = final.filter(c => c.name === names[lane]);
+      const match = matchingChannels(final,lane);
       const row = saved.find(item => item.intro_key === names[lane]);
       if (!row || match.length !== 1 || match[0].id !== bound[lane]) throw new PrimeChannelSetupError('Final application channel inventory changed.');
-      checkChannel(env,lane,match[0],parent.id,bindingKey(row),liveModeration);
+      checkChannel(env,lane,match[0],parent.id,row,liveModeration);
     }
   }
   return {guildId:GUILD,categoryId:parent.id,announcement:{id:ANNOUNCEMENTS,type:verified.type},...results};
