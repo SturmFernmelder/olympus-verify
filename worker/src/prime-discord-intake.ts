@@ -2,13 +2,13 @@ import type { Env } from './env';
 import { json, reply, type Interaction } from './discord';
 import { now } from './db';
 import { appOut, sign, verify } from './site-core';
-import { CLASSES, ROLES, REGIONS, VOICE } from './site-data';
+import { CLASSES, ROLES, REGIONS, VOICE, parseCharacterName } from './site-data';
 import { saveApplication, withdrawApplication } from './site-api';
 import { consumeRateLimit280 } from './soft-rate-limit280';
 import { primeApplicant, primeApplicationReceipt, type PrimeApplicant } from './prime-discord-intake-account';
-import { characterFields, characterSummary, field, input, scheduleFields, scheduleText, select } from './prime-discord-intake-fields';
+import { characterFields, characterSummary, field, input, scheduleFields, scheduleText, select, type Character } from './prime-discord-intake-fields';
 import { APPLICATION_SPECS_219 } from './application-specs219';
-import type { ApplicationTalentBuilds } from './talent-build-attachment';
+import { applicationTalentBuilds, type ApplicationTalentBuilds } from './talent-build-attachment';
 
 const PREFIX='primeapp:form:';
 const PURPOSE='prime-discord-member-form-v1';
@@ -45,6 +45,28 @@ function sharedBody(a:PrimeApplicant){
   const old=a.application?appOut(a.application):null;
   return {...old,position:'member',applicationTrack:'member',targetOffice:null,backups:[],classLead:null,
     fallback:old?.fallback??false,board:false,ack:true,editToken:a.editToken,answers:{...(old?.answers??{})}};
+}
+/** The website resets specialization on a class change and moves an empty primary build row with the
+ * selected character. A real saved build, including an opaque historical code, stays with its owner. */
+function adaptCharacterAnswers(env:Env,app:PrimeApplicant['application'],character:Character,answers:Record<string,unknown>):string|null {
+  if(!app||app.character===character.character&&app.class===character.class)return null;
+  if(app.class!==character.class)delete answers.specialization;
+  const reviewBuilds='A talent build is saved for your current main character. Open My application → Talent builds to remove it explicitly before changing that character or class. You can also edit the character and builds together on the Olympus website.';
+  if(answers.talentBuild)return reviewBuilds;
+  const previous=answers.talentBuilds;
+  if(previous==null)return null;
+  const context={character:app.character,className:app.class??'',siteHost:env.SITE_HOST,previous};
+  const existing=applicationTalentBuilds(previous,context,parseCharacterName);
+  if(!existing)return 'Open your website application to review the existing talent build entries before changing your main character.';
+  const [main,...alts]=existing.characters;
+  if(!main)return null;
+  if(main.build30||main.build60)return reviewBuilds;
+  const updated={version:1,characters:[{...main,character:character.character,class:character.class},...alts]};
+  if(!applicationTalentBuilds(updated,{...context,character:character.character,className:character.class},parseCharacterName)){
+    return 'Your main character change conflicts with a saved alternate character. Open My application → Talent builds or edit the characters together on the Olympus website.';
+  }
+  answers.talentBuilds=updated;
+  return null;
 }
 function isPureMember(a:PrimeApplicant){
   if(!a.application)return true;
@@ -152,12 +174,15 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
   if(i.type===5&&stage==='save-character'){
     const c=characterFields(['character','level','class','role','region'].map(key=>field(i,key)));
     if(typeof c==='string')return reply(c,{components:[row([button('Edit character',await token(env,i,a,'character'))])]});
-    return reply(ack+'\n\n'+terms+' Optional references, professions and talent builds can be added after submitting.',
+    const specNotice=a.application&&a.application.class!==c.class&&appOut(a.application).answers.specialization
+      ? ' Changing class resets your specialization. You can choose a new one under Profile & references.' : '';
+    return reply(ack+'\n\n'+terms+' Optional references, professions and talent builds can be added after submitting.'+specNotice,
       {embeds:[{title:summaryTitle,description:characterSummary(c)}],components:[row([button('I understand · Continue',await token(env,i,a,'details'),1),button('Edit character',await token(env,i,a,'character'))])]});
   }
   if (consumeRateLimit280('primeapp:write:'+a.id,30,60).limited)return reply('Please wait a minute before saving again.');
   const user={discord_id:a.id},receipt=primeApplicationReceipt(env,i,a);
   let saved:Response;
+  let classNotice='';
   if(i.type===3&&stage==='confirm-withdraw'&&editOpen){
     saved=await withdrawApplication(env,user,a.editToken,receipt);
   }else if(i.type===5&&stage==='submit'){
@@ -165,6 +190,10 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     const schedule=scheduleFields(field(i,'schedule'));
     if(typeof c==='string'||typeof schedule==='string')return reply(typeof c==='string'?c:schedule as string);
     const body=sharedBody(a);
+    const resetsSpec=!!a.application&&a.application.class!==c.class&&!!body.answers.specialization;
+    const buildIssue=adaptCharacterAnswers(env,a.application,c,body.answers);
+    if(buildIssue)return reply(buildIssue,{components:[row([button('My application','primeapp:status')])]});
+    if(resetsSpec)classNotice=' Choose a specialization for your new class under My application → Profile & references.';
     saved=await saveApplication(env,user,{...body,character:c.character,class:c.class,role:c.role,region:c.region,...schedule,
       answers:{...body.answers,characterLevel:c.level,voice:field(i,'voice'),experience:field(i,'experience'),why:field(i,'why')}},receipt);
   }else if(i.type===5&&editOpen&&(stage==='save-profile'||stage==='save-builds')){
@@ -178,5 +207,5 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     return reply(error.message??restart);
   }
   const result=stage==='confirm-withdraw'?'Your Member application was withdrawn.':stage==='submit'?'Your Member application was saved for moderator review.':'Your application changes were saved.';
-  return reply(result,{components:[row([button('My application','primeapp:status',1)])]});
+  return reply(result+classNotice,{components:[row([button('My application','primeapp:status',1)])]});
 }

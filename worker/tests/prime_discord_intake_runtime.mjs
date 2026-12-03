@@ -47,6 +47,32 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   const after=JSON.parse((await raw.prepare('SELECT answers FROM site_applications WHERE discord_id=?').bind(actor).first()).answers);
   check('optional profile fields save while preserving required answers and character level',changed.data.content.includes('changes were saved')&&after.specialization==='holy'&&after.characterLevel===51&&
     after.why===answers.why&&after.references[0].label==='Example Person'&&after.professions.includes('mining'));
+  const readMain=()=>raw.prepare('SELECT character,class,answers,updated_at FROM site_applications WHERE discord_id=?').bind(actor).first();
+  async function editClass(className){
+    const menu=await call(3,'primeapp:status'),edit=await call(3,button(menu,'Edit character & answers'));
+    const summary=await call(5,edit.data.custom_id,{...char,class:[className]});
+    const details=await call(3,button(summary,'I understand · Continue'),{},actor,{message:{flags:64,embeds:summary.data.embeds}});
+    return call(5,details.data.custom_id,{...answers,summary:summary.data.embeds[0].description});
+  }
+  const oldAlt='ot1.111111111111.druid.30.0100';
+  const builds={version:1,characters:[
+    {character:'Ñò Example',class:'priest',build30:'',build60:''},
+    {character:'Other Example',class:'druid',build30:oldAlt,build60:''}]};
+  await env.DB.prepare("UPDATE site_applications SET answers=json_set(answers,'$.talentBuilds',json(?2)) WHERE discord_id=?1")
+    .bind(actor,JSON.stringify(builds)).run();
+  const swapped=await editClass('mage'),mage=await readMain(),swappedAnswers=JSON.parse(mage.answers);
+  check('Discord class change resets class specialization and reanchors only the empty main while retaining historical alt builds',
+    swapped.data.content.includes('specialization for your new class')&&mage.class==='mage'&&!swappedAnswers.specialization&&
+    swappedAnswers.talentBuilds.characters[0].class==='mage'&&swappedAnswers.talentBuilds.characters[1].build30===oldAlt&&
+    swappedAnswers.professions.includes('mining')&&swappedAnswers.extra===after.extra);
+  for(const key of ['$.talentBuild','$.talentBuilds.characters[0].build30']){
+    await env.DB.prepare('UPDATE site_applications SET answers=json_set(answers,?2,?3) WHERE discord_id=?1')
+      .bind(actor,key,'ot1.111111111111.mage.30.0100').run();
+    const before=await readMain(),hold=await editClass('rogue'),unchanged=await readMain();
+    check('Discord class change explicitly holds the saved main build at '+key,hold.data.content.includes('Talent builds')&&
+      unchanged.class===before.class&&unchanged.answers===before.answers&&unchanged.updated_at===before.updated_at);
+    await env.DB.prepare('UPDATE site_applications SET answers=?2 WHERE discord_id=?1').bind(actor,mage.answers).run();
+  }
   const open=await call(3,'primeapp:status'),withdraw=await call(3,button(open,'Withdraw application'));
   await env.DB.prepare("UPDATE site_applications SET answers=json_set(answers,'$.extra','Website edit') WHERE discord_id=?").bind(actor).run();
   check('website edit between withdrawal confirmation and click wins',(await call(3,button(withdraw,'Confirm withdrawal'))).data.content.includes('expired'));
