@@ -1863,6 +1863,7 @@
     }
     if (head === "talents") { const cls = M().classes.find(c => c.key === dec(sub || "warrior")); return cls ? `${cls.label} talents` : "Talents"; }
     if (head === "guild-rosters") return "Guild rosters";
+    if (head === "prime-applications") return "PRIME membership applications";
     if (head === "resources") return "Class & profession guides";
     if (head === "guides") return guideTitle218(sub, detail);
     if (head === "vote") { const ballot = M().ballots.find(b => b.key === dec(sub || "")); return ballot ? `${ballot.label} · Vote` : "Vote"; }
@@ -2238,6 +2239,7 @@
   ROUTES.guide = (main, parts) => {
     const officer = parts[0] === "officer";
     const steps = officer ? [
+      ["Review PRIME membership applications", "Moderators and guild officers can read a Member application and record an accept or decline decision. The applicant sees the same decision on the website and in Discord.", "#/prime-applications", "Open PRIME application queue"],
       ["Review the current charter", "Use Governance and Organization to distinguish appointments, Council eligibility, native game ranks and actual site permissions. The Co-GM composition direction does not itself issue a warrant or grant a new vote.", "#/governance", "Open governance"],
       ["Review an application fairly", "Read the applicant's answers and current role choices. Follow the recorded decision and reasons; a recommendation or board vote is not an invitation or permission grant.", "#/vote", "Open voting board"],
       ["Verify in game", "Use the guild's verification workflow and the current officer-exported roster. A Discord nickname, third-party census or talent plan does not establish character ownership or membership.", "#/roles", "Review role responsibilities"],
@@ -3036,6 +3038,69 @@
     return box;
   }
 
+  ROUTES["prime-applications"] = async function primeApplications(main, parts) {
+    const id = parts[0], actor = S.user?.id, route = currentRoute();
+    const live = () => main.isConnected && S.signedIn && !S.denied && S.user?.id === actor && currentRoute() === route;
+    const path = "/api/prime-applications";
+    const content = h("div"), feedback = h("p", {role:"status", text:"Loading applications…"});
+    add(main, frame("PRIME membership applications", id && h("a", {class:"btn small", href:"#/prime-applications", text:"Back to queue"}), feedback, content));
+    const name = a => a.character || "Character name unavailable";
+    const statusLabel = s => ({submitted:"Submitted", reviewing:"Under review", accepted:"Accepted", declined:"Declined"})[s] || s;
+    const report = e => { if (live()) feedback.textContent = explain(e, "The application could not be loaded."); };
+
+    async function loadPage(after) {
+      const data = await api("GET", path + (after ? "?after=" + encodeURIComponent(after) : ""), undefined, {live});
+      if (!live()) return;
+      const previous = content.querySelector("[data-next]");
+      if (previous) previous.remove();
+      feedback.textContent = data.items.length || after ? "Choose an application to read it and record a decision." : "No PRIME membership applications are waiting for review.";
+      for (const row of data.items) add(content, h("p", null, h("a", {href:"#/prime-applications/" + row.id, text:name(row)}),
+        row.level ? " · Level " + row.level : "", " · " + statusLabel(row.status)));
+      if (data.next) {
+        const more = h("button", {class:"btn", type:"button", "data-next":"1", text:"Show more", onclick:async () => {
+          more.disabled = true;
+          try { await loadPage(data.next); } catch(e) { more.disabled = false; report(e); }
+        }});
+        add(content, more);
+      }
+    }
+
+    if (!id) {
+      try { await loadPage(""); } catch(e) { report(e); }
+      return;
+    }
+    try {
+      const review = await api("GET", path + "?applicant=" + encodeURIComponent(id), undefined, {live});
+      if (!live()) return;
+      feedback.textContent = statusLabel(review.status);
+      add(content, [h("h3", {text:name(review)}), review.level && h("p", {text:"Level " + review.level})]);
+      const answers = h("dl");
+      for (const field of review.fields) add(answers, [h("dt", {text:field.label}), h("dd", {text:field.value})]);
+      add(content, answers);
+      if (!["submitted","reviewing"].includes(review.status)) return;
+      const actions = h("div", {class:"btn-row"});
+      for (const [decision, label] of [["accepted","Accept"],["declined","Decline"]]) {
+        add(actions, h("button", {class:"btn", type:"button", text:label, onclick:async () => {
+          if (!live()) return;
+          for (const button of actions.querySelectorAll("button")) button.disabled = true;
+          try {
+            const result = await api("PUT", path, {applicant:id, revision:review.revision, status:decision}, {live});
+            if (!live()) return;
+            if (result?.id !== id || result.status !== decision) throw new Error("Reopen the application to check the recorded decision.");
+            actions.remove();
+            feedback.textContent = statusLabel(result.status);
+          } catch(e) {
+            if (!live()) return;
+            actions.remove();
+            report(e);
+            add(content, h("button", {class:"btn", type:"button", text:"Read current application", onclick:() => render()}));
+          }
+        }}));
+      }
+      add(content, actions);
+    } catch(e) { report(e); }
+  };
+
   ROUTES["guild-rosters"] = function guildRosters(main) {
     const guild = h("select", { "aria-label": "Guild" });
     const search = h("input", { type: "search", maxlength: 80, placeholder: "Character name", "aria-label": "Search characters" });
@@ -3740,6 +3805,7 @@
 
     // 3. about you
     const character = h("input", { type: "text", value: (a && a.character) || "", maxlength: "40", placeholder: "First Last", autocomplete: "off", spellcheck: "false" });
+    const characterLevel = h("input", { type: "number", min: "1", max: "60", step: "1", value: ans.characterLevel == null ? "" : String(ans.characterLevel) });
     const cls = selectOf(displayClasses, a ? a.class : "", { extra: [{ key: "undecided", label: "Undecided" }] });
     const role = selectOf(meta.roles, a ? a.role : "");
     const specialization = selectOf(meta.applicationSpecs219?.[cls.value] || [], ans.specialization || "", {placeholder:"Undecided / flexible"});
@@ -4009,6 +4075,7 @@
       h("div", { class: "section-title", id: "application-about" }, icon("icon-heal"), h("h2", { text: "About you" })),
       h("div", { class: "grid two" },
         fieldBox("character", "Main character", character, { hint: "Optional for now. First and last name, like Fern Melder.", hintBelow: true }),
+        fieldBox("characterLevel", "Current character level (optional)", characterLevel),
         fieldBox("class", "Class", cls, { required: true }),
         fieldBox("specialization", "Specialization (self-reported, optional)", specialization),
         fieldBox("role", "Role", role, { required: true }),
@@ -4064,6 +4131,7 @@
         if (el && !box.closest("[hidden]")) answers[def.key] = el.value;
       }
       answers.hours = hours.value;
+      answers.characterLevel = characterLevel.value === "" ? null : Number(characterLevel.value);
       answers.voice = voice.value;
       const filledTalentRows = talentRows.filter(row => row.at30.value.trim() || row.at60.value.trim() || !row.primary && row.name.value.trim());
       if (filledTalentRows.length && !filledTalentRows[0].primary) filledTalentRows.unshift(talentRows[0]);
@@ -4139,6 +4207,7 @@
     (a.backups || []).forEach((k, i) => row(i ? "Third choice" : "Second choice", h("span", null, posIcon(k, "s"), " ", roleName(k))));
     row("Otherwise", a.fallback ? "Still wants a place as a member" : "");
     row("Main character", a.character);
+    row("Character level", ans.characterLevel ? String(ans.characterLevel) : "");
     row("Class", clsLabel(a.class));
     row("Specialization", meta.applicationSpecs219?.[a.class]?.find(spec => spec.key === ans.specialization)?.label || "");
     row("Role", h("span", { class: "cls" }, roleIcon(a.role), " ", labelOf(meta.roles, a.role)));

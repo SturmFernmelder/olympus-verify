@@ -21,6 +21,7 @@ import type { Env } from "./env";
 import { activeRulesetSnapshot, rulesetDecidedText, rulesetLabel, type RulesetSnapshot } from "./ruleset-profile";
 import { audit, now } from "./db";
 import { DiscordError, EPHEMERAL, explainDiscordError, json, option, reply, rest, subcommand, userOf, type Interaction } from "./discord";
+import { discordCommandOwner225 } from "./discord-command-owner225";
 import { FLAGSHIP_GUILD_NAME } from "./guild-affiliation229";
 
 export const INTROS_COMMAND = "olympus-intros";
@@ -823,7 +824,9 @@ export async function handleIntros(env: Env, i: Interaction, waitUntil: (work: (
   const actor = userOf(i).id;
   switch (subcommand(i)) {
     case "status":
-      return reply(await introStatus(env, guild));
+      return reply(await introStatus(env, guild), discordCommandOwner225(env, actor, guild) ? {
+        components: [{type: 1, components: [{type: 2, style: 2, label: "Set up PRIME application channels", custom_id: "primeapp:setup"}]}],
+      } : {});
     case "refresh": {
       const only = option<string>(i, "channel");
       const channels = parseChannels(env.INTROS_CHANNELS);
