@@ -1,0 +1,21 @@
+import type {Env} from './env';
+import {communityFeatures,randomToken} from './community-context';
+import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import type {GuildActor219} from './guild-command-authority219';
+import {guildActorBatch219,guildActorFence219,guildStaffNow219} from './guild-command-authority219';
+import type {CalendarEvent219} from './guild-calendar219';
+import {attendanceUnlocked219} from './guild-calendar-metadata219';
+import {parseAttendanceLabels339} from './raid-attendance-label-data339';
+
+export async function saveAttendanceLabels339(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,input:string):Promise<boolean>{
+ if(a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))return false;
+ const labels=parseAttendanceLabels339(input,e.starts_at,e.attendance_labels),nonce=randomToken();
+ const current='EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)';
+ const result=await guildActorBatch219(env,a,[env.DB.prepare(`UPDATE community_events SET revision=revision+1,updated_at=unixepoch(),nonce=?5
+ WHERE id=?1 AND revision=?2 AND starts_at=?3 AND attendance_generation=0 AND status='scheduled' AND op_id NOT LIKE 'team316:%' AND retain_until>unixepoch()
+ AND ?6>unixepoch() AND ${guildActorFence219(env,a,4)} AND ${attendanceUnlocked219('community_events.id')}
+ AND NOT EXISTS(SELECT 1 FROM community_event_attendance WHERE event_id=?1)`).bind(e.id,e.revision,e.starts_at,a.id,nonce,until),
+ env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND action='updated' AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END='attendanceTags339' AND ${current}`).bind(e.id,nonce),
+ env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?3,unixepoch(),?4 WHERE ${current}`).bind(e.id,nonce,a.id,labels)]);
+ return result[0]?.meta.changes===1&&result[2]?.meta.changes===1;
+}

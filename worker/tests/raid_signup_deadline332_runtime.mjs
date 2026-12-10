@@ -1,4 +1,5 @@
 import {cutoffSql332} from '../src/raid-signup-deadline332';
+import {checkAttendanceLabels339} from './raid_attendance_labels339_runtime.mjs';
 import {checkQuestions338} from './raid_signup_questions338_runtime.mjs';
 import {checkSeries336} from './raid_series336_runtime.mjs';
 import {checkSignupDetails333} from './raid_signup_details333_runtime.mjs';
@@ -104,5 +105,6 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  await checkTeamQuestions338(env,check,o,r,team,teamForm.localStart);
  await checkSeries336(env,check,o,r);
  await checkQuestions338(env,check,o,r);
+ await checkAttendanceLabels339(env,check,o,r);
  for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
 }

@@ -1,3 +1,5 @@
+import {labelSql339,outcomes339} from './raid-attendance-label-data339';
+import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {cutoffSql332} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
@@ -15,7 +17,7 @@ import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 
-export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;seat_policy?:string|null;signup_form?:string|null }
+export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false):Promise<CalendarEvent219[]> {
@@ -23,7 +25,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
  const scope=id?'id=?1':history?`?1 IS NULL AND starts_at<=${DB_NOW}`:`?1 IS NULL AND status='scheduled' AND starts_at>${DB_NOW}`;
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
-   SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed
+   SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation
      FROM community_events WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
      ORDER BY starts_at ${order},id ${order} LIMIT 6 OFFSET ?2
   ), signups AS (
@@ -32,7 +34,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
      WHERE ${eventParticipantSql226(env,'s.discord_id')} GROUP BY s.event_id
   )
   SELECT p.*,${seatPolicySql335('p.id')} seat_policy,${cutoffSql332('p')} signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
-    a.state AS own_attendance,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
+    p.attendance_generation=0 AND p.status='scheduled' AND ?4=1 AND ${attendanceUnlocked219('p.id')} AND NOT EXISTS(SELECT 1 FROM community_event_attendance recorded WHERE recorded.event_id=p.id) AS attendance_editable,a.state AS own_attendance,a.reason_code AS own_reason,${labelSql339('p')} attendance_labels,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
     LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);
  return rows[0]!.results as unknown as CalendarEvent219[];
@@ -120,12 +122,14 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
 export const ROSTER_PAGE_219 = 20;
 export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1):Promise<Record<string,unknown>[]> {
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} display_name,s.character_name,s.status,s.raid_role,s.decision,${rsvpPreferenceSql219()} AS preference,
-  CASE WHEN ?3=1 AND s.discord_id=?4 THEN (SELECT state FROM community_event_attendance x WHERE x.event_id=s.event_id AND x.discord_id=s.discord_id) END attendance, CASE WHEN ?3=1 AND s.discord_id=?4 THEN 1 ELSE 0 END attendance_visible
+  CASE WHEN ?3=1 AND s.discord_id=?4 THEN (SELECT state FROM community_event_attendance x WHERE x.event_id=s.event_id AND x.discord_id=s.discord_id) END attendance,
+  CASE WHEN ?3=1 AND s.discord_id=?4 THEN (SELECT reason_code FROM community_event_attendance x WHERE x.event_id=s.event_id AND x.discord_id=s.discord_id) END reason_code,
+  CASE WHEN ?3=1 AND s.discord_id=?4 THEN 1 ELSE 0 END attendance_visible
   FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}
   AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=s.event_id AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW}) ORDER BY s.updated_at,s.discord_id LIMIT ${ROSTER_PAGE_219+1} OFFSET ?2`).bind(eventId219(id),(page-1)*ROSTER_PAGE_219,communityFeatures(env).has('attendance')?1:0,a.id)]);
  return out[0]!.results as Record<string,unknown>[];
 }
-export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,action:string,target:unknown,state:unknown):Promise<boolean> {
+export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,action:string,target:unknown,state:unknown,expected?:Pick<CalendarEvent219,'starts_at'|'revision'>):Promise<boolean> {
  if(!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))throw Error('Attendance requires a currently verified Raid Leader, Officer, High Councillor or site Admin.');
  const event=eventId219(id),nonce=randomToken(),at=now(),limit=scanLimit(env);
  if(action==='lock') {
@@ -135,13 +139,14 @@ export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,ac
    env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.attendance_locked',?3,NULL WHERE changes()=1`).bind(at,a.id,event)]);
   return out[0]?.meta.changes===1;
  }
- if(action!=='record'||typeof target!=='string'||!/^[0-9]{17,20}$/.test(target)||!['present','absent','excused','unknown'].includes(String(state)))throw Error('Select an existing signup and an explicit observed attendance state.');
+ if(action!=='record'||typeof target!=='string'||!/^[0-9]{17,20}$/.test(target)||!outcomes339.some(s=>s===state)||((state==='late'||state==='left_early')&&a.guild!==OLYMPUS_FOREVER_ID))throw Error('Select an existing signup and an explicit observed attendance state.');
+ const reason=state==='late'||state==='left_early'?state:null,canonical=reason?'present':state;
  const targetStanding=`${eventParticipantSql226(env,'?3')} AND (EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?3) OR EXISTS(SELECT 1 FROM community_event_attendance WHERE event_id=?1 AND discord_id=?3) OR EXISTS(SELECT 1 FROM community_profiles WHERE discord_id=?3 AND listed=1))`;
  const admitted=`EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND attendance_nonce=?5)`;
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`UPDATE community_events SET attendance_nonce=?5 WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND status='scheduled' AND starts_at<=${DB_NOW} AND retain_until>${DB_NOW}
-  AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)} AND ${targetStanding} AND ${calendarRoom('json_array(?3)','?6')}`).bind(event,a.id,target,state,nonce,limit),
+  AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)} AND ${targetStanding} AND ${calendarRoom('json_array(?3)','?6')} AND (?7 IS NULL OR (revision=?7 AND starts_at=?8))`).bind(event,a.id,target,canonical,nonce,limit,expected?.revision??null,expected?.starts_at??null),
   env.DB.prepare(`INSERT INTO community_event_attendance(event_id,discord_id,state,source,reason_code,recorded_by,recorded_at,revision,write_nonce)
-   SELECT ?1,?3,?4,'officer',NULL,?2,${DB_NOW},1,?5 WHERE ${admitted} ON CONFLICT(event_id,discord_id) DO UPDATE SET state=excluded.state,source='officer',reason_code=NULL,recorded_by=excluded.recorded_by,recorded_at=excluded.recorded_at,revision=community_event_attendance.revision+1,write_nonce=excluded.write_nonce`).bind(event,a.id,target,state,nonce),
+   SELECT ?1,?3,?4,'officer',?6,?2,${DB_NOW},1,?5 WHERE ${admitted} ON CONFLICT(event_id,discord_id) DO UPDATE SET state=excluded.state,source='officer',reason_code=excluded.reason_code,recorded_by=excluded.recorded_by,recorded_at=excluded.recorded_at,revision=community_event_attendance.revision+1,write_nonce=excluded.write_nonce`).bind(event,a.id,target,canonical,nonce,reason),
   env.DB.prepare(`UPDATE community_events SET attendance_generation=attendance_generation+1 WHERE id=?1 AND attendance_nonce=?2`).bind(event,nonce),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${DB_NOW},?2,'community.attendance',?1,NULL WHERE ${admitted}`).bind(event,a.id,target,state,nonce)]);
  if(!await currentGuildActor219(env,a))throw Error('Attendance readback is held. Reload the calendar before another action.');
