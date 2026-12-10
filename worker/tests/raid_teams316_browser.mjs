@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {readBrowserScenario} from './raid_browser_process.mjs';
 
 async function browserScenario() {
   const {renderRaidTeams,personalTeamAttendanceLabel}=await import('/static/raid-teams.js');
@@ -417,12 +418,13 @@ async function browserScenario() {
 }
 
 const assets=new URL('../public/static/',import.meta.url);
-const candidates=[process.env.OLYMPUS_CHROMIUM,
+const candidates=[process.env.OLYMPUS_CHROMIUM,process.env.CHROME_BIN,
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe',
-  '/usr/bin/chromium','/usr/bin/google-chrome','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+  '/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
 let executable;
 for(const candidate of candidates)try{await fs.access(candidate);executable=candidate;break;}catch{}
 assert.ok(executable,'Set OLYMPUS_CHROMIUM to an installed Chromium browser.');
+console.log('Testing the raid planner in '+executable);
 const profiles=await fs.mkdtemp(path.join(os.tmpdir(),'olympus-raid-browser-'));
 let complete;
 const script='('+browserScenario.toString()+')().then(result=>fetch("/result",{method:"POST",body:JSON.stringify(result)}),err=>fetch("/result",{method:"POST",body:JSON.stringify({error:String(err.stack||err)})}));';
@@ -452,16 +454,14 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
   for(const width of [1440,390]){
-    let timer;
-    const p=new Promise((r,j)=>{complete=r;timer=setTimeout(()=>j(Error('browser workflow timeout')),20000);});
+    const p=new Promise(resolve=>{complete=resolve;});
+    console.log('Opening the '+width+'px browser fixture.');
     const browser=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync',
       '--hide-scrollbars','--window-size='+width+',900','--user-data-dir='+path.join(profiles,String(width)),
-      'http://127.0.0.1:'+server.address().port+'/viewport/'+width],{stdio:'ignore',windowsHide:true});
-    try{
-      const result=await p;
-      assert.equal(result.error,undefined,result.error);console.log(JSON.stringify({requestedWidth:width,...result}));
-      assert.ok(Math.abs(result.width-width)<=2,'chromium viewport width did not match the intended layout');
-    }finally{clearTimeout(timer);browser.kill();await new Promise(r=>browser.exitCode!==null?r():browser.once('exit',r));}
+      'http://127.0.0.1:'+server.address().port+'/viewport/'+width],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result=await readBrowserScenario(browser,p);
+    assert.equal(result.error,undefined,result.error);console.log(JSON.stringify({requestedWidth:width,...result}));
+    assert.ok(Math.abs(result.width-width)<=2,'chromium viewport width did not match the intended layout');
   }
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));
   // Only the isolated browser profile made by this test.
