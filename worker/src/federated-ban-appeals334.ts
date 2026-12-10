@@ -24,18 +24,25 @@ export async function retainedAppealsPage334(env:Env,job:string,at:AppealPage334
   if(!validAppealPage334(at))throw Error('historical_appeal_cursor');
   if(at.side===2)return at;
   const q='?action_type=23&limit='+limit+(at.before==='0'?'':'&before='+at.before);
-  const response=await rest<{audit_log_entries:{id:string;action_type:number;target_id:string}[]}>(env,'GET','/guilds/'+guilds[at.side]+'/audit-logs'+q,undefined,1);
+  const response=await rest<{guild_id?:string;audit_log_entries:{id:string;guild_id?:string;action_type:number;target_id:string}[]}>(env,'GET','/guilds/'+guilds[at.side]+'/audit-logs'+q,undefined,1);
   const entries=response?.audit_log_entries;
-  if(!Array.isArray(entries)||entries.length>limit)throw Error('historical_appeal_page');
+  if(!Array.isArray(entries)||entries.length>limit||response.guild_id!==undefined&&response.guild_id!==guilds[at.side])throw Error('historical_appeal_page');
   if(!entries.length)return {side:at.side+1,before:'0'};
   let previous=at.before;
   for(const row of entries){
-    if(!snowflake(row?.id)||row.action_type!==23||!snowflake(row.target_id)||
+    if(!snowflake(row?.id)||row.action_type!==23||!snowflake(row.target_id)||row.guild_id!==undefined&&row.guild_id!==guilds[at.side]||
       previous!=='0'&&BigInt(row.id)>=BigInt(previous))throw Error('historical_appeal_page');
     previous=row.id;
   }
   const markers=await Promise.all(entries.map(async e=>({k:await key(env,job,e.target_id),g:guilds[at.side],e:e.id})));
-  await env.DB.prepare("INSERT OR IGNORE INTO site_settings(key,value,updated_at) SELECT json_extract(m.value,'$.k'),json_object('g',json_extract(m.value,'$.g'),'e',json_extract(m.value,'$.e')),unixepoch() FROM json_each(?1) m WHERE EXISTS(SELECT 1 FROM site_settings WHERE key=?2 AND value=?3)")
+  // A subject can have retained unbans in both guilds. Keep the later
+  // actual Discord event irrespective of which guild or page was read first.
+  const newer="json_extract(excluded.value,'$.e')",older="json_extract(site_settings.value,'$.e')";
+  await env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+    SELECT json_extract(m.value,'$.k'),json_object('g',json_extract(m.value,'$.g'),'e',json_extract(m.value,'$.e')),unixepoch()
+    FROM json_each(?1) m WHERE EXISTS(SELECT 1 FROM site_settings WHERE key=?2 AND value=?3)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE length(${newer})>length(${older}) OR (length(${newer})=length(${older}) AND ${newer}>${older})`)
     .bind(JSON.stringify(markers),controller,claim).run();
   return {side:at.side,before:previous};
 }

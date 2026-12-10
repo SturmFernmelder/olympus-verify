@@ -8,9 +8,10 @@ import {readMatched334,captureNext334,readSnapshotRow334,verifyFinal334,resetFin
 import {clearRetainedAppeals334,retainedAppealsPage334,validAppealPage334,type AppealPage334} from './federated-ban-appeals334';
 
 const slot='federation334:historical-job',limit=2,leaseSeconds=120;
+const idleRetention335=7*86400;
 const receiptPattern=/^[A-Za-z0-9_-]{16}$/;
 type Phase='capturing'|'ready'|'running'|'paused'|'changed'|'verifying'|'review'|'complete'|'held'|'cancelled';
-type Reason='owner'|'authority'|'capture'|'lease'|'provider'|'final_drift'|'exceptions';
+type Reason='owner'|'authority'|'capture'|'lease'|'provider'|'final_drift'|'exceptions'|'idle_expired';
 const freshCounts=()=>({confirmed:0,already:0,sourceChanged:0,protected:0,appeal:0,uncertain:0,refused:0});
 type Counts=ReturnType<typeof freshCounts>;
 type Job={v:1;phase:Phase;snapshot:Snapshot334;receipt:string;next:number;counts:Counts;waitUntil:number;
@@ -25,8 +26,8 @@ const enabled=(env:Env)=>validForeverInstall(env)&&env.FEDERATED_BANS_ENABLED===
 async function allowed(env:Env,actor:string){
   return enabled(env)&&discordCommandOwner225(env,actor,ASMONGOLD_ID)&&await hasFederatedBanAccess(env,actor);
 }
-async function load(env:Env):Promise<{raw:string;j:Job}|null>{
-  const r=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?1').bind(slot).first<{value:string}>();
+async function load(env:Env):Promise<{raw:string;j:Job;updated:number}|null>{
+  const r=await env.DB.prepare('SELECT value,updated_at FROM site_settings WHERE key=?1').bind(slot).first<{value:string;updated_at:number}>();
   if(!r)return null;
   const j=JSON.parse(r.value) as Job;
   if(j.v!==1||!snapshotOK(j.snapshot)||!receiptPattern.test(j.receipt)||j.receipt!==j.snapshot.digest.slice(0,16)||
@@ -40,8 +41,9 @@ async function load(env:Env):Promise<{raw:string;j:Job}|null>{
     !j.counts||Object.keys(j.counts).length!==Object.keys(freshCounts()).length||
     !Object.keys(freshCounts()).every(k=>Number.isSafeInteger(j.counts[k as HistoricalOutcome334])&&j.counts[k as HistoricalOutcome334]>=0)||
     Object.values(j.counts).reduce((a,b)=>a+b,0)!==j.next||
-    j.reason!==undefined&&!['owner','authority','capture','lease','provider','final_drift','exceptions'].includes(j.reason))throw Error('historical_state_held');
-  return {raw:r.value,j};
+    !Number.isSafeInteger(r.updated_at)||r.updated_at<=0||
+    j.reason!==undefined&&!['owner','authority','capture','lease','provider','final_drift','exceptions','idle_expired'].includes(j.reason))throw Error('historical_state_held');
+  return {raw:r.value,j,updated:r.updated_at};
 }
 async function store(env:Env,raw:string|null,j:Job):Promise<string|null>{
   const value=JSON.stringify(j),s=raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())').bind(slot,value):
@@ -55,6 +57,36 @@ function view(j?:Job):HistoricalStatus334{
     cleanupPending:j.cleanupPending,continue:(j.cleanupPending||['capturing','running','verifying'].includes(j.phase))&&j.waitUntil<=now()&&(!j.lease||j.until<=now())};
 }
 async function latest(env:Env){return view((await load(env))?.j);}
+type Loaded335=NonNullable<Awaited<ReturnType<typeof load>>>;
+const idleExpired335=(s:Loaded335)=>['ready','paused'].includes(s.j.phase)&&s.updated+idleRetention335<=now()&&(!s.j.lease||s.j.until<=now());
+async function expire335(env:Env,s:Loaded335){
+  const j=s.j;
+  j.phase='cancelled';j.reason='idle_expired';j.completed=now();j.cleanupPending=true;
+  j.lease=null;j.until=0;j.waitUntil=0;delete j.resume;delete j.resetFinal;
+  return store(env,s.raw,j);
+}
+/** D1 housekeeping only. Runs independently of the cross-ban switch and
+ * provider availability. Idle time starts when a job enters ready/paused;
+ * opening its status does not extend it. Per-account appeal holds survive. */
+export async function expireAbandonedHistorical335(env:Env):Promise<void>{
+  if(!validForeverInstall(env))return;
+  const due=await env.DB.prepare(`SELECT 1 FROM site_settings WHERE key=?1 AND
+    ((updated_at<=unixepoch()-?2 AND json_extract(value,'$.phase') IN ('ready','paused')) OR
+     (json_extract(value,'$.cleanupPending')=1 AND json_extract(value,'$.waitUntil')<=unixepoch()))`)
+    .bind(slot,idleRetention335).first();
+  if(!due)return;
+  const s=await load(env);if(!s)return;
+  let raw=s.raw;
+  if(idleExpired335(s)){
+    const expired=await expire335(env,s);if(!expired)return;
+    raw=expired;
+  }
+  const j=s.j;
+  if(!j.cleanupPending||j.waitUntil>now()||j.lease&&j.until>now())return;
+  if(await purgeSnapshot334(env,j.snapshot)&&await clearRetainedAppeals334(env,j.snapshot.job))j.cleanupPending=false;
+  else j.waitUntil=now()+60;
+  await store(env,raw,j);
+}
 export async function historicalWorkDue334(env:Env){return enabled(env)&&(await latest(env)).continue;}
 export async function statusHistorical334(env:Env,actor:string){
   if(!await allowed(env,actor))throw Error('historical_owner_required');
@@ -75,12 +107,14 @@ export async function activateHistorical334(env:Env,actor:string,receipt:string)
   if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
   const s=await load(env);
   if(!s||s.j.receipt!==receipt||s.j.phase!=='ready'||s.j.appeals.side!==2)return view(s?.j);
+  if(idleExpired335(s)){await expire335(env,s);return latest(env);}
   const j=s.j;j.phase='running';j.waitUntil=0;delete j.reason;
   await store(env,s.raw,j);return latest(env);
 }
 async function pauseResume(env:Env,actor:string,receipt:string,pause:boolean){
   if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
   const s=await load(env);if(!s||s.j.receipt!==receipt)return view(s?.j);
+  if(idleExpired335(s)){await expire335(env,s);return latest(env);}
   const j=s.j;
   if(pause&&(j.phase==='running'||j.phase==='capturing'||j.phase==='verifying')){
     j.resume=j.phase;j.phase='paused';j.reason='owner';
@@ -202,6 +236,9 @@ export async function historicalPanel334(env:Env,actor:string,action:string){
   }
   if(['capturing','running','verifying'].includes(r.phase))controls.push(button('Pause catch-up','pause:'+r.receipt));
   if(r.phase==='paused')controls.push(button('Resume this receipt','resume:'+r.receipt));
-  if(['paused','ready'].includes(r.phase))controls.push(button('End and clear private list','cancel:'+r.receipt,4));
+  if(['paused','ready'].includes(r.phase)){
+    message+='\nSeven days in this state ends this job and clears its private work list. Individual appeal holds remain open.';
+    controls.push(button('End and clear private list','cancel:'+r.receipt,4));
+  }
   return reply(message,{components:[{type:1,components:controls}]});
 }

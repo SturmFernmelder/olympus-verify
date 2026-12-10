@@ -7,7 +7,7 @@ async function postIntake242(...args:Parameters<typeof import('./intake242').pos
 async function intakeCreatedRoleRequest280(response:Response){return (await import('./intake242')).intakeCreatedRoleRequest280(response);}
 async function purgeReceipt242(...args:Parameters<typeof import('./intake242').purgeReceipt242>){return (await import('./intake242')).purgeReceipt242(...args);}
 import './treasury-data242';
-import { interactionVenueAllowed } from './forever-discord';
+import { interactionVenueAllowed, validForeverInstall } from './forever-discord';
 import { isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
 /**
  * olympus-verify Worker — routes
@@ -513,6 +513,9 @@ export async function runSourceEpoch2ScheduledBody(env: Env, ctx: ExecutionConte
       try{await newsWebhookMetadataExpiryPlan(env).run();}
       catch(e){console.error('news webhook metadata expiry held',errorRef(e));}
     });
+    // Dispatch separately from the ordinary cron's D1 statement envelope.
+    // The child performs local cleanup even while cross-server bans are off.
+    if(validForeverInstall(env))deferOriginalServing(ctx,'expireHistoricalBanCohorts',()=>kickRoleWork242(env,'forever-ban-retention'));
     deferOriginalServing(ctx,'runOfficerDigest',()=>runOfficerDigest(env).catch((e) => console.error("officer digest failed", errorRef(e)))); // .85: the daily officer digest (counts only) behind its own switch; off, it only removes what it posted
     deferOriginalServing(ctx,'runServingErasureJob',()=>runServingErasureJob(env).then(out=>{if(nativeErasureMode(env))console.log('native erasure tick',{attempted:out.attempted,completed:out.completed,held:out.held});}).catch(e=>console.error('serving erasure continuation failed',errorRef(e))));
     deferOriginalServing(ctx,'sweepServingRetention',async()=>{

@@ -9,9 +9,10 @@ const A='236932545793490944',F='1578862258392408185',owner='472099715253796864',
 const moderator='900000000000000013',role='900000000000000023',staff='1554266499039105075';
 const prefix='fixture private reason ',id=n=>String(800000000000000000n+BigInt(n));
 const order=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
-const script=buildSync({stdin:{resolveDir:path.resolve(__dirname,'..'),contents:`
+const workerRoot=path.resolve(__dirname,'..');
+const bundle=(resolveDir,retention)=>buildSync({stdin:{resolveDir,contents:`
 import {moderationPanel,syncFederatedBans} from './src/federated-bans';
-import {prepareHistorical334,activateHistorical334,advanceHistorical334,statusHistorical334,historicalPanel334} from './src/federated-historical334';
+import {prepareHistorical334,activateHistorical334,advanceHistorical334,statusHistorical334,historicalPanel334${retention?',expireAbandonedHistorical335':''}} from './src/federated-historical334';
 export default {async fetch(req,env){
  const b=await req.json();
  if(b.op==='init'){
@@ -44,6 +45,7 @@ export default {async fetch(req,env){
   if(b.op==='prepare')return Response.json(await prepareHistorical334(env,b.actor,b.receipt));
   if(b.op==='activate')return Response.json(await activateHistorical334(env,b.actor,b.receipt,b.interaction));
   if(b.op==='tick')return Response.json(await advanceHistorical334(env));
+  ${retention?"if(b.op==='expire'){await expireAbandonedHistorical335({...env,FEDERATED_BANS_ENABLED:'false'});return Response.json(true);}":''}
   if(b.op==='status')return Response.json(await statusHistorical334(env,b.actor));
   return new Response(null,{status:404});
  }catch{return Response.json({refused:true},{status:409});}
@@ -61,7 +63,8 @@ function sourceBan(g,subject,reason,withAudit=true){
  bans[g].set(subject,reason);
  if(withAudit)audit(g,22,subject,moderator,reason);
 }
-const mf=new Miniflare(convertV4MiniflareOptions({name:'historical-ban-fixture',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
+const script=bundle(workerRoot,true);
+const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
  compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,unsafeRegisterWorker:false,
  unsafeLocalExplorer:false,unsafeObservability:false,telemetry:{enabled:false},
  bindings:{GUILD_ID:A,SITE_GUILD_ID:A,DISCORD_APP_ID:app,DISCORD_BOT_TOKEN:'fixture',COOKIE_SECRET:'local historical fixture only',
@@ -88,6 +91,11 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'historical-ban-fixture',
    if(resource==='audit-logs'){
      assert.equal(req.method,'GET');const p=u.searchParams,type=Number(p.get('action_type')),after=p.get('after'),before=p.get('before'),limit=Number(p.get('limit')??50);
      const selected=events[g].filter(e=>(!type||e.action_type===type)&&(!after||order(e.id,after)>0)&&(!before||order(e.id,before)<0)).sort((x,y)=>order(x.id,y.id)*(after?1:-1)).slice(0,limit);
+     if(limit===1&&type===23&&before&&mode.wrongUnban){
+       const wrong=mode.wrongUnban;
+       if(wrong==='server')return Response.json({guild_id:g===A?F:A,audit_log_entries:selected});
+       return Response.json({audit_log_entries:selected.map(e=>({...e,target_id:id(99888),reason:'OTHER ACCOUNT PRIVATE'}))});
+     }
      return Response.json({audit_log_entries:selected});
    }
    assert.equal(resource,'bans');assert.equal(tail.length,0);
@@ -111,7 +119,8 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'historical-ban-fixture',
    if(mode.limited===subject)return Response.json({retry_after:29},{status:429,headers:{'Retry-After':'29'}});
    bans[g].set(subject,reason);audit(g,22,subject,app,reason);
    if(mode.lost===subject)return new Response(null,{status:502});return new Response(null,{status:204});
- }}));
+ }});
+const mf=new Miniflare(options(script));
 const call=async(op,extra={})=>(await mf.dispatchFetch('http://fixture.invalid/',{method:'POST',body:JSON.stringify({op,actor:owner,...extra})})).json();
 const actions=data=>data.components.flatMap(r=>r.components);
 async function matchedReceipt(){
@@ -288,6 +297,52 @@ async function rateLimit(){
  assert.equal(state.next,0);assert.equal(state.counts.confirmed,0);assert.equal(puts.length,1);assert(!bans[F].has(subject));
  mode.limited=null;await Promise.all([call('tick'),call('tick')]);assert.equal(puts.length,1,'backoff was bypassed');
 }
+async function priorServerUnban(){
+ for(const [source,target,sourceName,targetName] of [[A,F,'Asmongold','Olympus Forever'],[F,A,'Olympus Forever','Asmongold']]){
+   await setup();const appealed=id(85),normal=id(86);
+   sourceBan(source,appealed,prefix+'outside copy',false);sourceBan(source,normal,prefix+'independent',true);
+   audit(source,23,appealed,moderator,prefix+'older source unban');
+   const original=audit(target,23,appealed,moderator,prefix+'target appeal');
+   for(let n=0;n<105;n++)audit(target,23,id(2600+n),moderator,'later unrelated');
+   const {receipt}=await capture();await start(receipt);await untilPhase(['review']);
+   const inspect=async(subject)=>(await call('case',{id:subject})).data.content;
+   const copy=await inspect(normal);assert(copy.includes(targetName+' records an Olympus copy from '+sourceName));
+   assert(copy.includes(sourceName+' current ban reason: '+prefix+'independent'));
+   assert(!copy.includes(targetName+' current ban reason: Olympus cross-ban'));
+   const actual=await inspect(appealed);assert(actual.includes(targetName+' recorded the unban. Audit '+original));assert(actual.includes(prefix+'target appeal'));
+   for(const issue of ['server','subject']){
+     mode.wrongUnban=issue;const held=await inspect(appealed);
+     assert(held.includes('stored unban '+original+' from '+targetName));assert(!held.includes(prefix+'target appeal'));assert(!held.includes('OTHER ACCOUNT PRIVATE'));
+   }
+   delete mode.wrongUnban;denied.add(target);
+   const deniedView=await inspect(appealed);assert(!deniedView.includes(original));assert(!deniedView.includes(prefix));
+ }
+}
+async function expireAbandonedCohorts(){
+ const db=await mf.getD1Database('DB');
+ const age=seconds=>db.prepare("UPDATE site_settings SET updated_at=unixepoch()-? WHERE key='federation334:historical-job'").bind(seconds).run();
+ const blocks=()=>db.prepare("SELECT COUNT(*) AS n FROM site_settings WHERE key GLOB 'federation334:ban-snapshot:*:block:*'").first('n');
+ for(const phase of ['ready','paused','running']){
+   await setup();const first=id(90),appealed=id(91);
+   sourceBan(A,first,null,false);sourceBan(A,appealed,null,false);
+   audit(F,23,appealed,moderator,'legacy unban');
+   const {receipt}=await capture();if(phase!=='ready')await start(receipt);
+   if(phase==='paused')await call('historicalUI',{action:'pause:'+receipt});
+   await age(6*86400);const previousRequests=reads.length;await call('expire');
+   assert.equal(reads.length,previousRequests);assert.equal((await call('status')).phase,phase);assert.equal(await blocks(),1);
+   await age(8*86400);const before=reads.length;await call('expire');assert.equal(reads.length,before);
+   if(phase==='running'){
+     assert.equal((await call('status')).phase,'running');assert.equal(await blocks(),1);
+     const finished=await untilPhase(['review']);assert.equal(finished.counts.confirmed,1);assert.equal(finished.counts.appeal,1);
+     await call('expire');assert.equal(await blocks(),0);
+     const permanent=(await call('case',{id:appealed})).data.content;assert(permanent.includes('Olympus Forever recorded the unban'));
+   }else{
+     const result=await call('status');assert.equal(result.phase,'cancelled');assert.equal(result.reason,'idle_expired');
+     assert.equal(result.cleanupPending,false);assert.equal(await blocks(),0);assert.equal(puts.length,0);
+     await call('activate',{receipt});assert.equal((await call('status')).phase,'cancelled');
+   }
+ }
+}
 async function botAuthority(){
  await setup();const peer=id(81);sourceBan(A,peer,prefix+'peer',false);targetRoles[peer]=[role];
  const {receipt}=await capture();await start(receipt);
@@ -317,9 +372,33 @@ async function scale(){
  await start(receipt);await call('tick');
  assert.equal(puts.length,2);assert.equal((await call('status')).next,2);
 }
+// The optional release rehearsal starts the previous checked-out Worker,
+// then replaces only the runtime over the same genuine local D1.
+async function upgradeFrom(previousRoot){
+ await mf.setOptions(options(bundle(previousRoot,false)));
+ await setup();const appealed=id(200);
+ for(let n=200;n<205;n++)sourceBan(A,id(n),null,false);
+ audit(F,23,appealed,moderator,'pre-upgrade appeal');
+ const {receipt}=await capture();await start(receipt);await call('tick');
+ const prior=await call('status');assert.equal(prior.phase,'running');assert.equal(prior.next,2);
+ assert.equal(prior.counts.appeal,1);assert.equal(puts.length,1);
+ const original=async()=>{
+   const db=await mf.getD1Database('DB');
+   return (await db.prepare("SELECT key,value FROM site_settings WHERE key GLOB 'federation332:*' ORDER BY key").all()).results;
+ };
+ const oldReceipt=await original();assert(oldReceipt.length);
+ await mf.setOptions(options(script));
+ await call('expire');assert.deepEqual(await call('status'),prior);assert.deepEqual(await original(),oldReceipt);
+ const held=(await call('case',{id:appealed})).data.content;assert(held.includes('Olympus Forever recorded the unban.'));
+ const final=await untilPhase(['review']);assert.equal(final.counts.appeal,1);assert.equal(final.counts.confirmed,4);
+ assert.equal(new Set(puts.map(p=>p.id)).size,4);assert.equal(puts.length,4);assert.deepEqual(await original(),oldReceipt);
+}
 async function main(){
  try{
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,botAuthority,ambiguousRead,scale]){
+   if(process.argv[2]==='--upgrade-from'){
+     await upgradeFrom(path.resolve(process.argv[3]));console.log('Previous Worker to current Worker passed on the same D1');return;
+   }
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,botAuthority,ambiguousRead,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}

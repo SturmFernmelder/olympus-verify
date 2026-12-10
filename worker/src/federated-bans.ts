@@ -137,7 +137,7 @@ async function deliverAlert(env:Env){
  if(!entries.every(e=>e&&validId(e.id)&&(e.type===0||e.type===1)&&/^\d+$/.test(e.allow)&&/^\d+$/.test(e.deny))||
    !entries.some(e=>e.type===0&&e.id===A&&(BigInt(e.deny)&view)!==0n)||
    entries.some(e=>(BigInt(e.allow)&view)!==0n&&!(e.type===1?e.id===VERIFY_APP_ID:staff.includes(e.id))))return;
- const payload={content:n.type===23?'A server removed a ban. Automatic cross-banning is paused for the affected account pending moderator review.'
+ const payload={content:n.type===23?guildName(n.guild)+' removed a ban. Automatic cross-banning is paused for the affected account pending moderator review.'
    :'A current ban overlaps an existing ban in the other server. Review the original reasons before deciding an appeal.',
    nonce:n.event,enforce_nonce:true,allowed_mentions:{parse:[]},
    components:[row(button('Review both servers privately','alert:'+n.guild+':'+n.type+':'+n.event))]};
@@ -287,18 +287,18 @@ function storedOriginalRefs(s:State|null):OriginalAuditRef[]{
  if(s.mode==='independent'||((s.mode==='attempted'||s.mode==='mirrored')&&s.evidence==='audit'))add(s.origin,s.event);
  return refs;
 }
-async function storedOriginal(env:Env,id:string,ref:OriginalAuditRef,s:State|null):Promise<Event|null>{
+async function storedEvent(env:Env,id:string,ref:OriginalAuditRef,type:22|23):Promise<Event|null>{
  // Discord exposes an audit list instead of Get Audit Entry. An exclusive
  // cursor one above the original ID must return that exact entry first.
  const n=BigInt(ref.event),cursor=n===18446744073709551615n?'after='+String(n-1n):'before='+String(n+1n);
  try{
    const data=await get<{guild_id?:string;audit_log_entries:(Event&{guild_id?:string})[]}>(env,'/guilds/'+ref.guild+
-     '/audit-logs?action_type=22&limit=1&'+cursor);
+     '/audit-logs?action_type='+type+'&limit=1&'+cursor);
    if(!data||(data.guild_id!==undefined&&data.guild_id!==ref.guild)||!Array.isArray(data.audit_log_entries)||data.audit_log_entries.length!==1)return null;
    const e=data.audit_log_entries[0];
-   if(!e||e.id!==ref.event||e.action_type!==22||e.target_id!==id||!validId(e.user_id)||
-     (e.guild_id!==undefined&&e.guild_id!==ref.guild)||(e.reason!=null&&typeof e.reason!=='string')||originKind(env,ref.guild,e,s)!=='original')return null;
-   return {id:e.id,target_id:id,action_type:22,user_id:e.user_id,reason:e.reason??null};
+   if(!e||e.id!==ref.event||e.action_type!==type||e.target_id!==id||(e.user_id!==null&&!validId(e.user_id))||
+     (e.guild_id!==undefined&&e.guild_id!==ref.guild)||(e.reason!=null&&typeof e.reason!=='string'))return null;
+   return {id:e.id,target_id:id,action_type:type,user_id:e.user_id,reason:e.reason??null};
  }catch{return null;}
 }
 async function consume(env:Env,g:Guild,e:Event){
@@ -404,11 +404,17 @@ export async function moderationPanel(env:Env,actor:string,action:string,values?
  if(!validId(id))return reply('Choose an account from the current comparison.');
  const key=await stateKey(env,id),s=await state(env,key),[a,o]=await Promise.all([readBan(env,A,id),readBan(env,O,id)]);
  const references=storedOriginalRefs(s.data);
+ const prior=s.data?.prior;
+ const unban=s.data?.note==='unban'&&(prior===A||prior===O)&&validId(s.data.event)?{guild:prior,event:s.data.event}:null;
  const inspect=async()=>{
    const recent=await Promise.all(([A,O] as const).flatMap(g=>([22,23] as const).map(async type=>({g,
      events:(await auditEvents(env,g,type)).filter(e=>e.target_id===id)}))));
-   const pinned=await Promise.all(references.map(async r=>({ref:r,entry:await storedOriginal(env,id,r,s.data)})));
-   return {recent,pinned};
+   const pinned=await Promise.all(references.map(async r=>{
+     const e=await storedEvent(env,id,r,22);
+     return {ref:r,entry:e&&originKind(env,r.guild,e,s.data)==='original'?e:null};
+   }));
+   const unbanEntry=unban?await storedEvent(env,id,unban,23):null;
+   return {recent,pinned,unbanEntry};
  };
  const observed=await inspect(),history=observed.recent,snapshot=JSON.stringify(observed);
  const events=history.flatMap(x=>x.events.map(e=>({g:x.g,e}))).sort((x,y)=>numeric(x.e.id,y.e.id));
@@ -435,8 +441,21 @@ export async function moderationPanel(env:Env,actor:string,action:string,values?
   return reply(ok?'The reviewed ban was copied and read back in both servers.':'Check both current bans. A submitted attempt requires moderator review.');
  }
  const notes=[`Account ${id}. Asmongold: ${a?'banned':'clear'}. Olympus Forever: ${o?'banned':'clear'}.`];
- for(const [g,b] of [[A,a],[O,o]] as const)if(b)notes.push(`${guildName(g)} current ban reason: ${quotedReason(b.reason,240)}`);
- if(events.some(x=>x.e.action_type===23))notes.push('Discord records an unban in this history. Review both decisions before acting.');
+ for(const [g,b] of [[A,a],[O,o]] as const)if(b){
+   const copySource=s.data?.copyOrigin,copyEvent=s.data?.copyEvent;
+   if(copySource&&copyEvent&&other(g)===copySource&&b.reason===copyReason(copySource,copyEvent,s.data?.evidence??'audit'))
+     notes.push(guildName(g)+' records an Olympus copy from '+guildName(copySource)+'. Its Discord reason references that moderation decision.');
+   else if(b.reason?.startsWith('Olympus cross-ban from '))
+     notes.push(guildName(g)+' has copy-reference text with unconfirmed origin.');
+   else notes.push(guildName(g)+' current ban reason: '+quotedReason(b.reason,180));
+ }
+ if(unban){
+   if(observed.unbanEntry)notes.push(guildName(unban.guild)+' recorded the unban. Audit '+unban.event+'. Unban reason: '+quotedReason(observed.unbanEntry.reason,140));
+   else notes.push('Olympus stored unban '+unban.event+' from '+guildName(unban.guild)+'. Its original Discord audit entry is unavailable.');
+ }else for(const g of [A,O] as const){
+   const e=events.filter(x=>x.g===g&&x.e.action_type===23).at(-1)?.e;
+   if(e)notes.push(guildName(g)+' recorded an unban. Audit '+e.id+'.');
+ }
  if(a&&o)notes.push('Both servers currently have bans. Current ban status alone cannot establish which decision came first.');
  const controls=[button('Back to comparison','page:0')];
  if(s.data?.mode==='paused'||s.data?.mode==='attempted'){
@@ -454,5 +473,7 @@ export async function moderationPanel(env:Env,actor:string,action:string,values?
  for(const {ref,entry} of observed.pinned)if(!entry)notes.push(`Stored audit ${ref.event} in ${guildName(ref.guild)}: original reason unavailable.`);
  if(!shown.length)notes.push('Original moderator and chronology are unconfirmed in the available audit history.');
  notes.push('Open the server ban record for its full current reason. Audit IDs locate the full historical entries while Discord retains them.');
- return reply(notes.join('\n'),{components:[row(...controls)]});
+ const visible:string[]=[];
+ for(const line of notes)if(visible.join('\n').length+line.length+1<=2000)visible.push(line);
+ return reply(visible.join('\n'),{components:[row(...controls)]});
 }
