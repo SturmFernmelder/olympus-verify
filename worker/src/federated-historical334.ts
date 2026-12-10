@@ -1,0 +1,201 @@
+import {DiscordError,discordRetryDeadline334,reply} from './discord';
+import type {Env} from './env';
+import {now} from './db';
+import {ASMONGOLD_ID,validForeverInstall} from './forever-discord';
+import {discordCommandOwner225,DISCORD_BOT_OWNER_225} from './discord-command-owner225';
+import {copyHistoricalCase334,hasFederatedBanAccess,retryDelay334,type HistoricalOutcome334} from './federated-bans';
+import {readMatched334,captureNext334,readSnapshotRow334,verifyFinal334,resetFinal334,purgeSnapshot334,type Snapshot334} from './federated-ban-snapshot334';
+import {clearRetainedAppeals334,retainedAppealsPage334,validAppealPage334,type AppealPage334} from './federated-ban-appeals334';
+
+const slot='federation334:historical-job',limit=2,leaseSeconds=120;
+const receiptPattern=/^[A-Za-z0-9_-]{16}$/;
+type Phase='capturing'|'ready'|'running'|'paused'|'changed'|'verifying'|'review'|'complete'|'held'|'cancelled';
+type Reason='owner'|'authority'|'capture'|'lease'|'provider'|'final_drift'|'exceptions';
+const freshCounts=()=>({confirmed:0,already:0,sourceChanged:0,protected:0,appeal:0,uncertain:0,refused:0});
+type Counts=ReturnType<typeof freshCounts>;
+type Job={v:1;phase:Phase;snapshot:Snapshot334;receipt:string;next:number;counts:Counts;waitUntil:number;
+  appeals:AppealPage334;cleanupPending:boolean;resetFinal?:boolean;
+  lease:string|null;until:number;reason?:Reason;resume?:'capturing'|'running'|'verifying';completed?:number;final?:{a:number;f:number;both:number;finished:number;digest:string}};
+export type HistoricalStatus334={phase:Phase|'absent';receipt?:string;next:number;total:number;counts:Counts;waitUntil:number;reason?:Reason;cleanupPending?:boolean;
+  directions?:{a:number;f:number;both:number};final?:Job['final'];continue:boolean};
+const initial=():HistoricalStatus334=>({phase:'absent',next:0,total:0,counts:freshCounts(),waitUntil:0,continue:false});
+const snapshotOK=(s:Snapshot334)=>s&&/^[a-f0-9]{32}$/.test(s.job)&&/^[A-Za-z0-9_-]{43}$/.test(s.digest)&&Number.isSafeInteger(s.finished)&&
+  s.counts&&[s.counts.a,s.counts.f,s.counts.both].every(v=>Number.isSafeInteger(v)&&v>=0);
+const enabled=(env:Env)=>validForeverInstall(env)&&env.FEDERATED_BANS_ENABLED==='true';
+async function allowed(env:Env,actor:string){
+  return enabled(env)&&discordCommandOwner225(env,actor,ASMONGOLD_ID)&&await hasFederatedBanAccess(env,actor);
+}
+async function load(env:Env):Promise<{raw:string;j:Job}|null>{
+  const r=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?1').bind(slot).first<{value:string}>();
+  if(!r)return null;
+  const j=JSON.parse(r.value) as Job;
+  if(j.v!==1||!snapshotOK(j.snapshot)||!receiptPattern.test(j.receipt)||j.receipt!==j.snapshot.digest.slice(0,16)||
+    !['capturing','ready','running','paused','changed','verifying','review','complete','held','cancelled'].includes(j.phase)||
+    !validAppealPage334(j.appeals)||typeof j.cleanupPending!=='boolean'||
+    j.cleanupPending&&!['changed','review','complete','cancelled'].includes(j.phase)||
+    j.resetFinal!==undefined&&(j.resetFinal!==true||j.phase!=='verifying'&&j.phase!=='paused')||
+    !Number.isSafeInteger(j.next)||j.next<0||j.next>j.snapshot.counts.a+j.snapshot.counts.f||
+    !Number.isSafeInteger(j.waitUntil)||!Number.isSafeInteger(j.until)||
+    !(j.lease===null||typeof j.lease==='string'&&/^[a-f0-9-]{36}$/.test(j.lease))||
+    !j.counts||Object.keys(j.counts).length!==Object.keys(freshCounts()).length||
+    !Object.keys(freshCounts()).every(k=>Number.isSafeInteger(j.counts[k as HistoricalOutcome334])&&j.counts[k as HistoricalOutcome334]>=0)||
+    Object.values(j.counts).reduce((a,b)=>a+b,0)!==j.next||
+    j.reason!==undefined&&!['owner','authority','capture','lease','provider','final_drift','exceptions'].includes(j.reason))throw Error('historical_state_held');
+  return {raw:r.value,j};
+}
+async function store(env:Env,raw:string|null,j:Job):Promise<string|null>{
+  const value=JSON.stringify(j),s=raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())').bind(slot,value):
+    env.DB.prepare('UPDATE site_settings SET value=?2,updated_at=unixepoch() WHERE key=?1 AND value=?3').bind(slot,value,raw);
+  return (await s.run()).meta.changes===1?value:null;
+}
+function view(j?:Job):HistoricalStatus334{
+  if(!j)return initial();
+  return {phase:j.phase,receipt:j.receipt,next:j.next,total:j.snapshot.counts.a+j.snapshot.counts.f,counts:{...j.counts},waitUntil:j.waitUntil,
+    ...(j.reason?{reason:j.reason}:{}),directions:{...j.snapshot.counts},...(j.final?{final:{...j.final}}:{}),
+    cleanupPending:j.cleanupPending,continue:(j.cleanupPending||['capturing','running','verifying'].includes(j.phase))&&j.waitUntil<=now()&&(!j.lease||j.until<=now())};
+}
+async function latest(env:Env){return view((await load(env))?.j);}
+export async function historicalWorkDue334(env:Env){return enabled(env)&&(await latest(env)).continue;}
+export async function statusHistorical334(env:Env,actor:string){
+  if(!await allowed(env,actor))throw Error('historical_owner_required');
+  return latest(env);
+}
+export async function prepareHistorical334(env:Env,actor:string,receipt:string):Promise<HistoricalStatus334>{
+  if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
+  const current=await load(env);
+  if(current?.j.receipt===receipt)return view(current.j);
+  if(current&&(current.j.cleanupPending||!['complete','review','changed','cancelled'].includes(current.j.phase)))return view(current.j);
+  const snap=await readMatched334(env,receipt);
+  if(!snap||!snapshotOK(snap)||snap.digest.slice(0,16)!==receipt)throw Error('historical_receipt_unavailable');
+  const j:Job={v:1,phase:'capturing',snapshot:snap,receipt,next:0,counts:freshCounts(),waitUntil:0,lease:null,until:0,
+    appeals:{side:0,before:'0'},cleanupPending:false};
+  await store(env,current?.raw??null,j);return latest(env);
+}
+export async function activateHistorical334(env:Env,actor:string,receipt:string):Promise<HistoricalStatus334>{
+  if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
+  const s=await load(env);
+  if(!s||s.j.receipt!==receipt||s.j.phase!=='ready'||s.j.appeals.side!==2)return view(s?.j);
+  const j=s.j;j.phase='running';j.waitUntil=0;delete j.reason;
+  await store(env,s.raw,j);return latest(env);
+}
+async function pauseResume(env:Env,actor:string,receipt:string,pause:boolean){
+  if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
+  const s=await load(env);if(!s||s.j.receipt!==receipt)return view(s?.j);
+  const j=s.j;
+  if(pause&&(j.phase==='running'||j.phase==='capturing'||j.phase==='verifying')){
+    j.resume=j.phase;j.phase='paused';j.reason='owner';
+  }else if(!pause&&j.phase==='paused'&&j.resume){
+    if(j.reason==='final_drift')j.resetFinal=true;
+    j.phase=j.resume;delete j.resume;delete j.reason;
+  }
+  else return view(j);
+  // A paused invocation may have reached Discord before observing the new
+  // controller revision. Let its lease drain before resume or local cleanup.
+  j.waitUntil=Math.max(j.waitUntil,j.until);j.lease=null;j.until=0;
+  await store(env,s.raw,j);return latest(env);
+}
+async function cancelHistorical334(env:Env,actor:string,receipt:string){
+  if(!receiptPattern.test(receipt)||!await allowed(env,actor))throw Error('historical_owner_required');
+  const s=await load(env);
+  if(!s||s.j.receipt!==receipt||!['paused','ready'].includes(s.j.phase))return view(s?.j);
+  const j=s.j;j.phase='cancelled';j.reason='owner';j.cleanupPending=true;delete j.resume;delete j.resetFinal;
+  await store(env,s.raw,j);return latest(env);
+}
+/** A fresh signed scheduler signal can only resume the previously activated
+ * job. No account, guild, receipt or moderation authority comes from that signal. */
+export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>{
+  if(!enabled(env))return initial();
+  const prior=await load(env);if(!prior||!view(prior.j).continue)return view(prior?.j);
+  const j=prior.j,base=j.phase as 'capturing'|'running'|'verifying',token=crypto.randomUUID();
+  j.lease=token;j.until=now()+leaseSeconds;
+  let raw=await store(env,prior.raw,j);if(!raw)return latest(env);
+  const active=async()=>!!raw&&now()<j.until&&(await load(env))?.raw===raw;
+  const pause=(reason:Reason)=>{j.resume=base;j.phase='paused';j.reason=reason;};
+  try{
+    // Complete persisted cleanup even when the former moderator lost access.
+    // This only removes our own encrypted cohort and keyed appeal markers.
+    if(j.cleanupPending){
+      if(await purgeSnapshot334(env,j.snapshot)&&await clearRetainedAppeals334(env,j.snapshot.job))j.cleanupPending=false;
+      else j.waitUntil=now()+60;
+    }else if(!await allowed(env,DISCORD_BOT_OWNER_225)){pause('authority');}
+    else if(base==='capturing'){
+      const r=await captureNext334(env,j.snapshot);
+      if(r.state==='ready'){
+        j.appeals=await retainedAppealsPage334(env,j.snapshot.job,j.appeals,slot,raw);
+        if(j.appeals.side===2)j.phase='ready';
+      }else if(r.state==='changed'){j.phase='changed';j.reason='capture';j.cleanupPending=true;}
+      else if(r.state==='waiting')j.waitUntil=r.waitUntil??now()+60;
+      else if(r.state==='held')pause('capture');
+    }else if(base==='verifying'){
+      if(j.resetFinal){
+        // If the prior isolate reset the checkpoint and lost its job CAS,
+        // verifyFinal resumes from the new/absent checkpoint. A changed one
+        // can never become an accepted receipt through this operation.
+        await resetFinal334(env,j.snapshot);delete j.resetFinal;
+      }
+      const r=await verifyFinal334(env,j.snapshot);
+      if(r.state==='ready'&&r.counts&&r.digest&&r.finished){
+        j.final={...r.counts,finished:r.finished,digest:r.digest};
+        const exceptions=j.counts.appeal+j.counts.protected+j.counts.sourceChanged+j.counts.uncertain+j.counts.refused;
+        j.phase=(exceptions||r.counts.a||r.counts.f)?'review':'complete';
+        if(j.phase==='review')j.reason='exceptions';j.completed=now();j.cleanupPending=true;
+      }else if(r.state==='changed')pause('final_drift');
+      else if(r.state==='waiting')j.waitUntil=r.waitUntil??now()+60;
+      else if(r.state==='held')pause('provider');
+    }else{
+      for(let i=0;i<limit&&j.next<j.snapshot.counts.a+j.snapshot.counts.f;i++){
+        const entry=await readSnapshotRow334(env,j.snapshot,j.next);
+        if(!entry){pause('capture');break;}
+        const result=await copyHistoricalCase334(env,DISCORD_BOT_OWNER_225,entry.id,entry.from,j.snapshot.job,j.receipt,active);
+        if('waitUntil'in result){j.waitUntil=result.waitUntil;break;}
+        if('halt'in result){if(result.halt!=='lease')pause(result.halt);break;}
+        j.counts[result.outcome]++;j.next++;
+        const saved=await store(env,raw,j);if(!saved)return latest(env);raw=saved;
+      }
+      if(j.phase==='running'&&j.next===j.snapshot.counts.a+j.snapshot.counts.f)j.phase='verifying';
+    }
+  }catch(error){
+    if(error instanceof DiscordError&&error.status===429)j.waitUntil=discordRetryDeadline334(error)??retryDelay334(error.body);
+    else if(error instanceof DiscordError&&(error.status===401||error.status===403))pause('authority');
+    else j.waitUntil=now()+60;
+  }
+  j.lease=null;j.until=0;
+  if(!await store(env,raw,j))return latest(env);
+  return view(j);
+}
+
+const button=(label:string,action:string,style=2)=>({type:2,style,label,custom_id:'primeapp:bans:historical:'+action});
+function summary(r:HistoricalStatus334){
+  return ['Historical ban comparison · '+r.phase,'Receipt '+r.receipt+' · '+r.next+' of '+r.total+' differences processed.',
+    'Confirmed '+r.counts.confirmed+' · already present '+r.counts.already+' · source changed '+r.counts.sourceChanged+
+    ' · protected '+r.counts.protected+' · appeal '+r.counts.appeal+' · uncertain '+r.counts.uncertain+' · refused '+r.counts.refused,
+    ...(r.directions?['Approved list: Asmongold only '+r.directions.a+', Forever only '+r.directions.f+', both '+r.directions.both+'.']:[]),
+    ...(r.cleanupPending?['Private cohort cleanup is pending.']:[]),
+    ...(r.reason?['Hold or review: '+r.reason+'.']:[]),...(r.waitUntil>now()?['Next eligible check <t:'+r.waitUntil+':R>.']:[]),
+    ...(r.final?['Final stable comparison: Asmongold only '+r.final.a+', Forever only '+r.final.f+', both '+r.final.both+'.']:[])].join('\n');
+}
+export async function historicalPanel334(env:Env,actor:string,action:string){
+  if(!await allowed(env,actor))return reply('Only the configured owner with Ban Members in both servers can manage a historical comparison.');
+  const p=/^(prepare|activate|pause|resume|cancel):([A-Za-z0-9_-]{16})$/.exec(action);
+  if(action!=='status'&&!p)return reply('Open the current historical comparison.');
+  const r=p?(p[1]==='prepare'?await prepareHistorical334(env,actor,p[2]!):p[1]==='activate'?await activateHistorical334(env,actor,p[2]!):p[1]==='cancel'?await cancelHistorical334(env,actor,p[2]!):
+    await pauseResume(env,actor,p[2]!,p[1]==='pause')):await latest(env);
+  const controls=[button('Refresh status','status')];
+  let message=r.phase==='absent'?'There is no historical catch-up in progress.':summary(r);
+  if(!r.cleanupPending&&(r.phase==='absent'||['complete','review','changed','cancelled'].includes(r.phase))){
+    const s=await readMatched334(env);
+    if(s&&s.digest.slice(0,16)!==r.receipt){
+      const receipt=s.digest.slice(0,16);
+      message+='\nReviewed '+receipt+': Asmongold only '+s.counts.a+', Forever only '+s.counts.f+', both '+s.counts.both+'.';
+      controls.push(button('Prepare exact two-way list','prepare:'+receipt));
+    }
+  }
+  if(r.phase==='ready'){
+    message+='\nActivate only if you approve copying both directions for these exact accounts. No messages will be deleted. Paused appeals will be preserved.';
+    controls.push(button('Activate both directions','activate:'+r.receipt,4));
+  }
+  if(['capturing','running','verifying'].includes(r.phase))controls.push(button('Pause catch-up','pause:'+r.receipt));
+  if(r.phase==='paused')controls.push(button('Resume this receipt','resume:'+r.receipt));
+  if(['paused','ready'].includes(r.phase))controls.push(button('End and clear private list','cancel:'+r.receipt,4));
+  return reply(message,{components:[{type:1,components:controls}]});
+}
