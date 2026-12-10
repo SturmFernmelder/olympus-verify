@@ -86,7 +86,8 @@ async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:stri
    FROM community_events e LEFT JOIN (${query}) r ON 1 WHERE ${scope} ORDER BY r.sort LIMIT ?3`).bind(...params)];
  if(attendance)reads.push(env.DB.prepare(`SELECT ${labelSql339('e')} config FROM community_events e WHERE ${scope}`).bind(...params));
  const data=await guildActorBatch219(env,a,reads);
- const config=data[1]?.results[0]?.config as string|null|undefined;
+ const configRow=data[1]?.results[0] as {config:string|null}|undefined;
+ const config=configRow?.config;
  if(attendance&&config===undefined)throw Error('The current attendance labels could not be confirmed.');
  const all=data[0]!.results as ExportRow[];
  if(!all.length||all.length>limit)throw Error('The current complete roster could not be exported.');
