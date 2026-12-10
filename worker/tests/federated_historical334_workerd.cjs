@@ -81,6 +81,16 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
      return Response.json({id:id(99999),channel_id:g});
    }
    assert.equal(route,'guilds');assert([A,F].includes(g));
+   if(req.method==='GET'&&mode.pace){
+     const p=mode.pace,match=p.guild===g&&p.resource===resource&&(!p.subject||subject===p.subject)&&(!p.afterPut||puts.length);
+     if(match){
+       const at=Date.now();p.seen.push(at);
+       if(p.left-->0){
+         if(p.onLimit)p.onLimit();
+         return Response.json({retry_after:p.body??0.035,global:p.global===true},{status:429,headers:{'Retry-After':p.header??'0.085'}});
+       }
+     }
+   }
    if(resource==='permissions'){assert.equal(req.method,'GET');assert.equal(subject,'member');return Response.json({permissions:denied.has(g)?'0':'4'});}
    if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:owner,roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]});}
    if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
@@ -293,9 +303,48 @@ async function rateLimit(){
  sourceBan(A,subject,prefix+'rate',false);const {receipt}=await capture();await start(receipt);
  mode.limited=subject;await call('tick');
  const state=await call('status');
+ assert.equal(state.pacing.stage,'write');assert.equal(state.pacing.family,'ban_write');
  assert(state.waitUntil>=Math.floor(Date.now()/1000)+25,JSON.stringify(state));
  assert.equal(state.next,0);assert.equal(state.counts.confirmed,0);assert.equal(puts.length,1);assert(!bans[F].has(subject));
  mode.limited=null;await Promise.all([call('tick'),call('tick')]);assert.equal(puts.length,1,'backoff was bypassed');
+}
+async function boundedReadPacing(){
+ const subject=id(84);
+ const boot=async()=>{
+   await setup();sourceBan(A,subject,prefix+'original',false);
+   const {receipt}=await capture();await start(receipt);
+ };
+ // These repeated limits used to release the entire job lease after each GET.
+ await boot();
+ mode.pace={guild:F,resource:'members',subject:app,left:2,seen:[]};
+ let result=await call('tick');
+ assert.equal(result.next,1);assert.equal(result.counts.confirmed,1);assert.equal(puts.length,1);
+ assert.equal(result.pacing.family,'member');assert.equal(result.pacing.stage,'admission');
+ assert.equal(result.pacing.recovered,true);assert.equal(result.pacing.retries,2);
+ const stamps=mode.pace.seen;assert.equal(stamps.length,3);
+ assert(stamps[1]-stamps[0]>=85&&stamps[2]-stamps[1]>=85,JSON.stringify(stamps));
+ // Revocation or an unban arriving during that same wait vetoes a copy.
+ for(const effect of ['authority','unban']){
+   await boot();mode.pace={guild:F,resource:'members',subject:app,left:1,seen:[],onLimit:()=>{
+      if(effect==='authority')denied.add(A);else audit(F,23,subject,moderator,'new appeal');
+   }};
+   result=await call('tick');assert.equal(result.next,0);assert.equal(puts.length,0);
+   if(effect==='authority'){assert.equal(result.phase,'paused');assert.equal(result.reason,'authority');}
+   else assert(result.waitUntil>Math.floor(Date.now()/1000));
+ }
+ await boot();mode.pace={guild:F,resource:'audit-logs',left:1,seen:[],onLimit:()=>denied.add(A)};
+ result=await call('tick');assert.equal(result.next,0);assert.equal(result.reason,'authority');assert.equal(puts.length,0);
+ // A long retry interval after a definite 204 retains the one attempted
+ // reservation. The next eligible run reads it back without another PUT.
+ await boot();mode.pace={guild:F,resource:'bans',subject,afterPut:true,header:'31',left:1,seen:[]};
+ result=await call('tick');assert.equal(result.next,0);assert.equal(puts.length,1);
+ assert.equal(result.pacing.family,'ban');assert.equal(result.pacing.stage,'readback');
+ assert.equal(result.pacing.recovered,false);assert.equal(result.counts.uncertain,0);
+ assert(result.waitUntil>=Math.floor(Date.now()/1000)+30);
+ await call('tick');assert.equal(mode.pace.seen.length,1);
+ const db=await mf.getD1Database('DB');await db.prepare("UPDATE site_settings SET value=json_set(value,'$.waitUntil',0) WHERE key='federation334:historical-job'").run();
+ result=await call('tick');assert.equal(result.counts.confirmed,1);assert.equal(puts.length,1);
+ await noStoredSourceData([subject]);
 }
 async function priorServerUnban(){
  for(const [source,target,sourceName,targetName] of [[A,F,'Asmongold','Olympus Forever'],[F,A,'Olympus Forever','Asmongold']]){
@@ -401,13 +450,29 @@ async function upgradeFrom(previousRoot){
  const held=(await call('case',{id:appealed})).data.content;assert(held.includes('Olympus Forever recorded the unban.'));
  const final=await untilPhase(['review']);assert.equal(final.counts.appeal,1);assert.equal(final.counts.confirmed,4);
  assert.equal(new Set(puts.map(p=>p.id)).size,4);assert.equal(puts.length,4);assert.deepEqual(await original(),oldReceipt);
+
+ // The same conditional 429 occurs on every old invocation. The rate-limited
+ // case advances only after loading the new code on the existing D1 job.
+ await mf.setOptions(options(bundle(previousRoot,false)));await setup();
+ const subject=id(220);sourceBan(A,subject,null,false);const prepared=await capture();await start(prepared.receipt);
+ const db=await mf.getD1Database('DB');
+ const clearDue=()=>db.prepare("UPDATE site_settings SET value=json_set(value,'$.waitUntil',0) WHERE key='federation334:historical-job'").run();
+ for(let attempt=0;attempt<2;attempt++){
+   mode.pace={guild:F,resource:'members',subject:app,left:1,seen:[]};
+   const stalled=await call('tick');assert.equal(stalled.next,0);assert.equal(puts.length,0);
+   assert(stalled.waitUntil>=Math.floor(Date.now()/1000));await clearDue();
+ }
+ const enrolled=await original();
+ await mf.setOptions(options(script));mode.pace={guild:F,resource:'members',subject:app,left:1,seen:[]};
+ const resumed=await call('tick');assert.equal(resumed.counts.confirmed,1);assert.equal(puts.length,1);
+ assert.equal(resumed.receipt,prepared.receipt);assert.deepEqual(await original(),enrolled);
 }
 async function main(){
  try{
    if(process.argv[2]==='--upgrade-from'){
      await upgradeFrom(path.resolve(process.argv[3]));console.log('Previous Worker to current Worker passed on the same D1');return;
    }
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,botAuthority,ambiguousRead,scale]){
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,boundedReadPacing,botAuthority,ambiguousRead,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}

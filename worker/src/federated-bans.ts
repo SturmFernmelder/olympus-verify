@@ -8,6 +8,7 @@ import {now} from './db';
 import {sign,unb64u} from './site-core';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {retainedAppeal334} from './federated-ban-appeals334';
+import {HistoricalWait336,type HistoricalReads336,type HistoricalGet336} from './federated-ban-reads336';
 
 type Guild=typeof A|typeof O;
 type Event={id:string;action_type:22|23;target_id:string;user_id:string|null;reason?:string|null};
@@ -29,8 +30,8 @@ class Held extends Error {}
 export class HistoricalAuthority334 extends Error {}
 const held=():never=>{throw new Held('Discord could not establish both servers’ current moderation state. No automatic retry was authorized for an uncertain ban.');};
 async function get<T>(env:Env,path:string):Promise<T>{return rest<T>(env,'GET',path,undefined,1);}
-async function readBan(env:Env,g:Guild,id:string):Promise<Ban|null>{
- try{const ban=await get<Ban>(env,`/guilds/${g}/bans/${id}`); if(ban?.user?.id!==id)return held();return ban;}
+async function readBan(env:Env,g:Guild,id:string,read:HistoricalGet336=get):Promise<Ban|null>{
+ try{const ban=await read<Ban>(env,`/guilds/${g}/bans/${id}`); if(ban?.user?.id!==id)return held();return ban;}
  catch(e){if(e instanceof DiscordError&&e.status===404){try{if(JSON.parse(e.body).code===10026)return null;}catch{/* absence needs Discord's Unknown Ban */}}throw e;}
 }
 async function page(env:Env,g:Guild,after:string){
@@ -69,15 +70,15 @@ async function record(env:Env,key:string,prior:string|null,data:State){
  if((await query.run()).meta.changes!==1)return held();
  return next;
 }
-export async function hasFederatedBanAccess(env:Env,actor:string){
+export async function hasFederatedBanAccess(env:Env,actor:string,read:HistoricalGet336=get){
  if(!validForeverInstall(env)||!validId(actor))return false;
- const permissions=await Promise.all([A,O].map(g=>get<{permissions:string}>(env,`/guilds/${g}/permissions/member/${actor}`)));
+ const permissions=await Promise.all([A,O].map(g=>read<{permissions:string}>(env,`/guilds/${g}/permissions/member/${actor}`)));
  return permissions.every(p=>typeof p?.permissions==='string'&&/^\d{1,25}$/.test(p.permissions)&&(BigInt(p.permissions)&12n)!==0n);
 }
 type RankedRole={id:string;position:number;permissions:string};
-async function memberRoles(env:Env,guild:Guild,id:string,moderator=false):Promise<string[]|null>{
+async function memberRoles(env:Env,guild:Guild,id:string,moderator=false,read:HistoricalGet336=get):Promise<string[]|null>{
  try{
-   const m=await get<{user:{id:string};roles:string[];pending?:boolean}>(env,'/guilds/'+guild+'/members/'+id);
+   const m=await read<{user:{id:string};roles:string[];pending?:boolean}>(env,'/guilds/'+guild+'/members/'+id);
    if(m?.user?.id!==id||moderator&&m.pending===true||!Array.isArray(m.roles)||m.roles.length>250||!m.roles.every(validId)||
      new Set(m.roles).size!==m.roles.length||m.roles.includes(guild))return held();
    return m.roles;
@@ -91,11 +92,11 @@ async function memberRoles(env:Env,guild:Guild,id:string,moderator=false):Promis
 /** Attended moderation uses the moderator's own destination hierarchy. An
  * administrator also needs to outrank the member. Only a guild owner bypasses
  * the role comparison. Older role IDs rank higher on the same raw position. */
-async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includeBot=false):Promise<boolean>{
+async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includeBot=false,read:HistoricalGet336=get):Promise<boolean>{
  if(actor===subject||includeBot&&subject===VERIFY_APP_ID)return false;
  const [g,moderator,target,bot]=await Promise.all([
-   get<{id:string;owner_id:string;roles:RankedRole[]}>(env,'/guilds/'+guild),
-   memberRoles(env,guild,actor,true),memberRoles(env,guild,subject),includeBot?memberRoles(env,guild,VERIFY_APP_ID,true):null]);
+   read<{id:string;owner_id:string;roles:RankedRole[]}>(env,'/guilds/'+guild),
+   memberRoles(env,guild,actor,true,read),memberRoles(env,guild,subject,false,read),includeBot?memberRoles(env,guild,VERIFY_APP_ID,true,read):null]);
  if(!g||g.id!==guild||!validId(g.owner_id)||moderator===null||g.owner_id===subject)return false;
  if(g.owner_id===actor&&!includeBot)return true;
  if(!Array.isArray(g.roles)||g.roles.length>250||!g.roles.every(r=>r&&validId(r.id)&&Number.isSafeInteger(r.position)&&r.position>=0&&
@@ -145,8 +146,8 @@ async function deliverAlert(env:Env){
  if(validId(delivered?.id)&&delivered.channel_id===channel)await env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?')
    .bind(pending.key,pending.value).run();
 }
-async function auditEvents(env:Env,g:Guild,type:22|23,after?:string){
- const out=await get<{audit_log_entries:Event[]}>(env,`/guilds/${g}/audit-logs?action_type=${type}&limit=${after?10:100}${after?'&after='+after:''}`);
+async function auditEvents(env:Env,g:Guild,type:22|23,after?:string,read:HistoricalGet336=get){
+ const out=await read<{audit_log_entries:Event[]}>(env,`/guilds/${g}/audit-logs?action_type=${type}&limit=${after?10:100}${after?'&after='+after:''}`);
  if(!Array.isArray(out?.audit_log_entries)||out.audit_log_entries.length>(after?10:100))return held();
  const events=[...out.audit_log_entries].sort((a,b)=>numeric(a.id,b.id));
  let prev=after??'0';for(const e of events){if(!validId(e.id)||!validId(e.target_id)||e.action_type!==type||e.user_id!==null&&!validId(e.user_id)||numeric(e.id,prev)<=0)return held();prev=e.id;}
@@ -197,18 +198,18 @@ export function retryDelay334(body:string,header?:string|null):number{
  let delay=0;
  if(header&&/^\d{1,9}(?:\.\d+)?$/.test(header))delay=Number(header);
  try{const n=JSON.parse(body)?.retry_after;if(typeof n==='number'&&Number.isFinite(n)&&n>0)delay=Math.max(delay,n);}catch{/* optional body */}
- return now()+Math.max(1,Math.ceil(delay||60));
+ return Math.ceil(Date.now()/1000+Math.max(1,delay||60));
 }
-async function openAppeals334(env:Env):Promise<boolean>{
+async function openAppeals334(env:Env,read:HistoricalGet336=get):Promise<boolean>{
  const c=await cursors(env);
- const rows=await Promise.all(([A,O] as const).map(g=>auditEvents(env,g,23,c.values[g+'-23'])));
+ const rows=await Promise.all(([A,O] as const).map(g=>auditEvents(env,g,23,c.values[g+'-23'],read)));
  return rows.some(r=>r.length>0);
 }
 /** An individual historical copy is an explicit new decision against a frozen,
  * owner-reviewed current ban. It never fabricates a historical Discord audit ID.
  * A proved 429 or failure before dispatch can release a reservation for retry. */
 export async function copyHistoricalCase334(env:Env,operator:string,id:string,from:Guild,job:string,receipt:string,
-  current:(caseKey?:string,caseClaim?:string)=>Promise<boolean>,leaseCurrent:()=>boolean):Promise<HistoricalDecision334>{
+  current:(caseKey?:string,caseClaim?:string)=>Promise<boolean>,leaseCurrent:()=>boolean,reads:HistoricalReads336):Promise<HistoricalDecision334>{
  if(!discordCommandOwner225(env,operator,A)||!validForeverInstall(env)||env.FEDERATED_BANS_ENABLED!=='true'||!validId(id)||![A,O].includes(from)||
     !/^[a-f0-9]{32}$/.test(job)||!/^[A-Za-z0-9_-]{16}$/.test(receipt))return {halt:'capture'};
  const target=other(from),key=await stateKey(env,id),prev=await state(env,key);
@@ -216,7 +217,7 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  const event=String(new DataView(mac.buffer,mac.byteOffset).getBigUint64(0)||1n);
  const why=copyReason(from,event,'reviewed');
  if(!await current())return {halt:'lease'};
- if(!await hasFederatedBanAccess(env,operator))return {halt:'authority'};
+ const candidate=reads.at('candidate'),admission=reads.at('admission'),readback=reads.at('readback');
  const appeal=await retainedAppeal334(env,job,id);
  if(appeal){
    // Keep the appeal in the ordinary moderation case after the temporary
@@ -227,27 +228,35 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  if(prev.data){
    if(prev.data.mode==='paused'||prev.data.mode==='released'||prev.data.mode==='independent')return {outcome:'appeal'};
    if(prev.data.historical!==receipt||prev.data.copyOrigin!==from||prev.data.copyEvent!==event)
-    return {outcome:prev.data.mode==='attempted'?'uncertain':await readBan(env,target,id)?'already':'appeal'};
+    return {outcome:prev.data.mode==='attempted'?'uncertain':await readBan(env,target,id,readback)?'already':'appeal'};
    // Resume after an isolate ended between Discord's answer and the job cursor.
    // An absent/no-longer-matching ban can be an appeal. Never send another PUT.
-   const observed=await readBan(env,target,id);
+   const observed=await readBan(env,target,id,readback);
    if(!observed||observed.reason!==why)return {outcome:'uncertain'};
    if(prev.data.mode==='attempted')await record(env,key,prev.raw,{...prev.data,mode:'mirrored'});
    return {outcome:'confirmed'};
  }
- const first=await readBan(env,from,id);
+ const first=await readBan(env,from,id,candidate);
  if(!first||first.reason?.startsWith('Olympus cross-ban from '))return {outcome:'sourceChanged'};
- if(await readBan(env,target,id))return {outcome:'already'};
- if(await openAppeals334(env))return {waitUntil:now()+15};
- if(!await mayBanHere(env,target,operator,id,true))return {outcome:'protected'};
+ if(await readBan(env,target,id,candidate))return {outcome:'already'};
  const details:State={mode:'attempted',origin:from,event,evidence:'reviewed',copyOrigin:from,copyEvent:event,historical:receipt};
  const claim=await record(env,key,null,details);
  const release=()=>env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,claim).run();
- let dispatched=false,expiredBeforeDispatch=false;
+ let dispatched=false,acknowledged=false,expiredBeforeDispatch=false;
  try{
-   const [original,existing,authorized,outranks,appeals]=await Promise.all([
-     readBan(env,from,id),readBan(env,target,id),hasFederatedBanAccess(env,operator),mayBanHere(env,target,operator,id,true),openAppeals334(env)
-   ]);
+   // A cooldown in the expensive hierarchy lookup must not leave us using
+   // permissions or unban evidence collected before that wait.
+   const outranks=await mayBanHere(env,target,operator,id,true,admission);
+   const [original,existing]=await Promise.all([readBan(env,from,id,admission),readBan(env,target,id,admission)]);
+   let authorized=await hasFederatedBanAccess(env,operator,admission);
+   const beforeAppeals=reads.waits();
+   let appeals=await openAppeals334(env,admission);
+   if(authorized&&!appeals&&reads.waits()!==beforeAppeals){
+     // A cooldown delayed the last unban lookup. Re-observe both the actor
+     // and the appeal streams before taking the account lock to Discord.
+     authorized=await hasFederatedBanAccess(env,operator,admission);
+     appeals=await openAppeals334(env,admission);
+   }
    let stopped:HistoricalDecision334|undefined;
    if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
    else if(appeals)stopped={waitUntil:now()+15};else if(!original||(original.reason??null)!==(first.reason??null))stopped={outcome:'sourceChanged'};
@@ -258,18 +267,22 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
    }
    const response=await credentialFetch(API+`/guilds/${target}/bans/${id}`,{method:'PUT',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,
     'Content-Type':'application/json','X-Audit-Log-Reason':encodeURIComponent(why)},body:JSON.stringify({delete_message_seconds:0})},()=>{
-      if(!leaseCurrent()){expiredBeforeDispatch=true;throw Error('historical_lease_expired');}
+      if(!leaseCurrent()||!reads.permitted()){expiredBeforeDispatch=true;throw Error('historical_lease_expired');}
       dispatched=true;
     });
    if(response.status===429){
      const body=await readInteractionBody(response,4096).catch(()=>null);
-     await release();return {waitUntil:retryDelay334(body??'',response.headers.get('Retry-After'))};
+     const until=retryDelay334(body??'',response.headers.get('Retry-After'));
+     reads.writeLimited(until);await release();return {waitUntil:until};
    }
    await response.body?.cancel();
    if(response.status===400||response.status===401||response.status===403){await release();return response.status===401?{halt:'authority'}:{outcome:'refused'};}
-   if(response.status!==204||(await readBan(env,target,id))?.reason!==why)return {outcome:'uncertain'};
+   if(response.status!==204)return {outcome:'uncertain'};
+   acknowledged=true;
+   if((await readBan(env,target,id,readback))?.reason!==why)return {outcome:'uncertain'};
    await record(env,key,claim,{...details,mode:'mirrored'});return {outcome:'confirmed'};
  }catch(error){
+   if(acknowledged&&error instanceof HistoricalWait336)return {waitUntil:error.until};
    if(dispatched)return {outcome:'uncertain'};
    await release();if(expiredBeforeDispatch)return {halt:'lease'};throw error;
  }
@@ -336,14 +349,25 @@ async function consume(env:Env,g:Guild,e:Event){
 }
 const startCursor=()=>String(BigInt(Date.now()-1420070400000)*4194304n);
 type Cursors=Record<string,string>;
-async function cursors(env:Env){
+async function cursors(env:Env,unbanFloor?:string){
  const name=PREFIX+'audit-cursors',seed=startCursor(),identity=await stateKey(env,VERIFY_APP_ID);
- const initial:Cursors={identity};for(const g of [A,O])for(const type of [22,23])initial[g+'-'+type]=seed;
+ const initial:Cursors={identity};for(const g of [A,O])for(const type of [22,23])initial[g+'-'+type]=type===23&&unbanFloor?unbanFloor:seed;
  await env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())').bind(name,JSON.stringify(initial)).run();
  const row=await env.DB.prepare('SELECT value,updated_at FROM site_settings WHERE key=?1').bind(name).first<{value:string;updated_at:number}>();
  if(!row||row.updated_at<now()-44*86400)return held();
  const values=JSON.parse(row.value) as Cursors;if(values.identity!==identity)return held();
  return {name,raw:row.value,values};
+}
+/** Existing forward cursors are immutable here. For a new installation,
+ * cover the entire interval between the retained appeal scan and activation. */
+export async function ensureHistoricalUnbanCursor336(env:Env,finished:number,beforeFirstScan=false){
+ if(beforeFirstScan){await cursors(env);return;}
+ if(!Number.isSafeInteger(finished)||finished*1000<1420070401000||finished>now()+1)return held();
+ if(finished<now()-44*86400){
+   const existing=await env.DB.prepare('SELECT 1 FROM site_settings WHERE key=?1').bind(PREFIX+'audit-cursors').first();
+   if(!existing)return held();
+ }
+ await cursors(env,String((BigInt(finished*1000-1420070400000)*4194304n)-1n));
 }
 export async function syncFederatedBans(env:Env){
  if(env.FEDERATED_BANS_ENABLED!=='true'||!validForeverInstall(env))return false;
