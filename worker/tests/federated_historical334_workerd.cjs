@@ -23,6 +23,23 @@ export default {async fetch(req,env){
  if(b.op==='case')return moderationPanel(env,b.actor,'select',[b.id]);
  if(b.op==='historicalUI')return historicalPanel334(env,b.actor,b.action);
  try{
+  if(b.op==='expireAfterFinalRead'){
+    const real=env.DB,clock=Date.now;let crossed=0;
+    const scoped=new Proxy(real,{get(db,key){
+      if(key!=='prepare'){const value=db[key];return typeof value==='function'?value.bind(db):value;}
+      return sql=>{
+        const stmt=db.prepare(sql);
+        if(!sql.includes('key=?1 AND value=?2 AND EXISTS(SELECT 1 FROM site_settings WHERE key=?3 AND value=?4)'))return stmt;
+        return {bind(...args){const bound=stmt.bind(...args);return {async first(){
+          const result=await bound.first();
+          if(result){crossed++;Date.now=()=>clock.call(Date)+121000;}
+          return result;
+        }};}};
+      };
+    }});
+    try{return Response.json({status:await advanceHistorical334({...env,DB:scoped}),crossed});}
+    finally{Date.now=clock;}
+  }
   if(b.op==='auditTick'){await syncFederatedBans(env);return Response.json(true);}
   if(b.op==='prepare')return Response.json(await prepareHistorical334(env,b.actor,b.receipt));
   if(b.op==='activate')return Response.json(await activateHistorical334(env,b.actor,b.receipt,b.interaction));
@@ -210,6 +227,16 @@ async function completeReadback(){
  assert.deepEqual([state.final.a,state.final.f,state.final.both],[0,0,2]);
  assert.equal(state.cleanupPending,true);await call('tick');assert.equal((await call('status')).continue,false);
 }
+async function leaseExpiresAfterAdmission(){
+ await setup();sourceBan(A,id(74),null,false);
+ const {receipt}=await capture();await start(receipt);
+ const run=await call('expireAfterFinalRead');
+ assert.equal(run.crossed,1);assert.equal(run.status.next,0);
+ assert.equal(run.status.counts.uncertain,0);assert.equal(puts.length,0);
+ const db=await mf.getD1Database('DB');
+ assert.equal(await db.prepare("SELECT COUNT(*) FROM site_settings WHERE key GLOB 'federation330:case:*'").first('COUNT(*)'),0);
+ const finished=await untilPhase(['complete']);assert.equal(finished.counts.confirmed,1);assert.equal(puts.length,1);
+}
 async function retainedAppealAndCleanup(){
  await setup();const subject=id(75),good=id(76);
  sourceBan(A,subject,prefix+'retained',false);sourceBan(A,good,prefix+'allowed',false);
@@ -284,7 +311,7 @@ async function scale(){
 }
 async function main(){
  try{
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,ambiguousRead,scale]){
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,ambiguousRead,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}
