@@ -106,10 +106,11 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
     return reply("Use the PRIME application buttons in the Asmongold server.");
   }
   const action = i.data!.custom_id!.slice("primeapp:".length);
-  if(i.type===3 && (action==='setup-raids'||action.startsWith('bans:'))){
-    if(!defer || action==='setup-raids'&&!discordCommandOwner225(env,id,i.guild_id))return reply("Only the configured owner can move the raid commands.");
+  if(i.type===3 && (action==='setup-raids'||action==='setup-posting'||action.startsWith('bans:'))){
+    if(!defer || action.startsWith('setup-')&&!discordCommandOwner225(env,id,i.guild_id))return reply("Only the configured owner can set up raid operations.");
     const guild=i.guild_id;
     return deferred(env,i,defer,async()=>{
+      if(action==='setup-posting')return reply(await (await import('./forever-raid-posting')).enableRaidPosting(env,id,guild));
       if(action==='setup-raids')return reply((await (await import('./forever-raid-registration')).registerForeverRaidCommands(env,id,guild)).message);
       return (await import('./federated-bans')).moderationPanel(env,id,action.slice(5),i.data?.values);
     });

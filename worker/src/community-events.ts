@@ -802,7 +802,7 @@ export async function cancelEvent(request: Request, env: Env, ctx: CommunityCont
 // ---------- attendance ----------
 type UnionRow = { discord_id: string; ref: string; display_name: string | null; rsvp: RsvpStatus | null; state: AttendanceState | null; source: string | null; reason_code: ReasonCode | null; recorded_at: number | null; revision: number | null; write_nonce: string | null };
 const staffRow = (r: UnionRow) => ({ ref: r.ref, displayName: r.display_name, rsvp: r.rsvp, attendance: r.state ? { state: r.state, source: r.source, reasonCode: r.reason_code, recordedAt: secondsToIso(r.recorded_at!), revision: r.revision } : null });
-const unionSql226 = (env: Env) => `SELECT m.discord_id, r.ref, ${eventParticipantNameSql226(env,'u','')} AS display_name, s.status AS rsvp, a.state, a.source, a.reason_code, a.recorded_at, a.revision, a.write_nonce
+export const unionSql226 = (env: Env) => `SELECT m.discord_id, r.ref, ${eventParticipantNameSql226(env,'u','')} AS display_name, s.status AS rsvp, a.state, a.source, a.reason_code, a.recorded_at, a.revision, a.write_nonce
   FROM (SELECT discord_id FROM community_event_signups WHERE event_id = ?1 UNION SELECT discord_id FROM community_event_attendance WHERE event_id = ?1) m
   JOIN community_refs r ON r.discord_id = m.discord_id
   JOIN site_users u ON u.discord_id = m.discord_id

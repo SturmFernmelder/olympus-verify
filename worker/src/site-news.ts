@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".331", date: "2026-12-10", lines: [
+    "Forever raid organizers can poll attendees on dates and export their rosters and attendance in Discord. Members can copy their upcoming personal raid calendar.",
+  ]},
   {build: ".330", date: "2026-12-10", lines: [
     "Olympus Forever has Discord raid-team and guild-access controls. The moderation comparison distinguishes original bans from mirrored bans.",
   ]},

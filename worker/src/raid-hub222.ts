@@ -17,9 +17,11 @@ import { consentCalendarReminder219 } from './guild-reminder219';
 import { guideLookup219, safeDiscordText219, plainDiscordLabel280, type GuildEmbed219 } from './guild-utilities219';
 import { teamHubButton, isTeamControl, raidTeamModal330, raidTeamHub330 } from './raid-team-discord330';
 import { extraRaidButton330,isExtraRaid330,extraRaidModal330,extraRaidHub330 } from './raid-extra330';
+import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
+import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
 import { editGuildRaid330 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
-import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307 } from './guild-roster-decisions307';
+import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
 
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string}[]};
@@ -52,6 +54,8 @@ function modalFields(i:Interaction,keys:readonly string[]){
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219):unknown|null {
  if(i.type!==3)return null;
+ if(isAvailability331(i))return availabilityModal331(i,a);
+ if(isRaidExport331(i))return null;
  if(isTeamControl(i))return raidTeamModal330(i,a);
  if(isExtraRaid330(i))return extraRaidModal330(i,a);
  const p=parsed(i,a);
@@ -77,6 +81,8 @@ export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction)
  return {type:8,data:{choices:events.filter(e=>(e.title+' '+e.id).toLowerCase().includes(term)).slice(0,5).map(e=>({name:plainDiscordLabel280(e.title,75)+' · '+new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z',value:e.id}))}};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isAvailability331(i))return availability331(env,a,i);
+ if(isRaidExport331(i))return raidExport331(env,a,i);
  if(isTeamControl(i))return raidTeamHub330(env,a,i);
  if(isExtraRaid330(i))return extraRaidHub330(env,a,i);
  const find=i.type===2?option<unknown>(i,'find'):undefined;
@@ -216,8 +222,12 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(mayAssign)officer.push(button('Assignments & waitlist',cid(a,'assign',event)));
   if(staff)officer.push(button('One reminder…',cid(a,'remind',event)),button('Record attendance',cid(a,'attend',event)),button('Lock attendance…',cid(a,'lock',event)));
   if(officer.length)components.push(row(...officer));
-  if(mayAssign)components.push(row(button('Edit event…',cid(a,'edit',event)),button('Cancel event…',cid(a,'cancel',event)),button('Announcement',cid(a,'announce',event))));
-  else if(staff)components.push(row(button('Announcement',cid(a,'announce',event))));
+  if(mayAssign)components.push(row(button('Edit event…',cid(a,'edit',event)),button('Cancel event…',cid(a,'cancel',event)),button('Announcement',cid(a,'announce',event)),...(a.guild===OLYMPUS_FOREVER_ID?[raidExportButton331(a,'guild',event.id)]:[])));
+  else {
+   const actions:Button222[]=staff?[button('Announcement',cid(a,'announce',event))]:[];
+   if(a.guild===OLYMPUS_FOREVER_ID&&await retainedRaidOrganizer331(env,a,event,6))actions.push(raidExportButton331(a,'guild',event.id));
+   if(actions.length)components.push(row(...actions));
+  }
  }else{
   if(events.length)components.push(row({type:3,custom_id:cid(a,'choose',undefined,p.page),placeholder:'Choose a raid or guild event',min_values:1,max_values:1,options:events.slice(0,5).map(e=>({label:plainDiscordLabel280(e.title,80),value:e.id,description:new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z · '+e.duration_min+' minutes'}))}));
   const view=history?'history':'hub';
@@ -227,6 +237,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(staff)nav.push(button('Schedule an event…',cid(a,'create'),1));components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
+  if(a.guild===OLYMPUS_FOREVER_ID)components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar')));
  }
  if(p.action==='choose'){const id=eventId219(selected(i));return raidHub222(env,a,{...i,type:2,data:{name:'raid',options:[{type:3,name:'find',value:id}]}});}
  return {content:note||undefined,embeds,components};

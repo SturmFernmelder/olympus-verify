@@ -828,7 +828,8 @@ export async function handleIntros(env: Env, i: Interaction, waitUntil: (work: (
         components: [{type: 1, components: [
           ...(discordCommandOwner225(env, actor, guild) ? [
             {type: 2, style: 2, label: "Set up PRIME application channels", custom_id: "primeapp:setup"},
-            {type: 2, style: 2, label: "Move raid commands to Olympus Forever", custom_id: "primeapp:setup-raids"}
+            {type: 2, style: 2, label: "Move raid commands to Olympus Forever", custom_id: "primeapp:setup-raids"},
+            {type: 2, style: 2, label: "Allow raid announcements", custom_id: "primeapp:setup-posting"}
           ] : []),
           {type: 2, style: 2, label: "Compare server bans", custom_id: "primeapp:bans:page:0"}]}],
       });

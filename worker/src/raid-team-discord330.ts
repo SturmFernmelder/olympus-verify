@@ -5,6 +5,7 @@ import { DB_NOW } from './community-context';
 import type { GuildActor219 } from './guild-command-authority219';
 import { plainDiscordLabel280, safeDiscordText219 } from './guild-utilities219';
 import type { HubAnswer222, HubRow222 } from './raid-hub222';
+import {raidExportButton331} from './raid-exports331';
 import { discordRaidContext, teamRead } from './raid-team-authority330';
 import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, RAID_TEAM_ID316 } from './raid-teams316';
 import { handleRaidTeamCalendar316, writeRaidTeamCalendar316 } from './raid-team-calendar316';
@@ -391,7 +392,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     return {embeds:[{title:txt(e.title,80)+' · invitations',description:page.map(p=>txt(p.name,70)+' · '+txt(p.role,16)+' · '+txt(p.answer??'No response',30)+(p.attendance?' · '+txt(p.attendance,20):'')).join('\n')||'No visible invitations.'}],components};
   }
   if(e.canRespond)components.push(select('Your team raid RSVP','response',['confirmed','tentative','unavailable','late','substitute'].map(s=>({label:s,value:s+':'+e.rsvpRevision})),id,e.revision));
-  components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team)));
+  components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team),...(e.canManage?[raidExportButton331(a,'team',id)]:[])));
   if(e.canManage&&e.status==='scheduled'&&e.startsAt>now())components.push(row(button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision)));
   return {content:outcome||undefined,embeds:[{title:txt(e.title,80),description:'<t:'+e.startsAt+':F> · '+e.durationMin+' minutes · '+txt(e.groupLabel,60)+' · '+txt(e.status,20),
     fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Assemble',value:'<t:'+(e.startsAt-e.assemblyMinutes*60)+':F>'},
