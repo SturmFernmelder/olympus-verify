@@ -1,7 +1,7 @@
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-command-authority219';
-import {raidOrganizerFence307} from './guild-roster-decisions307';
+import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {qualifiesSql} from './community-context';
@@ -32,6 +32,10 @@ export async function writeAnswers338(env:Env,a:GuildActor219,e:CalendarEvent219
   AND COALESCE(d.revision,0)=?5 AND ?6>unixepoch() AND ${scope} AND ${formSql338('e.id')}=?7 AND ${guildActorFence219(env,a,3)}`;
  const rows=` FROM community_events e JOIN community_event_signups s ON s.event_id=e.id LEFT JOIN raid_signup_answers338 d ON d.event_id=e.id AND d.discord_id=s.discord_id WHERE ${condition}`;
  const args=[e.id,e.revision,a.id,sr,ar,until,e.signup_form];
+ if(!answers.length&&ar===0){
+   const [unchanged]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 AS confirmed'+rows).bind(...args)]);
+   return unchanged?.results.length===1;
+ }
  const stmt=answers.length?env.DB.prepare(`INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision)
   SELECT e.id,s.discord_id,e.starts_at,?8,1 ${rows} AND ${cutoffSql332()}>unixepoch() ON CONFLICT(event_id,discord_id) DO UPDATE SET
   answers_json=excluded.answers_json,revision=raid_signup_answers338.revision+1 WHERE raid_signup_answers338.revision=?5 AND raid_signup_answers338.starts_at=excluded.starts_at`).bind(...args,json):
@@ -41,7 +45,7 @@ export async function writeAnswers338(env:Env,a:GuildActor219,e:CalendarEvent219
  return result[0]?.meta.changes===1&&result[1]?.meta.changes===1;
 }
 export async function organizerAnswers338(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,page:number){
- const manager=await raidOrganizerFence307(env,a,e,6);if(!manager)return null;
+ const manager=await retainedRaidOrganizer331(env,a,e,6);if(!manager)return null;
  const result=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT COALESCE(s.character_name,${eventParticipantNameSql226(env,'u')}) name,d.answers_json
   FROM raid_signup_answers338 d JOIN community_events e ON e.id=d.event_id JOIN community_event_signups s ON s.event_id=e.id AND s.discord_id=d.discord_id
   JOIN site_users u ON u.discord_id=s.discord_id WHERE e.id=?1 AND e.revision=?2 AND ?3>unixepoch() AND s.status IN('yes','tentative')

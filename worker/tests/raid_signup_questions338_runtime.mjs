@@ -23,19 +23,21 @@ export async function checkQuestions338(env,check,organizer,member){
   await refused(()=>submit(organizer,configure,{questions,emoji:'tank=<:reserved:800000000000000992>'}))&&
   await refused(()=>submit(organizer,configure,{questions:'Need?\nneed?',emoji:''}))&&
   await refused(()=>submit(organizer,configure,{questions,emoji:'tank=💚💜'}))&&readAnswers338('[["a","yes"],["A","no"]]')===null&&await refused(()=>parseForm338('Q','unavailable=💚')));
- const saved=await submit(organizer,configure,{questions,emoji:'healer=💚\ntank=<:shield:800000000000000991>'});
+ const saved=await submit(organizer,configure,{questions,emoji:'healer=💚\ntank=<:shield:800000000000000991>\nranged=<:bow:800000000000000993>'});
  const preset=await presetQuestionModal338(env,page(organizer,btn(saved,'Questions & emoji…')),organizer);
  check('opening a saved organizer form fills its actual values and rejects an attendee',preset.data.components[0].components[0].value===questions&&preset.data.components[1].components[0].value.includes('shield')&&await refused(()=>presetQuestionModal338(env,page(member,btn(saved,'Questions & emoji…').replace(organizer.id,member.id)),member)));
  const scheduled=await submit(organizer,edit(organizer,btn(saved,'Schedule from template…')),{title:'Questions integration fixture',starts:new Date((at+4800)*1000).toISOString().replace('.000Z','Z'),details:''});
  const id=scheduled.content.split(' · ').at(-1),e=(await readCalendar219(env,member,id))[0];
  const menu=(a,act)=>['r222',a.id,a.deadline,act,id,e.revision,1].join(':');
  const card=await click(member,menu(member,'event')),select=controls(card).find(c=>c.placeholder==='Your signup preference');
- check('snapshot renders a verified Forever emoji and a Unicode emoji on the actual member RSVP options',select.options.find(v=>v.value==='tank').emoji.id==='800000000000000991'&&select.options.find(v=>v.value==='healer').emoji.name==='💚'&&e.signup_form.includes('consumable'));
+ check('snapshot renders a verified Forever emoji and a Unicode emoji on the actual member RSVP options',select.options.find(v=>v.value==='tank').emoji.id==='800000000000000991'&&select.options.find(v=>v.value==='healer').emoji.name==='💚'&&select.options.find(v=>v.value==='ranged').emoji.name==='bow'&&e.signup_form.includes('consumable'));
  await submit(organizer,edit(organizer,btn(saved,'Questions & emoji…')),{questions:'Replacement question?',emoji:'melee=⚔️'});
  const signed=await click(member,select.custom_id,'healer');
  const personal=await click(member,menu(member,'options')),current=await click(member,btn(personal,'Optional signup questions'));
  const open=page(member,btn(current,'Edit my answers…')),form=await questionModal338(env,open,member);
  check('changing the future template preserves the original event questions and modal is pre-bound to the signed attendee',form.data.components[0].components[0].label==='Can you stay until the end?'&&form.data.components.length===2&&signed.content.includes('saved')&&await refused(()=>questionModal338(env,open,organizer)));
+ const blank=await submit(member,form.data.custom_id,{q0:'',q1:''});
+ check('members may submit an entirely blank optional questionnaire without creating an answer or changing the signup',blank.content.includes('updated')&&!await env.DB.prepare('SELECT 1 FROM raid_signup_answers338 WHERE event_id=?').bind(id).first());
  const store=await submit(member,form.data.custom_id,{q0:'Yes, until 9.',q1:'Elixir of the Mongoose'});
  const rows=await env.DB.prepare('SELECT answers_json FROM raid_signup_answers338 WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
  const stale=await submit(member,form.data.custom_id,{q0:'stale',q1:''});
@@ -63,4 +65,17 @@ export async function checkQuestions338(env,check,organizer,member){
  await submit(member,final.data.custom_id,{q0:'Original occurrence only',q1:''});
  await env.DB.prepare('UPDATE community_events SET starts_at=starts_at+7200,ends_at=ends_at+7200,revision=revision+1,retain_until=retain_until+7200 WHERE id=?').bind(id).run();
  check('rescheduling the event deletes private answers, and an old form cannot submit against its new start',await counts()===0&&await refused(()=>submit(member,final.data.custom_id,{q0:'stale',q1:''})));
+ const past='archive-questions-338'.padEnd(22,'x'),oldStart=at-7200;
+ await env.DB.batch([env.DB.prepare("INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,'Past member signup',?2,60,?2+3600,?3,?2,?2,?2+86000)").bind(past,oldStart,organizer.id),
+  env.DB.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at) VALUES(?1,?2,'yes',?3,?3)").bind(past,member.id,oldStart),
+  env.DB.prepare("INSERT INTO community_event_changes(event_id,actor,action,fields,at) VALUES(?1,NULL,'updated',?2,unixepoch())").bind(past,JSON.stringify(['raidSignupForm338',JSON.parse(e.signup_form)])),
+  env.DB.prepare("INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision) VALUES(?,?,?,?,1)").bind(past,member.id,oldStart,JSON.stringify([['Can you stay until the end?','Finish time was fine']]))]);
+ const nav=a=>['r222',a.id,a.deadline,'overview',past,1,1].join(':');
+ const read=await click(organizer,nav(organizer)),memberArchive=await click(member,nav(member));
+ const shared=await click(organizer,btn(read,'Private signup responses')),mine=await click(member,btn(memberArchive,'Optional signup questions'));
+ const afterClear=await click(member,btn(mine,'Clear my answers'));
+ check('a member can privately clear a retained answer after the event, with current organizer-only reads and the edit window closed',
+  JSON.stringify(shared).includes('Finish time was fine')&&!controls(memberArchive).some(b=>b.label==='Private signup responses')&&
+  !controls(mine).some(b=>b.label==='Edit my answers…')&&afterClear.content.includes('updated')&&
+  !(await env.DB.prepare('SELECT 1 FROM raid_signup_answers338 WHERE event_id=?').bind(past).first()));
 }

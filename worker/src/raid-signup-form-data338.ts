@@ -54,21 +54,27 @@ export function formSnapshot338(env:Env,id:string,nonce:string,form:Form338,scop
    .bind(id,nonce,JSON.stringify(readForm338(form,scope)));
 }
 export async function currentEmoji338(env:Env,form:Form338,requireAll=false):Promise<Record<string,Emoji>>{
- const checked=new Map<string,Promise<Emoji|null>>();
- async function resolve(value:string):Promise<Emoji|null>{
-   const m=custom.exec(value);
-   if(!m)return {name:value};
-   try{
-     const e=await rest<{id:string;name:string;animated?:boolean;available?:boolean;roles?:string[]}>(env,'GET','/guilds/'+OLYMPUS_FOREVER_ID+'/emojis/'+m[3],undefined,1);
-     if(e.id===m[3]&&e.name===m[2]&&!!e.animated===!!m[1]&&e.available!==false&&Array.isArray(e.roles)&&e.roles.length===0)
-       return {id:e.id,name:e.name,...(e.animated?{animated:true}:{})};
-   }catch{/* A deleted or inaccessible emoji must not hide a usable RSVP menu. */}
-   return null;
- }
- const result:Record<string,Emoji>={};
+ type GuildEmoji={id:string;name:string;animated?:boolean;available?:boolean;roles?:string[]};
+ const result:Record<string,Emoji>={},wanted=new Map<string,RegExpExecArray>();
  for(const [key,value] of Object.entries(form.emoji)){
-   let found=checked.get(value);if(!found){found=resolve(value);checked.set(value,found);}
-   const icon=await found;if(icon)result[key]=icon;
+   const m=custom.exec(value);
+   if(m)wanted.set(key,m);else result[key]={name:value};
+ }
+ if(!wanted.size)return result;
+ const ids=new Set([...wanted.values()].map(m=>m[3]!)),path='/guilds/'+OLYMPUS_FOREVER_ID+'/emojis';
+ let allowed:GuildEmoji[]=[];
+ try{
+   // Discord rate-limits emoji reads per guild. One menu never needs more
+   // than one request, even if all seven signup choices have custom icons.
+   if(ids.size===1)allowed=[await rest<GuildEmoji>(env,'GET',path+'/'+[...ids][0],undefined,1)];
+   else{
+     const list=await rest<GuildEmoji[]>(env,'GET',path,undefined,1);
+     if(Array.isArray(list)&&list.length<=4096)allowed=list.filter(e=>e&&ids.has(e.id));
+   }
+ }catch{/* Keep ordinary RSVP labels available during emoji outages. */}
+ for(const [key,m] of wanted){
+   const e=allowed.find(v=>v&&v.id===m[3]&&v.name===m[2]&&!!v.animated===!!m[1]&&v.available!==false&&Array.isArray(v.roles)&&v.roles.length===0);
+   if(e)result[key]={id:e.id,name:e.name,...(e.animated?{animated:true}:{})};
    else if(requireAll)throw Error('A custom emoji is unavailable to all Forever members. Select an unrestricted server emoji or a Unicode emoji.');
  }
  return result;

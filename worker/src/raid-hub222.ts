@@ -137,11 +137,13 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(event&&['announce','pubsend','pubremove','pubcheck'].includes(p.action))return guildRaidNotice330(env,a,i,event,p.action,p.until);
  if(event&&p.action==='overview'){
   const {roles,targets,history}=await raidDetails330(env,a,event);
+  const pastForm=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at<=now()&&event.signup_form&&readForm338(JSON.parse(event.signup_form)).questions.length;
+  const archiveForms=pastForm?[questionButton338(a,event),...(await retainedRaidOrganizer331(env,a,event,6)?[questionButton338(a,event,true)]:[])]:[];
   const composition=['tank','healer','damage','unassigned'].map(role=>{const r=roles.find(x=>x.role===role);
    return role+' · '+(r?.signed??0)+' signed · '+(r?.accepted??0)+' assigned'+(targets?.[role]!==undefined?' · '+targets[role]+' wanted':'');});
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · planning',fields:[{name:'Raid composition',value:composition.join('\n')},
     {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)),
-      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision)]:[]))]};
+      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision)]:[])),...(archiveForms.length?[row(...archiveForms)]:[])]};
  }
  if(event&&['options','character','mentions'].includes(p.action)){
   if(event.status!=='scheduled'||event.starts_at<=now())throw Error('Signups for this event are closed.');
