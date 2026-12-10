@@ -15,7 +15,7 @@ import { DB_NOW, communityFeatures } from './community-context';
 import { readCalendar219, createCalendar219, calendarRoster219, attendanceCalendar219, rsvpCalendar219, eventId219, raidCapacityText, type CalendarEvent219 } from './guild-calendar219';
 import { consentCalendarReminder219 } from './guild-reminder219';
 import { guideLookup219, safeDiscordText219, plainDiscordLabel280, type GuildEmbed219 } from './guild-utilities219';
-import { teamHubButton, isTeamControl, raidTeamModal330, raidTeamHub330 } from './raid-team-discord330';
+import { teamHubButton, isTeamControl, raidTeamAttendanceModal339, raidTeamModal330, raidTeamHub330 } from './raid-team-discord330';
 import { extraRaidButton330,isExtraRaid330,extraRaidModal330,extraRaidHub330 } from './raid-extra330';
 import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
@@ -90,6 +90,7 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
  return {type:9,data:{custom_id:cid(a,submit[p.action]!,p.id==='-'?undefined:{id:p.id,revision:p.revision} as CalendarEvent219,p.page),title:def.title,components:def.fields.map(([custom_id,label,max_length,required])=>({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required,...(custom_id==='labels'&&attendancePreset?{value:attendancePreset}:{})}]}))}};
 }
 export async function attendanceModal339(env:Env,i:Interaction,a:GuildActor219){
+ if(isTeamControl(i))return raidTeamAttendanceModal339(env,i,a);
  if(i.type!==3||i.data?.component_type!==2||i.data.custom_id?.split(':')[3]!=='editlabels')return null;
  const p=parsed(i,a);
  if(i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||!communityFeatures(env).has('attendance')||

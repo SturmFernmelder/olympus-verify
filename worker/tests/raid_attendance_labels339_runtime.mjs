@@ -1,5 +1,6 @@
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {createCalendar219,readCalendar219} from '../src/guild-calendar219';
+import {raidExportButton331} from '../src/raid-exports331';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {raidHub222,raidModal222,attendanceModal339} from '../src/raid-hub222';
 import {readAttendanceLabels339} from '../src/raid-attendance-label-data339';
@@ -56,6 +57,11 @@ export async function checkAttendanceLabels339(env,check,officer,member){
  const firstRecord=await attendance(),personal=await current(member,'event'),others=await current(officer,'event');
  check('a late participant keeps present standing and the original reason; only their own card displays the observed label',
   firstRecord.state==='present'&&firstRecord.reason_code==='late'&&saved.content.includes('Second pull')&&personal.embeds[0].description.includes('Your recorded attendance: Second pull')&&!others.embeds[0].description.includes('Your recorded attendance'));
+ const exported=await click(officer,raidExportButton331(officer,'guild',event.id).custom_id),csv=await click(officer,button(exported,'Export attendance (.csv)'));
+ const myRoster=await current(member,'roster');
+ check('the signed organizer CSV keeps the canonical state and records its reason and display label; the participant sees their own label in the roster',
+  csv.content.includes('"present","late","Second pull"')&&!csv.content.includes(member.id)&&myRoster.embeds[0].description.includes('Second pull')&&
+  await refused(()=>click(member,raidExportButton331(member,'guild',event.id).custom_id)));
  await click(officer,options.custom_id,'left_early');
  const early=await attendance();
  await click(officer,options.custom_id,'excused');

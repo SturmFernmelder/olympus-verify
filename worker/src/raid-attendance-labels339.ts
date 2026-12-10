@@ -8,7 +8,7 @@ import {attendanceUnlocked219} from './guild-calendar-metadata219';
 import {parseAttendanceLabels339} from './raid-attendance-label-data339';
 
 export async function saveAttendanceLabels339(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,input:string):Promise<boolean>{
- if(a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))return false;
+ if(!Number.isSafeInteger(until)||until>a.deadline||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))return false;
  const labels=parseAttendanceLabels339(input,e.starts_at,e.attendance_labels),nonce=randomToken();
  const current='EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)';
  const result=await guildActorBatch219(env,a,[env.DB.prepare(`UPDATE community_events SET revision=revision+1,updated_at=unixepoch(),nonce=?5
