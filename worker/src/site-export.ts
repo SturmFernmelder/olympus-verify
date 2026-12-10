@@ -206,7 +206,7 @@ async function beginEventChanges(request: Request, env: Env, user: SiteUser, raw
   if (rateLimitAt202280.limited) return { ok: false, response: apiJson({ error: "slow_down", message: "Five copy views or downloads an hour. Try again later." }, 429,rateLimitHeaders280(rateLimitAt202280)) };
   return { ok: true, id: subject.discordId, subject, plan };
 }
-const EVENT_CHANGE_FIELDS = new Set(["title", "details", "startsAt", "durationMin", "capacity", "roleTargets", "signupDeadline"]);
+const EVENT_CHANGE_FIELDS = new Set(["title", "details", "startsAt", "durationMin", "capacity", "roleTargets", "signupDeadline", "compositionTargets"]);
 async function finishEventChanges(env: Env, s: CommunitySubject, plan: HistoryPlan, at: number, metadata: D1Result, rows: D1Result): Promise<OwnEventChangePage | null> {
   const m = metadata.results[0] as { high_water?: unknown; total_count?: unknown; remaining_count?: unknown } | undefined;
   if (!m || !whole(m.high_water) || !whole(m.total_count) || !whole(m.remaining_count) || !whole(at) || at === 0 || at >= s.expiresAt) return null;

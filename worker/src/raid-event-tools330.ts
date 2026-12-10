@@ -27,7 +27,7 @@ export async function changeOwnSignup330(env:Env,actor:GuildActor219,e:CalendarE
   let statement:D1PreparedStatement;
   const write=(set:string,scope='')=>`UPDATE community_event_signups AS s SET ${set},revision=revision+1,write_nonce=?5,updated_at=${DB_NOW}
     WHERE s.discord_id=?1 AND s.event_id=?2 AND s.revision=?4 AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?2
-      AND e.revision=?3 AND ${ordinaryEvent} AND e.status='scheduled' AND e.starts_at>${DB_NOW} ${'guid' in setting?'AND '+cutoffSql332()+'>'+DB_NOW:''}) ${scope}`;
+      AND e.revision=?3 AND ${ordinaryEvent} AND e.status='scheduled' AND e.starts_at>${DB_NOW} ${'guid' in setting?'AND '+cutoffSql332()+'>'+DB_NOW:''}) ${scope} RETURNING write_nonce AS confirmed_nonce`;
   if('guid' in setting){
     const rows=await guildActorBatch219(env,actor,[env.DB.prepare(`SELECT c.name FROM characters c WHERE c.discord_id=?1 AND c.guid=?2 AND ${verifiedCharacter} LIMIT 2`).bind(actor.id,setting.guid)]);
     const name=(rows[0]!.results[0] as {name?:string}|undefined)?.name;
@@ -39,7 +39,7 @@ export async function changeOwnSignup330(env:Env,actor:GuildActor219,e:CalendarE
   const out=await guildActorBatch219(env,actor,[statement,
     env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?2 AND '+ok).bind(actor.id,e.id,nonce),
     env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${DB_NOW},?1,'community.rsvp',?2,NULL WHERE ${ok}`).bind(actor.id,e.id,nonce)]);
-  return out[0]!.meta.changes===1;
+  return (out[0]?.results[0] as {confirmed_nonce?:string}|undefined)?.confirmed_nonce===nonce;
 }
 
 export async function raidDetails330(env:Env,a:GuildActor219,e:CalendarEvent219) {

@@ -68,7 +68,7 @@ function statements(env:Env,id:string,c:PrivacyHistoryCollection,p:Position|null
  const fields=c==='actions'?['ts','action']:c==='eventChanges'?['event_id','action','at','fields']:['at','action','retain_until','guild_scope','own_subject','own_actor'];
  return boundedPrivacyHistoryStatements(env,id,source,fields,'id',c==='actions'?'ts':'at',p,pageLimit);
 }
-const eventFields=new Set(['title','details','startsAt','durationMin','capacity','roleTargets','signupDeadline']);
+const eventFields=new Set(['title','details','startsAt','durationMin','capacity','roleTargets','signupDeadline','compositionTargets']);
 const decisions=new Set(['allocation_reversed','receipt_voided','removal_recorded','state_open','state_exempt','state_disputed','state_resolved','contact_acknowledged','contact_officer_contact','contact_final_notice','contact_final_acknowledged','contact_final_officer_contact']);
 function project(c:PrivacyHistoryCollection,r:RecordValue,at:number):RecordValue{
  if(c==='actions'){

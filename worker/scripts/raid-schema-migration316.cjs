@@ -52,7 +52,13 @@ function migration(epoch) {
   return [neutral,...checkObjects(baseline.objects,'raid316_predecessor'),...create,
     ...checkObjects([...baseline.objects,...delta.objects],'raid316_successor'),neutral];
 }
-function render(epoch) {return migration(epoch).map(sql=>sql+';').join('\n')+'\n';}
+function migration333(epoch) {
+  const {RAID_SCHEMA_DATA333:next}=require('../src/raid-signup-schema-data333.ts');
+  const previous=[...baseline.objects,...delta.objects],neutral=preflight(epoch);
+  return [neutral,...checkObjects(previous,'raid333_predecessor'),...next.tables.map(t=>t.sql),...next.triggers.map(t=>t.sql),
+    ...checkObjects([...previous,...next.objects],'raid333_successor'),neutral];
+}
+function render(epoch,signupDetails=false) {return (signupDetails?migration333(epoch):migration(epoch)).map(sql=>sql+';').join('\n')+'\n';}
 function readEpoch(file) {
   const db=new DatabaseSync(file,{readOnly:true});
   try {const row=db.prepare('SELECT epoch FROM privacy_write_admission WHERE singleton=1').get();return row?.epoch;}
@@ -62,8 +68,8 @@ if(require.main===module) {
   const args=process.argv.slice(2),flag=(name)=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
   const out=flag('--output'),epochFile=flag('--epoch-file'),backup=flag('--from-db');
   if(!out||(!epochFile===!backup))throw Error('Usage: node scripts/raid-schema-migration316.cjs (--from-db RESTORED.sqlite | --epoch-file PRIVATE-FILE) --output PRIVATE.sql');
-  const sql=render(backup?readEpoch(backup):fs.readFileSync(epochFile,'utf8').trim());
+  const sql=render(backup?readEpoch(backup):fs.readFileSync(epochFile,'utf8').trim(),args.includes('--signup-details'));
   fs.writeFileSync(path.resolve(out),sql,{flag:'wx',mode:0o600});
   console.log('Wrote one transaction input with predecessor and successor proofs. No provider was contacted.');
 }
-module.exports={migration,render,baseline,delta};
+module.exports={migration,migration333,render,baseline,delta};

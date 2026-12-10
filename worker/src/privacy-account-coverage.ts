@@ -3,6 +3,7 @@ import {TITHE_ERASED_REPLAY_COVERAGE280} from './tithe-erased-replay280';
 import { FormError } from './policy-form-core';
 import { escapeText as e } from './policy-render';
 import { secondsToIso } from './community-time';
+import {APPLICATION_SPECS_219} from './application-specs219';
 
 
 /** Closed own-copy projections share original stored metadata across the two admission lanes. */
@@ -78,8 +79,14 @@ export function projectOwnDirectoryCopy(kind:'professions'|'alts',r:Record<strin
  return {name:ownCopyText(r.name,40),status:ownCopyEnum(r.status,['claimed','officer_confirmed','rejected']),proof:ownCopyEnum(r.proof,['self','keeper']),claimedAt:ownCopyDate(r.claimed_at),reviewedAt:ownCopyDate(r.reviewed_at,true),updatedAt:ownCopyDate(r.updated_at)};
 }
 export function projectOwnEventCopy(kind:'signups'|'created'|'attendance',r:Record<string,unknown>){
+ const details=():Record<string,unknown>=>{
+  if(!Object.hasOwn(r,'signup_class'))return {};
+  const cls=ownCopyEnum(r.signup_class,Object.keys(APPLICATION_SPECS_219),true);
+  const spec=ownCopyEnum(r.signup_spec,typeof cls==='string'?APPLICATION_SPECS_219[cls]!.map(x=>x.key):[],true);
+  return {signupClass:cls,signupSpec:spec,organizerNote:ownCopyText(r.organizer_note,180,true)};
+ };
  const id=ownCopyText(kind==='created'?r.id:r.event_id,22);if(!/^[A-Za-z0-9_-]{22}$/.test(id as string))return ownCopyRefuse();
- if(kind==='signups'){const remind=ownCopyInt(r.remind_mention,0,1);if(remind===null||(r.decision===null)!==(r.decided_at===null))return ownCopyRefuse();return {eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),status:ownCopyEnum(r.status,['yes','tentative','no']),...(Object.hasOwn(r,'preference219')?{preference:ownCopyEnum(r.preference219,['tank','healer','melee','ranged','tentative','bench','absent'],true)}:{}),character:ownCopyText(r.character_name,40,true),raidRole:ownCopyEnum(r.raid_role,['tank','healer','damage'],true),rsvpStartsAt:ownCopyDate(r.rsvp_starts_at),updatedAt:ownCopyDate(r.updated_at),remindMention:remind===1,decision:ownCopyEnum(r.decision,['accepted','bench','declined'],true),decidedAt:ownCopyDate(r.decided_at,true)};}
+ if(kind==='signups'){const remind=ownCopyInt(r.remind_mention,0,1);if(remind===null||(r.decision===null)!==(r.decided_at===null))return ownCopyRefuse();return {...details(),eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),status:ownCopyEnum(r.status,['yes','tentative','no']),...(Object.hasOwn(r,'preference219')?{preference:ownCopyEnum(r.preference219,['tank','healer','melee','ranged','tentative','bench','absent'],true)}:{}),character:ownCopyText(r.character_name,40,true),raidRole:ownCopyEnum(r.raid_role,['tank','healer','damage'],true),rsvpStartsAt:ownCopyDate(r.rsvp_starts_at),updatedAt:ownCopyDate(r.updated_at),remindMention:remind===1,decision:ownCopyEnum(r.decision,['accepted','bench','declined'],true),decidedAt:ownCopyDate(r.decided_at,true)};}
  if(kind==='attendance')return {eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),state:ownCopyEnum(r.state,['present','absent','excused','unknown']),source:ownCopyEnum(r.source,['officer','observed']),reasonCode:ownCopyEnum(r.reason_code,['late','left_early'],true),recordedAt:ownCopyDate(r.recorded_at)};
  let roleTargets:Record<string,number>|null=null;
  if(r.role_targets!==null){
@@ -274,6 +281,14 @@ const rows:StoreCoverage[]=[
   ],
   "description": "Current stored actor-associated reminder state/start/row dates, last scheduler consideration and removal-pending flag. Zero consideration stays null; this is not a send-attempt or lifetime consent history. Credentials/pointers omitted. A sent reminder keeps the ids of the members it mentioned; an erasure replaces that member's id with a placeholder and marks the reminder for removal; the list is not copied here (your own reminder-mention choice is in your sign-up copy).",
   "handling": "Selected fields only. Omitted content and staff-related records need attended review; an empty or filtered section is not proof that nothing is retained."
+ },
+ {
+  "store": "raid_signup_details333",
+  "label": "Raid signup details",
+  "coverage": "selected",
+  "collections": ["community.events.signups"],
+  "description": "Your declared class, specialization and optional note to a raid organizer appear with your own signup.",
+  "handling": "Withdrawing or switching the character on a signup deletes these details. Account erasure and event expiry remove the linked signup."
  },
  {
   "store": "community_event_signups",

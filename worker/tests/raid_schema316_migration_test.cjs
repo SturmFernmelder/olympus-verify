@@ -1,7 +1,8 @@
 // Exercise the same SQL statements exported for D1 against SQLite, including atomic failure exits.
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {migration,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {migration,migration333,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
 const epoch='1'.repeat(32);
 function fixture(){
   const db=new DatabaseSync(':memory:');
@@ -47,3 +48,26 @@ for(const changed of ['CREATE TABLE unexpected(x)','DROP TRIGGER privacy_admit_a
   const db=fixture();db.exec('CREATE INDEX audit_reconcile266 ON audit(action)');assert.throws(()=>atomic(db,script));assert(!exists(db,'raid_teams316'));db.close();
 }
 console.log('Raid schema migration passed positive and negative transactions ('+delta.objects.length+' exact physical additions).');
+
+const next=render(epoch,true);
+{
+  const db=fixture();
+  assert.throws(()=>atomic(db,next),/malformed JSON/);
+  assert(!exists(db,'raid_signup_details333'));
+  atomic(db,script);
+  db.exec('CREATE TABLE unknown_raid_extension(id INTEGER)');
+  assert.throws(()=>atomic(db,next),/malformed JSON/);
+  assert(!exists(db,'raid_signup_details333'));db.exec('DROP TABLE unknown_raid_extension');
+  const partial=migration333(epoch).filter(sql=>!sql.startsWith('CREATE TRIGGER raid_signup_details333_withdraw'));
+  assert(partial.length===migration333(epoch).length-1);
+  assert.throws(()=>atomic(db,partial.join(';\n')+';'),/malformed JSON/);
+  for(const object of signup.objects)assert(!exists(db,object[1]));
+  assert(exists(db,'raid_teams316'));
+  const prior=db.prepare('SELECT count(*) AS n FROM sqlite_schema').get().n;
+  atomic(db,next);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM sqlite_schema').get().n,prior+5);
+  assert.throws(()=>atomic(db,next),/malformed JSON/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM pragma_foreign_key_check').get().n,0);
+  db.close();
+}
+console.log('Signup details migration upgrades only the exact .316 schema and rolls back all five additions after a missing cleanup trigger.');
