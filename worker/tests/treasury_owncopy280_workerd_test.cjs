@@ -8,6 +8,7 @@ const { build } = require('esbuild');
 const { Miniflare, Log, LogLevel, convertV4MiniflareOptions } = require('miniflare');
 const args = process.argv.slice(2), option = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const groups = {
+  raidPoints: ['points339-aggregate','points339-history','points339-badaggregate','points339-badhistory'],
   raidAnswers: ['answers338-current','answers338-stale','answers338-malformed'],
   malformed: ['nul-sourceid', 'nul-v2-sourceid', 'bad-ts-text', 'verified'],
   ownership: ['short-hex', 'duplicate', 'duplicate-own', 'empty-binding'],
@@ -96,8 +97,27 @@ let mf;
       assert(originalForm, 'original access export form');
       const form = { csrf: /name="csrf" value="([^"]+)"/.exec(originalForm[1])[1], grant: /name="grant" value="([^"]+)"/.exec(originalForm[1])[1] };
       if(eventHistory)form.collection='eventChanges';
+      if(group==='raidPoints'){
+        check('signed-in identify form offers all 42 histories including the points ledger '+kind,html.includes('42 individual history download options')&&html.includes('<option value="community.raidPoints">'));
+        if(kind.endsWith('history'))form.collection='community.raidPoints';
+      }
       const identified = await call('POST', '/privacy/access/export', { cookie, form }), identifiedRaw = await identified.text();
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
+      if(group==='raidPoints'){
+        if(kind.includes('-bad')){
+          check('damaged raid points are withheld on both actual account routes '+kind,normal.status>=400&&identified.status>=400&&![normalRaw,identifiedRaw].some(v=>v.includes('Private Raw Text')));
+          continue;
+        }
+        check('both actual privacy routes returned copies '+kind,normal.status===200&&identified.status===200);
+        const summary=raw=>JSON.parse(raw).community.raid_teams.records.find(r=>r.entry==='raidPoints')?.value;
+        const own=summary(normalRaw),expected=['OwnAward','OwnSpend','RecordedForOther'].map(v=>v.padEnd(22,'_'));
+        const portable=kind==='points339-aggregate'?summary(identifiedRaw)?.preview:JSON.parse(identifiedRaw).history?.entries;
+        check('both signed-in and identify-only point projections are subject-limited '+kind,
+          own?.balance===95&&own?.entries===3&&[own.preview,portable].every(rows=>rows?.length===3&&expected.every(k=>rows.some(r=>r.receipt===k)))&&
+          !JSON.stringify([own,portable]).includes('ForeignSpend')&&!JSON.stringify([own,portable]).includes('300000000000000004'));
+        check('sender/recipient roles are attributed without other account IDs '+kind,portable?.some(r=>r.receipt===expected[2]&&r.relationship==='organizer')&&portable?.some(r=>r.receipt===expected[1]&&r.relationship==='holder'));
+        continue;
+      }
       if(group==='raidAnswers'){
         const valid=kind!=='answers338-malformed';
         const expectedStatus=valid?200:503;

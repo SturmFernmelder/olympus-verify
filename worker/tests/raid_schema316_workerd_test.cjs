@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {buildSync}=require('esbuild');
 const path=require('node:path');
 const {Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
-const {migration,migration333,migration338,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {migration,migration333,migration338,migration339,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
 const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
 const {RAID_SCHEMA_DATA338:answers}=require('../src/raid-signup-schema-data338.ts');
 const epoch='1'.repeat(32);
@@ -158,8 +158,13 @@ async function run() {
     const answerResult=await native(answerPlan);
     assert.equal(answerResult.at(-1)?.results?.[0]?.checked,1);
     await assert.rejects(native(answerPlan),/malformed JSON/i);
+    assert.equal((await readProof()).serving,false);
+    const points=migration339(epoch);
+    await assert.rejects(native(points.filter(sql=>!sql.startsWith('CREATE UNIQUE INDEX raid_points339_lot'))),/malformed JSON/i);
+    assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='raid_points339'").first('n'),0);
+    await native(points);await assert.rejects(native(points),/malformed JSON/i);
     const after=await readProof();assert.equal(after.serving,true);assert.equal(after.original,1);
-    assert.equal(after.objects,baseline.objects.length+delta.objects.length+signup.objects.length+answers.objects.length);
+    assert.equal(after.objects,baseline.objects.length+delta.objects.length+signup.objects.length+answers.objects.length+10);
     const planResponse=await mf.dispatchFetch('http://localhost/answer-plans');
     assert.equal(planResponse.status,200,await planResponse.clone().text());
     const accessPlans=await planResponse.json(),subjectsOnly=p=>p.some(x=>x.includes('community_event_signups_member'))&&
@@ -181,7 +186,7 @@ async function run() {
     await assert.rejects(db.prepare("DELETE FROM raid_signup_details333 WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(native(next),/malformed JSON/i);
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
-    console.log('Native Workerd/D1 migration passed from .316 through .333 and .338. Both exact successors preserved existing signups. Failed checks rolled back, unadmitted writes were refused and private data was removed only for the intended accounts.');
+    console.log('Native Workerd/D1 migration passed from .316 through .333, .338 and .339. The exact successors preserved existing signups and installed the single-use loot-lot index. Failed checks rolled back, unadmitted writes were refused and private data was removed only for the intended accounts.');
   } finally {await mf.dispose();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

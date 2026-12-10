@@ -123,7 +123,8 @@ function project(c:PrivacyFamilyHistoryCollection,r:Rec):Rec {
 }
 /** Hidden native rowid order is stable across mutable display timestamps; rowid is never an exported data field. */
 /** Collection-only own metadata, never extra aggregate previews or authorization. */
-export const PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS=['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates'] as const;
+import {validPointsSql339} from './raid-points-copy339';
+export const PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS=['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates','community.raidPoints'] as const;
 export type PrivacyCollectionOnlyHistoryCollection=typeof PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS[number];
 /** These human writes update actor and time together. Background state such as officer_digest does not. */
 export const PRIVACY_OWN_SETTING_KEYS=['namesOpenAt','namesTimeConfirmed','namesOpen','launchAt','autoQueue','applicationsOpen','votingOpen','notice','appointed','noVote','newsOn','leadership','betaClosedAt','betaResetAt','betaResetFor','bnetLogin','bnetEnableIntent','rulesetMode','rulesetActiveRevision','rulesetActiveDigest','rulesetActivatedAt','rulesetActivatedBy','betaResetPolicyV1','betaRetentionAnchorV1','loginAnimation','royalWritsOn'] as const; // finite human-written keys, including the .196/.200 switches; values remain withheld
@@ -134,12 +135,26 @@ const originalLabel=(v:unknown,nullable=false):string|null=>nullable&&v===null?n
 export function privacyCollectionOnlyHistoryNote(c:string):string|null {
  if(c==='verification.battleNetCharacters')return 'Historical own character labels read from retained data, with original fetch time and existing freshness filters. The dormant Battle.net connector remains off. IDs and tags are withheld. Missing, filtered or expired rows do not prove no data is retained.';
  if(c==='verification.rosterEffects')return 'Retained own roster processing intents attributable to the original account link captured when you connected Discord. Missing original linkage refuses this download; legacy unlinked rows need attended review. An absent parent run and unrecorded processing time remain null. Recorded processing time is recorded before provider work and does not confirm a successful role change.';
+ if(c==='community.raidPoints')return 'Your own virtual raid points and transactions you recorded as an organizer. Other account identities are omitted.';
  if(c==='site.settingUpdates')return 'Key and original update time only for 26 known settings while you remain the current last updater. A current valid beta scan cursor matching your account adds its key and update time only. Setting values and other people are withheld. This is current metadata, not edit history, consent evidence, appointment or access authority.';
  return null;
 }
 
 export function privacyCollectionOnlyHistoryDefinition(c:PrivacyCollectionOnlyHistoryCollection,g:PrivacyAccessGrant):PrivacyHistoryDefinition {
  if(!PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS.includes(c))return fail();
+ if(c==='community.raidPoints'){
+  const fields=['receipt','event_id','starts_at','kind','lot','amount','reversed_receipt','at','relationship'];
+  const source=`SELECT id AS __history_id,0 AS __history_at,CASE WHEN ${validPointsSql339} THEN receipt ELSE json_extract('privacy_copy_unconfirmed','$') END AS receipt,event_id,starts_at,kind,lot,amount,reversed_receipt,at,
+    CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END AS relationship
+    FROM raid_points339 WHERE subject=?1 OR recorded_by=?1`;
+  return {idField:'__history_id',timeField:'__history_at',statements:(env,id,p,limit)=>boundedPrivacyHistoryStatements(env,id,source,fields,'__history_id','__history_at',p,limit),project:r=>{
+    if(![r.receipt,r.event_id].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{22}$/.test(v))||
+       (r.reversed_receipt!==null&&(typeof r.reversed_receipt!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(r.reversed_receipt)))||
+       !['award','spend','reverse'].includes(String(r.kind))||!Number.isSafeInteger(r.amount)||Math.abs(Number(r.amount))>10000||r.amount===0||
+       !originalWhole(r.lot)||r.lot>99||!['holderAndOrganizer','holder','organizer'].includes(String(r.relationship)))return fail();
+    return {receipt:r.receipt,eventId:r.event_id,startsAt:originalTime(r.starts_at),kind:r.kind,lot:r.lot,amount:r.amount,reverses:r.reversed_receipt,at:originalTime(r.at),relationship:r.relationship};
+  }};
+ }
  let context:Readonly<{originalGeneration:string}>|undefined;
  if(c==='verification.rosterEffects'){
   if(typeof g.generation!=='string'||!/^[0-9a-f]{32}$/.test(g.generation))throw new FormError('privacy_history_generation_unavailable',409);

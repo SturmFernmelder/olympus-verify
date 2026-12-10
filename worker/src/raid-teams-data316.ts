@@ -1,3 +1,4 @@
+import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
 import {registerCommunityData, type ExportPlan} from './community-data-registry';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
@@ -17,12 +18,18 @@ const ownRows = `
     FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id WHERE s.discord_id=?1
   UNION ALL SELECT 'invite:'||i.event_id||':'||s.id,json_object('eventId',i.event_id,'characterGuid',i.character_guid,
     'group',i.group_number,'answer',i.answer)
-    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1`;
+    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1
+  UNION ALL SELECT 'raidPoints',CASE WHEN MIN(COALESCE(${validPointsSql339},0))<>1 THEN json_extract('privacy_copy_unconfirmed','$') ELSE json_object('balance',COALESCE(SUM(CASE WHEN subject=?1 THEN amount ELSE 0 END),0),'entries',COUNT(*),
+    'historyCollection','community.raidPoints','preview',json((SELECT json_group_array(json(value)) FROM (
+     SELECT json_object('receipt',receipt,'eventId',event_id,'startsAt',starts_at,'kind',kind,'lot',lot,'amount',amount,'reverses',reversed_receipt,'at',at,
+       'relationship',CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END) value
+     FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 ORDER BY id DESC LIMIT 25)))) END
+    FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0`;
 function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
     shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    packed:{selectSql:ownRows,maxRows:1002,shape:records=>({records})},
+    packed:{selectSql:ownRows,maxRows:1003,shape:records=>({records})},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[
@@ -30,11 +37,14 @@ registerCommunityData('raid_teams', (env,id)=>[
   // The permanent team event marker keeps the envelope private after its charter goes.
   env.DB.prepare(`UPDATE community_events SET status='cancelled',revision=revision+1,retain_until=min(retain_until,unixepoch())
     WHERE id IN(SELECT e.event_id FROM raid_teams316 t JOIN raid_team_events316 e ON e.team_id=t.id WHERE t.leader_id=?1)`).bind(id),
+  env.DB.prepare('DELETE FROM raid_points339 WHERE subject=?1').bind(id),
+  env.DB.prepare('UPDATE raid_points339 SET recorded_by=NULL WHERE recorded_by=?1').bind(id),
   env.DB.prepare('DELETE FROM raid_teams316 WHERE leader_id=?1').bind(id),
   env.DB.prepare('DELETE FROM raid_team_seats316 WHERE discord_id=?1').bind(id),
   env.DB.prepare('DELETE FROM raid_raider_profiles316 WHERE discord_id=?1').bind(id),
 ],copy);
 registerServingPrivacyFamilies('raid_teams',[
+  {table:'raid_points339',columns:'id,receipt,subject,recorded_by,event_id,starts_at,kind,lot,amount,reversed_receipt,at'},
   {table:'raid_teams316',columns:'id,leader_id,leader_birth,leader_guid,name,philosophy,schedule,timezone,loot,expectations,needs,weekly_windows,role_needs,status,capacity,revision,created_at,updated_at'},
   {table:'raid_team_seats316',columns:'id,team_id,discord_id,account_birth,character_guid,role,state,note,is_officer,group_number,charter_revision,revision,created_at,updated_at'},
   {table:'raid_raider_profiles316',columns:'discord_id,account_birth,character_guid,role,class_name,spec,availability,notes,listed,revision,updated_at'},

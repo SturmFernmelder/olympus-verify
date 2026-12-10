@@ -22,6 +22,7 @@ import { availabilityButton331,isAvailability331,availabilityModal331,availabili
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
 import {signupButton333,isSignupDetail333,signupModal333,signupUi333} from './raid-signup-ui333';
 import {seriesButton336,seriesIndex336,isSeries336,seriesModal336,seriesHub336} from './raid-series-ui336';
+import {isPoint339,pointButton339,walletButton339,pointsModal339,pointsHub339} from './raid-points-ui339';
 import {isRaidUtility337,utilityModal337,utility337,preparationItemButton337,roundButton337} from './raid-utilities337';
 import { editGuildRaid330,setGuildSignupDeadline332 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
@@ -65,6 +66,7 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
  if(i.type!==3)return null;
  if(isQuestion338(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
+ if(isPoint339(i))return pointsModal339(i,a);
  if(isRaidUtility337(i))return utilityModal337(i,a);
  if(isSignupDetail333(i))return signupModal333(i,a);
  if(isAvailability331(i))return availabilityModal331(i,a);
@@ -106,6 +108,7 @@ export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction)
  return {type:8,data:{choices:events.filter(e=>(e.title+' '+e.id).toLowerCase().includes(term)).slice(0,5).map(e=>({name:plainDiscordLabel280(e.title,75)+' · '+new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z',value:e.id}))}};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isPoint339(i))return pointsHub339(env,a,i);
  if(isQuestion338(i))return questionHub338(env,a,i);
  if(isSeries336(i))return seriesHub336(env,a,i);
  if(isRaidUtility337(i))return utility337(env,a,i);
@@ -156,7 +159,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    return role+' · '+(r?.signed??0)+' signed · '+(r?.accepted??0)+' assigned'+(targets?.[role]!==undefined?' · '+targets[role]+' wanted':'');});
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · planning',fields:[{name:'Raid composition',value:composition.join('\n')},
     {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)),
-      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision)]:[])),...(archiveForms.length?[row(...archiveForms)]:[])]};
+      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision),pointButton339(a,event.id,event.revision)]:[])),...(archiveForms.length?[row(...archiveForms)]:[])]};
  }
  if(event&&['options','character','mentions'].includes(p.action)){
   if(event.status!=='scheduled'||event.starts_at<=now())throw Error('Signups for this event are closed.');
@@ -300,7 +303,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
   if(a.guild===OLYMPUS_FOREVER_ID){
    const forum=foreverRaidForumLink332(a.guild,i.guild_id);
-   components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar'),...(staff?[seriesIndex336(a)]:[]),
+   components.push(row(availabilityButton331(a),walletButton339(a),raidExportButton331(a,'calendar'),...(staff?[seriesIndex336(a)]:[]),
      ...(forum?[{type:2 as const,style:5,label:'Existing Raid-Helper signups',url:forum}]:[])));
   }
  }

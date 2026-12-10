@@ -300,8 +300,8 @@ export async function raidTeamsReadback316(base,rawDB,ctx,check) {
     retiredEnvelope.status==='cancelled' && retiredEnvelope.expired===1 &&
     !(await db.prepare('SELECT 1 FROM raid_team_events316 WHERE event_id=?1').bind(ownEvent.event_id).first()));
   const communitySteps=communityEraseStatements(base,leader.id).length;
-  check('raid erasure contributes four statements to the registered community cleanup',
-    communityScopedEraseStatements(base,leader.id,['raid_teams']).length===4, {registeredCommunityStatements:communitySteps,raidStatements:4});
+  check('raid and virtual points erasure contribute six statements to the registered community cleanup',
+    communityScopedEraseStatements(base,leader.id,['raid_teams']).length===6, {registeredCommunityStatements:communitySteps,raidStatements:6});
   check('erasing the prior leader preserves the transferred charter and removes the former leader from it',
     (await ok(winner,one)).isLeader && !(await ok(winner,one)).members.some(m=>m.character===leader.name));
   const series="WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v+1 FROM n WHERE v<1000) ";

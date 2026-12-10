@@ -288,6 +288,14 @@ const rows:StoreCoverage[]=[
   "handling": "Selected fields only. Omitted content and staff-related records need attended review; an empty or filtered section is not proof that nothing is retained."
  },
  {
+  "store": "raid_points339",
+  "label": "Virtual raid points",
+  "coverage": "selected",
+  "collections": ["community.raidPoints"],
+  "description": "Your current balance and retained transactions you received or recorded, including amounts, loot lots, receipts, reversals and dates.",
+  "handling": "Erasure clears your balance and entries. Participants retain their points when an organizer is erased, with the organizer removed. Other participants and organizers are withheld from each copy."
+ },
+ {
   "store": "raid_signup_answers338",
   "label": "Raid signup questions and answers",
   "coverage": "selected",

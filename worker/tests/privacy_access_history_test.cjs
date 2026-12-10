@@ -105,9 +105,10 @@ async function rosterHistoryMessageCases(){
 /* END account151 roster history response cases */
 
 async function extraCollectionHistoryCases(){
- eq('aggregate exact37 list remains fixed',history.PRIVACY_COPY_HISTORY_COLLECTIONS.length,38);eq('all40 separately downloadable',history.PRIVACY_ALL_HISTORY_COLLECTIONS.length,41);
- eq('three exact extra selectors',extras,['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates']);
- for(const c of extras){
+ eq('aggregate has 38 history previews',history.PRIVACY_COPY_HISTORY_COLLECTIONS.length,38);eq('42 separately downloadable histories',history.PRIVACY_ALL_HISTORY_COLLECTIONS.length,42);
+ eq('four exact extra selectors',extras,['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates','community.raidPoints']);
+ // Accounting entries are seeded and exercised through both actual OAuth paths in the raidPoints Workerd group.
+ for(const c of extras.filter(name=>name!=='community.raidPoints')){
   const f=fixture();if(c==='verification.rosterEffects')await subject(f);await seedExtra(f,c);const tableCount=count(f,'sqlite_master'),originalDownload=await download(f,c),first=originalDownload.data.history;
   ok(c+' collection-specific truthful scope note',typeof originalDownload.data.coverage.collectionScope==='string'&&originalDownload.data.coverage.collectionScope.length>60);if(c==='verification.rosterEffects')ok('roster processing explicitly before provider with no success claim',originalDownload.data.coverage.collectionScope.includes('before provider work')&&originalDownload.data.coverage.collectionScope.includes('does not confirm'));if(c==='site.settingUpdates')ok('settings scope is current last-updater not edit history',originalDownload.data.coverage.collectionScope.includes('current last updater')&&originalDownload.data.coverage.collectionScope.includes('not edit history'));
   const wanted=c==='site.settingUpdates'?26:1002;eq(c+' exact selected retained count',first.capture.count,wanted);eq(c+' first bounded1000',first.entries.length,Math.min(wanted,1000));
@@ -192,7 +193,7 @@ async function extraCollectionHistoryCases(){
   for(const c of extras)ok(c+' never silently previewed',!Object.hasOwn(data.coverage.histories,c));ok('aggregate no bnet/roster/settings history SQL',!sql.some(s=>/FROM bnet_characters|FROM roster_effects e|FROM site_settings WHERE updated_by/.test(s)));
   for(const table of ['bnet_characters','roster_effects']){const row=data.coverage.storeInventory.stores.find(r=>r.store===table);eq(table+' aggregate truthful collection-only coverage',[row.coverage,row.selectedInThisFile],['collection',false]);}
   const settingCoverage=data.coverage.storeInventory.stores.find(r=>r.store==='site_settings');eq('settings updater history stays separate while exact own metadata including nickname is selected',[settingCoverage.coverage,settingCoverage.selectedInThisFile,Array.from(settingCoverage.collections)],['selected',true,['community.discord_directory_visibility','community.news_webhook.deliveries','community.member_nickname.preference','site.settingUpdates']]);
-  const con=await connect(f),html=await (await access.privacyAccessPage(new Request(BASE+'/privacy/access',{headers:{Cookie:con.cookie}}),f.env)).text();for(const c of extras)ok(c+' exact script-free selectable control',html.includes('<option value="'+c+'">'));ok('actual private page distinguishes37previews and40download options',html.includes('previews 38 selected histories')&&html.includes('41 individual history download options')&&html.includes('Those three are not in the account-copy file'));f.db.close();
+  const con=await connect(f),html=await (await access.privacyAccessPage(new Request(BASE+'/privacy/access',{headers:{Cookie:con.cookie}}),f.env)).text();for(const c of extras)ok(c+' exact script-free selectable control',html.includes('<option value="'+c+'">'));ok('actual private page distinguishes aggregate previews from individual downloads',html.includes('previews 38 selected histories')&&html.includes('42 individual history download options')&&html.includes('preview of your points ledger'));f.db.close();
  }
  // Closed original-generation context cannot accept an arbitrary field or mutable string object.
  for(const contextValue of [null,{originalGeneration:G},Object.freeze({originalGeneration:new String(G)}),Object.freeze({originalGeneration:G,extra:'private'}),Object.freeze({originalGeneration:null}),Object.freeze({originalGeneration:'A'.repeat(32)})]){
