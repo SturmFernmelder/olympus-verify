@@ -15,15 +15,28 @@ import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands
 import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from '../src/forever-discord';
 import {CANONICAL_PROFILE233,CANONICAL_RANKS233} from '../src/canonical-ranks233';
 
-export async function checkSignupDeadline332(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
+async function verifiedRaidActors(base,officer,regular){
  const env={...base,GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,INTROS_GUILD_ID:ASMONGOLD_ID,SITE_ADMINS:officer,
    FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL,DISCORD_APP_ID:VERIFY_APP_ID,DISCORD_BOT_TOKEN:'synthetic-signup-deadline',
    CANONICAL_RANKS233:JSON.stringify({version:1,enabled:true,profile:CANONICAL_PROFILE233,guildId:ASMONGOLD_ID,ranks:CANONICAL_RANKS233.map(r=>({...r,permissions:'0'}))})};
- const db=env.DB,at=Math.floor(Date.now()/1000),id='signupDeadline332'.padEnd(22,'z');
+ const db=env.DB,at=Math.floor(Date.now()/1000);
  const old=await db.prepare('SELECT guid,verified_at FROM characters WHERE discord_id IN(?,?)').bind(officer,regular).all();
  await db.prepare('UPDATE characters SET verified_at=? WHERE discord_id IN(?,?)').bind(at,officer,regular).run();
  const actor=id=>captureGuildActor219(env,{type:2,data:{name:'raid'},guild_id:OLYMPUS_FOREVER_ID,member:{user:{id}}},at,at);
  const [o,r]=await Promise.all([actor(officer),actor(regular)]);
+ const restore=()=>db.batch(old.results.map(c=>db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid)));
+ return {env,db,at,o,r,restore};
+}
+export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
+ const {env,o,r,restore}=await verifiedRaidActors(base,officer,regular);
+ try{
+   await checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,r);
+   await checkTeamSeats335(env,check,api,officerCookie,regularCookie,o,r,team,teamForm,true);
+ }finally{await restore();}
+}
+export async function checkSignupDeadline332(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
+ const {env,db,at,o,r,restore}=await verifiedRaidActors(base,officer,regular);
+ const id='signupDeadline332'.padEnd(22,'z');
  const native=async(a,type,data)=>{const res=await raidHub222(env,a,{type,guild_id:OLYMPUS_FOREVER_ID,data});assertGuildAnswer219(res);return res;};
  const components=p=>p.components.flatMap(r=>r.components);
  const ctl=(a,action,id,rev)=>['r222',a.id,a.deadline,action,id,rev,1].join(':');
@@ -111,6 +124,5 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  await checkQuestions338(env,check,o,r);
  await checkAttendanceLabels339(env,check,o,r);
  await checkPoints339(env,check,o,r);
- await checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,r);
- for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
+ await restore();
 }

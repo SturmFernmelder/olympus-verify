@@ -3,9 +3,16 @@ import {readCalendar219} from '../src/guild-calendar219';
 import {eventForm338,ownAnswers338} from '../src/raid-signup-answers338';
 import {seriesView336} from '../src/raid-series336';
 import {ASMONGOLD_ID} from '../src/forever-discord';
+import {siteMemberLink,siteEntryReturn,siteLoginLocation,siteLoginReturn,siteReturnFromVerifiedState,siteReturnLocation} from '../src/site-return';
 
 export async function checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,m){
  const db=env.DB,endpoint='/raid-planning',at=Math.floor(Date.now()/1000);
+ const planner='community/raid-planner',entry=new URL(siteMemberLink(env.SITE_HOST,planner));
+ const plannerLogin=new URL(siteLoginLocation(siteEntryReturn(entry)),entry);
+ const plannerState=btoa(JSON.stringify({issuedAt:at,returnTo:siteLoginReturn(plannerLogin)}))+'n';
+ check('Forever planner deep link survives verified sign-in while nested targets stay denied',
+   siteReturnLocation(siteReturnFromVerifiedState(plannerState,at))==='/#/'+planner &&
+   siteEntryReturn(new URL('/?to=community/raid-planner/private',entry))===null);
  const get=(cookie,view,extra={})=>api(cookie,endpoint+'?'+new URLSearchParams({view,...extra}),null,'GET',env);
  const viewers=new Map();
  const post=(cookie,body)=>api(cookie,endpoint,{viewer:viewers.get(cookie),...body},'POST',env);

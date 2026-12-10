@@ -58,12 +58,6 @@ export async function raidCalendarReadback(base, check, rawDB, ctx) {
   const ownLink=siteMemberLink(env.SITE_HOST,'community/calendar/'+upcoming+'/roster');
   const teamRoute='community/raid-teams', destination=new URL(siteMemberLink(env.SITE_HOST,teamRoute));
   const login=new URL(siteLoginLocation(siteEntryReturn(destination)),destination);
-  const planner='community/raid-planner',entry=new URL(siteMemberLink(env.SITE_HOST,planner));
-  const plannerLogin=new URL(siteLoginLocation(siteEntryReturn(entry)),entry);
-  const plannerState=btoa(JSON.stringify({issuedAt:at,returnTo:siteLoginReturn(plannerLogin)}))+'n';
-  check('Forever planner deep link survives verified sign-in while nested targets stay denied',
-    siteReturnLocation(siteReturnFromVerifiedState(plannerState,at))==='/#/'+planner &&
-    siteEntryReturn(new URL('/?to=community/raid-planner/private',entry))===null);
   const state=btoa(JSON.stringify({issuedAt:at,returnTo:siteLoginReturn(login)}))+'n';
   check('raid hub directory link survives direct entry and the verified OAuth return',siteReturnLocation(siteEntryReturn(destination))==='/#/'+teamRoute && siteReturnLocation(siteReturnFromVerifiedState(state,at))==='/#/'+teamRoute);
   check('unlisted directory subpaths stay outside the login return list',siteEntryReturn(new URL('/?to=community/raid-teams/private',destination))===null);

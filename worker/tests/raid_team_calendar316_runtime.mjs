@@ -1,12 +1,12 @@
 import worker from '../src/index.ts';
 import {weeklyRaidStarts316} from '../src/raid-team-calendar316.ts';
 import { checkTeamDiscord330 } from './raid_team_discord330_runtime.mjs';
-import {checkSignupDeadline332} from './raid_signup_deadline332_runtime.mjs';
+import {checkSignupDeadline332,checkWebsiteRaidActions340} from './raid_signup_deadline332_runtime.mjs';
 import { checkExtraRaid330 } from './raid_extra330_runtime.mjs';
 import { checkAvailability331 } from './raid_availability331_runtime.mjs';
 import { checkExports331 } from './raid_exports331_runtime.mjs';
 
-export async function checkTeamCalendar316(base,rawDB,ctx,check) {
+export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar') {
   const db=base.DB;
   const zone='America/Chicago';
   const dst=weeklyRaidStarts316('2027-03-07T19:00',zone,2);
@@ -54,10 +54,18 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check) {
   const made=await api(lm,team,form);
   if(made.status!==201)throw Error('private calendar schedule HTTP '+made.status+':'+JSON.stringify(made.data));
   const [first,second]=made.data.eventIds;
+  if(group==='raidPlanner'){
+    // Produce a real app-owned poll and team occurrence before opening their website controls.
+    const fixture={...env,DB:db};
+    await checkAvailability331(fixture,check,member,leader);
+    await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
+    await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form);
+    return;
+  }
   await checkTeamDiscord330({...env,DB:db},check,id,first,member,leader);
   await checkExtraRaid330({...env,DB:db},check,member,leader);
   await checkAvailability331({...env,DB:db},check,member,leader);
-  await checkExports331({...env,DB:db},check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
+  await checkExports331({...env,DB:db},check,member,leader,first);
   await checkSignupDeadline332({...env,DB:db},check,api,mm,lm,member,leader,team,form);
   check('two independent occurrences share existing event clock with private notices closed',made.data.eventIds.length===2&&
     !!await db.prepare("SELECT 1 FROM community_events WHERE id=?1 AND title='Team raid' AND details='' AND publication_closed=1 AND reminder_closed=1").bind(first).first());

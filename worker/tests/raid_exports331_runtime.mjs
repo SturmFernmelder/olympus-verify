@@ -23,7 +23,6 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
  };
  const open=(a,kind,id)=>click(a,raidExportButton331(a,kind,id).custom_id);
  const held=async f=>{try{await f();return false;}catch{return true;}};
- check('export controls refuse replay in the source guild',await held(()=>raidHub222(env,officer,{type:3,guild_id:ASMONGOLD_ID,data:{component_type:2,custom_id:raidExportButton331(officer,'calendar').custom_id}})));
  const extract=r=>r.content.split('\n```')[1].split('\n').slice(1).join('\n');
  const eid=n=>'export331'.padEnd(19,'x')+String(n).padStart(3,'0'),source=eid(0),ip='Private note and contact person@example.test';
  const put=(id,title,start)=>db.prepare(`INSERT INTO community_events
@@ -44,7 +43,7 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
  setup.push(put(eid(13),'DECLINED-PRIVATE',at+90000),signup(eid(13),organizer,'Mira Iron',at+90000,null,'no'),
    put(eid(14),'RESCHEDULED-PRIVATE',at+91000),signup(eid(14),organizer,'Mira Iron',at+90000),
    put(eid(15),'OUTSIDE-WEEK',at+8*86400),signup(eid(15),organizer,'Mira Iron',at+8*86400));
- await db.batch(setup);
+ const seeded=await db.batch(setup);
  // A real two-page roster permits walking the exact returned controls and
  // checking that an eligibility change invalidates the original continuation.
  const numbered="WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<30) ";
@@ -56,12 +55,30 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
    db.prepare(numbered+`INSERT INTO community_event_signups(event_id,discord_id,status,character_name,character_key,raid_role,rsvp_starts_at,updated_at,decision)
      SELECT ?1,${subject},'yes',${display},lower(${display}),'healer',?2,?3,'accepted' FROM n`).bind(source,at-7200,at)
  ]);
+ async function cleanup(){
+   const removals=[db.prepare("DELETE FROM community_event_signups WHERE event_id LIKE 'export331%'"),
+     db.prepare("DELETE FROM community_event_attendance WHERE event_id LIKE 'export331%'"),db.prepare("DELETE FROM community_events WHERE id LIKE 'export331%'"),
+     db.prepare("DELETE FROM characters WHERE discord_id LIKE '8000000003310000__'"),
+     db.prepare("DELETE FROM members WHERE discord_id LIKE '8000000003310000__'"),db.prepare("DELETE FROM site_users WHERE discord_id LIKE '8000000003310000__'")];
+   // The original .331 target retains its member references for later checks.
+   if(web)for(const [index,id,suffix] of [[3,organizer,'o'],[4,attendee,'m']]){
+     if(seeded[index].meta.changes===1)removals.push(db.prepare('DELETE FROM community_refs WHERE discord_id=? AND ref=?').bind(id,'r'.repeat(21)+suffix));
+   }
+   await db.batch(removals);
+   for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
+ }
+ if(web){
+   const nativeTeamFile=async format=>{
+     const roster=await open(member,'team',teamEvent);
+     return extract(format==='roster'?roster:await click(member,buttons(roster).find(b=>b.label==='Export attendance (.csv)').custom_id));
+   };
+   try {
+     await checkWebPlannerTools340(env,check,{...web,organizer,attendee,source,teamEvent,overlapId:eid(2),overlapWith:eid(1),nativeTeamFile});
+   } finally { await cleanup(); }
+   return;
+ }
+ check('export controls refuse replay in the source guild',await held(()=>raidHub222(env,officer,{type:3,guild_id:ASMONGOLD_ID,data:{component_type:2,custom_id:raidExportButton331(officer,'calendar').custom_id}})));
  const eventCard=await click(officer,['r222',officer.id,officer.deadline,'event',source,1,1].join(':'));
- const nativeTeamFile=async format=>{
-   const roster=await open(member,'team',teamEvent);
-   return extract(format==='roster'?roster:await click(member,buttons(roster).find(b=>b.label==='Export attendance (.csv)').custom_id));
- };
- await checkWebPlannerTools340(env,check,{...web,organizer,attendee,source,teamEvent,overlapId:eid(2),overlapWith:eid(1),nativeTeamFile});
  const roster=await click(officer,buttons(eventCard).find(b=>b.label==='Export roster (.csv)').custom_id),text=extract(roster);
  check('private guild roster CSV quotes names and exports RSVP and seat decision without a Discord ID, login, note or spreadsheet formula',
    text.includes('"Mira, ""Iron""","yes","healer","accepted"')&&text.includes('"bench"')&&
@@ -110,9 +127,5 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
  check('stale, wrong-actor and invalid continuation controls all refuse to mix exports',
    await held(()=>click(officer,initialNext.custom_id))&&await held(()=>click(member,initialNext.custom_id))&&
    await held(()=>click(officer,initialNext.custom_id.replace(/:[a-f0-9]{16}$/,'-invalid'))));
- await db.batch([db.prepare("DELETE FROM community_event_signups WHERE event_id LIKE 'export331%'"),
-   db.prepare("DELETE FROM community_event_attendance WHERE event_id LIKE 'export331%'"),db.prepare("DELETE FROM community_events WHERE id LIKE 'export331%'"),
-   db.prepare("DELETE FROM characters WHERE discord_id LIKE '8000000003310000__'"),
-   db.prepare("DELETE FROM members WHERE discord_id LIKE '8000000003310000__'"),db.prepare("DELETE FROM site_users WHERE discord_id LIKE '8000000003310000__'")]);
- for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
+ await cleanup();
 }

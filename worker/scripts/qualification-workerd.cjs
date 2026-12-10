@@ -2,9 +2,13 @@
 // One local Workerd process, genuine D1 bindings, synthetic Discord HTTP only.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto'),cp=require('node:child_process');
 const {buildSync}=require('esbuild'),{Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
-const root=path.resolve(__dirname,'..'),out=process.argv[2],targets=process.argv.slice(3);
+const root=path.resolve(__dirname,'..');
+const plannerOnly=process.argv.length===4&&process.argv[2]==='--group'&&process.argv[3]==='raidPlanner';
+const out=plannerOnly?fs.mkdtempSync(path.join(require('node:os').tmpdir(),'olympus-raid-planner-')):process.argv[2];
+const targets=plannerOnly?[]:process.argv.slice(3);
 if(!out||!path.isAbsolute(out)||!fs.statSync(out).isDirectory()||targets.some(x=>!['lease','treasury','reconciliation'].includes(x))||new Set(targets).size!==targets.length)throw Error('invalid_runtime_arguments');
-const kinds=['baseline',...targets],calls=[],handoffs=[],present=new Set(),blocked='800000000000000103';
+const kinds=plannerOnly?['raidPlanner']:['baseline',...targets],calls=[],handoffs=[],present=new Set(),blocked='800000000000000103';
+if(plannerOnly)console.log('RAID_PLANNER_OUTPUT '+out);
 const canonicalGuild='236932545793490944',canonicalSubject='800000000000000399',canonicalGM='1554261979684933742',canonicalBot='800000000000000002',canonicalBotRole='888888888888888888';
 const liveMember='800000000000000400',liveOfficer='800000000000000401',liveAlt='800000000000000402',canonicalMember='1552077551839617104',canonicalOfficer='1554262223038324840';
 const canonicalPresent=new Map([canonicalSubject,liveMember,liveOfficer,liveAlt].map(id=>[id,new Set()]));
@@ -160,7 +164,8 @@ async function run(){
     const fixtureControl=x=>x.method==='POST'&&x.path==='/__fixture/strip-member'&&x.fixtureControl==='strip-member';
     assert.deepEqual(calls.filter(x=>Object.hasOwn(x,'fixtureControl')),targets.includes('reconciliation')?[{method:'POST',path:'/__fixture/strip-member',fixtureControl:'strip-member'}]:[],'only the exact synthetic Member-strip control is excluded from provider effects');
     const effects=calls.filter(x=>x.method!=='GET'&&!fixtureControl(x));
-    assert.deepEqual(effects,[{method:'PUT',path:'/guilds/800000000000000001/members/800000000000000101/roles/800000000000000010'},...(targets.includes('reconciliation')?[
+    const baselineEffects=plannerOnly?[]:[{method:'PUT',path:'/guilds/800000000000000001/members/800000000000000101/roles/800000000000000010'}];
+    assert.deepEqual(effects,[...baselineEffects,...(targets.includes('reconciliation')?[
       {method:'PUT',path:'/guilds/'+canonicalGuild+'/members/'+canonicalSubject+'/roles/'+canonicalGM},
       {method:'PUT',path:'/guilds/'+canonicalGuild+'/members/'+liveMember+'/roles/'+canonicalMember},
       {method:'PUT',path:'/guilds/'+canonicalGuild+'/members/'+liveMember+'/roles/'+canonicalMember},
