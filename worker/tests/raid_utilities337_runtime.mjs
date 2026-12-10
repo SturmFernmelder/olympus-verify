@@ -1,6 +1,8 @@
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {ownRaidRoll337,sampleLimit337} from '../src/raid-roll-record337';
+import {handleRaidComponent} from '../src/community-event-buttons';
+import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL} from '../src/forever-discord';
 import guide from '../public/static/guides218.json';
 
 export async function checkRaidUtilities337(env,check,organizer,member,id,revision){
@@ -12,6 +14,20 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
  const click=(a,v,label)=>native(a,find(v,label).custom_id);
  const roster=a=>native(a,['r222',a.id,a.deadline,'roster',id,revision,1].join(':'));
  const hold=async(fn)=>{try{await fn();return false;}catch{return true;}};
+ const disabledNotice=async(extra,guild=OLYMPUS_FOREVER_ID)=>{
+   const response=await handleRaidComponent({...env,EVENT_DISCORD_DELIVERY:'off',...extra},{type:3,guild_id:guild,channel_id:FOREVER_RAID_CHANNEL,
+     member:{user:{id:member.id}},data:{component_type:2,custom_id:'raid:rsvp:'+id+':'+revision+':yes'}});
+   return (await response.json()).data;
+ };
+ const [nativeNotice,missingEvents,invalidRoom,legacyNotice]=await Promise.all([disabledNotice({}),disabledNotice({COMMUNITY_FEATURES:''}),
+   disabledNotice({FOREVER_RAID_CHANNEL_ID:'invalid'}),disabledNotice({FOREVER_RAID_CHANNEL_ID:undefined},ASMONGOLD_ID)]);
+ check('disabled Forever notice directs members to the native hub or the organizer when setup is unavailable, and the source server keeps its calendar guidance',
+   [nativeNotice,missingEvents,invalidRoom,legacyNotice].every(x=>x.flags===64)&&nativeNotice.content.includes('/raid hub')&&
+   [missingEvents,invalidRoom].every(x=>x.content.includes('Ask a raid organizer')&&!x.content.includes('/raid hub'))&&legacyNotice.content.includes('guild site'));
+ const organizerRoster=await roster(organizer),overview=await click(organizer,organizerRoster,'Composition & history');
+ check('the combined organizer card fits Discord’s component limits and offers recurring series and a private route to raid rolls',
+   [organizerRoster,overview].every(v=>v.components.length<=5&&v.components.every(r=>r.components.length<=5))&&
+   Boolean(find(organizerRoster,'Recurring series')&&find(overview,'Raid rolls')));
  const mine=a=>env.DB.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='participantRoll337'").bind(id,a.id).all();
  const rolls=async a=>{
    const main=await roster(a),view=find(main,'Raid rolls')?main:await click(a,main,'Composition & history');
