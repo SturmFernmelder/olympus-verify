@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".335", date: "2026-12-10", lines: [
+    "In Olympus Forever, guild raid organizers and private raid team managers can schedule from reusable class, specialization and role seat limits. Members see a confirmed seat or waitlist after signing up. Organizers can offer an open seat to a waitlisted participant.",
+    "Moderators reviewing cross-server bans can see which server removed a ban when Discord’s audit record confirms it. Abandoned historical comparisons now have scheduled cleanup.",
+  ]},
   {build: ".334", date: "2026-12-10", lines: [
     "The owner can review historical ban differences between Asmongold and Olympus Forever. The private panel shows confirmed copies, appeals and exceptions, then checks both servers again.",
     "A fresh PRIME roster can now trigger additional membership checks in Olympus Forever while the roster is still valid.",

@@ -9113,3 +9113,9 @@ Back up D1, restore it locally, and check SQLite integrity and foreign keys befo
 Use **Pause catch-up** to stop dispatch. **Resume this receipt** continues the same cohort or restarts an unstable final comparison. **End and clear private list** ends a paused or prepared run and purges its private work records. Any previously confirmed bans remain in place. A replacement cohort waits for cleanup. Settlement requires two matching full reads of the current Discord lists. A stable result with remaining differences or exceptions goes to moderator review.
 
 A trusted PRIME roster can wake short, signed continuations of the existing Forever member census. Inspect the per-visit role receipts, completed-pass counters and any Discord retry time. A grant or removal requires the individual native checks and matching Discord readback.
+
+## 10 December 2026 — .335 raid seat templates and moderation records
+
+Back up production D1, restore the export locally and check integrity and foreign keys. This release uses the existing schema. In Forever, open **/raid hub → Organizer tools** for guild templates, or the team’s private calendar for **Schedule with seat limits**. Confirm the appropriate scope, frozen requirements after editing a preset, both sides of a simultaneous last-seat signup, withdrawal, the organizer’s waitlist decision and the total-capacity limit. Use a real event only with its organizer’s consent. The existing Raid-Helper posts retain their participants and messages.
+
+The private moderation panel shows an unban’s originating server and decision reference after an exact Discord audit read. Simulate expired or ambiguous audit entries, loss of authority and a disabled cross-ban service in genuine Workerd with local D1 before rollout. In production, check the cleanup receipt and the scoped appeal record independently. A historical ban or unban needs its own authorization.

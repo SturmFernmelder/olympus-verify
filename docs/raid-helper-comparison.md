@@ -24,6 +24,8 @@ Organizers use **Signup details & targets → Edit targets** to set counts such 
 
 After the venue changes, an organizer can reconcile or remove an earlier Olympus notice or reminder in its original channel. A new notice can go to Olympus Forever after the original message is confirmed removed. Uncertain deliveries stay held. A reminder for the former venue requires fresh consent to send in Forever. Raid-Helper’s own posts, reactions and signups remain under its custody.
 
+Private team managers can use **Schedule with seat limits** in their team calendar. Each team owns its own Progression, Farm and Pickup settings. Enter `reuse` for a slot from a retained team event. An invited member declares their own class and spec and sees the resulting seat. Managers may offer an available seat or waitlist a consenting participant. Withdrawing releases the place and private signup details. An explicit officer or team-manager hold still applies if the person rejoins that same occurrence.
+
 | Raid-Helper capability | Olympus coverage on this candidate |
 | --- | --- |
 | Reusable signup templates and event copying | Organizers share three editable presets for duration, capacity and tank/healer/damage targets. In Forever, each preset can also enforce overall capacity and maximum seats for specific WoW roles, classes and specializations. A scheduled event retains the version and limits it was created with. They can copy a retained guild event's setup to a new event with empty signups. Arbitrary class/spec menus, custom emoji, reaction signups, per-role defaults and custom forms remain open. |
