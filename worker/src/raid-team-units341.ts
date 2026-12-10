@@ -131,15 +131,20 @@ export function raidUnitErase341(env:Env,subject:string):D1PreparedStatement[] {
       .bind(subject,RAID_UNIT_PREFIX341,unitKeys),
   ];
 }
-/** Each owner can hold ten charters; each charter has at most these seven exact keys.
- * Separate rows preserve the universal packed-copy value bound even for escaped text. */
+/** D1 permits five compound SELECT terms. Reuse the charter arm for one charter
+ * and at most seven exact-key unit rows, instead of adding a sixth UNION arm.
+ * Ten source-admitted owned charters bound the additional records to seventy. */
 export function raidUnitOwnRowsSql341():string {
-  return `SELECT 'unit:'||t.id||':'||${unitKeySql('u')} AS entry,
-    json_object('team',t.name,'unit',${unitKeySql('u')},'schedule',json_extract(u.value,'$.schedule'),
-      'timezone',json_extract(u.value,'$.timezone'),'preparation',json_extract(u.value,'$.preparation'),'revision',json_extract(u.value,'$.revision')) AS value
-    FROM raid_teams316 t JOIN site_settings u ON u.key IN(
-      SELECT '${RAID_UNIT_PREFIX341}'||t.id||':'||unit.value FROM json_each('${unitKeys}') unit)
-    WHERE t.leader_id=?1 AND ${valid('u')}`;
+  const keys=JSON.stringify(['',...RAID_UNITS341.map(u=>u.key)]);
+  return `SELECT CASE WHEN slot.value='' THEN 'charter:'||t.id ELSE 'unit:'||t.id||':'||slot.value END AS entry,
+    CASE WHEN slot.value='' THEN json_object('team',t.name,'philosophy',t.philosophy,'timezone',t.timezone,'schedule',t.schedule,
+      'loot',t.loot,'expectations',t.expectations,'needs',t.needs,'weeklyWindows',json(t.weekly_windows),'roleNeeds',json(t.role_needs),
+      'capacity',t.capacity,'status',t.status,'revision',t.revision)
+    ELSE json_object('team',t.name,'unit',slot.value,'schedule',json_extract(u.value,'$.schedule'),
+      'timezone',json_extract(u.value,'$.timezone'),'preparation',json_extract(u.value,'$.preparation'),'revision',json_extract(u.value,'$.revision')) END AS value
+    FROM raid_teams316 t JOIN json_each('${keys}') slot
+    LEFT JOIN site_settings u ON u.key='${RAID_UNIT_PREFIX341}'||t.id||':'||slot.value
+    WHERE t.leader_id=?1 AND (slot.value='' OR ${valid('u')})`;
 }
 /** Only this member’s own contact designations accompany their existing seat copy. */
 export function raidUnitSeatCopySql341(seatAlias:string):string {

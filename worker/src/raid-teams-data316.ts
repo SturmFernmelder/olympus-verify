@@ -10,9 +10,6 @@ const ownRows = `
   SELECT 'profile' AS entry,json_object('characterGuid',character_guid,'role',role,'class',class_name,'spec',spec,
     'availability',availability,'notes',notes,'listed',listed,'updatedAt',updated_at) AS value
     FROM raid_raider_profiles316 WHERE discord_id=?1
-  UNION ALL SELECT 'charter:'||id,json_object('team',name,'philosophy',philosophy,'timezone',timezone,'schedule',schedule,
-    'loot',loot,'expectations',expectations,'needs',needs,'weeklyWindows',json(weekly_windows),'roleNeeds',json(role_needs),'capacity',capacity,'status',status,'revision',revision)
-    FROM raid_teams316 WHERE leader_id=?1
   UNION ALL ${raidUnitOwnRowsSql341()}
   UNION ALL SELECT 'seat:'||s.id,json_object('team',t.name,'characterGuid',s.character_guid,'role',s.role,
     'state',s.state,'note',s.note,'officer',s.is_officer,'group',s.group_number,'charterRevision',s.charter_revision,
