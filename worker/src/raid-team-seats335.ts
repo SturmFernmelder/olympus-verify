@@ -36,6 +36,7 @@ export function teamClass335(cls:unknown,spec:unknown){
   return {cls,spec:typeof spec==='string'?spec:null};
 }
 const marker335="CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='teamSeat335'";
+export const teamBenchMarker335="CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='teamWait335'";
 function recordedSeat335(s:string,kind:string,starts:string){
   return `EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=${s}.event_id AND h.actor=${s}.discord_id AND ${marker335}
     AND json_extract(h.fields,'$[1]')=${s}.decision_revision AND json_extract(h.fields,'$[2]')=${starts} AND json_extract(h.fields,'$[3]')='${kind}')`;
@@ -48,7 +49,9 @@ export function clearTeamSeatMarkers335(env:Env,event:string,actor:string,nonce:
 /** Preserve committed seats through a temporary subgroup or verification
  * hold. A withdrawal, departure, or start-time change uses the normal ledger. */
 export function teamSeatWrites335(env:Env,team:string,event:string,actor:string,nonce:string,answer:string,choice:ReturnType<typeof teamClass335>,flex:unknown){
-  if(answer==='unavailable')return [clearTeamSeatMarkers335(env,event,actor,nonce)];
+  if(answer==='unavailable')return [env.DB.prepare(`UPDATE community_event_signups SET raid_role=NULL WHERE event_id=?1 AND discord_id=?2 AND write_nonce=?3 AND status='no'
+    AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.op_id='team316:'||e.id AND ${seatPolicySql335('e.id')} IS NOT NULL)`)
+    .bind(event,actor,nonce),clearTeamSeatMarkers335(env,event,actor,nonce)];
   if(flex!==undefined&&!['tank','healer','damage'].some(r=>r===flex))throw new TeamSeatInput335('Choose tank, healer or damage for a flexible team seat.');
   const out:D1PreparedStatement[]=[];
   const policy=seatPolicySql335('e.id');
@@ -63,15 +66,16 @@ export function teamSeatWrites335(env:Env,team:string,event:string,actor:string,
     WHERE o.event_id=c.event AND o.discord_id<>c.member AND o.rsvp_starts_at=c.starts AND o.decision='accepted' AND o.status IN('yes','tentative')`;
   const role="CASE t.role WHEN 'healer' THEN 'healer' WHEN 'tank' THEN 'tank' WHEN 'melee' THEN 'damage' WHEN 'ranged' THEN 'damage' WHEN 'flex' THEN COALESCE(?6,s.raid_role) END";
   const fixed=recordedSeat335('s','manager','e.starts_at'),automatic=recordedSeat335('s','automatic','e.starts_at');
+  const ownerWait=`EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=s.event_id AND h.actor=s.discord_id AND ${teamBenchMarker335} AND json_extract(h.fields,'$[1]')=e.starts_at)`;
   out.push(env.DB.prepare(`WITH candidates AS MATERIALIZED (
     SELECT e.id event,s.discord_id member,e.capacity,e.starts_at starts,d.class_name cls,d.spec,${policy} policy,
-      ${role} role,s.decision previous,${fixed} fixed,
+      ${role} role,s.decision previous,${fixed} fixed,${ownerWait} wait,
       (${automatic} AND s.decision='accepted' AND ${role} IS s.raid_role AND ${choice?'changes()=0':'1'}) keep
     FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
       JOIN raid_team_seats316 t ON t.team_id=?5 AND t.discord_id=s.discord_id
       LEFT JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=s.discord_id
     WHERE ${occurrence}),
-    verdict AS MATERIALIZED (SELECT CASE WHEN ?4 IN ('confirmed','late') THEN CASE WHEN fixed THEN previous WHEN keep OR ${seatFits335(others)} THEN 'accepted' ELSE 'bench' END END val,role,fixed FROM candidates c)
+    verdict AS MATERIALIZED (SELECT CASE WHEN ?4 IN ('confirmed','late') THEN CASE WHEN wait THEN 'bench' WHEN fixed THEN previous WHEN keep OR ${seatFits335(others)} THEN 'accepted' ELSE 'bench' END END val,role,fixed FROM candidates c)
     UPDATE community_event_signups SET (status,raid_role,decision,decision_revision,decided_by,decided_at)=
       (SELECT CASE WHEN val='accepted' THEN 'yes' ELSE 'tentative' END,role,val,
         CASE WHEN fixed AND val IS NOT NULL THEN decision_revision ELSE decision_revision+1 END,

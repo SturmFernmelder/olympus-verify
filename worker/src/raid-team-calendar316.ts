@@ -2,7 +2,7 @@
  * The public calendar envelope deliberately carries no team title, rules, group or notes. */
 import { teamRead, teamWrite, teamRefusal, type RaidTeamContext } from './raid-team-authority330';
 import {cutoffSql332,deadlineRows332,MAX_SIGNUP_LEAD} from './raid-signup-deadline332';
-import {previousTeamPolicy335,teamSchedulePolicy335,teamClass335,teamSeatWrites335,TeamSeatInput335} from './raid-team-seats335';
+import {previousTeamPolicy335,teamSchedulePolicy335,teamClass335,teamSeatWrites335,teamBenchMarker335,TeamSeatInput335} from './raid-team-seats335';
 import {saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 import type { Env } from './env';
 import { now } from './db';
@@ -263,11 +263,16 @@ async function managerSeat(env:Env,ctx:RaidTeamContext,team:string,b:Body){
     AND discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?5)`)
     .bind(id,b.seatId,b.decision,ctx.subject!.discordId,nonce);
   const clean=env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2)
-    AND CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='teamSeat335' AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?3)`).bind(id,b.seatId,nonce);
+    AND (CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='teamSeat335' OR ${teamBenchMarker335}) AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?3)`).bind(id,b.seatId,nonce);
   const stamp=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields) SELECT s.event_id,s.discord_id,'updated',${DB_NOW},
     json_array('teamSeat335',s.decision_revision,s.rsvp_starts_at,'manager') FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
     WHERE s.event_id=?1 AND s.discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND e.nonce=?3`).bind(id,b.seatId,nonce);
-  return await teamWrite(env,ctx,[write,apply,clean,stamp])===FENCE_REFUSED?held():apiJson({eventId:id,decision:b.decision,decisionRevision:decision+1});
+  // Withdrawing clears the signup and class preferences. An explicit organizer
+  // waitlist remains scoped to this start time, even if the moderator is erased.
+  const wait=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields) SELECT s.event_id,s.discord_id,'updated',${DB_NOW},
+    json_array('teamWait335',s.rsvp_starts_at) FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
+    WHERE s.event_id=?1 AND s.discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND s.decision='bench' AND e.nonce=?3`).bind(id,b.seatId,nonce);
+  return await teamWrite(env,ctx,[write,apply,clean,stamp,wait])===FENCE_REFUSED?held():apiJson({eventId:id,decision:b.decision,decisionRevision:decision+1});
 }
 async function rsvp(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   const id=eventId(b.eventId),revision=integer(b.revision,1,2147483647,'the event revision'),s=ctx.subject!,nonce=randomToken();

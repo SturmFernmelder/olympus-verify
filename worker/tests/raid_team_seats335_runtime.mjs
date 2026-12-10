@@ -84,6 +84,13 @@ export async function checkTeamSeats335(env,check,api,memberCookie,leadCookie,m,
  let stale=false;try{await select(after,staleChoice);}catch{stale=true;}
  check('a manual waitlist survives a new self-check and anonymization; withdrawing invalidates old selections and never creates attendance',recheck.data.answer==='waitlisted'&&
    stale&&(await own(memberCookie,managed)).answer==='unavailable'&&!(await db.prepare('SELECT 1 FROM community_event_attendance WHERE event_id=?').bind(managed).first()));
+ const released=await db.prepare('SELECT status,decision,raid_role FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(managed,m.id).first();
+ const prefs=await db.prepare('SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=?').bind(managed,m.id).first();
+ const returned=await resp(memberCookie,managed,4,'confirmed',{playerClass:'mage',spec:'frost'});
+ const updated=await choices(l),override=updated.options.find(o=>o.value.startsWith(mine.seatId+':'));
+ await select(updated,override);
+ check('withdrawal removes the seat, role and class, returning stays on the same organizer waitlist, and a new manager decision can lift it',
+   released.status==='no'&&released.decision===null&&released.raid_role===null&&!prefs&&returned.data.answer==='waitlisted'&&(await own(memberCookie,managed)).answer==='confirmed');
  for(const id of ids){
    await db.batch([db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
  }
