@@ -102,4 +102,3 @@ async function walk(op,snapshot){
  assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_settings WHERE key LIKE ?1").bind('%'+fifth.snapshot.job+':block:%').first()).n,0);
  console.log('PASS equal-sized account substitution is held during capture and independently between final passes. Zero provider writes.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>mf.dispose());
-
