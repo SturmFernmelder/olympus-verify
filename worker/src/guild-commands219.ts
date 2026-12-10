@@ -5,6 +5,7 @@ import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
+import {attendanceLabel339} from './raid-attendance-label-data339';
 import {presetQuestionModal338} from './raid-extra330';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
 import { isRaidHub222, raidHub222, raidModal222, attendanceModal339, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
@@ -52,7 +53,7 @@ export function assertGuildAnswer219(answer:Answer219):void {
  assertHubRows222(answer.components??[]);
  if(chars>6000)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
 }
-const eventEmbed219=(e:CalendarEvent219,host:string):GuildEmbed219=>({title:safeDiscordText219(e.title,80),url:siteMemberLink(host,'community/calendar/'+e.id),description:`<t:${e.starts_at}:F> · ${e.duration_min} minutes${e.status==='cancelled'?' · Cancelled':''}\n${raidCapacityText(e)}${e.signup_cutoff===e.starts_at?'':'\nSignups close <t:'+e.signup_cutoff+':F>.'}\nID: \`${e.id}\`\n${safeDiscordText219(e.details,500)}${e.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(e.own_attendance,20):''}`,footer:{text:'Your signup preference and the officer’s roster decision are shown separately.'}});
+const eventEmbed219=(e:CalendarEvent219,host:string):GuildEmbed219=>({title:safeDiscordText219(e.title,80),url:siteMemberLink(host,'community/calendar/'+e.id),description:`<t:${e.starts_at}:F> · ${e.duration_min} minutes${e.status==='cancelled'?' · Cancelled':''}\n${raidCapacityText(e)}${e.signup_cutoff===e.starts_at?'':'\nSignups close <t:'+e.signup_cutoff+':F>.'}\nID: \`${e.id}\`\n${safeDiscordText219(e.details,500)}${e.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(attendanceLabel339(e.attendance_labels,e.own_attendance,e.own_reason),25):''}`,footer:{text:'Your signup preference and the officer’s roster decision are shown separately.'}});
 export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interaction):Promise<Answer219> {
  if(isOlympusHub224(i))return olympusHub224(env,a,i);
  if(isRaidHub222(i))return raidHub222(env,a,i);
@@ -91,7 +92,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
    +(row.character_name?' / '+safeDiscordText219(row.character_name,40)+' (declared)':'')
    +' — '+safeDiscordText219(row.preference??row.raid_role??row.status,20)
    +(row.decision?' · officer: '+safeDiscordText219(row.decision,15):'')
-   +(row.attendance_visible===1?' · own attendance: '+safeDiscordText219(row.attendance??'unrecorded',15):''));
+   +(row.attendance_visible===1?' · own attendance: '+safeDiscordText219(row.attendance?attendanceLabel339(event.attendance_labels,row.attendance,row.reason_code):'unrecorded',25):''));
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · roster',url:rosterUrl,
    description:people.join('\n')||'No current eligible signups.',
    fields:[{name:'Roster places',value:raidCapacityText(event)}],

@@ -52,7 +52,7 @@ export function attendanceLabel339(raw:string|null|undefined,state:unknown,reaso
 
 /** A materialized event page uses p, a direct event join uses e. An ambiguous configuration fails closed. */
 export function labelSql339(eventAlias:'e'|'p'):string {
-  return `(SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN MAX(c.fields) ELSE 'invalid' END
+  return `(SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN MAX(CASE WHEN length(CAST(c.fields AS BLOB))<=1024 THEN c.fields ELSE 'invalid' END) ELSE 'invalid' END
     FROM community_event_changes c WHERE c.event_id=${eventAlias}.id AND c.action='updated' AND c.actor IS NOT NULL
     AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields,'$[0]') END='attendanceTags339'
     AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields,'$[1]') END=${eventAlias}.starts_at)`;

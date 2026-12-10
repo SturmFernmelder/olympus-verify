@@ -35,7 +35,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
   )
   SELECT p.*,${seatPolicySql335('p.id')} seat_policy,${cutoffSql332('p')} signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
     p.attendance_generation=0 AND p.status='scheduled' AND ?4=1 AND ${attendanceUnlocked219('p.id')} AND NOT EXISTS(SELECT 1 FROM community_event_attendance recorded WHERE recorded.event_id=p.id) AS attendance_editable,a.state AS own_attendance,a.reason_code AS own_reason,${labelSql339('p')} attendance_labels,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
-    LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND p.starts_at<=${DB_NOW}
+    LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND a.recorded_at>=p.starts_at AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);
  return rows[0]!.results as unknown as CalendarEvent219[];
 }
@@ -122,11 +122,14 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
 export const ROSTER_PAGE_219 = 20;
 export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1):Promise<Record<string,unknown>[]> {
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} display_name,s.character_name,s.status,s.raid_role,s.decision,${rsvpPreferenceSql219()} AS preference,
-  CASE WHEN ?3=1 AND s.discord_id=?4 THEN (SELECT state FROM community_event_attendance x WHERE x.event_id=s.event_id AND x.discord_id=s.discord_id) END attendance,
-  CASE WHEN ?3=1 AND s.discord_id=?4 THEN (SELECT reason_code FROM community_event_attendance x WHERE x.event_id=s.event_id AND x.discord_id=s.discord_id) END reason_code,
+  own.state attendance,
+  own.reason_code,
   CASE WHEN ?3=1 AND s.discord_id=?4 THEN 1 ELSE 0 END attendance_visible
-  FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}
-  AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=s.event_id AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW}) ORDER BY s.updated_at,s.discord_id LIMIT ${ROSTER_PAGE_219+1} OFFSET ?2`).bind(eventId219(id),(page-1)*ROSTER_PAGE_219,communityFeatures(env).has('attendance')?1:0,a.id)]);
+  FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id JOIN community_events e ON e.id=s.event_id
+  LEFT JOIN community_event_attendance own ON own.event_id=e.id AND own.discord_id=s.discord_id AND s.discord_id=?4 AND ?3=1
+    AND own.recorded_at>=e.starts_at AND e.starts_at<=${DB_NOW}
+  WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}
+  AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW} ORDER BY s.updated_at,s.discord_id LIMIT ${ROSTER_PAGE_219+1} OFFSET ?2`).bind(eventId219(id),(page-1)*ROSTER_PAGE_219,communityFeatures(env).has('attendance')?1:0,a.id)]);
  return out[0]!.results as Record<string,unknown>[];
 }
 export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,action:string,target:unknown,state:unknown,expected?:Pick<CalendarEvent219,'starts_at'|'revision'>):Promise<boolean> {

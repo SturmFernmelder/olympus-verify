@@ -6,7 +6,7 @@ import {DB_NOW,communityFeatures,qualifiesSql} from './community-context';
 import {unionSql226} from './community-events';
 import {scanLimit} from './community-directory';
 import {readCalendar219} from './guild-calendar219';
-import {attendanceLabel339} from './raid-attendance-label-data339';
+import {attendanceLabel339,labelSql339} from './raid-attendance-label-data339';
 import {rsvpPreferenceSql219} from './guild-calendar-metadata219';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
@@ -73,21 +73,27 @@ async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:stri
  // label must not fall back to the member's Discord login or unrelated alts.
  const nickname="CASE WHEN u.nick IS NOT NULL AND lower(trim(u.nick))<>lower(trim(COALESCE(u.username,''))) THEN u.nick END";
  const query=attendance?`SELECT 1 present,${nickname} label,s.character_name character,x.rsvp status,NULL role,NULL decision,x.state,x.reason_code,x.discord_id sort
-   FROM (${unionSql226(env)}) x JOIN site_users u ON u.discord_id=x.discord_id LEFT JOIN community_event_signups s ON s.event_id=?1 AND s.discord_id=x.discord_id`:
+   FROM (${unionSql226(env,true)}) x JOIN site_users u ON u.discord_id=x.discord_id LEFT JOIN community_event_signups s ON s.event_id=?1 AND s.discord_id=x.discord_id`:
    `SELECT 1 present,${nickname} label,s.character_name character,s.status,
    COALESCE(${rsvpPreferenceSql219()},s.raid_role) role,s.decision,NULL state,NULL reason_code,s.discord_id sort
    FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}`;
  const limit=scanLimit(env);
- const data=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT r.present,r.label,r.character,r.status,r.role,r.decision,r.state,r.reason_code
-   FROM community_events e LEFT JOIN (${query}) r ON 1 WHERE e.id=?1 AND e.revision=?2 AND e.retain_until>${DB_NOW} AND e.op_id NOT LIKE 'team316:%'
+ const scope=`e.id=?1 AND e.revision=?2 AND e.retain_until>${DB_NOW} AND e.op_id NOT LIKE 'team316:%'
    AND ?4>${DB_NOW} AND (${auth.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)}
-   ${attendance?'AND e.starts_at<='+DB_NOW:''} ORDER BY r.sort LIMIT ?3`).bind(ref,event.revision,limit+1,until,a.id,...auth.values)]);
+   ${attendance?'AND e.starts_at<='+DB_NOW:''}`;
+ const params=[ref,event.revision,limit+1,until,a.id,...auth.values];
+ const reads=[env.DB.prepare(`SELECT r.present,r.label,r.character,r.status,r.role,r.decision,r.state,r.reason_code
+   FROM community_events e LEFT JOIN (${query}) r ON 1 WHERE ${scope} ORDER BY r.sort LIMIT ?3`).bind(...params)];
+ if(attendance)reads.push(env.DB.prepare(`SELECT ${labelSql339('e')} config FROM community_events e WHERE ${scope}`).bind(...params));
+ const data=await guildActorBatch219(env,a,reads);
+ const config=data[1]?.results[0]?.config as string|null|undefined;
+ if(attendance&&config===undefined)throw Error('The current attendance labels could not be confirmed.');
  const all=data[0]!.results as ExportRow[];
  if(!all.length||all.length>limit)throw Error('The current complete roster could not be exported.');
  const rows=all.filter(r=>r.present===1).map(r=>{
    const name=cleanLabel(r.character)||cleanLabel(r.label)||'Name withheld';
    const status=field(r.status,['yes','tentative','no'],'unrecorded');
-   return attendance?[name,status,...recordedAttendance(r.state,r.reason_code,r.state?attendanceLabel339(event.attendance_labels,r.state,r.reason_code):undefined)]:[name,status,field(r.role,['tank','healer','damage','melee','ranged','tentative','bench','absent']),field(r.decision,['accepted','bench','declined'],'unassigned')];
+   return attendance?[name,status,...recordedAttendance(r.state,r.reason_code,r.state?attendanceLabel339(config,r.state,r.reason_code):undefined)]:[name,status,field(r.role,['tank','healer','damage','melee','ranged','tentative','bench','absent']),field(r.decision,['accepted','bench','declined'],'unassigned')];
  });
  return {label:attendance?'Guild attendance':'Guild signup roster',pages:csvPages(attendance?attendanceHeaders:['Name','RSVP','Raid preference','Assignment'],rows),
   switchTo:attendance?'guild':canReadAttendance?'guildatt':undefined};

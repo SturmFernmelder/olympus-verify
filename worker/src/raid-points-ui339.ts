@@ -4,6 +4,7 @@ import type {GuildActor219} from './guild-command-authority219';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {safeDiscordText219} from './guild-utilities219';
 import {now} from './db';
+import {communityFeatures} from './community-context';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {pointWallet339,pointOperations339,currentPointReceipt339,writeRaidPoints339,raidPointContext339,pointsOpen339} from './raid-points339';
 
@@ -96,8 +97,9 @@ export async function pointsHub339(env:Env,a:GuildActor219,i:Interaction):Promis
  if(p.act!=='event'||i.type!==3||i.data?.component_type!==2)throw Error('Open the current points controls.');
  const actions=[walletButton339(a)];
  const state=open?await pointsOpen339(env,a,p.event,p.rev,e.starts_at,p.until):{active:false,accepted:false};
- if(open){if(state.active&&state.accepted)actions.push(button('Spend my points…',next('spend')));if(manager)actions.push(button('Award attendance points',next('pick')),button('Review raid ledger',next('history')));}
- return {content:open&&!state.active?'This raid has no active attendance award. An organizer can enable spending by awarding the first participant with recorded attendance.':open&&!state.accepted?'This raid uses virtual points. Spending requires an accepted seat for this occurrence.':open?'Use this raid’s virtual points for numbered loot lots. Submit a lot once. Organizers can award attendees and append a correcting reversal.':
+ const attendanceEnabled=communityFeatures(env).has('attendance');
+ if(open){if(state.active&&state.accepted)actions.push(button('Spend my points…',next('spend')));if(manager){if(attendanceEnabled)actions.push(button('Award attendance points',next('pick')));actions.push(button('Review raid ledger',next('history')));}}
+ return {content:open&&!state.active&&!attendanceEnabled?'Attendance awards are paused while attendance is disabled.':open&&!state.active?'This raid has no active attendance award. An organizer can enable spending by awarding the first participant with recorded attendance.':open&&!state.accepted?'This raid uses virtual points. Spending requires an accepted seat for this occurrence.':open?'Use this raid’s virtual points for numbered loot lots. Submit a lot once. Organizers can award attendees and append a correcting reversal.':
    'Point entries open when this raid starts and remain available while its record is active. Your existing balance is in My raid points.',
    components:[row(...actions),row(home)]};
 }

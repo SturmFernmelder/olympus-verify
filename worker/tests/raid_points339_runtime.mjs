@@ -26,6 +26,13 @@ export async function checkPoints339(env,check,o,m){
  const organizer=await click(o,pointButton339(o,event,1).custom_id),member=await click(m,pointButton339(m,event,1).custom_id);
  const members=await click(o,select(organizer,'Award attendance points').custom_id),menu=select(members,'Choose a participant');
  const recipient=await click(o,menu.custom_id,menu.options[0].value),award=select(recipient,'Enter award amount…').custom_id;
+ const withoutAttendance={...env,COMMUNITY_FEATURES:'events'};
+ const dormantClick=id=>raidHub222(withoutAttendance,o,{type:3,guild_id:OLYMPUS_FOREVER_ID,data:{component_type:2,custom_id:id}});
+ const disabledView=await dormantClick(pointButton339(o,event,1).custom_id),disabledWallet=await dormantClick(walletButton339(o).custom_id);
+ check('disabling attendance hides award recipients and refuses a stale award without blocking the existing wallet or organizer ledger',
+  !parts(disabledView).some(c=>c.label==='Award attendance points')&&parts(disabledView).some(c=>c.label==='Review raid ledger')&&
+  disabledWallet.content.includes('virtual raid points')&&await held(()=>dormantClick(select(organizer,'Award attendance points').custom_id))&&
+  await held(()=>writeRaidPoints339(withoutAttendance,o,event,1,o.deadline,'award',m.id,0,100))&&await count()===0);
  const reverse=async receipt=>{
    const h=await click(o,select(organizer,'Review raid ledger').custom_id),menu=select(h,'Review a reversal');
    const r=await click(o,menu.custom_id,receipt);

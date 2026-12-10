@@ -69,6 +69,7 @@ export async function writeRaidPoints339(env:Env,a:GuildActor219,event:string,re
  if(!['award','spend','reverse'].includes(op)||!snow.test(subject)||!Number.isSafeInteger(lot)||lot<0||lot>99||!Number.isSafeInteger(points)||points<1||points>10000||
    op!=='reverse'&&reverseReceipt!==undefined||op==='award'&&lot!==0||op==='spend'&&(lot===0||subject!==a.id)||op==='reverse'&&!token.test(reverseReceipt??''))throw Error('Check the participant, points and loot lot.');
  const {e,manager}=await raidPointContext339(env,a,event,revision,until);
+ if(op==='award'&&!communityFeatures(env).has('attendance'))throw Error('Attendance awards are paused while attendance is disabled.');
  if(op!=='spend'&&!manager)throw Error('A current organizer of this raid must approve that entry.');
  // A named organizer's guard refers to parameter 5. Append operation-specific
  // parameters after all optional War Office witnesses for that same guard.
@@ -100,6 +101,7 @@ export async function writeRaidPoints339(env:Env,a:GuildActor219,event:string,re
 export interface PointRecipient339 {id:string;name:string}
 type OrganizerPointEntry339=PointEntry339&PointRecipient339&{entry_id:number;can_reverse:number};
 export async function pointOperations339(env:Env,a:GuildActor219,event:string,revision:number,until:number,page:number,history:boolean){
+ if(!history&&!communityFeatures(env).has('attendance'))throw Error('Attendance awards are paused while attendance is disabled.');
  if(!Number.isSafeInteger(page)||page<1||!history&&page>100)throw Error('Open the raid points page again.');
  const {e,manager}=await raidPointContext339(env,a,event,revision,until);
  if(!manager)return {organizer:false,recipients:[] as PointRecipient339[],entries:[] as OrganizerPointEntry339[]};
