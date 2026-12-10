@@ -97,7 +97,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  }
  if(sub==='rsvp'){
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));
-  return {content:ok?'Your signup preference was saved. Requested Bench does not grant or change an organizer roster decision.':(v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
+  return {content:ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,id))??'Your signup preference was saved. Requested Bench does not grant or change an organizer roster decision.':(v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
  }
  if(sub==='remind'){
   const op=await consentCalendarReminder219(env,a,id,String(v.mode));

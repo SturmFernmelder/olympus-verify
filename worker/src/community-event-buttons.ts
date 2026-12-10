@@ -20,6 +20,7 @@ import { communityFeatures, DB_NOW, randomToken } from "./community-context";
 import { scanLimit } from "./community-directory";
 import { destination } from "./community-event-delivery";
 import { rsvpRefusalState, rsvpStatements, type RsvpStatus } from "./community-events";
+import {automaticSeatSql335} from './raid-seat-policy335';
 import { privacyAccountIncarnation, readPrivacySubject } from "./privacy-serving-authority";
 import { captureLaneConfig } from "./full-release-roles";
 import { siteMemberLink } from "./site-return";
@@ -105,7 +106,9 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   try { results = (await env.DB.batch([probe, ...statements])).slice(1); } catch { return reply(`Your account could not be confirmed for this sign-up. Open the calendar: ${site}`); }
   if ((results[0]?.meta?.changes ?? 0) > 0) {
     // stage 2: the organizer's standing decision for this sign-up, if any (a 'no' just cleared it)
-    const d = status === "no" ? null : await env.DB.prepare("SELECT decision FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND decision IS NOT NULL").bind(eventId, user.id).first<{ decision: string }>();
+    const d = status === "no" ? null : await env.DB.prepare(`SELECT s.decision,${automaticSeatSql335('s')} AS automatic FROM community_event_signups s
+      WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND ${fence(2)}`).bind(eventId, user.id).first<{decision:string;automatic:number}>();
+    if(d?.automatic===1)return reply((d.decision==='accepted'?'Your raid seat is confirmed.':'You are on the waitlist. Check your class and specialization in the event’s signup details.')+' '+site);
     return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer with these buttons. ${site}`);
   }
   // Refused: the same questions the site asks, from fresh facts, in the site's order; nothing private of anyone else.

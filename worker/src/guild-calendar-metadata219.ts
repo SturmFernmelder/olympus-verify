@@ -5,10 +5,28 @@
 export const RSVP_CHOICES_219=['tank','healer','melee','ranged','tentative','bench','absent'] as const;
 export type RsvpChoice219=typeof RSVP_CHOICES_219[number];
 const TOKEN=/^[A-Za-z0-9_-]{22}$/;
+const revision=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
+const seconds=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0&&value<=253402300799;
 export function metadataFields219(raw:unknown):string[]|null {
   if (typeof raw!=='string'||raw.length>256) return null;
   let v:unknown;try{v=JSON.parse(raw);}catch{return null;}
-  if (!Array.isArray(v)||v.length!==3||v.some(x=>typeof x!=='string')) return null;
+  if (!Array.isArray(v)) return null;
+  // The member's copy describes which field changed. The internal revision,
+  // authority and previous disposition are only used to recognize the record.
+  switch(v[0]){
+    case 'autoSeat335':
+      return v.length===2&&revision(v[1])?['raidSeatAssignment']:null;
+    case 'guildSeatIntent335':
+      return v.length===3&&seconds(v[1])&&revision(v[2])&&v[2]>0?['rsvpPreference']:null;
+    case 'guildSeatHold335':
+      return v.length===5&&revision(v[1])&&seconds(v[2])&&(v[3]==='bench'||v[3]==='declined')&&
+        (v[4]===null||seconds(v[4]))?['raidSeatAssignment']:null;
+    case 'teamSeat335':
+      return v.length===4&&revision(v[1])&&seconds(v[2])&&(v[3]==='automatic'||v[3]==='manager')?['raidSeatAssignment']:null;
+    case 'teamWait335':
+      return v.length===2&&seconds(v[1])?['raidWaitlist']:null;
+  }
+  if (v.length!==3||v.some(x=>typeof x!=='string')) return null;
   const [mode,value,anchor]=v as string[];
   if (!TOKEN.test(anchor!)) return null;
   if (mode==='rsvp219' && (RSVP_CHOICES_219 as readonly string[]).includes(value!)) return ['rsvpPreference'];

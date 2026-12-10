@@ -1,0 +1,144 @@
+import {raidHub222,raidModal222} from '../src/raid-hub222';
+import {extraRaidButton330} from '../src/raid-extra330';
+import {signupButton333} from '../src/raid-signup-ui333';
+import {assertGuildAnswer219} from '../src/guild-commands219';
+import {mentionListSql} from '../src/community-event-reminders';
+import {readCalendar219} from '../src/guild-calendar219';
+
+export async function checkGuildSeats335(env,check,organizer,member,website){
+ const db=env.DB;
+ const find=(v,label)=>v.components.flatMap(r=>r.components).find(c=>c.label===label||c.placeholder===label);
+ const native=async(a,type,data,id='800000000000009335')=>{
+   const v=await raidHub222(env,a,{id,type,guild_id:a.guild,member:{user:{id:a.id}},data});assertGuildAnswer219(v);return v;
+ };
+ const component=(a,custom_id,value)=>native(a,3,{custom_id,component_type:value===undefined?2:3,...(value===undefined?{}:{values:[value]})});
+ const click=(a,v,label)=>component(a,find(v,label).custom_id);
+ const submit=(a,v,label,fields,id)=>{
+   const modal=raidModal222({type:3,guild_id:a.guild,data:{component_type:2,custom_id:find(v,label).custom_id}},a);
+   return native(a,5,{custom_id:modal.data.custom_id,components:Object.entries(fields).map(([custom_id,value])=>({type:1,components:[{type:4,custom_id,value}]}))},id);
+ };
+ const held=async(fn)=>{try{await fn();return false;}catch{return true;}};
+ const home=await component(organizer,extraRaidButton330(organizer).custom_id),slot=await click(organizer,home,'Farm');
+ const numeric=await submit(organizer,slot,'Configure template…',{minutes:'90',capacity:'2',tank:'0',healer:'1',damage:'1'});
+ const limits=await submit(organizer,numeric,'Automatic seat limits…',{rules:'role/healer=2\npriest/holy=1'});
+ check('Forever organizer can enable frozen hard seat limits; invalid rules and old control are refused',
+   limits.content.includes('priest/holy')&&await held(()=>submit(organizer,limits,'Automatic seat limits…',{rules:'priest/missing=1'}))&&
+   await held(()=>submit(organizer,numeric,'Automatic seat limits…',{rules:'OFF'}))&&await held(()=>component(member,extraRaidButton330(member).custom_id)));
+ const fields={title:'Native last seat',starts:new Date((Math.floor(Date.now()/1000)+89000)*1000).toISOString().replace('.000Z','Z'),details:''};
+ const scheduled=await submit(organizer,limits,'Schedule from template…',fields);
+ const id=scheduled.content.split(' · ').at(-1),event={id,revision:1};
+ const disabled=await submit(organizer,limits,'Automatic seat limits…',{rules:'OFF'});
+ const copy=await submit(organizer,home,'Copy raid setup…',{event:id});
+ const copied=await submit(organizer,copy,'Schedule with this setup…',{...fields,title:'Copy of native last seat'},'800000000000009336');
+ const copiedId=copied.content.split(' · ').at(-1);
+ const snapshots=await db.prepare("SELECT event_id,json_extract(fields,'$[1]') policy FROM community_event_changes WHERE event_id IN(?,?) AND json_extract(fields,'$[0]')='seatPolicy335' ORDER BY event_id").bind(id,copiedId).all();
+ check('changing the template leaves the event and its independently scheduled copy on the same archived policy',
+   snapshots.results.length===2&&snapshots.results[0].policy===snapshots.results[1].policy&&copy.content.includes('priest/holy')&&!disabled.content.includes('priest/holy'));
+ const roster=(a)=>component(a,['r222',a.id,a.deadline,'roster',id,1,1].join(':'));
+ const rsvp=async(a,value)=>component(a,find(await roster(a),'Your signup preference').custom_id,value);
+ const specPicker=async(a)=>{
+   const mine=await component(a,signupButton333(a,event).custom_id),classMenu=find(mine,'Choose the class you plan to play');
+   const specs=await component(a,classMenu.custom_id,classMenu.options.find(v=>v.label==='Priest').value);
+   return find(specs,'Choose your Priest specialization').custom_id;
+ };
+ const row=(a)=>db.prepare('SELECT status,decision,decision_revision,decided_by FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,a.id).first();
+ const actors=[organizer,member];
+ const initial=await Promise.all(actors.map(a=>rsvp(a,'healer')));
+ check('a signed-up member sees a concrete waitlist outcome while a required class is undeclared',initial.every(v=>v.content.includes('waitlist')));
+ const selections=await Promise.all(actors.map(a=>specPicker(a)));
+ const results=await Promise.all(actors.map((a,i)=>component(a,selections[i],'holy')));
+ const seats=await Promise.all(actors.map(row));
+ check('two native concurrent Holy Priest signups allocate one last spec seat and leave a durable waitlist',
+   seats.filter(x=>x.decision==='accepted'&&x.status==='yes').length===1&&seats.filter(x=>x.decision==='bench'&&x.status==='tentative').length===1&&
+   results.some(v=>v.content.includes('confirmed'))&&results.some(v=>v.content.includes('waitlist')), {seats,notices:results.map(v=>v.content)});
+ const winner=actors[seats.findIndex(x=>x.decision==='accepted')],waiting=actors[seats.findIndex(x=>x.decision==='bench')];
+ const decision=async(a,who,value)=>{
+   const v=await click(a,await roster(a),'Assignments & waitlist'),select=find(v,'Choose a signed-up member');
+   const view=await component(a,select.custom_id,who.id),out=find(view,'Set this signup’s officer decision');
+   return component(a,out.custom_id,out.options.find(x=>x.value.startsWith(value+':')).value);
+ };
+ const granted=await decision(organizer,waiting,'accepted');
+ const read=await row(waiting);
+ const originalRevision=(await row(winner)).decision_revision;
+ const repeated=await rsvp(winner,'healer');
+ await component(winner,await specPicker(winner),'holy');
+ const persisted=await row(winner);
+ check('an organizer exception for someone else cannot displace an original signup who repeats their unchanged role and specialization',
+   repeated.content.includes('confirmed')&&persisted.decision==='accepted'&&persisted.decision_revision===originalRevision);
+ await decision(organizer,waiting,'bench');
+ const retried=await rsvp(waiting,'healer'),heldSeat=await row(waiting);
+ check('officers can override a hard spec limit on a remaining seat; repeat member RSVP preserves a human waitlist decision',
+   granted.content==='Signup accepted.'&&read.status==='yes'&&read.decided_by===organizer.id&&
+   heldSeat.decision==='bench'&&heldSeat.status==='tentative'&&heldSeat.decided_by===organizer.id&&retried.content.includes('waitlist'));
+ const withdrawn=await rsvp(winner,'absent'),left=await row(winner);
+ check('withdrawal releases the awarded seat, clears spec, and reports the actual outcome',withdrawn.content.includes('withdrew')&&left.status==='no'&&left.decision===null&&
+   !(await db.prepare('SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=?').bind(id,winner.id).first()));
+ const onePlace=await submit(organizer,disabled,'Configure template…',{minutes:'90',capacity:'1',tank:'0',healer:'1',damage:'0'});
+ const capacityOnly=await submit(organizer,onePlace,'Automatic seat limits…',{rules:'CAPACITY ONLY'});
+ const single=await submit(organizer,capacityOnly,'Schedule from template…',{...fields,title:'One open place'},'800000000000009337');
+ const last=single.content.split(' · ').at(-1);
+ const answer=(a,value)=>component(a,['r222',a.id,a.deadline,'rsvp',last,1,1].join(':'),value);
+ await Promise.all(actors.map(a=>answer(a,'tank')));
+ const singleSeats=await db.prepare('SELECT discord_id,decision,decision_revision FROM community_event_signups WHERE event_id=? ORDER BY discord_id').bind(last).all();
+ const full=singleSeats.results.find(v=>v.decision==='accepted'),standby=singleSeats.results.find(v=>v.decision==='bench');
+ check('first-come seats honor the overall raid limit when no class or role cap was configured',singleSeats.results.length===2&&!!full&&!!standby);
+ const manage=(a)=>component(organizer,['r222',organizer.id,organizer.deadline,'decision',last,1,1,a.discord_id].join(':'),'accepted:'+a.decision_revision);
+ const refused=await manage(standby);
+ await answer(actors.find(a=>a.id===full.discord_id),'absent');
+ const offered=await manage(standby);
+ check('the organizer cannot override total capacity; a withdrawing participant frees the seat for the same unchanged waitlisted signup',
+   refused.content.includes('No new decision')&&offered.content==='Signup accepted.'&&
+   (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='yes' AND decision='accepted'").bind(last).first()).n===1);
+ const webAnswer=async(status)=>{
+   const {revision}=await db.prepare('SELECT revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
+   return website.api(website.regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'tank'}:{})},'PUT',env);
+ };
+ const {ref}=await db.prepare('SELECT ref FROM community_refs WHERE discord_id=?').bind(member.id).first();
+ const mentioned=async()=>JSON.parse((await db.prepare(`SELECT ${mentionListSql(env)} ids FROM (SELECT ?1 event_id) r`).bind(id).first()).ids).includes(member.id);
+ const webDecide=async(choice)=>website.api(website.officerCookie,'/events/decide',{eventId:id,
+   entries:[{ref,revision:(await row(member)).decision_revision,decision:choice}]},'POST',env);
+ await webAnswer('yes');
+ await decision(organizer,member,'accepted');
+ const confirmedCount=(await readCalendar219(env,organizer,id))[0].yes;
+ await decision(organizer,member,'bench');
+ const opt=await component(member,['r222',member.id,member.deadline,'options',id,1,1].join(':'));
+ const mention=find(opt,'Mention me in the event channel reminder');
+ await component(member,mention.custom_id,mention.options.find(v=>v.value.endsWith(':on')).value);
+ const benchedCount=(await readCalendar219(env,organizer,id))[0].yes,benchedMention=await mentioned();
+ await webDecide('accepted');
+ check('website acceptance restores an attending member after an officer bench and later Discord reminder opt-in, including the real confirmed count and reminder selector',
+   (await row(member)).status==='yes'&&confirmedCount===benchedCount+1&&(await readCalendar219(env,organizer,id))[0].yes===confirmedCount&&!benchedMention&&await mentioned());
+ await webDecide('bench');
+ await rsvp(member,'tentative');
+ await decision(organizer,member,'accepted');
+ check('Discord acceptance preserves a genuinely tentative RSVP made after the officer waitlisted a previously attending member',
+   (await row(member)).status==='tentative'&&(await row(member)).decision==='accepted'&&!await mentioned());
+ await webDecide('bench');
+ await webAnswer('no');
+ await webDecide('accepted');
+ check('officer acceptance cannot restore a withdrawn RSVP, a confirmed seat or a reminder',
+   (await row(member)).status==='no'&&(await row(member)).decision===null&&!await mentioned());
+ for(const choice of ['bench','declined']){
+   await rsvp(member,'healer');
+   if(choice==='bench')await decision(organizer,member,choice);
+   else{
+    const revision=(await row(member)).decision_revision;
+    const made=await website.api(website.officerCookie,'/events/decide',{eventId:id,entries:[{ref,revision,decision:choice}]},'POST',env);
+    check('website organizer sets a current decision through the normal decision endpoint',made.status===200&&(await row(member)).decision==='declined');
+   }
+   if(choice==='bench')await webAnswer('no');else await rsvp(member,'absent');
+   const gone=await row(member);
+   // A second withdrawal cannot clear a real officer hold or create another copy.
+   await rsvp(member,'absent');
+   const withheld=await db.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='guildSeatHold335'").bind(id,member.id).first();
+   const privateData=await db.prepare('SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
+   if(choice==='bench')await rsvp(member,'tank');else await webAnswer('yes');
+   const returned=await row(member);
+   check('an officer '+choice+' survives withdrawal and rejoin across website and Discord while the vacated signup and private detail clear',
+     gone.status==='no'&&gone.decision===null&&!privateData&&withheld.n===1&&returned.status==='tentative'&&returned.decision===choice,{gone,returned,withheld});
+ }
+ await db.prepare('UPDATE community_events SET starts_at=unixepoch()-86400,ends_at=unixepoch()-81000 WHERE id=?').bind(id).run();
+ const archive=await submit(organizer,home,'Copy raid setup…',{event:id});
+ check('a retained past raid keeps its original seat template when an organizer inspects the archive',
+   archive.content.includes('priest/holy')&&archive.content.includes('role/healer')&&archive.content.includes('empty signups'));
+}

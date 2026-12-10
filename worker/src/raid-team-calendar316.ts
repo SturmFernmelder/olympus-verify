@@ -2,6 +2,8 @@
  * The public calendar envelope deliberately carries no team title, rules, group or notes. */
 import { teamRead, teamWrite, teamRefusal, type RaidTeamContext } from './raid-team-authority330';
 import {cutoffSql332,deadlineRows332,MAX_SIGNUP_LEAD} from './raid-signup-deadline332';
+import {previousTeamPolicy335,teamSchedulePolicy335,teamClass335,teamSeatWrites335,teamBenchMarker335,TeamSeatInput335} from './raid-team-seats335';
+import {saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 import type { Env } from './env';
 import { now } from './db';
 import { DB_NOW, fenceSql, FENCE_REFUSED, randomToken } from './community-context';
@@ -92,7 +94,11 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
   const group=subgroupMask(b.groups),capacity=integer(b.capacity,1,100,'the raid capacity');
   const count=integer(b.occurrences??1,1,8,'the number of weekly occurrences');
   const v=common(b),starts=dates(b,v.timezone,count),g=writeGate(ctx),nonce=randomToken(), db=env.DB;
-  const key=JSON.stringify([team,op,ctx.subject!.discordId,ctx.subject!.accountIncarnation]), hash=await digest(JSON.stringify([key,rev,group,capacity,v,starts]));
+  const requested=b.seatSlot!==undefined||b.seatRules!==undefined;
+  const selected=requested?await teamSchedulePolicy335(env,ctx,team,b.seatSlot,b.seatRules):null;
+  if(requested&&!selected)return held();
+  const key=JSON.stringify([team,op,ctx.subject!.discordId,ctx.subject!.accountIncarnation]), hash=await digest(JSON.stringify([key,rev,group,capacity,v,starts,...(selected?[b.seatSlot,b.seatRules]:[])]));
+  const policyFence=selected?` AND (?15<>0 OR COALESCE(json_extract(${previousTeamPolicy335('t.id','?18')},'$.version'),0)=?19)`:'';
   const ids=await Promise.all(starts.map(async(_,i)=>(await digest(key+'|'+i)).slice(0,22)));
   const anchor=ids[0]!,sql:D1PreparedStatement[]=[];
   for(let i=0;i<count;i++){
@@ -107,8 +113,8 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
         AND NOT EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=t.id AND s.state IN ('primary','reserve') AND ${includesGroup('?14','s.group_number')}
           AND (SELECT COUNT(*) FROM raid_team_seats316 owned JOIN raid_team_invites316 ii ON ii.seat_id=owned.id JOIN community_events ce ON ce.id=ii.event_id
                WHERE owned.discord_id=s.discord_id)+?17>128)))
-      AND (?15=0 OR EXISTS(SELECT 1 FROM community_events root WHERE id=?16 AND nonce=?11)) ON CONFLICT DO NOTHING`)
-        .bind(...g.args,team,id,'team316:'+id,start,v.duration,end,capacity,nonce,end+EVENT_RETENTION_S,rev,group,i,anchor,count),
+      ${policyFence} AND (?15=0 OR EXISTS(SELECT 1 FROM community_events root WHERE id=?16 AND nonce=?11)) ON CONFLICT DO NOTHING`)
+        .bind(...g.args,team,id,'team316:'+id,start,v.duration,end,capacity,nonce,end+EVENT_RETENTION_S,rev,group,i,anchor,count,...(selected?[selected.policy.slot,selected.expected]:[])),
       db.prepare(`INSERT INTO raid_team_events316(event_id,team_id,series_id,occurrence,request_hash,title,timezone,group_mask,assembly_minutes,preparation,charter_revision,loot,expectations)
         SELECT ?1,t.id,?3,?4,?5,?6,?7,?8,?9,?10,t.revision,t.loot,t.expectations FROM raid_teams316 t
         WHERE t.id=?2 AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?11)`)
@@ -117,6 +123,7 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
         SELECT ?1,s.id,s.character_guid,COALESCE(s.group_number,0) FROM raid_team_seats316 s
         WHERE s.team_id=?2 AND ${includesGroup('?3','s.group_number')} AND ${member('s.team_id','s.discord_id')}
         AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?4)`).bind(id,team,group,nonce));
+    if(selected)sql.push(saveSeatSnapshot335(env,id,nonce,selected.policy));
   }
   const out=await teamWrite(env,ctx,sql);
   if(out!==FENCE_REFUSED) return apiJson({eventIds:ids},201);
@@ -132,8 +139,8 @@ const personalJoin = `JOIN raid_team_invites316 i ON i.event_id=x.event_id
   AND ${includesGroup('x.group_mask','s.group_number')}`;
 const eventColumns = `e.id eventId,x.title,t.name teamName,x.group_mask groupMask,e.starts_at startsAt,${cutoffSql332()} signupClosesAt,e.ends_at endsAt,
   e.revision,x.timezone,x.assembly_minutes assemblyMinutes,x.preparation,x.loot,x.expectations,x.charter_revision charterRevision,
-  e.status,e.capacity,e.duration_min durationMin`;
-const answerColumns = `CASE WHEN r.rsvp_starts_at<>e.starts_at THEN NULL WHEN i.answer_nonce=r.write_nonce THEN i.answer WHEN r.status='yes' THEN 'confirmed'
+  e.status,e.capacity,e.duration_min durationMin,${seatPolicySql335('e.id')} seatPolicy`;
+const answerColumns = `CASE WHEN r.rsvp_starts_at<>e.starts_at THEN NULL WHEN r.decision='bench' THEN 'waitlisted' WHEN i.answer_nonce=r.write_nonce THEN i.answer WHEN r.status='yes' THEN 'confirmed'
   WHEN r.status='tentative' THEN 'tentative' WHEN r.status='no' THEN 'unavailable' END answer`;
 type EventDTO = {eventId:string;title:string;teamName:string;groupMask:number;startsAt:number;signupClosesAt:number;endsAt:number;revision:number;
   timezone:string;assemblyMinutes:number;preparation:string;loot:string;expectations:string;charterRevision:number;status:string;capacity:number;durationMin:number;answer:string|null};
@@ -193,7 +200,10 @@ async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
   const attendanceEnabled=ctx.features.has('attendance');
   const attendanceFields=attendanceEnabled?', a.state attendance, COALESCE(a.revision,0) attendanceRevision':'';
   const attendanceJoin=attendanceEnabled?'LEFT JOIN community_event_attendance a ON a.event_id=e.id AND a.discord_id=s.discord_id':'';
-  if(selected)sql.push(db.prepare(`SELECT s.id seatId,k.name,s.role,i.group_number groupNumber,${answerColumns}${attendanceFields} FROM raid_team_events316 x ${personalJoin}
+  if(selected)sql.push(db.prepare(`SELECT s.id seatId,k.name,s.role,i.group_number groupNumber,${answerColumns}${attendanceFields},
+    r.revision signupRevision,r.decision_revision decisionRevision,
+    CASE WHEN i.answer_nonce=r.write_nonce AND i.answer IN('confirmed','late') AND r.rsvp_starts_at=e.starts_at THEN 1 ELSE 0 END requestedSeat
+    FROM raid_team_events316 x ${personalJoin}
     JOIN community_events e ON e.id=x.event_id JOIN characters k ON k.guid=s.character_guid AND k.discord_id=s.discord_id AND k.status='member'
     LEFT JOIN community_event_signups r ON r.event_id=e.id AND r.discord_id=s.discord_id
     ${attendanceJoin}
@@ -233,19 +243,57 @@ async function change(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   return out===FENCE_REFUSED?held():apiJson({eventId:id,revision:rev+1});
 }
 const RESPONSES:Readonly<Record<string,RsvpStatus>>={confirmed:'yes',tentative:'tentative',unavailable:'no',late:'yes',substitute:'tentative'};
+async function managerSeat(env:Env,ctx:RaidTeamContext,team:string,b:Body){
+  const id=eventId(b.eventId),revision=integer(b.revision,1,2147483647,'the event revision'),
+    signup=integer(b.signupRevision,1,2147483647,'the signup revision'),decision=integer(b.decisionRevision,0,2147483647,'the seat revision'),g=writeGate(ctx);
+  if(typeof b.seatId!=='string'||!b.seatId.length||b.seatId.length>64||!['accepted','bench'].some(k=>k===b.decision))throw new CalendarInput('Choose a current confirmed or late RSVP.');
+  const nonce=randomToken();
+  const target=`SELECT s.discord_id FROM raid_team_events316 x ${personalJoin} JOIN raid_teams316 t ON t.id=x.team_id
+    JOIN community_event_signups r ON r.event_id=x.event_id AND r.discord_id=s.discord_id
+    WHERE x.event_id=e.id AND x.team_id=?4 AND s.id=?7 AND t.status<>'inactive'
+    AND ${manager('x.team_id','?1')} AND ${member('s.team_id','s.discord_id')} AND i.answer_nonce=r.write_nonce AND i.answer IN('confirmed','late')
+    AND r.revision=?8 AND r.decision_revision=?9 AND r.rsvp_starts_at=e.starts_at AND r.status IN('yes','tentative')
+    AND r.decision IS NOT ?10 AND (?10='bench' OR e.capacity IS NULL OR (SELECT COUNT(*) FROM community_event_signups p
+        WHERE p.event_id=e.id AND p.discord_id<>s.discord_id AND p.rsvp_starts_at=e.starts_at AND p.status IN('yes','tentative') AND p.decision='accepted')<e.capacity)`;
+  const write=env.DB.prepare(`UPDATE community_events AS e SET signup_generation=signup_generation+1,nonce=?11 WHERE e.id=?5 AND e.revision=?6
+    AND e.op_id='team316:'||e.id AND e.status='scheduled' AND e.starts_at>${DB_NOW} AND ${seatPolicySql335('e.id')} IS NOT NULL
+    AND ${g.sql} AND EXISTS(${target})`).bind(...g.args,team,id,revision,b.seatId,signup,decision,b.decision,nonce);
+  const apply=env.DB.prepare(`UPDATE community_event_signups SET status=CASE WHEN ?3='accepted' THEN 'yes' ELSE 'tentative' END,
+    decision=?3,decided_by=?4,decided_at=${DB_NOW},decision_revision=decision_revision+1 WHERE event_id=?1
+    AND discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?5)`)
+    .bind(id,b.seatId,b.decision,ctx.subject!.discordId,nonce);
+  const clean=env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2)
+    AND (CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='teamSeat335' OR ${teamBenchMarker335}) AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?3)`).bind(id,b.seatId,nonce);
+  const stamp=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields) SELECT s.event_id,s.discord_id,'updated',${DB_NOW},
+    json_array('teamSeat335',s.decision_revision,s.rsvp_starts_at,'manager') FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
+    WHERE s.event_id=?1 AND s.discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND e.nonce=?3`).bind(id,b.seatId,nonce);
+  // Withdrawing clears the signup and class preferences. An explicit organizer
+  // waitlist remains scoped to this start time, even if the moderator is erased.
+  const wait=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields) SELECT s.event_id,s.discord_id,'updated',${DB_NOW},
+    json_array('teamWait335',s.rsvp_starts_at) FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
+    WHERE s.event_id=?1 AND s.discord_id=(SELECT discord_id FROM raid_team_seats316 WHERE id=?2) AND s.decision='bench' AND e.nonce=?3`).bind(id,b.seatId,nonce);
+  return await teamWrite(env,ctx,[write,apply,clean,stamp,wait])===FENCE_REFUSED?held():apiJson({eventId:id,decision:b.decision,decisionRevision:decision+1});
+}
 async function rsvp(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   const id=eventId(b.eventId),revision=integer(b.revision,1,2147483647,'the event revision'),s=ctx.subject!,nonce=randomToken();
   if(typeof b.answer!=='string'||!Object.hasOwn(RESPONSES,b.answer))throw new CalendarInput('Choose a current response.');
+  const preference=teamClass335(b.playerClass,b.spec);
   const standing=fenceSql('confirmedGuildData',2,3,14,s.privacyGeneration,s.accountIncarnation);
   const writes=rsvpStatements(env,{eventId:id,me:s.discordId,status:RESPONSES[b.answer]!,character:null,raidRole:null,
     keepChar:true,keepRole:true,revision:integer(b.rsvpRevision??0,0,2147483647,'the current RSVP revision'),anyRevision:false,eventRevision:revision,nonce,newRef:randomToken(),at:now(),limit:scanLimit(env),
     fence:`${standing} AND ${linkedInvitation('e.id','?18','?2')} AND EXISTS(SELECT 1 FROM raid_teams316 WHERE id=?18 AND status<>'inactive')`,
     teamScope:team,sessionVersion:s.sessionVersion,expiresAt:s.expiresAt,remindMention:null});
+  writes.push(...teamSeatWrites335(env,team,id,s.discordId,nonce,b.answer,preference,b.flexRole));
   writes.push(env.DB.prepare(`UPDATE raid_team_invites316 SET answer=?3,answer_nonce=?4 WHERE event_id=?1 AND seat_id IN
     (SELECT id FROM raid_team_seats316 WHERE team_id=?5 AND discord_id=?2)
     AND EXISTS(SELECT 1 FROM community_event_signups r WHERE r.event_id=?1 AND r.discord_id=?2 AND r.write_nonce=?4)`)
     .bind(id,s.discordId,b.answer,nonce,team));
-  if(await teamWrite(env,ctx,writes)!==FENCE_REFUSED)return apiJson({eventId:id,answer:b.answer});
+  writes.push(env.DB.prepare("SELECT CASE WHEN decision='bench' THEN 'waitlisted' ELSE ?4 END answer FROM community_event_signups WHERE event_id=?1 AND discord_id=?2 AND write_nonce=?3").bind(id,s.discordId,nonce,b.answer));
+  const result=await teamWrite(env,ctx,writes);
+  if(result!==FENCE_REFUSED){
+    const row=result.at(-1)?.results[0] as {answer:string}|undefined;
+    return row?apiJson({eventId:id,answer:row.answer}):held();
+  }
   if(b.answer!=='unavailable'){
     const current=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT 1 FROM community_events e
       WHERE e.id=?1 AND e.op_id='team316:'||e.id AND e.status='scheduled' AND e.starts_at>${DB_NOW}
@@ -284,7 +332,7 @@ export async function handleRaidTeamCalendar316(request:Request,env:Env,ctx:Raid
     const team=m[1]!;
     if(request.method==='GET')return await list(request,env,ctx,team);
     return apiJson({error:'method_not_allowed'},405);
-  }catch(err){if(err instanceof CalendarInput)return apiJson({error:'invalid_schedule',message:err.message},400);throw err;}
+  }catch(err){if(err instanceof CalendarInput||err instanceof TeamSeatInput335)return apiJson({error:'invalid_schedule',message:err.message},400);throw err;}
 }
 export async function writeRaidTeamCalendar316(env:Env,ctx:RaidTeamContext,team:string,b:Body):Promise<Response>{
   try{
@@ -293,8 +341,9 @@ export async function writeRaidTeamCalendar316(env:Env,ctx:RaidTeamContext,team:
       case 'edit':case 'cancel':return await change(env,ctx,team,b);
       case 'deadline':return await deadline(env,ctx,team,b);
       case 'rsvp':return await rsvp(env,ctx,team,b);
+      case 'decideSeat':return await managerSeat(env,ctx,team,b);
       case 'attendance':return await attendance(env,ctx,team,b);
       default:throw new CalendarInput('Choose a calendar action.');
     }
-  }catch(err){if(err instanceof CalendarInput)return apiJson({error:'invalid_schedule',message:err.message},400);throw err;}
+  }catch(err){if(err instanceof CalendarInput||err instanceof TeamSeatInput335)return apiJson({error:'invalid_schedule',message:err.message},400);throw err;}
 }

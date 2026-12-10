@@ -7,6 +7,7 @@ import {readCalendar219,type CalendarEvent219} from './guild-calendar219';
 import {safeDiscordText219} from './guild-utilities219';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
+import {seatOutcome335} from './raid-seat-policy335';
 import {change333,own333,officer333,saveTargets333,targets333,classes333,specs333,assignedClasses333,type Target333} from './raid-signup-details333';
 
 type EventRef=Pick<CalendarEvent219,'id'|'revision'>;
@@ -95,6 +96,7 @@ export async function signupUi333(env:Env,a:GuildActor219,i:Interaction):Promise
  if(mine.note)buttons.push(btn('Clear my note',privateId('clear')));
  if(mine.class_name)buttons.push(btn('Clear my class',privateId('unclass')));
  rows.push(row(...buttons,back));
+ if(e.seat_policy&&message){const result=await seatOutcome335(env,a,e.id);if(result)message+=' '+result;}
  return {content:message||undefined,embeds:[{title:'Your raid signup details',description:summary(t),fields:[
   {name:'Your declared class and spec',value:mine.class_name?describe(mine.class_name,mine.spec??''):'Undeclared'},
   {name:'Your optional note to organizers',value:mine.note?safeDiscordText219(mine.note,180):'Only you and this event’s authorized organizers can read a note you enter.'}]}],components:rows};

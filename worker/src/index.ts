@@ -7,7 +7,7 @@ async function postIntake242(...args:Parameters<typeof import('./intake242').pos
 async function intakeCreatedRoleRequest280(response:Response){return (await import('./intake242')).intakeCreatedRoleRequest280(response);}
 async function purgeReceipt242(...args:Parameters<typeof import('./intake242').purgeReceipt242>){return (await import('./intake242')).purgeReceipt242(...args);}
 import './treasury-data242';
-import { interactionVenueAllowed } from './forever-discord';
+import { interactionVenueAllowed, validForeverInstall } from './forever-discord';
 import { isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
 /**
  * olympus-verify Worker — routes
@@ -513,6 +513,9 @@ export async function runSourceEpoch2ScheduledBody(env: Env, ctx: ExecutionConte
       try{await newsWebhookMetadataExpiryPlan(env).run();}
       catch(e){console.error('news webhook metadata expiry held',errorRef(e));}
     });
+    // Dispatch separately from the ordinary cron's D1 statement envelope.
+    // The child performs local cleanup even while cross-server bans are off.
+    if(validForeverInstall(env))deferOriginalServing(ctx,'expireHistoricalBanCohorts',()=>kickRoleWork242(env,'forever-ban-retention'));
     deferOriginalServing(ctx,'runOfficerDigest',()=>runOfficerDigest(env).catch((e) => console.error("officer digest failed", errorRef(e)))); // .85: the daily officer digest (counts only) behind its own switch; off, it only removes what it posted
     deferOriginalServing(ctx,'runServingErasureJob',()=>runServingErasureJob(env).then(out=>{if(nativeErasureMode(env))console.log('native erasure tick',{attempted:out.attempted,completed:out.completed,held:out.held});}).catch(e=>console.error('serving erasure continuation failed',errorRef(e))));
     deferOriginalServing(ctx,'sweepServingRetention',async()=>{
@@ -865,7 +868,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-10.334 Reviewed cross-bans and fresh PRIME access checks";
+const BUILD = "2026-12-10.335 Raid seat templates and moderation records";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

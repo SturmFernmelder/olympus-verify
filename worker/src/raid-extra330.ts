@@ -8,10 +8,12 @@ import {createCalendar219,eventId219} from './guild-calendar219';
 import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {safeDiscordText219} from './guild-utilities219';
+import {checkedSeatPolicy335,parseSeatLimits335,seatPolicySql335,seatPolicyLabel335,type SeatPolicy335} from './raid-seat-policy335';
+import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 
 const slots={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
 type Slot=keyof typeof slots;
-type NumericSettings={minutes:number;capacity:number|null;roleTargets:{tank:number;healer:number;damage:number}|null};
+type NumericSettings={minutes:number;capacity:number|null;roleTargets:{tank:number;healer:number;damage:number}|null;seatPolicy?:SeatPolicy335};
 type Saved={revision:number;settings:NumericSettings};
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 const isSlot=(s:string):s is Slot=>Object.hasOwn(slots,s);
@@ -32,6 +34,7 @@ function parse(i:Interaction,a:GuildActor219){
 type Form={title:string;save:string;fields:[string,string,number,boolean][]};
 const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes for this raid',500,false]];
 const forms:Record<string,Form>={
+ limits:{title:'Automatic seats and waitlist',save:'savelimits',fields:[['rules','Limits, CAPACITY ONLY, or OFF',500,true]]},
  edit:{title:'Save signup template',save:'saved',fields:[['minutes','Duration in minutes (15–720)',3,true],['capacity','Signup cap (1–100) or blank for no cap',3,false],
  ['tank','Tank slots (0–100)',3,true],['healer','Healer slots (0–100)',3,true],['damage','Damage slots (0–100)',3,true]]},
  use:{title:'Schedule from template',save:'created',fields:schedule},
@@ -42,7 +45,7 @@ export function extraRaidModal330(i:Interaction,a:GuildActor219){
  if(i.type!==3)return null;
  const p=parse(i,a),form=forms[p.action];if(!form)return null;
  return {type:9,data:{title:form.title,custom_id:id(a,form.save,p.ref,p.revision),components:form.fields.map(([custom_id,label,max_length,required])=>
-   ({type:1,components:[{type:4,custom_id,label,max_length,required,style:max_length>100?2:1}]}))}};
+   ({type:1,components:[{type:4,custom_id,label,max_length,required,style:max_length>100?2:1,...(custom_id==='rules'?{placeholder:'role/healer=2, priest=3, priest/holy=1'}:{})}]}))}};
 }
 function values(i:Interaction,form:Form){
  const out:Record<string,string>={},rows=i.data?.components;
@@ -58,11 +61,12 @@ function checked(settings:NumericSettings):NumericSettings{
  const minutes=parseField('durationMin',settings.minutes,now()) as number,capacity=parseField('capacity',settings.capacity,now()) as number|null,
  roleTargets=parseField('roleTargets',settings.roleTargets,now()) as NumericSettings['roleTargets'];
  if(capacity!==null&&roleTargets&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots exceed the signup cap.');
- return {minutes,capacity,roleTargets};
+ return {minutes,capacity,roleTargets,...(settings.seatPolicy?{seatPolicy:checkedSeatPolicy335(settings.seatPolicy)}:{})};
 }
 function summary(s:NumericSettings){
  return s.minutes+' minutes · '+(s.capacity===null?'No signup cap':s.capacity+' places')+
-   (s.roleTargets?' · '+s.roleTargets.tank+' tanks, '+s.roleTargets.healer+' healers, '+s.roleTargets.damage+' damage':' · No role targets');
+   (s.roleTargets?' · '+s.roleTargets.tank+' tanks, '+s.roleTargets.healer+' healers, '+s.roleTargets.damage+' damage':' · No role targets')+
+   (s.seatPolicy?'\nAutomatic seats and waitlist: '+seatPolicyLabel335(s.seatPolicy):'\nSeat assignments are manual.');
 }
 async function readSlot(env:Env,a:GuildActor219,slot:Slot){
  const rows=await guildActorBatch219(env,a,[env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(a,slot))]);
@@ -78,11 +82,11 @@ function integers(f:Record<string,string>){
  return checked({minutes:n('minutes'),capacity:f.capacity?n('capacity'):null,roleTargets:{tank:n('tank'),healer:n('healer'),damage:n('damage')}});
 }
 async function eventSettings(env:Env,a:GuildActor219,event:string){
- const rows=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT revision,title,duration_min AS minutes,capacity,role_targets FROM community_events
+ const rows=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT revision,title,duration_min AS minutes,capacity,role_targets,${seatPolicySql335('community_events.id')} AS policy FROM community_events
    WHERE id=? AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW}`).bind(eventId219(event))]);
- const v=rows[0]!.results[0] as {minutes:number;capacity:number|null;role_targets:string|null;revision:number;title:string}|undefined;
+ const v=rows[0]!.results[0] as {minutes:number;capacity:number|null;role_targets:string|null;revision:number;title:string;policy:string|null}|undefined;
  if(!v)throw Error('Choose a retained guild event from /raid list or raid history.');
- const s=checked({minutes:v.minutes,capacity:v.capacity,roleTargets:v.role_targets?JSON.parse(v.role_targets):null});
+ const s=checked({minutes:v.minutes,capacity:v.capacity,roleTargets:v.role_targets?JSON.parse(v.role_targets):null,...(v.policy?{seatPolicy:checkedSeatPolicy335(JSON.parse(v.policy))}:{})});
  return {settings:s,revision:v.revision,title:v.title};
 }
 export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
@@ -114,8 +118,18 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
  if(!isSlot(p.ref))throw Error('Choose one of the three guild template slots.');
  const saved=await readSlot(env,a,p.ref);
  let note='';
- if(p.action==='saved'){
-   const settings=integers(values(i,forms.edit!));
+ if(p.action==='saved'||p.action==='savelimits'){
+   let settings:NumericSettings;
+   if(p.action==='savelimits'){
+     if(a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild||!validForeverInstall(env))throw Error('Open the organizer tools in Olympus Forever.');
+     if(!saved.settings)throw Error('Save duration and capacity for this template first.');
+     const rules=values(i,forms.limits!).rules!;
+     const numeric={minutes:saved.settings.minutes,capacity:saved.settings.capacity,roleTargets:saved.settings.roleTargets};
+     settings=rules.toLowerCase()==='off'?numeric:{...numeric,seatPolicy:{slot:p.ref,version:saved.revision+1,limits:parseSeatLimits335(rules)}};
+   }else{
+     settings=integers(values(i,forms.edit!));
+     if(saved.settings?.seatPolicy)settings.seatPolicy={...saved.settings.seatPolicy,version:saved.revision+1};
+   }
    if(saved.revision!==p.revision)throw Error('Another organizer changed this template. Open it again.');
    const next=JSON.stringify({revision:saved.revision+1,settings});
    const stmt=saved.raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(key(a,p.ref),next):
@@ -128,5 +142,5 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
  }else if(p.action!=='slot'||i.type!==3)throw Error('Open the current organizer tools.');
  return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings):'This slot is empty.'),
-   components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};
+   components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[...(a.guild===OLYMPUS_FOREVER_ID?[button('Automatic seat limits…',id(a,'limits',p.ref,saved.revision))]:[]),button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};
 }

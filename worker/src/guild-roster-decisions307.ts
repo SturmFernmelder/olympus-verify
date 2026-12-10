@@ -53,9 +53,9 @@ export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:Cal
   return results[0]!.results as Signup[];
 }
 
-export async function decideRaidSignup307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,subject:string,revision:number,decision:'accepted'|'bench'|null):Promise<boolean> {
+export async function decideRaidSignup307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,subject:string,revision:number,decision:'accepted'|'bench'|'declined'|null):Promise<boolean> {
   if (!ID.test(subject)||!Number.isSafeInteger(revision)||revision<0||!Number.isSafeInteger(until)||until>a.deadline||until<=now()
-    ||(decision!==null&&decision!=='accepted'&&decision!=='bench')) return false;
+    ||(decision!==null&&decision!=='accepted'&&decision!=='bench'&&decision!=='declined')) return false;
   const permitted=await manager(env,a,event,9);
   if (!permitted) return false;
   const open=`${EVENT_OPEN} AND e.revision=?2 AND ${DB_NOW}<?8 AND (${permitted.sql})`;

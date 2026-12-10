@@ -66,6 +66,7 @@ jobs:
           node tests/guild_directory312_frontend_test.cjs
           node tests/raid_calendar307_frontend_test.cjs
           node tests/raid_schema316_workerd_test.cjs
+          node tests/treasury_owncopy280_workerd_test.cjs --group raidSeats
           node tests/raid_forum316_workerd.cjs
       - name: Verify cross-server moderation, PRIME access and the Forever raid venue
         working-directory: worker

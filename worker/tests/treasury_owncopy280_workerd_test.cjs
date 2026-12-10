@@ -11,6 +11,7 @@ const groups = {
   malformed: ['nul-sourceid', 'nul-v2-sourceid', 'bad-ts-text', 'verified'],
   ownership: ['short-hex', 'duplicate', 'duplicate-own', 'empty-binding'],
   edges: ['valid-min', 'valid-max', 'left', 'unbound'],
+  raidSeats: ['seat335-current','seat335-malformed','seat335-aggregate'],
 };
 const group = option('--group') || 'malformed';
 assert(Object.hasOwn(groups, group), 'one named bounded group');
@@ -65,9 +66,18 @@ let mf;
       const state = new URL(login.headers.get('Location')).searchParams.get('state');
       const callback = await call('GET', '/auth/callback?code=code-' + ID + '&state=' + encodeURIComponent(state), { cookie: jar(login) });
       assert.equal(callback.status, 303, 'normal original OAuth callback');
-      const normal = await call('GET', '/api/me/export', { cookie: jar(callback) }), normalRaw = await normal.text();
-      fs.writeFileSync(path.join(directory, 'normal.json'), normalRaw);
-      const normalBody = JSON.parse(normalRaw), normalInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();
+      let normal;
+      if(group==='raidSeats'&&kind!=='seat335-aggregate'){
+        const account = await call('GET','/privacy/account',{cookie:jar(callback)});
+        const forms=[...(await account.text()).matchAll(/<form method="post" action="\/privacy\/account\/export">([\s\S]*?)<\/form>/g)];
+        const historyForm=forms.find(match=>match[1].includes('value="event_changes"'));
+        assert(historyForm,'signed-in account event form');
+        normal=await call('POST','/privacy/account/export',{cookie:[jar(callback),jar(account)].join('; '),
+          form:{csrf:/name="csrf" value="([^"]+)"/.exec(historyForm[1])[1],collection:'event_changes',mode:'history'}});
+      }else normal=await call('GET', '/api/me/export', { cookie: jar(callback) });
+      const normalRaw = await normal.text();
+      fs.writeFileSync(path.join(directory, group==='raidSeats'&&kind!=='seat335-aggregate'?'normal.html':'normal.json'), normalRaw);
+      const normalInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();
       fs.writeFileSync(path.join(directory, 'normal-native.json'), JSON.stringify(normalInspect, null, 2));
 
       const entry = await call('GET', '/privacy/signin'), csrf = /name="csrf" value="([^"]+)"/.exec(await entry.text())?.[1];
@@ -81,9 +91,30 @@ let mf;
       const originalForm = /<form method="post" action="\/privacy\/access\/export">([\s\S]*?)<\/form>/.exec(html);
       assert(originalForm, 'original access export form');
       const form = { csrf: /name="csrf" value="([^"]+)"/.exec(originalForm[1])[1], grant: /name="grant" value="([^"]+)"/.exec(originalForm[1])[1] };
+      if(group==='raidSeats'&&kind!=='seat335-aggregate')form.collection='eventChanges';
       const identified = await call('POST', '/privacy/access/export', { cookie, form }), identifiedRaw = await identified.text();
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
-      const identifiedBody = JSON.parse(identifiedRaw), identifiedInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();
+      if(group==='raidSeats'){
+        const exact=kind!=='seat335-malformed',aggregate=kind==='seat335-aggregate';
+        const labels=['raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidWaitlist','rsvpPreference'];
+        check(kind+' normal account copy or history',normal.status===(exact?200:409));
+        check(kind+' identify-only export form',identified.status===(exact?200:503));
+        if(aggregate){
+          const site=JSON.parse(normalRaw).eventChanges,identify=JSON.parse(identifiedRaw).eventChanges;
+          check('ordinary and identify-only aggregate downloads contain the same own seating changes and RSVP intent',site.capture.complete&&site.capture.count===labels.length&&identify.complete&&identify.total===labels.length&&
+            [site.entries,identify.rows].every(rows=>JSON.stringify(rows.map(r=>r.changedFieldNames))===JSON.stringify(labels.map(s=>[s]))));
+        }else if(exact){
+          const projected=JSON.parse(identifiedRaw).history;
+          check('enrolled website history renders member-facing seating and preference fields',
+            JSON.stringify([...normalRaw.matchAll(/ · updated · ([^<]+)<\/li>/g)].map(m=>m[1]))===JSON.stringify(labels));
+          check('fresh identify-only JSON contains the same own rows and closed field names',projected.capture.complete&&projected.capture.count===labels.length&&
+            JSON.stringify(projected.entries.map(e=>e.changedFieldNames))===JSON.stringify(labels.map(s=>[s]))&&projected.entries.every(e=>Object.keys(e).sort().join(',')==='action,at,changedFieldNames,eventId'));
+        }
+        const privateValues=['foreign-seat335','autoSeat335','guildSeatHold335','teamSeat335','teamWait335','guildSeatIntent335','unexpected-private-value'];
+        check(kind+' own outputs exclude foreign records and internal markers',privateValues.every(v=>!normalRaw.includes(v)&&!identifiedRaw.includes(v)));
+        continue;
+      }
+      const normalBody = JSON.parse(normalRaw), identifiedBody=JSON.parse(identifiedRaw), identifiedInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();
       fs.writeFileSync(path.join(directory, 'identify-native.json'), JSON.stringify(identifiedInspect, null, 2));
 
       const treasury = normalBody.community?.treasury242, records = treasury?.receipts ?? [];
