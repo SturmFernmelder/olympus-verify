@@ -96,21 +96,21 @@ let mf;
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
       if(group==='raidSeats'){
         const exact=kind!=='seat335-malformed',aggregate=kind==='seat335-aggregate';
-        const labels=['raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidWaitlist'];
+        const labels=['raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidWaitlist','rsvpPreference'];
         check(kind+' normal account copy or history',normal.status===(exact?200:409));
         check(kind+' identify-only export form',identified.status===(exact?200:503));
         if(aggregate){
           const site=JSON.parse(normalRaw).eventChanges,identify=JSON.parse(identifiedRaw).eventChanges;
-          check('ordinary and identify-only aggregate downloads contain the same six own seating changes',site.capture.complete&&site.capture.count===6&&identify.complete&&identify.total===6&&
+          check('ordinary and identify-only aggregate downloads contain the same own seating changes and RSVP intent',site.capture.complete&&site.capture.count===labels.length&&identify.complete&&identify.total===labels.length&&
             [site.entries,identify.rows].every(rows=>JSON.stringify(rows.map(r=>r.changedFieldNames))===JSON.stringify(labels.map(s=>[s]))));
         }else if(exact){
           const projected=JSON.parse(identifiedRaw).history;
-          check('enrolled website history renders six member-facing field names',
+          check('enrolled website history renders member-facing seating and preference fields',
             JSON.stringify([...normalRaw.matchAll(/ · updated · ([^<]+)<\/li>/g)].map(m=>m[1]))===JSON.stringify(labels));
-          check('fresh identify-only JSON contains the same six own rows and closed field names',projected.capture.complete&&projected.capture.count===6&&
+          check('fresh identify-only JSON contains the same own rows and closed field names',projected.capture.complete&&projected.capture.count===labels.length&&
             JSON.stringify(projected.entries.map(e=>e.changedFieldNames))===JSON.stringify(labels.map(s=>[s]))&&projected.entries.every(e=>Object.keys(e).sort().join(',')==='action,at,changedFieldNames,eventId'));
         }
-        const privateValues=['foreign-seat335','autoSeat335','guildSeatHold335','teamSeat335','teamWait335','unexpected-private-value'];
+        const privateValues=['foreign-seat335','autoSeat335','guildSeatHold335','teamSeat335','teamWait335','guildSeatIntent335','unexpected-private-value'];
         check(kind+' own outputs exclude foreign records and internal markers',privateValues.every(v=>!normalRaw.includes(v)&&!identifiedRaw.includes(v)));
         continue;
       }

@@ -58,10 +58,11 @@ async function setup(db,caseId){
   const malformed=[['autoSeat335',-1],['autoSeat335','0'],['autoSeat335',1,'extra'],
     ['guildSeatHold335',0,now,'accepted',now],['guildSeatHold335',0,0,'bench',null],['guildSeatHold335',0,now,'bench','0'],
     ['teamSeat335',1.5,now,'manager'],['teamSeat335',1,now,'moderator'],['teamSeat335',1,now],
-    ['teamWait335',253402300800],['teamWait335',now,null]];
+    ['teamWait335',253402300800],['teamWait335',now,null],['guildSeatIntent335',now,0],
+    ['guildSeatIntent335',now,'1'],['guildSeatIntent335',now,1,'extra'],['guildSeatIntent335',0,1]];
   if(malformed.some(fields=>metadataFields219(JSON.stringify(fields))!==null))throw Error('malformed seat history exposed');
   const fields=[['autoSeat335',67],['guildSeatHold335',69,now,'declined',now],['guildSeatHold335',0,now,'bench',null],
-    ['teamSeat335',71,now,'automatic'],['teamSeat335',72,now,'manager'],['teamWait335',now]];
+    ['teamSeat335',71,now,'automatic'],['teamSeat335',72,now,'manager'],['teamWait335',now],['guildSeatIntent335',now,3]];
   if(caseId==='seat335-malformed')fields.push(['teamSeat335',72,now,'unexpected-private-value']);
   const put=(actor,event,field)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields)VALUES(?,?,'updated',?,?)").bind(event.padEnd(22,'_'),actor,now,JSON.stringify(field));
   await db.batch([...fields.map((f,i)=>put(ID,'seat335'+i,f)),put(OTHER,'foreign-seat335',['autoSeat335',99])]);
