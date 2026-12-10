@@ -111,7 +111,8 @@ async function main() {
           const rate=readback.rates.shift();
           if(rate){
             readback.saw429();
-            return Response.json({retry_after:rate.body},{status:429,headers:{'Retry-After':String(rate.header)}});
+            return Response.json({retry_after:rate.body},{status:429,headers:{'Retry-After':String(rate.header),
+              ...(rate.reset?{'X-RateLimit-Reset-After':String(rate.reset),'X-RateLimit-Remaining':String(rate.remaining)}:{})}});
           }
         }
         return Response.json(member(id,targetRoles.get(id)));
@@ -375,7 +376,7 @@ async function main() {
       }finally{readback=null;}
     }
     for(const [method,count] of [['PUT','granted'],['DELETE','removed']]){
-      const r=await readbackScenario(method,[short]);
+      const r=await readbackScenario(method,[{...short,reset:30,remaining:9}]);
       assert.equal(r.receipt[count],1,JSON.stringify(r));assert.equal(r.receipt.readbackConfirmed,true);
       assert.equal(r.receipt.uncertainEffect,undefined);assert(r.next);
       assert.equal(r.times.length,2);assert(r.times[1]-r.times[0]>=990,'provider Retry-After was honored');
@@ -385,6 +386,9 @@ async function main() {
     assert.equal(longLimit.times.length,1);assert.equal(longLimit.receipt.readbackHeld,true);
     assert.equal(longLimit.receipt.diagnostic.httpStatus,429);assert.equal(longLimit.receipt.granted,0);
     assert(longLimit.receipt.retryAt*1000>=longLimit.times[0]+29900);assert.equal(longLimit.next,undefined);
+    const exhaustedRoute=await readbackScenario('PUT',[{...short,reset:29.5,remaining:0}]);
+    assert.equal(exhaustedRoute.times.length,1);assert.equal(exhaustedRoute.receipt.readbackHeld,true);
+    assert(exhaustedRoute.receipt.retryAt*1000>=exhaustedRoute.times[0]+29450);assert.equal(exhaustedRoute.next,undefined);
     const repeated=await readbackScenario('DELETE',[short,long]);
     assert.equal(repeated.times.length,2);assert.equal(repeated.receipt.readbackHeld,true);
     assert.equal(repeated.receipt.uncertainEffect,true);assert.equal(repeated.receipt.removed,0);assert.equal(repeated.next,undefined);

@@ -311,6 +311,10 @@ export async function rest<T = unknown>(env: Env, method: string, path: string, 
     if(res.status===429)try{
       const header=res.headers.get('Retry-After');
       let delay=header&&/^\d{1,12}(?:\.\d+)?$/.test(header)?Number(header):0;
+      if(method==='GET'&&res.headers.get('X-RateLimit-Remaining')==='0'){
+        const bucket=res.headers.get('X-RateLimit-Reset-After');
+        if(bucket&&/^\d{1,12}(?:\.\d+)?$/.test(bucket))delay=Math.max(delay,Number(bucket));
+      }
       try{const body=JSON.parse(text)?.retry_after;if(typeof body==='number'&&Number.isFinite(body)&&body>0)delay=Math.max(delay,body);}catch{/* optional */}
       retryDeadlines334.set(error,Math.min(Number.MAX_SAFE_INTEGER,Math.ceil(Date.now()/1000+Math.max(1,delay||60))));
     }catch{/* Preserve the original Discord error if pacing could not be observed. */}
