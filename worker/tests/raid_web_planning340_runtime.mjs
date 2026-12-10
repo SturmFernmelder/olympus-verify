@@ -17,11 +17,12 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  const edit={action:'template',slot,revision:prior.revision,minutes:75,capacity:10,tank:1,healer:2,damage:7,rules:'role/healer=2',questions:'Which day do you prefer?',emoji:'healer=💚'};
  const switched=await post(officerCookie,{...edit,viewer:regular.data.viewer});
  check('a form opened by another account cannot act after a signed-in account switch',switched.status===403&&switched.data.error==='raid_account_changed');
- const old=await api(officerCookie,endpoint,{viewer:current.data.viewer,...edit},'POST',env,{'X-Olympus':'old'}),
+ const old=await api(officerCookie,endpoint,{viewer:current.data.viewer,...edit},'POST',env,{'X-Olympus':'1'}),
+  malformed=await api(officerCookie,endpoint,{viewer:current.data.viewer,...edit},'POST',env,{'X-Olympus':'old'}),
   cross=await api(officerCookie,endpoint,{viewer:current.data.viewer,...edit},'POST',env,{Origin:'https://elsewhere.invalid'}),
   venue=await api(regularCookie,endpoint+'?view=wallet',null,'GET',{...env,FOREVER_RAID_CHANNEL_ID:ASMONGOLD_ID});
  check('outdated original page gets actionable refresh and a foreign origin or incorrect Forever venue cannot write or read the planner',
-  old.status===409&&old.data.error==='reload'&&cross.status===403&&venue.status>=400);
+  old.status===409&&old.data.error==='reload'&&malformed.status===403&&cross.status===403&&venue.status>=400);
  const basic={action:'scheduleBasic',operation:crypto.randomUUID(),title:'Plain member raid',starts:new Date((at+86400)*1000).toISOString().replace(/\.\d{3}Z$/,'Z'),minutes:60,capacity:20,details:'Bring water'};
  const plainDenied=await post(regularCookie,basic),plain=await post(officerCookie,basic),again=await post(officerCookie,basic);
  if(plain.status!==200)throw Error('basic web schedule '+plain.status+' '+JSON.stringify(plain.data));
