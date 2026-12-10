@@ -13,7 +13,9 @@ const order=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
 const workerRoot=path.resolve(__dirname,'..');
 const bundle=(resolveDir,retention)=>buildSync({stdin:{resolveDir,contents:`
 import {moderationPanel,syncFederatedBans} from './src/federated-bans';
+import {handlePrimeInteraction} from './src/prime-discord';
 import {prepareHistorical334,activateHistorical334,advanceHistorical334,statusHistorical334,historicalPanel334${retention?',expireAbandonedHistorical335':''}} from './src/federated-historical334';
+let deferredWork;
 export default {async fetch(req,env){
  const b=await req.json();
  if(b.op==='init'){
@@ -24,6 +26,11 @@ export default {async fetch(req,env){
  if(b.op==='inventory')return moderationPanel(env,b.actor,b.action);
  if(b.op==='case')return moderationPanel(env,b.actor,'select',[b.id]);
  if(b.op==='historicalUI')return historicalPanel334(env,b.actor,b.action);
+ if(b.op==='routeProbe')return handlePrimeInteraction(env,{
+   type:3,guild_id:env.GUILD_ID,channel_id:env.CHANNEL_MOD_ALERTS,token:'synthetic-probe',
+   member:{user:{id:b.actor}},data:{custom_id:b.customId,component_type:2}
+ },work=>{deferredWork=work;});
+ if(b.op==='finishProbe'){const work=deferredWork;deferredWork=undefined;await work();return Response.json(true);}
  try{
   if(b.op==='expireAfterFinalRead'){
     const real=env.DB,clock=Date.now;let crossed=0;
@@ -51,10 +58,10 @@ export default {async fetch(req,env){
   return new Response(null,{status:404});
  }catch{return Response.json({refused:true},{status:409});}
 }};`},bundle:true,platform:'browser',format:'esm',target:'es2022',external:['node:async_hooks'],write:false}).outputFiles[0].text;
-let bans,events,auditSequence,denied,mode,targetRoles,shortPage,reads,puts,notices;
+let bans,events,auditSequence,denied,mode,targetRoles,shortPage,reads,puts,notices,edits;
 function reset(){
  bans={[A]:new Map(),[F]:new Map()};events={[A]:[],[F]:[]};auditSequence=0n;
- denied=new Set();mode={};targetRoles={};shortPage=1000;reads=[];puts=[];notices=[];
+ denied=new Set();mode={};targetRoles={};shortPage=1000;reads=[];puts=[];notices=[];edits=[];
 }
 function audit(g,type,subject,user,reason){
  const eid=String((BigInt(Date.now()-1420070400000)<<22n)+ ++auditSequence);
@@ -74,6 +81,12 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
    const u=new URL(req.url);assert.equal(u.origin,'https://discord.com');assert(u.pathname.startsWith('/api/v10/'));
    const [route,g,resource,subject,...tail]=u.pathname.slice(9).split('/');
    if(req.method==='GET')reads.push(u.pathname+u.search);
+   if(route==='webhooks'){
+     assert.equal(req.method,'PATCH');assert.equal(g,app);assert.equal(resource,'synthetic-probe');
+     assert.equal(subject,'messages');assert.deepEqual(tail,['@original']);
+     const edit=await req.json();assert(!JSON.stringify(edit).includes(prefix));edits.push(edit);
+     return Response.json({id:id(99998)});
+   }
    if(route==='channels'){
      assert.equal(g,staff);
      if(req.method==='GET')return Response.json({id:g,guild_id:A,type:0,permission_overwrites:[{id:A,type:0,allow:'0',deny:'1024'},{id:role,type:0,allow:'1024',deny:'0'}]});
@@ -104,7 +117,7 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
    }
    if(resource==='permissions'){assert.equal(req.method,'GET');assert.equal(subject,'member');return Response.json({permissions:mode.invalidPermissions===g?{}:denied.has(g)?'0':'4'});}
    if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:mode.hierarchy?moderator:owner,
-     roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'},...(mode.hierarchy?[{id:id(501),position:7,permissions:'0'},{id:id(502),position:9,permissions:'4'}]:[])]});}
+     roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'},...(mode.hierarchy?[{id:id(501),position:7,permissions:'0'},{id:id(502),position:9,permissions:'4'},{id:id(503),position:12,permissions:'0'}]:[])]});}
    if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
    if(resource==='members'){
      assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:subject===app&&mode.botWithoutBan===g?[]:subject===app&&mode.hierarchy?[id(502)]:[role]});
@@ -137,7 +150,14 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
    assert(subject);assert.deepEqual(await req.json(),{delete_message_seconds:0});
    const reason=decodeURIComponent(req.headers.get('X-Audit-Log-Reason')??'');assert(reason.length>0);assert(!reason.includes(prefix));
    puts.push({g,id:subject,reason});
-   if(mode.rejected===subject)return Response.json({code:50013},{status:403});
+   if(mode.rejected===subject)return Response.json({code:50035},{status:400});
+   if(mode.putDenial?.subject===subject){
+     const fault=mode.putDenial;
+     if(fault.targetRole)targetRoles[subject]=[fault.targetRole];
+     if(fault.revokeBot)mode.botWithoutBan=g;
+     if(fault.html)return new Response('<html>'+prefix+'private refusal</html>',{status:fault.status,headers:{'Content-Type':'text/html'}});
+     return Response.json({code:fault.code,message:prefix+'private refusal'},{status:fault.status});
+   }
    if(mode.limited===subject)return Response.json({retry_after:29},{status:429,headers:{'Retry-After':'29'}});
    bans[g].set(subject,reason);audit(g,22,subject,app,reason);
    if(mode.lost===subject)return new Response(null,{status:502});return new Response(null,{status:204});
@@ -482,6 +502,15 @@ async function authorityDiagnostics(){
  const passing=await privateProbe(frozen);
  assert(passing.text.includes('Current read checks passed'));assert(passing.reads.some(p=>p.includes('/bans/'+subject)));
  assert(passing.reads.some(p=>p.includes('/audit-logs?')));
+ const beforeRoute=await durable(),initialReads=reads.length;
+ const ack=await call('routeProbe',{customId:probeButton.custom_id});
+ assert.deepEqual(ack,{type:5,data:{flags:64}});
+ assert.equal(reads.length,initialReads,'deferred private interaction contacted Discord before acknowledgment');
+ assert.equal(edits.length,0);assert.equal(await durable(),beforeRoute);
+ assert.equal(await call('finishProbe'),true);assert.equal(edits.length,1);
+ assert(edits[0].content.includes('Current read checks passed'));assert(!edits[0].content.includes(subject));
+ assert(reads.slice(initialReads).some(p=>p.includes('/bans/'+subject)));
+ assert.equal(puts.length,0);assert.equal(await durable(),beforeRoute);
  const deniedProbe=await privateProbe(frozen,moderator);
  assert(!deniedProbe.text.includes('Current read checks passed'));assert(!deniedProbe.reads.some(p=>p.includes('/bans/')));
  const foreignReceipt=await privateProbe('AAAAAAAAAAAAAAAA');assert(!foreignReceipt.text.includes('Current read checks passed'));
@@ -502,6 +531,39 @@ async function authorityDiagnostics(){
  assert.equal(copied.counts.confirmed,1);assert.equal(puts.length,1);assert.equal(copied.receipt,receipt);
  assert(mode.ua.some(r=>r.method==='PUT'));assert(mode.ua.filter(r=>r.method==='GET').length>10);
  assert.deepEqual(mode.ua.filter(r=>!r.valid),[],'every historical request identifies the official bot software');
+}
+async function permissionWritePauses(){
+ const first=id(90),second=id(91);
+ async function enroll(fault){
+   await setup();mode.hierarchy=true;
+   sourceBan(A,first,prefix+'first');sourceBan(A,second,prefix+'second');
+   const {receipt}=await capture();await start(receipt);mode.putDenial={...fault,subject:first};return receipt;
+ }
+ for(const fault of [
+   {status:401,code:40001},{status:403,code:50001,targetRole:id(503)},{status:403,html:true},
+   {status:403,code:50013},{status:403,code:50013,targetRole:id(503),revokeBot:true}
+ ]){
+   const receipt=await enroll(fault);await call('tick');
+   const db=await mf.getD1Database('DB');
+   const job=async()=>JSON.parse((await db.prepare("SELECT value FROM site_settings WHERE key='federation334:historical-job'").first()).value);
+   const paused=await job();assert.equal(paused.phase,'paused',JSON.stringify(paused.authority));
+   assert.equal(paused.next,0);assert.equal(paused.receipt,receipt);
+   assert(Object.values(paused.counts).every(n=>n===0));assert.equal(bans[F].size,0);
+   if(!fault.revokeBot)assert.deepEqual(paused.authority,{stage:'write',family:'ban_write',server:'forever',cause:fault.html?'http_html':'http_json',status:fault.status,code:fault.code??0});
+   const cases=(await db.prepare("SELECT value FROM site_settings WHERE key GLOB 'federation330:case:*'").all()).results;
+   assert.equal(cases.length,0,'definite denial left an unresolved historical write claim');
+   await call('tick');await call('tick');
+   assert.deepEqual(puts.map(p=>p.id),[first],'paused job retried first or reached second');
+   assert.equal((await job()).next,0);assert.equal((await job()).phase,'paused');
+   assert(!JSON.stringify(paused).includes(prefix));
+ }
+ for(const targetRole of [id(501),id(503)]){
+   const receipt=await enroll({status:403,code:50013,targetRole});
+   const review=await untilPhase(['review']);
+   assert.equal(review.receipt,receipt);assert.equal(review.counts.protected,1);assert.equal(review.counts.confirmed,1);
+   assert.equal(review.next,2);assert.deepEqual(puts.map(p=>p.id),[first,second]);
+   assert.equal(bans[F].has(first),false);assert.equal(bans[F].has(second),true);
+ }
 }
 async function scale(){
  await setup();
@@ -557,7 +619,7 @@ async function main(){
    if(process.argv[2]==='--upgrade-from'){
      await upgradeFrom(path.resolve(process.argv[3]));console.log('Previous Worker to current Worker passed on the same D1');return;
    }
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,boundedReadPacing,botAuthority,ambiguousRead,authorityDiagnostics,scale]){
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,boundedReadPacing,botAuthority,ambiguousRead,authorityDiagnostics,permissionWritePauses,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}
