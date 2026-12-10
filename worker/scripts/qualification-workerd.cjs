@@ -34,6 +34,13 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        if(request.headers.get('Authorization')==='Bot synthetic-signup-deadline'){
+          assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
+          if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});
+          const member=/^\/guilds\/(236932545793490944|1578862258392408185)\/members\/(80000000000000076[12])$/.exec(p);
+          assert(member,'exact fixture guild and signup participant');
+          return Response.json({user:{id:member[2],username:'fixture',bot:false},pending:false,roles:['1552077551839617104']});
+        }
         if(u.origin==='https://verify.example'&&u.pathname==='/internal/roles242/continue'){
           assert.equal(request.method,'POST');assert.equal(u.search,'');
           const text=await request.text(),body=JSON.parse(text),signature=crypto.createHmac('sha256','qualification-cookie-only').update('role-continuation280-v2\n'+u.origin+'\n'+text).digest('hex');

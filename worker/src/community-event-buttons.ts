@@ -113,6 +113,7 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (!state) return reply(`This raid is no longer on the calendar. ${site}`);
   if (state.status === "cancelled") return reply("This raid was cancelled.");
   if (state.started === 1) return reply("This raid has already started; sign-ups are closed.");
+  if (status!=="no" && state.deadline_passed) return reply("The signup deadline has passed. You can still withdraw before the raid starts.");
   if (state.revision !== revision) return reply(`This raid changed since these buttons were posted. Use the newest notice or the calendar: ${site}`);
   if (status === "yes" && state.capacity !== null && state.mine_status !== "yes" && state.yes >= state.capacity) return reply(`This raid is full. You can still answer Tentative, or open the calendar: ${site}`);
   if (state.in_calendar !== 1 && state.calendar_room !== 1) return reply(`The calendar cannot take more members right now. Try again later. ${site}`);

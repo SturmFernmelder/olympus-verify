@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".332", date: "2026-12-10", lines: [
+    "Raid organizers can set a signup deadline in Olympus Forever. Members can withdraw until the raid starts. Organizers can open a filtered waitlist to fill a vacant seat.",
+  ]},
   {build: ".331", date: "2026-12-10", lines: [
     "Forever raid organizers can poll attendees on dates and export their rosters and attendance in Discord. Members can copy their upcoming personal raid calendar.",
   ]},

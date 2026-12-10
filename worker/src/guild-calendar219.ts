@@ -1,3 +1,4 @@
+import {cutoffSql332} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
  * families, but never calls the browser writer with a fabricated session. */
@@ -11,7 +12,7 @@ import {sign} from './site-core';
 import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaffNow219, type GuildActor219 } from './guild-command-authority219';
 import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOICES_219, type RsvpChoice219 } from './guild-calendar-metadata219';
 
-export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null }
+export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false):Promise<CalendarEvent219[]> {
@@ -27,7 +28,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
      FROM page p JOIN community_event_signups s ON s.event_id=p.id
      WHERE ${eventParticipantSql226(env,'s.discord_id')} GROUP BY s.event_id
   )
-  SELECT p.*,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
+  SELECT p.*,${cutoffSql332('p')} signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
     a.state AS own_attendance FROM page p LEFT JOIN signups s ON s.event_id=p.id
     LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);

@@ -7115,6 +7115,7 @@
     event_cancelled: "This event was cancelled; answers are closed.",
     event_started: "This event has started; answers are closed.",
     stale_revision: "Your answer is out of date: the event or your answer changed since this page loaded. The page now shows the current state; answer again if you still want to.",
+    signup_deadline_passed: "Signups have closed. You can still withdraw before the raid starts.",
     event_full: "Every place is taken. You can still answer tentative or no.",
     calendar_full: "The calendar has no room for another member right now. Tell an organizer.",
     events_too_large: "This event has more answers than the page can show safely right now. Tell an organizer.",
@@ -8178,6 +8179,7 @@
       e.status === "cancelled" ? h("span", { class: "badge red", text: "cancelled" }) : null, mine, e.canManage ? h("span", { class: "badge", text: "you organize this" }) : null);
     const kv = h("dl", { class: "kv" },
       h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${plural(e.durationMin, "minute")}` }),
+      e.signupClosesAt && e.signupClosesAt !== e.startsAt ? [h("dt", { text: "Signup deadline" }), h("dd", { text: fmtDateTime(sec(e.signupClosesAt)) })] : null,
       h("dt", { text: "Organizer" }), h("dd", { text: e.organizer.displayName }),
       h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
       e.status === "scheduled" && start > nowSec() ? [h("dt", { text: "Open places" }), h("dd", { text: e.capacity === null ? "No fixed capacity" :
@@ -8492,7 +8494,8 @@
   }
   function rsvpForm(e, reload) {
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
-    const status = selectOf(Object.keys(RSVP_LABELS).map((k) => ({ key: k, label: RSVP_LABELS[k] })), e.mine ? e.mine.status : "", { placeholder: "Choose…" });
+    const late = !closed && e.signupClosesAt && sec(e.signupClosesAt) <= nowSec();
+    const status = selectOf((late ? ["no"] : Object.keys(RSVP_LABELS)).map((k) => ({ key: k, label: RSVP_LABELS[k] })), late ? "no" : e.mine ? e.mine.status : "", { placeholder: "Choose…" });
     const character = h("input", { type: "text", value: e.mine && e.mine.character ? e.mine.character : "", placeholder: "First Last" });
     const raidRole = selectOf(Object.keys(RAID_ROLE_LABELS).map((k) => ({ key: k, label: RAID_ROLE_LABELS[k] })), e.mine && e.mine.raidRole ? e.mine.raidRole : "", { placeholder: "No raid role" });
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
@@ -8500,12 +8503,14 @@
     const save = h("button", { class: "btn", type: "submit", text: e.mine ? "Change my answer" : "Answer" });
     const form = h("form", { class: "stack", novalidate: true },
       closed ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? COMMUNITY_ERRORS.event_cancelled : COMMUNITY_ERRORS.event_started })) : null,
+      late ? noticeBox("info", "icon-clock", h("p", { text: COMMUNITY_ERRORS.signup_deadline_passed })) : null,
       fieldBox("rsvp-status", "Your answer", status, { required: true }),
       fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
       fieldBox("rsvp-role", "Raid role (optional)", raidRole),
       fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. A yes takes a place while places are limited; the organizers may record attendance afterwards." }),
       err, h("div", { class: "btn-row savebar" }, save));
+    if (late) { character.disabled = true; raidRole.disabled = true; remind.disabled = true; }
     if (closed) { status.disabled = true; character.disabled = true; raidRole.disabled = true; remind.disabled = true; save.disabled = true; }
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -8522,7 +8527,7 @@
       } catch (ex) {
         const code = codeOf(ex);
         if (uncertain(ex)) { await reload("The answer was lost, so the event was re-read: check your answer below before sending it again."); return; } // .104: reconcile, never resend on its own
-        if (ex && ex.data && ex.data.event && ["stale_revision", "event_full", "calendar_full", "event_started", "event_cancelled"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
+        if (ex && ex.data && ex.data.event && ["stale_revision", "event_full", "calendar_full", "event_started", "event_cancelled", "signup_deadline_passed"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
         err.textContent = explain(ex, "Your answer could not be saved.");
         err.hidden = false;
         save.disabled = false;

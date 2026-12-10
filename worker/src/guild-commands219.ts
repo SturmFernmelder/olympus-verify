@@ -32,8 +32,9 @@ const options219=(i:Interaction):Record<string,unknown>=>{
  return Object.fromEntries(rows.filter(row=>typeof row.name==='string'&&Object.hasOwn(row,'value')).map(row=>[row.name,row.value]));
 };
 const page219=(value:unknown)=>{if(value===undefined)return 1;if(!Number.isSafeInteger(value)||Number(value)<1||Number(value)>100)throw Error('Choose a page from 1 to 100.');return Number(value);};
-export function rsvpComponents219(event:Pick<CalendarEvent219,'id'|'revision'>,host:string, actor?:GuildActor219):ActionRow[] {
- const buttons=RSVP_CHOICES_219.map(choice=>({type:2 as const,style:choice==='absent'?2:3,label:choice[0]!.toUpperCase()+choice.slice(1),custom_id:`raid219:rsvp:${event.id}:${event.revision}:${choice}`}));
+export function rsvpComponents219(event:Pick<CalendarEvent219,'id'|'revision'>&Partial<Pick<CalendarEvent219,'signup_cutoff'>>,host:string, actor?:GuildActor219):ActionRow[] {
+ const choices=event.signup_cutoff!==undefined&&event.signup_cutoff<=now()?['absent']:RSVP_CHOICES_219;
+ const buttons=choices.map(choice=>({type:2 as const,style:choice==='absent'?2:3,label:choice[0]!.toUpperCase()+choice.slice(1),custom_id:`raid219:rsvp:${event.id}:${event.revision}:${choice}`}));
  return [{type:1,components:buttons.slice(0,4)},{type:1,components:[...buttons.slice(4),actor ? {type:2,style:2,label:'Raid hub',custom_id:['r222',actor.id,actor.deadline,'hub','-',0,1].join(':')} : {type:2,style:5,label:'Open calendar',url:siteMemberLink(host,'community/calendar/'+event.id)}]}];
 }
 export interface Answer219 {content?:string;embeds?:GuildEmbed219[];components?:(ActionRow|HubRow222)[]}
@@ -48,13 +49,17 @@ export function assertGuildAnswer219(answer:Answer219):void {
  assertHubRows222(answer.components??[]);
  if(chars>6000)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
 }
-const eventEmbed219=(e:CalendarEvent219,host:string):GuildEmbed219=>({title:safeDiscordText219(e.title,80),url:siteMemberLink(host,'community/calendar/'+e.id),description:`<t:${e.starts_at}:F> · ${e.duration_min} minutes${e.status==='cancelled'?' · Cancelled':''}\n${raidCapacityText(e)}\nID: \`${e.id}\`\n${safeDiscordText219(e.details,500)}${e.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(e.own_attendance,20):''}`,footer:{text:'Your signup preference and the officer’s roster decision are shown separately.'}});
+const eventEmbed219=(e:CalendarEvent219,host:string):GuildEmbed219=>({title:safeDiscordText219(e.title,80),url:siteMemberLink(host,'community/calendar/'+e.id),description:`<t:${e.starts_at}:F> · ${e.duration_min} minutes${e.status==='cancelled'?' · Cancelled':''}\n${raidCapacityText(e)}${e.signup_cutoff===e.starts_at?'':'\nSignups close <t:'+e.signup_cutoff+':F>.'}\nID: \`${e.id}\`\n${safeDiscordText219(e.details,500)}${e.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(e.own_attendance,20):''}`,footer:{text:'Your signup preference and the officer’s roster decision are shown separately.'}});
 export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interaction):Promise<Answer219> {
  if(isOlympusHub224(i))return olympusHub224(env,a,i);
  if(isRaidHub222(i))return raidHub222(env,a,i);
  const name=i.data?.name??'',sub=subcommand(i)??'',v=options219(i),host=sourceDestination(env)!.host,component=COMPONENT.exec(i.data?.custom_id??'');
  if(component){
   const ok=await rsvpCalendar219(env,a,component[1]!,Number(component[2]),component[3]!);
+  if(!ok&&component[3]!=='absent'){
+    const current=(await readCalendar219(env,a,component[1]!))[0];
+    if(current&&current.status==='scheduled'&&current.starts_at>now()&&current.signup_cutoff<=now())return {content:'Signups have closed. Choose Absent to withdraw before the start.'};
+  }
   return {content:ok?`${component[3]==='bench'?'Bench requested; the organizer’s separate roster decision is unchanged.':'Your '+component[3]+' preference was saved.'} Change it on the newest event notice or calendar.`:'Nothing changed. The event, roster capacity, account or button revision is no longer current. Open the calendar and check your signup.'};
  }
  if(name==='guide'||name==='forever'){
@@ -89,7 +94,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  }
  if(sub==='rsvp'){
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));
-  return {content:ok?'Your signup preference was saved. Requested Bench does not grant or change an organizer roster decision.':'Nothing changed. The event may have started, filled or changed; check the current calendar.'};
+  return {content:ok?'Your signup preference was saved. Requested Bench does not grant or change an organizer roster decision.':(v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
  }
  if(sub==='remind'){
   const op=await consentCalendarReminder219(env,a,id,String(v.mode));

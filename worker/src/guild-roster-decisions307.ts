@@ -40,7 +40,7 @@ export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEve
 
 /** The picker contains only actual, currently eligible signups. The optional
  * subject read obtains the revision that will be shown on the decision menu. */
-export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string):Promise<Signup[]> {
+export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string,waitlist=false):Promise<Signup[]> {
   if (!Number.isSafeInteger(page)||page<1||page>100||!Number.isSafeInteger(until)||until>a.deadline||until<=now()||(subject!==undefined&&!ID.test(subject))) return [];
   const permitted=await manager(env,a,event,8);
   if (!permitted) return [];
@@ -48,7 +48,8 @@ export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:Cal
     FROM community_event_signups s JOIN community_events e ON e.id=s.event_id JOIN site_users u ON u.discord_id=s.discord_id
     WHERE e.id=?1 AND e.revision=?2 AND (?3 IS NULL OR s.discord_id=?3) AND ${DB_NOW}<?4 AND ${EVENT_OPEN}
     AND (${permitted.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)} AND ${eventParticipantSql226(env,'s.discord_id')}
-    ORDER BY s.updated_at,s.discord_id LIMIT ?6 OFFSET ?7`).bind(event.id,event.revision,subject??null,until,a.id,21,(page-1)*20,...permitted.values)]);
+    ${waitlist?"AND s.decision='bench' AND s.status IN ('yes','tentative')":''}
+    ORDER BY ${waitlist?'s.decided_at,':''}s.updated_at,s.discord_id LIMIT ?6 OFFSET ?7`).bind(event.id,event.revision,subject??null,until,a.id,21,(page-1)*20,...permitted.values)]);
   return results[0]!.results as Signup[];
 }
 

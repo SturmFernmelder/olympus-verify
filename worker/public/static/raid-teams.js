@@ -509,10 +509,10 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
   function calendarEvent(e,t,target,attendanceEnabled) {
     const href=goTeam(t.id)+"/calendar/"+encodeURIComponent(e.eventId);
     return section(e.title,facts([["Status",e.status==="cancelled"?"Cancelled":"Scheduled"],["When",dateTime(e.startsAt)],["Ends",dateTime(e.endsAt)],
-      ["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",ANSWERS[e.answer]],
+      ["Signup deadline",dateTime(e.signupClosesAt??e.startsAt)],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",ANSWERS[e.answer]],
       ["Preparation",e.preparation],["Published loot rules",e.loot],["Published expectations",e.expectations]]),
       e.canRespond && e.status!=="cancelled" ? form("RSVP for "+e.title,
-        [field("Your response",options("answer",ANSWERS,e.answer))],
+        [field("Your response",options("answer",e.signupClosesAt*1000<=Date.now()?{unavailable:ANSWERS.unavailable}:ANSWERS,e.signupClosesAt*1000<=Date.now()?"unavailable":e.answer))],
         data=>write(target,{action:"rsvp",eventId:e.eventId,revision:e.revision,rsvpRevision:e.rsvpRevision||0,answer:data.answer},"Your response is saved."),"Save response", false):null,
       !parts[2]?link(e.canManage?(attendanceEnabled?"Review attendance and responses":"Review responses"):"View raid details",href):null,
       e.canManage && e.status!=="cancelled" && e.startsAt*1000>Date.now()?details("Edit this occurrence",form("Edit "+e.title,eventFields(e,t),

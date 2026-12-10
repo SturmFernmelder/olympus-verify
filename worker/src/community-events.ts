@@ -1,5 +1,6 @@
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
+import {cutoffSql332} from './raid-signup-deadline332';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
@@ -86,7 +87,7 @@ const ATTENDANCE_MAX_ENTRIES = 100;
 const UNSAFE_TEXT = /[\p{Cc}\u202A-\u202E\u2066-\u2069\uFEFF]|\p{Cs}/u;
 const UNSAFE_MULTILINE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFEFF]|\p{Cs}/u;
 const DISPLAY = "COALESCE(u.nick, u.global_name, u.username, '')";
-const EVENT_COLUMNS = `e.id, e.title, e.details, e.starts_at, e.duration_min, e.ends_at, e.capacity, e.role_targets, e.status, e.revision, e.signup_generation, e.attendance_generation, e.created_by,
+const EVENT_COLUMNS = `e.id, e.title, e.details, e.starts_at, ${cutoffSql332()} signup_cutoff, e.duration_min, e.ends_at, e.capacity, e.role_targets, e.status, e.revision, e.signup_generation, e.attendance_generation, e.created_by,
   (SELECT ${DISPLAY} FROM site_users u WHERE u.discord_id = e.created_by) AS creator_name`;
 /** The 'yes' answers to `eventExpr` whose owners qualify at the moment of the statement. */
 const placesHeld = (env: Env, eventExpr: string) => `(SELECT COUNT(*) FROM community_event_signups o WHERE o.event_id = ${eventExpr} AND o.status = 'yes' AND ${eventParticipantSql226(env,"o.discord_id")})`;
@@ -183,7 +184,7 @@ export function parseField(field: EventField, raw: unknown, at: number): EventVa
 }
 
 // ---------- shapes ----------
-type EventRow = { id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null };
+type EventRow = { signup_cutoff:number; id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null };
 type MineRow = { event_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; revision: number; rsvp_starts_at: number; remind_mention: number; decision: Decision | null };
 type OwnAttendance = { event_id: string; state: string; source: string; reason_code: string | null; recorded_at: number };
 /** Stage 2 (15 Oct 2026): the organizer's roster decision, kept on the sign-up row with its own monotonic revision. `accepted` holds one of the event's places; bench and declined never do. */
@@ -309,6 +310,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
     title: e.title,
     details: e.details,
     startsAt: secondsToIso(e.starts_at),
+    signupClosesAt: secondsToIso(e.signup_cutoff),
     durationMin: e.duration_min,
     capacity: e.capacity,
     roleTargets: e.role_targets ? (JSON.parse(e.role_targets) as RoleTargets) : null,
@@ -542,6 +544,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
        SELECT e.id, ?2, ?4, ?5, ?6, ?7, 1, e.starts_at, ?8, ?12, COALESCE(?17, 0) FROM community_events e
        WHERE e.id = ?1 AND e.status = 'scheduled' AND e.starts_at > ${DB_NOW} AND (?16 = 0 OR e.revision = ?16)
          AND ${w.teamScope ? "e.op_id='team316:'||e.id" : "e.op_id NOT LIKE 'team316:%'"}
+         AND (?4='no' OR ${cutoffSql332()} > ${DB_NOW})
          AND (?15 = 1 OR ?9 = 0 OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.revision = ?9))
          AND (?4 <> 'yes' OR e.capacity IS NULL OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.status = 'yes'${currentStart}) OR ${heldPlaces} < e.capacity)
          AND ${calendarRoom("json_array(?2)", "?13")}
@@ -564,10 +567,10 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
   ];
 }
-export type RsvpState = { status: string; revision: number; started: number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
+export type RsvpState = { status: string; revision: number; started: number; deadline_passed:number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
 /** Why an RSVP write did not land, from fresh facts in one statement: the same questions the write asked. */
 export const rsvpRefusalState = (env: Env, eventId: string, me: string, limit: number) => env.DB.prepare(
-  `SELECT e.status, e.revision, (e.starts_at <= ${DB_NOW}) AS started, e.capacity, ${placesHeld(env, "e.id")} AS yes,
+  `SELECT e.status, e.revision, (e.starts_at <= ${DB_NOW}) AS started, (${cutoffSql332()} <= ${DB_NOW}) AS deadline_passed, e.capacity, ${placesHeld(env, "e.id")} AS yes,
           (SELECT revision FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_revision,
           (SELECT status FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_status,
           ${inCalendar("?2")} AS in_calendar, ${calendarRoom("json_array(?2)", "?3")} AS calendar_room
@@ -615,6 +618,7 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const event = await loadEvent(env, ctx, eventId);
     if (state.status === "cancelled") return apiJson({ error: "event_cancelled", event }, 410);
     if (state.started === 1) return apiJson({ error: "event_started", event }, 409); // .67: the database clock, like the statement
+    if (status !== "no" && state.deadline_passed) return apiJson({error:"signup_deadline_passed", event},409);
     if ((state.mine_revision ?? 0) !== revision) return apiJson({ error: "stale_revision", event }, 409);
     const wantsPlace = status === "yes" && state.capacity !== null && state.mine_status !== "yes";
     if (wantsPlace && state.yes >= state.capacity!) return apiJson({ error: "event_full", event }, 409);

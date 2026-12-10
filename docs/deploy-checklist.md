@@ -9077,3 +9077,11 @@ After the release gate, open **/raid hub** in Forever’s **#raid-announcements*
 Have an organizer open a retained guild raid and a managed private team occurrence and compare the private CSVs with the original roster and observed attendance. A member can export their own next seven days to iCalendar. Confirm that an unrelated member cannot export the same private event and that changing membership invalidates a continuation. All of these actions use the existing Forever guild commands.
 
 For rollback, deploy Build .330 from `2e48bb62`. Discord retains posted poll messages and votes. The three poll custody slots in the existing settings store preserve original message references for a roll-forward. Before posting again, review any uncertain prior receipt. Existing Raid-Helper signup posts remain in their original forum.
+
+## 10 December 2026 — .332 Raid signup deadlines
+
+In an upcoming guild event or private team occurrence, use **Signup deadline** to enter the number of minutes before the start. Zero keeps signups open until the start. The lead time follows a reschedule and applies only to that occurrence. After the deadline a member can withdraw until the raid starts. Guild organizers can still offer an open place to a signup from **Assignments & waitlist → Only officer waitlist**.
+
+Qualification exercises the signed Discord controls and the website RSVP against the same D1 event. Check a fresh event or an explicitly approved fixture when accepting this on the live service. This uses the existing retained event ledger and requires no schema migration or Discord command registration.
+
+Before rolling back to a version without deadline enforcement, clear the deadlines on future events through their organizer controls or keep signup writes closed until an enforcing build serves.
