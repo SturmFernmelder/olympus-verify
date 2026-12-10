@@ -98,6 +98,12 @@ export class DiscordError extends Error {
     super(`Discord ${status}: ${body}`);
   }
 }
+// Scheduling only. The unmodified provider error remains the source for all
+// existing delivery checks. A retry hint can delay work, never authorize it.
+const retryDeadlines334=new WeakMap<DiscordError,number>();
+export function discordRetryDeadline334(error:unknown):number|undefined{
+  return error instanceof DiscordError?retryDeadlines334.get(error):undefined;
+}
 
 /** Read throttling only. These facts are not a role reply, ACK or effect permit. */
 export type OriginalDiscordGetPacing = Readonly<{observedAtMilliseconds:number;notBefore:number;retryAfterHeaderSeconds:number|null;retryAfterBodySeconds:number|null;global:boolean|null;rateScope:'user'|'global'|'shared'|null}>;
@@ -302,6 +308,12 @@ export async function rest<T = unknown>(env: Env, method: string, path: string, 
     const observeReply280=originalReplyObserver285?.response(res)??null;
     const observeGetPacing=captureGetPacing(env,method,path,res);
     const text=await res.text(),error=new DiscordError(res.status,text);
+    if(res.status===429)try{
+      const header=res.headers.get('Retry-After');
+      let delay=header&&/^\d{1,12}(?:\.\d+)?$/.test(header)?Number(header):0;
+      try{const body=JSON.parse(text)?.retry_after;if(typeof body==='number'&&Number.isFinite(body)&&body>0)delay=Math.max(delay,body);}catch{/* optional */}
+      retryDeadlines334.set(error,Math.min(Number.MAX_SAFE_INTEGER,Math.ceil(Date.now()/1000+Math.max(1,delay||60))));
+    }catch{/* Preserve the original Discord error if pacing could not be observed. */}
     observeReply280?.(text,error);
     observeGetPacing?.(text,error);
     throw error;

@@ -1073,6 +1073,10 @@ export async function postRoster(env: Env, body: NativeRosterBody, defer?: (labe
     ? nativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,body.nativeRankTable,body.members)
     : launch.scope!.provenance : "addon";
   const summary = await ingestRoster(env, body.exportedAt, body.members, source, lane.configured && defer ? { cap: lane, defer } : undefined,roleDispatch,binding);
+  if(defer&&env.FOREVER_PRIME_ROLE_ID&&launch.mode==='members-only'&&launch.current()&&'snapshot' in summary&&summary.trusted===true){
+    try{defer('forever_access_roster',async()=>{await (await import('./role-reconcile242')).kickRoleWork242(env,'forever-access');});}
+    catch{console.warn('forever_access_roster_wake_held');} // A later scheduled pass still sees the accepted export.
+  }
   // .115 (Codex's review of f975, 3 Oct 2026, 13:15 UTC, finding 2): an export refused for duplicate names is a 422, which
   // the watcher takes as final (watcher.py Worker.call: a 4xx is not retried, since sending it again changes nothing).
   // The review of 3 Oct 2026 added "unusable" (every batch committed, and the stored rows still fell short of the count):

@@ -29,13 +29,13 @@ async function seal(key:CryptoKey,state:Inventory){
  const body=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(slot)},key,enc.encode(JSON.stringify(state)));
  return b64u(iv)+'.'+b64u(new Uint8Array(body));
 }
-async function open(key:CryptoKey,raw:string):Promise<Inventory|null>{
+async function open(key:CryptoKey,raw:string,retainedMatch=false):Promise<Inventory|null>{
  try{
   const match=/^([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{1,12000})$/.exec(raw);
   if(!match)return null;
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(match[1]!),additionalData:enc.encode(slot)},key,un64(match[2]!));
   const s=JSON.parse(new TextDecoder().decode(bytes)) as Inventory;
-  if(!/^[a-f0-9]{32}$/.test(s.job)||!Number.isSafeInteger(s.revision)||s.revision<0||!Number.isSafeInteger(s.expires)||s.expires<=now()||
+  if(!/^[a-f0-9]{32}$/.test(s.job)||!Number.isSafeInteger(s.revision)||s.revision<0||!Number.isSafeInteger(s.expires)||s.expires<=now()&&!(retainedMatch&&s.phase==='matched')||
     !['first','second','matched','changed'].includes(s.phase)||s.after!=='0'&&!isId(s.after)||
     s.limit!==undefined&&(!Number.isInteger(s.limit)||s.limit<1||s.limit>pageSize))return null;
   return s;
@@ -137,7 +137,7 @@ async function digest(env:Env,s:Inventory,entries:string[],finished:boolean){
   s.acc.tail=[];
  }
 }
-async function advance(env:Env,s:Inventory){
+async function advance(env:Env,s:Inventory,onEntries?:(rows:string[])=>void){
  const limit=s.limit??pageSize;
  const pages=await Promise.allSettled([s.aDone?[]:page(env,A,s.after,limit),s.fDone?[]:page(env,F,s.after,limit)]);
  const failures=pages.filter(x=>x.status==='rejected');
@@ -151,7 +151,7 @@ async function advance(env:Env,s:Inventory){
  }
  const a=(pages[0] as PromiseFulfilledResult<string[]>).value,f=(pages[1] as PromiseFulfilledResult<string[]>).value;
  const entries=merge(s,a,f),done=s.aDone&&s.fDone;
- await digest(env,s,entries,done);s.wait=0;
+ await digest(env,s,entries,done);s.wait=0;onEntries?.(entries);
  if(!done)return;
  if(s.phase==='first'){
   s.first={counts:s.acc.counts,digest:s.acc.digest};
@@ -162,6 +162,34 @@ async function advance(env:Env,s:Inventory){
   s.finished=now();s.after='0';delete s.first;
  }
 }
+export type Snapshot334={job:string;digest:string;counts:Counts;finished:number};
+export type CapturePass334=Inventory;
+/** The panel still expires normally. An explicitly approved historical operation must
+ * reproduce the full authenticated comparison before its first account can be read. */
+export const inventoryCheckpointKey332=slot;
+export async function matchedReceipt334(env:Env,prefix?:string):Promise<{snapshot:Snapshot334;encoded:string}|null>{
+ if(!validForeverInstall(env)||!env.COOKIE_SECRET||prefix!==undefined&&!/^[A-Za-z0-9_-]{16}$/.test(prefix))return null;
+ const row=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(slot).first<{value:string}>();
+ const s=row&&await open(await encryptionKey(env),row.value,true);
+ if(!s||s.phase!=='matched'||s.aDone!==true||s.fDone!==true||s.after!=='0'||!s.acc?.counts||!Array.isArray(s.acc.tail)||s.acc.tail.length!==0||!Number.isSafeInteger(s.finished)||
+    !s.finished||s.finished>now()||!/^[A-Za-z0-9_-]{43}$/.test(s.acc.digest)||prefix!==undefined&&!s.acc.digest.startsWith(prefix)||
+    !['a','f','both'].every(k=>Number.isSafeInteger(s.acc.counts[k as keyof Counts])&&s.acc.counts[k as keyof Counts]>=0))return null;
+ return {snapshot:{job:s.job,digest:s.acc.digest,counts:s.acc.counts,finished:s.finished},encoded:row!.value};
+}
+export async function readMatched334(env:Env,prefix?:string):Promise<Snapshot334|null>{
+ return (await matchedReceipt334(env,prefix))?.snapshot??null;
+}
+export function beginCapture334(ref:Snapshot334):CapturePass334{
+ return {...begin(),job:ref.job,phase:'second',first:{counts:ref.counts,digest:ref.digest}};
+}
+export const beginFinalComparison334=begin;
+export const advanceFinalComparison334=(env:Env,s:CapturePass334)=>advance(env,s);
+export async function advanceCapture334(env:Env,state:CapturePass334){
+ const rows:string[]=[];
+ await advance(env,state,entries=>{for(const entry of entries)if(!entry.startsWith('both:'))rows.push(entry);});
+ return rows;
+}
+
 export async function inventoryPanel(env:Env,actor:string,access:Access,action='totals'):Promise<Response>{
  try{
   if(!validForeverInstall(env)||!await access(env,actor))return unavailable();

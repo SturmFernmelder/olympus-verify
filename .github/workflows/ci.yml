@@ -72,6 +72,8 @@ jobs:
         run: |
           node tests/federated_bans_workerd.cjs
           node tests/federated_ban_inventory332_workerd.cjs
+          node tests/federated_ban_snapshot334_workerd.cjs
+          node tests/federated_historical334_workerd.cjs
           node tests/forever_guild_access_workerd.cjs
           node tests/forever_raid_registration_workerd.cjs
           node tests/forever_raid_posting_workerd.cjs

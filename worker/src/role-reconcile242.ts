@@ -104,10 +104,13 @@ async function signature242(source:ReturnType<typeof signingSource280>,text:stri
  const signed=await crypto.subtle.sign('HMAC',key,encoder.encode('role-continuation280-v2\n'+source.origin+'\n'+text));source.current();
  return [...new Uint8Array(signed)].map(n=>n.toString(16).padStart(2,'0')).join('');
 }
-export async function kickRoleWork242(env:Env,kind:'requests'|'sweep'|'forever-access'|'forever-bans',sweep?:NativeSweep249):Promise<void>{
+const maxModerationHops334=9;
+const moderationHop334=(kind:unknown,hop:unknown):hop is number=>(kind==='forever-bans'||kind==='forever-historical')&&typeof hop==='number'&&Number.isInteger(hop)&&hop>=1&&hop<=maxModerationHops334;
+export async function kickRoleWork242(env:Env,kind:'requests'|'sweep'|'forever-access'|'forever-bans'|'forever-historical',sweep?:NativeSweep249,hop?:number):Promise<void>{
  const source=signingSource280(env);
- if(sweep!==undefined&&(kind!=='sweep'||!sweep249(sweep)))throw Error('role249_sweep_invalid');
- const text=JSON.stringify({version:2,kind,at:now(),nonce:crypto.randomUUID(),...(sweep?{sweep}:{})});
+ if(sweep!==undefined&&(!['sweep','forever-access'].includes(kind)||!sweep249(sweep)))throw Error('role249_sweep_invalid');
+ if(hop!==undefined&&!moderationHop334(kind,hop))throw Error('moderation_continuation_invalid');
+ const text=JSON.stringify({version:2,kind,at:now(),nonce:crypto.randomUUID(),...(sweep?{sweep}:{}),...(hop?{hop}:{})});
  const response=await credentialFetch(new URL(PATH,source.origin).href,{method:'POST',headers:{'Content-Type':'application/json','X-Olympus-Role-Continuation':await signature242(source,text)},body:text,redirect:'manual'},source.current);
  source.current();try{void response.body?.cancel().catch(()=>undefined);}catch{/* Cancellation cannot confirm or repeat delivery. */}
  if(!response.ok){const error=Object.assign(Error('role242_continuation_held'),{status:response.status});console.error('role242_continuation_held',errorRef(error));throw error;}
@@ -153,8 +156,9 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
  const supplied=request.headers.get('X-Olympus-Role-Continuation')??'',expected=await signature242(source,text);
  let diff=supplied.length^expected.length;for(let n=0;n<expected.length;n++)diff|=(supplied.charCodeAt(n)||0)^expected.charCodeAt(n);
  if(diff)return new Response(null,{status:401});
- let body:{version?:unknown;kind?:unknown;at?:unknown;nonce?:unknown;sweep?:unknown;independent?:unknown};try{body=JSON.parse(text);}catch{return new Response(null,{status:400});}
- if(!body||typeof body!=='object'||body.version!==2||!['at,kind,nonce,version','at,kind,nonce,sweep,version','at,independent,kind,nonce,version'].includes(Object.keys(body).sort().join(','))||!['requests','sweep','forever-access','forever-bans'].includes(String(body.kind))||!Number.isSafeInteger(body.at)||Math.abs(now()-Number(body.at))>60||typeof body.nonce!=='string'||! /^[0-9a-f-]{36}$/.test(body.nonce)||body.sweep!==undefined&&(body.kind!=='sweep'||!sweep249(body.sweep))||'independent'in body&&(body.independent!==true||body.kind!=='sweep'||'sweep'in body))return new Response(null,{status:400});
+ let body:{version?:unknown;kind?:unknown;at?:unknown;nonce?:unknown;sweep?:unknown;independent?:unknown;hop?:unknown};try{body=JSON.parse(text);}catch{return new Response(null,{status:400});}
+ if(!body||typeof body!=='object'||body.version!==2||!['at,kind,nonce,version','at,hop,kind,nonce,version','at,kind,nonce,sweep,version','at,independent,kind,nonce,version'].includes(Object.keys(body).sort().join(','))||!['requests','sweep','forever-access','forever-bans','forever-historical'].includes(String(body.kind))||!Number.isSafeInteger(body.at)||Math.abs(now()-Number(body.at))>60||typeof body.nonce!=='string'||! /^[0-9a-f-]{36}$/.test(body.nonce)||body.sweep!==undefined&&(!['sweep','forever-access'].includes(String(body.kind))||!sweep249(body.sweep))||'independent'in body&&(body.independent!==true||body.kind!=='sweep'||'sweep'in body)||'hop'in body&&!moderationHop334(body.kind,body.hop))return new Response(null,{status:400});
+ const depth=typeof body.hop==='number'?body.hop:0;
  const claim=await env.DB.prepare('INSERT OR IGNORE INTO seen_interactions(id,seen_at) VALUES(?1,?2)').bind('roles280v2:'+body.nonce,now()).run();
  source.current();if(!claim.meta.changes)return new Response(null,{status:409});
  // An externally originated, signed root is scheduling only. Its one original
@@ -162,13 +166,25 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
  if(body.kind==='forever-access'){
   if(!env.FOREVER_PRIME_ROLE_ID)return new Response(null,{status:503});
   defer('roles242_work',async()=>{
-   const receipt=await (await import('./forever-guild-access')).syncForeverGuildAccess(env);
-   console.info('forever_prime_access',JSON.stringify(receipt));
-   if(receipt.state==='held')throw Error('forever_prime_access_held');
+   const run=await (await import('./forever-access-window334')).runForeverAccess334(env,body.sweep as NativeSweep249|undefined);
+   if(run.receipt)console.info('forever_prime_access',JSON.stringify(run.receipt));
+   if(run.next)await kickRoleWork242(env,'forever-access',run.next);
+   if(run.receipt?.state==='held')throw Error('forever_prime_access_held');
   });
  }else if(body.kind==='forever-bans'){
   if(env.FEDERATED_BANS_ENABLED!=='true')return new Response(null,{status:503});
-  defer('roles242_work',async()=>{await (await import('./federated-bans')).syncFederatedBans(env);});
+  defer('roles242_work',async()=>{
+    const more=await (await import('./federated-bans')).syncFederatedBans(env);
+    if(more&&depth<maxModerationHops334)await kickRoleWork242(env,'forever-bans',undefined,depth+1);
+    if(depth===0&&await (await import('./federated-historical334')).historicalWorkDue334(env))
+      await kickRoleWork242(env,'forever-historical');
+  });
+ }else if(body.kind==='forever-historical'){
+  if(env.FEDERATED_BANS_ENABLED!=='true')return new Response(null,{status:503});
+  defer('roles242_work',async()=>{
+    const receipt=await (await import('./federated-historical334')).advanceHistorical334(env);
+    if(receipt.continue&&depth<maxModerationHops334)await kickRoleWork242(env,'forever-historical',undefined,depth+1);
+  });
  }else if(body.independent===true)defer('roles242_work',()=>runRoleWork242(env,'sweep'));
  else defer('roles242_work',()=>runRoleWork242(env,body.kind as 'requests'|'sweep',defer,body.sweep as NativeSweep249|undefined));
  return new Response(null,{status:202});

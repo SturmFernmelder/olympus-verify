@@ -91,7 +91,7 @@ export function b64u(bytes: Uint8Array): string {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function unb64u(str: string): Uint8Array {
+export function unb64u(str: string): Uint8Array {
   const pad = str.length % 4 === 0 ? "" : "=".repeat(4 - (str.length % 4));
   return Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad), (c) => c.charCodeAt(0));
 }
