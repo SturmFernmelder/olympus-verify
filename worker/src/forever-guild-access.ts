@@ -19,6 +19,7 @@ const GUILD_OFFICER_ROLE_ID = '1578862258501460035';
 const VERIFY_INSTALL_ROLE_ID = '1580569808502792376';
 const PAGE = SCHEDULED_CAPS.foreverAccessPageSize;
 const LEASE_SECONDS = 150;
+const MAX_READBACK_WAIT_MS = 5_000;
 const CURSOR_KEY = 'forever:prime-access:v1';
 const VIEW = 1024n, ADMIN = 8n, MANAGE_ROLES = 1n<<28n;
 const snowflake = (id: unknown): id is string => typeof id === 'string' && id===id.trim() && /^[1-9][0-9]{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
@@ -62,7 +63,8 @@ type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic}
 type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;current:number;granted:number;removed:number;held:number;
   independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility;
   lane:'census'|'retry';pendingRetryRanges:number;retryWaitingFor?:'cursor_key'|'fresh_roster';metadataPrefixReplayed?:number;
-  lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333;retryAt?:number;uncertainEffect?:true;closedRetryRange?:true};
+  lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333;retryAt?:number;uncertainEffect?:true;closedRetryRange?:true;
+  readbackRetried?:true;readbackConfirmed?:true;readbackHeld?:true};
 
 function validMember(row: unknown): row is Member {
   if (!row || typeof row !== 'object') return false;
@@ -72,10 +74,10 @@ function validMember(row: unknown): row is Member {
     m.roles.every(snowflake) && new Set(m.roles).size === m.roles.length;
 }
 
-async function member(env: Env, guild: string, id: string): Promise<Member|null> {
+async function member(env: Env, guild: string, id: string,beforeDispatch?:()=>void): Promise<Member|null> {
   const stage=guild===FOREVER_GUILD_ID?'destination_member':'source_member';
   try {
-    const row = await rest<unknown>(env,'GET',`/guilds/${guild}/members/${id}`,undefined,1);
+    const row = await rest<unknown>(env,'GET',`/guilds/${guild}/members/${id}`,undefined,1,undefined,undefined,false,beforeDispatch);
     if (!validMember(row) || row.user.id !== id) return stop(stage);
     return row;
   } catch (e) {
@@ -235,6 +237,7 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
       return audit.holdReason==='source_stale'&&current();
     };
     let expiredCheck=false,invoked=false,checkingNative=true;
+    let admission:D1PreparedStatement;
     const check=()=>{
       if(!current())return held();
       if(clockExpired()||window&&Date.now()>=(window.exported+600)*1000){expiredCheck=true;return held();}
@@ -247,9 +250,9 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
       // The aggregate scheduler may only spend this accepted export's window.
       // The independent native predicate above still owns every grant.
       const expected=window?' AND EXISTS(SELECT 1 FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND id=? AND exported_at=? AND complete=1 AND trusted=1 AND exported_at>unixepoch()-600)':'';
-      const admitted=await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':'')+expected)
-        .bind(lease.token,...(condition?.values??[]),...(window?[window.id,window.exported]:[])).first();
-      if(!admitted)return await staleBeforeWrite()?'deferred':'held';
+      admission=env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':'')+expected)
+        .bind(lease.token,...(condition?.values??[]),...(window?[window.id,window.exported]:[]));
+      if(!await admission.first())return await staleBeforeWrite()?'deferred':'held';
       check();
       await rest(env,desired?'PUT':'DELETE',`/guilds/${FOREVER_GUILD_ID}/members/${id}/roles/${v.role}`,undefined,1,
         desired?'Verified OLYMPUS PRIME guild membership':'OLYMPUS PRIME membership or verified Discord standing ended',undefined,false,()=>{check();invoked=true;});
@@ -258,9 +261,31 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
       if(invoked&&(!(error instanceof DiscordError)||error.status>=500))out.uncertainEffect=true;
       throw censusError('role_write',error);
     }
-    let observed:Member|null;
-    try{observed=await member(env,FOREVER_GUILD_ID,id);}catch(error){out.uncertainEffect=true;throw error;}
-    if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)){out.uncertainEffect=true;return 'held';}
+    let observed:Member|null, retried=false;
+    try {
+      try { observed=await member(env,FOREVER_GUILD_ID,id,check); }
+      catch (error) {
+        if (!(error instanceof CensusHold) || error.diagnostic.httpStatus!==429 || !error.retryAt || out.readbackRetried) throw error;
+        const waitMs=Math.max(0,error.retryAt*1000-Date.now());
+        const cutoff=Math.min(lease.until,facts?.deadline??Infinity,window?window.exported+600:Infinity);
+        if(waitMs>MAX_READBACK_WAIT_MS || error.retryAt>=cutoff)throw error;
+        // Only one throttled post-write GET may be retried per census page.
+        // A lost mutation response never reaches this path.
+        out.readbackRetried=true;retried=true;
+        await new Promise(resolve=>setTimeout(resolve,waitMs));
+        if(Date.now()<error.retryAt*1000 || !await admission.first())throw error;
+        observed=await member(env,FOREVER_GUILD_ID,id,check);
+        if(!await admission.first())throw error;
+      }
+      check();
+    } catch (error) {
+      out.readbackHeld=true;out.uncertainEffect=true;
+      throw censusError('destination_member',error);
+    }
+    if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)){
+      out.readbackHeld=true;out.uncertainEffect=true;return 'held';
+    }
+    if(retried)out.readbackConfirmed=true;
     if (observed && !desired) reportOtherView(observed,freshChat);
     return desired?'granted':'removed';
   } finally {
