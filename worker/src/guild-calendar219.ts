@@ -97,7 +97,7 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
  const result=await guildActorBatch219(env,a,[...statements,
   env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2 AND ${markerPrefix219('rsvp219')} AND ${success}`).bind(event,a.id,nonce),
   env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,?4,?5 WHERE ${success}`).bind(event,a.id,nonce,at,JSON.stringify(['rsvp219',pick,nonce]))]);
- return result[0]?.meta.changes===1;
+ return (result[0]?.results[0] as {confirmed_nonce?:string}|undefined)?.confirmed_nonce===nonce;
 }
 export const ROSTER_PAGE_219 = 20;
 export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1):Promise<Record<string,unknown>[]> {

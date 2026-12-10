@@ -28,7 +28,7 @@ export async function raidCalendarReadback(base, check, rawDB, ctx) {
       .bind(id,start,start+3600,me,at-200000,retain).run();
   }
   for(const [id,status,decision] of [[me,'yes','accepted'],[peer,'tentative','bench'],[retired,'yes','accepted'],[undecided,'yes',null]]) {
-    await db.prepare('INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,decision) VALUES(?1,?2,?3,?4,?4,?5)').bind(upcoming,id,status,at+86400,decision).run();
+    await db.prepare('INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,decision,decided_at) VALUES(?1,?2,?3,?4,?4,?5,?6)').bind(upcoming,id,status,at+86400,decision,decision===null?null:at).run();
   }
   for(const [subject,state] of [[me,'present'],[peer,'excused']]){
     await db.prepare('INSERT INTO community_event_attendance(event_id,discord_id,state,recorded_at) VALUES(?1,?2,?3,?4)').bind(past,subject,state,at).run();

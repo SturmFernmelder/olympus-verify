@@ -8824,6 +8824,7 @@
     invalid_duration_min: "The duration is 15 minutes to 12 hours.",
     invalid_capacity: "The capacity is 1 to 100 places, or empty for no limit.",
     invalid_role_targets: "Each wanted role is 0 to 100.",
+    composition_targets_over_capacity: "Reduce the class and spec targets in Discord under Signup details & targets, or raise the event capacity.",
     role_targets_over_capacity: "The wanted roles add up to more than the event's places. Lower them or raise the places.", // CL2-139
     invalid_entries: "The attendance entries are not valid.",
     event_not_started: "Attendance can be recorded once the event has started.",
@@ -8953,7 +8954,7 @@
     const fields = new Map([
       ["title", "ev-title"], ["invalid_title", "ev-title"], ["details", "ev-details"], ["invalid_details", "ev-details"],
       ["startsAt", "ev-start"], ["invalid_starts_at", "ev-start"], ["durationMin", "ev-duration"], ["invalid_duration_min", "ev-duration"],
-      ["capacity", "ev-capacity"], ["invalid_capacity", "ev-capacity"], ["capacity_below_accepted", "ev-capacity"], ["role_targets_over_capacity", "ev-capacity"],
+      ["capacity", "ev-capacity"], ["invalid_capacity", "ev-capacity"], ["capacity_below_accepted", "ev-capacity"], ["role_targets_over_capacity", "ev-capacity"], ["composition_targets_over_capacity", "ev-capacity"],
     ]);
     const report = (field, message) => {
       if (field) return showFieldError(form, field, message);

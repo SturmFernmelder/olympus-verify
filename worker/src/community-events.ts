@@ -1,6 +1,7 @@
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 import {cutoffSql332} from './raid-signup-deadline332';
+import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
@@ -560,7 +561,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
          decided_at = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decided_at END,
          decision_revision = CASE WHEN excluded.status = 'no' AND (community_event_signups.status <> 'no' OR community_event_signups.decision IS NOT NULL) THEN community_event_signups.decision_revision + 1 ELSE community_event_signups.decision_revision END,
          revision = community_event_signups.revision + 1, rsvp_starts_at = excluded.rsvp_starts_at, updated_at = excluded.updated_at, write_nonce = excluded.write_nonce
-       WHERE ?15 = 1 OR community_event_signups.revision = ?9`,
+       WHERE ?15 = 1 OR community_event_signups.revision = ?9 RETURNING write_nonce AS confirmed_nonce`,
     ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.teamScope ? [w.teamScope] : [])),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
@@ -690,8 +691,11 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
   }
 }
 
-type Stored = { id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number };
-const stored = (env: Env, id: string) => env.DB.prepare(`SELECT id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
+// Signup target edits and capacity edits share the event revision. Keep the aggregate on the same guarded target record.
+const compositionSeats333 = `(SELECT COALESCE(MAX(CASE WHEN typeof(json_extract(c.fields,'$[2]'))='integer' THEN json_extract(c.fields,'$[2]') ELSE 101 END),0)
+  FROM community_event_changes c WHERE c.event_id=community_events.id AND json_extract(c.fields,'$[0]')='compositionTargets333')`;
+type Stored = { id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number; compositionSeats: number };
+const stored = (env: Env, id: string) => env.DB.prepare(`SELECT id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, ${compositionSeats333} AS compositionSeats, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
 async function organizerRefusal(env: Env, ctx: CommunityContext, row: Stored | null, viewer: Viewer, revision: number, at: number): Promise<Response | null> {
   if (!row) return apiJson({ error: "event_not_found" }, 404);
   const event = () => loadEvent(env, ctx, row.id, viewer);
@@ -736,6 +740,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
     const acceptedRefusal = async () => apiJson({ error: "capacity_below_accepted", event: await loadEvent(env, ctx, eventId, viewer) }, 409); // stage 2
     if (belowHeld(row!.yes)) return capacityRefusal();
     if (belowHeld(row!.accepted)) return acceptedRefusal();
+    if (belowHeld(row!.compositionSeats)) throw new Bad("composition_targets_over_capacity");
     const endsAt = next.startsAt + next.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken(), war = warSql(viewer, 17);
     // ?1 id, ?2 revision, ?3 me, ?4 version, ?5.. values, ?15 admin or High Council role, ?16 expiry, ?17.. a War Head's appointment proof
@@ -743,7 +748,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
       env.DB.prepare(
         `UPDATE community_events SET title = ?5, details = ?6, starts_at = ?7, duration_min = ?8, ends_at = ?9, capacity = ?10, role_targets = ?11, retain_until = ?12, revision = revision + 1, nonce = ?13, updated_at = ?14
          WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND revision = ?2 AND status = 'scheduled' AND starts_at > ${DB_NOW} AND ?7 <= created_at + ${EVENT_LIMITS.horizonDays * 86400} AND (created_by = ?3 OR ?15 = 1 OR ${war.sql})
-           AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")}))
+           AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")} AND ?10 >= ${compositionSeats333}))
            AND ${fenceSql("confirmedGuildData", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
       ).bind(eventId, revision, me, ctx.subject!.sessionVersion, next.title, next.details, next.startsAt, next.durationMin, endsAt, next.capacity, roleTargetsText(next.roleTargets), endsAt + EVENT_RETENTION_S, nonce, t, roleFlag(viewer), ctx.subject!.expiresAt, ...war.values),
       eventDeliveryChanged(env, eventId, nonce),
@@ -760,6 +765,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
     if (next.startsAt > after!.created_at + EVENT_LIMITS.horizonDays * 86400) throw new Bad("invalid_starts_at");
     if (belowHeld(after!.yes)) return capacityRefusal();
     if (belowHeld(after!.accepted)) return acceptedRefusal();
+    if (belowHeld(after!.compositionSeats)) throw new Bad("composition_targets_over_capacity");
     if (lowers && (await stillManages(env, request, viewer))) return capacityRefusal();
     return refusal(env, request, "confirmedGuildData");
   } catch (e) {
@@ -1210,6 +1216,7 @@ export async function sweepCommunityEvents(env: Env, at = now(), limit = 100): P
   return n;
 }
 
+registerServingPrivacyFamilies('events',[{table:'raid_signup_details333',columns:'event_id,discord_id,class_name,spec,note,revision'}]);
 registerCommunityData(
   "events",
   (env, id) => [
@@ -1230,7 +1237,7 @@ registerCommunityData(
   (env, id) => ({
     // .74: a plan, run in the copy's one admitted batch
     statements: [
-      env.DB.prepare(`SELECT s.event_id, e.title, e.starts_at, s.status, s.character_name, s.raid_role, s.rsvp_starts_at, s.updated_at, s.remind_mention, s.decision, s.decided_at, ${rsvpPreferenceSql219()} AS preference219 FROM community_event_signups s LEFT JOIN community_events e ON e.id = s.event_id WHERE s.discord_id = ?1 ORDER BY e.starts_at`).bind(id), // stage 2: + the reminder-mention choice and the organizer's decision for this sign-up (the decider withheld)
+      env.DB.prepare(`SELECT s.event_id, e.title, e.starts_at, s.status, s.character_name, s.raid_role, s.rsvp_starts_at, s.updated_at, s.remind_mention, s.decision, s.decided_at, ${rsvpPreferenceSql219()} AS preference219,d.class_name AS signup_class,d.spec AS signup_spec,d.note AS organizer_note FROM community_event_signups s LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id LEFT JOIN community_events e ON e.id = s.event_id WHERE s.discord_id = ?1 ORDER BY e.starts_at`).bind(id), // stage 2: + the reminder-mention choice and the organizer's decision for this sign-up (the decider withheld)
       env.DB.prepare("SELECT id, title, starts_at, status,created_at,updated_at,ends_at,duration_min,capacity,CASE WHEN role_targets IS NULL THEN NULL ELSE CASE WHEN typeof(role_targets)='text' AND length(role_targets) BETWEEN 1 AND 128 AND length(CAST(role_targets AS BLOB))<=512 AND instr(role_targets,char(0))=0 THEN role_targets ELSE json_extract('privacy_event_copy_text_refused','$') END END AS role_targets,retain_until FROM community_events WHERE created_by = ?1 ORDER BY starts_at").bind(id),
       env.DB.prepare("SELECT a.event_id, e.title, e.starts_at, a.state, a.source, a.reason_code, a.recorded_at FROM community_event_attendance a LEFT JOIN community_events e ON e.id = a.event_id WHERE a.discord_id = ?1 ORDER BY e.starts_at").bind(id),
     ],

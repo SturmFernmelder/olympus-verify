@@ -19,6 +19,7 @@ import { teamHubButton, isTeamControl, raidTeamModal330, raidTeamHub330 } from '
 import { extraRaidButton330,isExtraRaid330,extraRaidModal330,extraRaidHub330 } from './raid-extra330';
 import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
+import {signupButton333,isSignupDetail333,signupModal333,signupUi333} from './raid-signup-ui333';
 import { editGuildRaid330,setGuildSignupDeadline332 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
@@ -54,6 +55,7 @@ function modalFields(i:Interaction,keys:readonly string[]){
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219):unknown|null {
  if(i.type!==3)return null;
+ if(isSignupDetail333(i))return signupModal333(i,a);
  if(isAvailability331(i))return availabilityModal331(i,a);
  if(isRaidExport331(i))return null;
  if(isTeamControl(i))return raidTeamModal330(i,a);
@@ -82,6 +84,7 @@ export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction)
  return {type:8,data:{choices:events.filter(e=>(e.title+' '+e.id).toLowerCase().includes(term)).slice(0,5).map(e=>({name:plainDiscordLabel280(e.title,75)+' · '+new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z',value:e.id}))}};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isSignupDetail333(i))return signupUi333(env,a,i);
  if(isAvailability331(i))return availability331(env,a,i);
  if(isRaidExport331(i))return raidExport331(env,a,i);
  if(isTeamControl(i))return raidTeamHub330(env,a,i);
@@ -144,7 +147,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const nav=[];if(p.page>1)nav.push(button('Previous characters',cid(a,'options',event,p.page-1)));if(characters.length>25&&p.page<100)nav.push(button('More characters',cid(a,'options',event,p.page+1)));
    if(nav.length)rows.push(row(...nav));
   }
-  rows.push(row(button('Event details',cid(a,'roster',event))));
+  rows.push(row(...(a.guild===OLYMPUS_FOREVER_ID&&signup?[signupButton333(a,event)]:[]),button('Event details',cid(a,'roster',event))));
   return {content:note||undefined,embeds:[{title:'Your raid signup',description:signup?'Character: '+safeDiscordText219(signup.character_name||'Unspecified',80)+'\nChannel reminder mentions: '+(signup.remind_mention?'on':'off'):'Choose a signup preference for this event first.'}],components:rows};
  }
  if(i.type===5&&event&&p.revision&&p.action==='setcutoff'){
@@ -224,6 +227,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   else if(p.action==='person'){const target=selected(i,5);if(!/^[0-9]{17,20}$/.test(target))throw Error('Choose one Discord member.');note='Attendance for <@'+target+'>. Choose only what you directly observed.';components.push(row({type:3,custom_id:cid(a,'record',event,1,target),placeholder:'Observed attendance',min_values:1,max_values:1,options:['present','absent','excused','unknown'].map(value=>({label:value,value}))}));}
   else if(event.status==='scheduled'&&event.starts_at>now())components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:value[0]!.toUpperCase()+value.slice(1),value,description:value==='bench'?'Request Bench; does not change the officer roster':'Your preference; the organizer reviews the roster'}))}));
   const details=[button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event))];
+  if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
   details.push(button('All upcoming events',cid(a,'hub')));components.push(row(...details));
   const officer:Button222[]=[];
