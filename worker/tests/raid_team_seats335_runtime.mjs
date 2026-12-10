@@ -33,6 +33,11 @@ export async function checkTeamSeats335(env,check,api,memberCookie,leadCookie,m,
    !!choose&&detail.embeds[0].fields.some(f=>f.name==='Automatic seats'&&f.value.includes('farm v1'))&&(await own(leadCookie,second)).seatPolicy===(await own(memberCookie,event)).seatPolicy);
  const [a,b]=await Promise.all([modal(m,choose.custom_id,{class:'priest',spec:'holy'},'800000000000298652'),resp(leadCookie,event,0,'late',{playerClass:'priest',spec:'holy'})]);
  const [mr,lr]=await Promise.all([own(memberCookie,event),own(leadCookie,event)]);
+ const [memberDetail,leaderDetail]=await Promise.all([memberCookie,leadCookie].map(c=>api(c,team+'?eventId='+event)));
+ const one=memberDetail.data.roster,leadOwn=leaderDetail.data.roster.find(row=>row.ownSeat===1),other=leaderDetail.data.roster.find(row=>row.ownSeat===0);
+ check('private website RSVP readback binds the intended answer and declared preferences to the current occurrence and subject, omitting another invitee’s class/spec/role even for the charter manager',
+   one.length===1&&one[0].ownSeat===1&&one[0].ownClass==='priest'&&one[0].ownSpec==='holy'&&one[0].ownRequestedAnswer==='confirmed'&&
+   leadOwn?.ownClass==='priest'&&leadOwn?.ownRequestedAnswer==='late'&&other?.ownClass===null&&other?.ownSpec===null&&other?.ownRaidRole===null&&other?.ownRequestedAnswer===null);
  const benched=mr.answer==='waitlisted'?memberCookie:leadCookie,winner=mr.answer==='waitlisted'?leadCookie:memberCookie;
  check('concurrent native and website team answers for the final restricted slot produce one confirmation and one visible waitlisted response',
    b.status===200&&[mr.answer,lr.answer].filter(k=>k==='waitlisted').length===1&&[mr.answer,lr.answer].some(k=>k==='late'||k==='confirmed')&&

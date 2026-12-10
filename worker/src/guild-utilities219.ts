@@ -38,6 +38,14 @@ async function assetJson219(env:Env,a:GuildActor219,path:string):Promise<Any219>
  if(!await currentGuildActor219(env,a))throw Error('Your account changed. Reopen the Discord guide.');
  const value=JSON.parse(text);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('The guide data is unavailable.');return value;
 }
+export async function preparationCatalog340(env:Env,a:GuildActor219){
+ const guide=await assetJson219(env,a,'/static/guides218.json');
+ if(guide.schema!=='olympus-guides-v1'||!Array.isArray(guide.tools?.consumables)||guide.tools.consumables.length>150)throw Error('The preparation guide is unavailable.');
+ return guide.tools.consumables.map((x:Any219)=>{
+  if(typeof x?.name!=='string'||x.name.length>120||typeof x.effect!=='string'||x.effect.length>600)throw Error('The preparation item could not be confirmed.');
+  return {name:x.name,effect:x.effect,grade:typeof x.grade==='string'&&['A','B','C','D','E','U'].includes(x.grade)?x.grade:'U'};
+ }) as {name:string;effect:string;grade:string}[];
+}
 export async function guideLookup219(env:Env,a:GuildActor219,sub:string,v:Record<string,unknown>,paging?:{more:boolean}):Promise<GuildEmbed219> {
  const base='https://'+sourceDestination(env)!.host;
  if(sub==='talent'){

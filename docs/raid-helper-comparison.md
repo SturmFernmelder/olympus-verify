@@ -63,6 +63,16 @@ If a public post has an uncertain result, open its track, find its reference in 
 
 ## Before retiring Raid-Helper
 
+### Planning on the Olympus website
+
+Sign in, then open **Community → Raid planner**. The month view links to the same guild events as the Forever raid hub. Choose a date, **My signups**, **Open roster places** or **Past events**. **Schedule a raid** opens the guild calendar form for eligible organizers. For a private charter occurrence, open **Raid teams**, choose the charter and use its calendar. [Olympus raid planner](https://olympus.roachcouncil.com/?to=community%2Fraid-planner)
+
+On a guild event, use the signup and organizer tools for class, specialization, optional answers, roster targets, signup deadlines and recurring schedules. Open the points tools for your own balance or an authorized attendance award. The planner also shows availability poll results and personal schedule conflicts. Members cast or change votes on the original Discord poll. Roster and attendance downloads require current event management access.
+
+Open the original Raid-Helper calendar for an event organized there. Raid-Helper may ask you to sign in with Discord. Each event’s organizer manages its original signup list. [Forever raid signups](https://discord.com/channels/1578862258392408185/1578862259348832438) · [Forever raid announcements](https://discord.com/channels/1578862258392408185/1578863624179548270) · [Forever Raid-Helper calendar](https://raid-helper.dev/calendar/1578862258392408185)
+
+### Organizer acceptance
+
 1. Keep both existing Raid-Helper signup posts, **Hyjal** and **Onyxia**, under Raid-Helper’s control in Forever’s **#raid-signups** forum. Preserve their participants, reactions, assignments and message history. The Olympus publisher works on its own messages in its configured announcement channel. Rewriting a forum thread would lose the original participants’ signup context.
 2. Have each event organizer compare their working roster and bench against the original post, confirm who owns last-minute changes, and see that the original event reaches completion. A new Olympus event begins with empty signups. Any later migration needs a reviewed mapping, participant consent where applicable, and an organizer readback of the actual resulting roster.
 3. Before phasing out the existing bot, run a real **new** Forever event through scheduling, signup, alternate selection, role targets, waitlist, an edited notice, an opted-in reminder, attendance and a post-event report. Record what the organizer actually observed and compare the result with their current Raid-Helper workflow.

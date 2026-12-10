@@ -1,0 +1,262 @@
+const path="/api/community/raid-planning";
+const pendingKey="olympus.raidPlanner.pendingSchedule";
+const outcomeNames=["present","late","left_early","absent","excused","unknown"];
+
+function node(tag,text,cls){
+ const el=document.createElement(tag);
+ if(text!==undefined)el.textContent=String(text);
+ if(cls)el.className=cls;
+ return el;
+}
+function button(text,act){
+ const b=node("button",text,"btn");b.type="button";b.addEventListener("click",act);return b;
+}
+function field(label,value="",kind="text",limit){
+ const box=node("label",undefined,"field"),c=node(kind==="textarea"?"textarea":"input");
+ if(kind!=="textarea")c.type=kind;
+ c.value=value??"";if(limit)c.maxLength=limit;
+ box.append(node("span",label),c);return {box,c};
+}
+function select(label,choices,value){
+ const box=node("label",undefined,"field"),c=node("select");
+ const fill=options=>{c.replaceChildren();for(const [key,name] of options){const o=node("option",name);o.value=key;c.append(o);}};
+ fill(choices);if(value!==undefined)c.value=value;
+ box.append(node("span",label),c);return {box,c,fill};
+}
+function form(box,label,fields,run){
+ const f=node("form",undefined,"stack"),save=node("button",label,"btn");save.type="submit";
+ f.dataset.raidForm=(box.querySelector(":scope > summary")?.textContent||"")+"/"+label;
+ f.append(...fields.map(v=>v.box),save);f.addEventListener("submit",event=>{
+   event.preventDefault();for(const prior of document.querySelectorAll("form[data-raid-submitted]"))prior.removeAttribute("data-raid-submitted");
+   f.dataset.raidSubmitted="true";run();
+ });box.append(f);
+}
+function heading(box,title){box.append(node("h3",title));}
+const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
+const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
+const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
+
+export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady}){
+ const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
+ const status=node("p","","muted small"),navigation=node("div",undefined,"btn-row"),body=node("div",undefined,"stack");
+ status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
+ let seq=0,busy=false,started=false,current=null,mode=eventId?"signup":"templates",lastPage=1,lastRound=0;
+ let draftKey=null,preparingSchedule=false,uncertainDraft=null,viewer=null,initialPresets=null,focusCreate=false;
+ const active=n=>live()&&details.isConnected&&n===seq;
+ function action(label,view){navigation.append(button(label,()=>load(view)));}
+ function nav(){
+   navigation.replaceChildren();
+   if(eventId){action("My signup","signup");action("Raid rolls","rolls");action("Raid points","points");
+    if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}}
+   else action("Signup templates","templates");
+   action("My points history","wallet");
+ }
+ const read=(view,extra={})=>api("GET",path+"?"+new URLSearchParams({view,...(eventId?{event:eventId}:{}),...extra}),undefined,{live});
+ async function load(view=mode,page=1,round=0){
+  if(busy||!live())return;const n=++seq;mode=view;lastPage=page;lastRound=round;
+  body.replaceChildren();status.textContent="Loading…";nav();
+  try{const pending=view==="templates"?initialPresets:null;if(pending)initialPresets=null;
+   const v=await (pending||read(view,{page:String(page),round:String(round)}));if(!active(n))return;
+   viewer=v.viewer;
+   status.textContent="";render(view,v,page,round);
+   if(uncertainDraft?.viewer!==viewer)uncertainDraft=null;
+   if(uncertainDraft?.mode===view&&Object.keys(uncertainDraft.values).length){
+    const d=uncertainDraft;uncertainDraft=null;body.prepend(button("Restore my unsent form values",()=>{
+     for(const c of body.querySelectorAll("form input,form textarea,form select")){
+      const label=c.closest("label")?.querySelector("span")?.textContent;
+      if(c.form?.dataset.raidForm===d.form&&label&&Object.hasOwn(d.values,label)){c.value=d.values[label];if(c.tagName==="SELECT")c.dispatchEvent(new Event("change"));}
+     }
+     status.textContent="Your draft is restored. Review the current record before saving.";
+    }));
+   }
+  }catch(e){if(active(n)){current=null;if(!eventId)onCreateReady?.(null);nav();status.textContent=errText(e);body.append(button("Check current access",()=>load(view,page,round)));}}
+ }
+ async function write(data,view=mode,after,onError){
+  if(busy||!live())return;
+  busy=true;const n=++seq;
+  for(const control of details.querySelectorAll("button,input,textarea,select"))control.disabled=true;
+  status.textContent="Saving…";
+  try{
+   const v=await api("POST",path,{...data,viewer,...(eventId?{event:eventId}:{})},{live});
+   if(!active(n))return;
+   busy=false;if(after){await after(v);return;}
+   await load(view,lastPage,lastRound);
+   if(active(seq)&&status.textContent==="")status.textContent=v.applied===false?"No new entry was recorded. Review the current ledger.":"Saved.";
+  }catch(e){
+   if(!active(n))return;
+   busy=false;
+   if(e?.status===409&&e.data?.error==="reload"){
+    status.textContent="A newer planner is available. Your unsent fields are still here. Copy anything you need before refreshing.";
+    navigation.replaceChildren(button("Refresh page",()=>location.reload()));
+    for(const c of body.querySelectorAll("input,textarea,select"))c.disabled=false;
+    return;
+   }
+   const denied=e?.status===401||e?.status===403;
+   if(denied){current=null;viewer=null;draftKey=null;if(!eventId)onCreateReady?.(null);uncertainDraft=null;body.replaceChildren();nav();status.textContent=errText(e);return;}
+   const remembered={};
+   const submitted=body.querySelector("form[data-raid-submitted]");
+   if(submitted)for(const c of submitted.querySelectorAll("input,select,textarea")){
+    const name=c.closest("label")?.querySelector("span")?.textContent;if(name)remembered[name]=c.value;
+   }
+   uncertainDraft={mode,viewer,form:submitted?.dataset.raidForm,values:remembered};
+   body.replaceChildren();nav();status.textContent=errText(e);
+   if(onError)onError();else body.append(button("Check the saved result",()=>load(view,lastPage,lastRound)));
+  }finally{busy=false;}
+ }
+ function sub(title){const b=node("details",undefined,"stack");b.append(node("summary",title));body.append(b);return b;}
+ function more(v,view,page,round=0){
+  if(page!==1)body.append(button("First page",()=>load(view,1,round)));
+  if(v.next)body.append(button("Next page",()=>load(view,parsePage(v.next),round)));
+ }
+ async function recover(op,onAbsent){
+  if(busy||!live())return;
+  const n=++seq;body.replaceChildren();status.textContent="Checking the original scheduling request…";
+  try{
+   const r=await read("operation",{operation:op});if(!active(n))return;
+   if(r.viewer!==viewer){draftKey=null;uncertainDraft=null;status.textContent="Your signed-in account changed. Reopen the planner.";return;}
+   if(r.event){
+    try{sessionStorage.removeItem(draftKey);}catch{}
+    status.textContent="Scheduled.";const l=node("a",r.event.title,"btn");l.href="#/community/calendar/"+encodeURIComponent(r.event.id);body.append(l,button("Back to templates",()=>load("templates")));return;
+   }
+   status.textContent="No retained raid was found for this scheduling request. Use the same request to submit your intended raid.";
+   if(onAbsent)body.append(button("Use my revised details for this request",onAbsent));
+   body.append(button("Return to the templates",()=>load("templates")));
+  }catch(e){if(active(n)){status.textContent=errText(e);body.append(button("Check original request",()=>recover(op)));}}
+ }
+ function scheduleButton(box,slot){
+  const name=field("Raid title","","text",80),when=field("Start in your local time","","datetime-local"),notes=field("Preparation notes","","textarea",500);
+  const minutes=field("Duration in minutes",120,"number"),places=field("Total places (blank for unlimited)","","number");
+  minutes.c.min="15";minutes.c.max="720";minutes.c.required=true;places.c.min="1";places.c.max="100";
+  name.c.required=true;when.c.required=true;
+  form(box,slot?"Schedule raid":"Create raid",slot?[name,when,notes]:[name,when,minutes,places,notes],async()=>{
+   const date=new Date(when.c.value);if(!Number.isFinite(date.getTime())||busy||preparingSchedule)return;
+   preparingSchedule=true;
+   const data={...(slot?{action:"schedule",slot:slot.slot,revision:slot.revision}:{action:"scheduleBasic",minutes:Number(minutes.c.value),capacity:places.c.value===""?null:Number(places.c.value)}),
+    title:name.c.value,starts:date.toISOString().replace(/\.\d{3}Z$/,"Z"),details:notes.c.value};
+   try{
+    const key=draftKey;if(!key)throw Error();
+    const raw=sessionStorage.getItem(key),prior=raw?JSON.parse(raw):null;
+    const op=prior?.operation||crypto.randomUUID();
+    if(!prior)sessionStorage.setItem(key,JSON.stringify({operation:op,hash:null}));
+    const buffer=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(op+JSON.stringify(data)));
+    if(key!==draftKey||!live())return;
+    const hash=Array.from(new Uint8Array(buffer),b=>b.toString(16).padStart(2,"0")).join("");
+    const send=()=>{
+      try{sessionStorage.setItem(key,JSON.stringify({operation:op,hash}));}catch{status.textContent="Allow session storage to preserve the original scheduling request.";return;}
+      write({...data,operation:op},"templates",()=>recover(op),()=>body.append(button("Check original request",()=>recover(op))));
+    };
+    if(prior&&prior.hash!==hash){
+      status.textContent="These details differ from your pending request. Check whether the original raid was scheduled.";
+      body.prepend(button("Check original before changing details",()=>recover(op,send)));return;
+    }
+    send();
+   }catch{status.textContent="Enable session storage to keep this scheduling request safe across reloads.";}
+   finally{preparingSchedule=false;}
+  });
+ }
+ function templates(v){
+  nav();if(!v.organizer){onCreateReady?.(null);body.append(node("p","Scheduling and signup templates are available to current raid organizers."));return;}
+  draftKey=pendingKey+"."+v.viewer;
+  try{const raw=sessionStorage.getItem(draftKey),op=raw&&JSON.parse(raw).operation;if(op)body.append(button("Check my last scheduling request",()=>recover(op)));}catch{}
+  const basic=sub("Schedule a guild raid");basic.dataset.createRaid="true";scheduleButton(basic,null);
+  if(focusCreate){basic.open=true;basic.querySelector("input")?.focus();focusCreate=false;}
+  if(onCreateReady)onCreateReady(openCreate);
+  for(const slot of v.slots){
+   const s=slot.settings||{},p=s.seatPolicy,formData=s.signupForm||{},roles=s.roleTargets||{};
+   const b=sub(cap(slot.slot)),duration=field("Duration in minutes",s.minutes??120,"number"),capacity=field("Total capacity (blank for unlimited)",s.capacity??"","number"),
+    fields=["tank","healer","damage"].map(k=>field(cap(k)+" places",roles[k]??0,"number")),
+    limits=field("Automatic seat limits",p?(p.limits.length?p.limits.map(x=>(x.kind==="role"?"role/":"")+x.key+"="+x.max).join("\n"):"CAPACITY ONLY"):"OFF","textarea",500),
+    questions=field("Optional questions, one per line",(formData.questions||[]).join("\n"),"textarea",137),
+    emoji=field("RSVP emoji, one choice=emoji per line",Object.entries(formData.emoji||{}).map(([k,x])=>k+"="+x).join("\n"),"textarea",500);
+   limits.c.setAttribute("aria-description","Use OFF, CAPACITY ONLY, or one limit per line such as role/healer=3 or priest/holy=1.");
+   b.append(node("p","Use OFF for manual seats, CAPACITY ONLY, or limits such as role/healer=3 and priest/holy=1. Existing raids retain their saved settings.","muted small"));
+   form(b,"Save template",[duration,capacity,...fields,limits,questions,emoji],()=>write({action:"template",slot:slot.slot,revision:slot.revision,
+    minutes:Number(duration.c.value),capacity:capacity.c.value===""?null:Number(capacity.c.value),tank:Number(fields[0].c.value),healer:Number(fields[1].c.value),damage:Number(fields[2].c.value),rules:limits.c.value,questions:questions.c.value,emoji:emoji.c.value}));
+   if(slot.settings){heading(b,"Schedule from this template");scheduleButton(b,slot);}
+  }
+ }
+ function signup(v){
+  current=v;nav();
+  if(v.targets.length){heading(body,"Requested composition");for(const t of v.targets){const n=v.assigned.filter(r=>r.cls===t.cls&&(!t.spec||r.spec===t.spec)).reduce((sum,r)=>sum+r.n,0);body.append(node("p",cap(t.cls)+(t.spec?" · "+cap(t.spec):"")+" · "+n+" of "+t.seats+" seats filled"));}}
+  if(v.own){const o=v.own,base={revision:v.revision,signupRevision:o.signupRevision,detailRevision:o.detailRevision};
+   const b=sub("My class, specialization and organizer note"),cls=select("Class",[["","Undeclared"],...Object.keys(v.classes).map(k=>[k,cap(k)])],o.cls),
+    spec=select("Specialization",[]);
+   const specs=()=>spec.fill([["","Undeclared"],...(v.classes[cls.c.value]||[]).map(s=>[s.key,s.label])]);specs();spec.c.value=o.spec;cls.c.addEventListener("change",specs);
+   form(b,"Save class and specialization",[cls,spec],()=>write({...base,action:"class",cls:cls.c.value,spec:spec.c.value}));
+   const note=field("Private note for this raid’s organizers",o.note,"textarea",180);form(b,"Save organizer note",[note],()=>write({...base,action:"note",note:note.c.value.trim()}));
+   if(v.questions.length){const answers=sub("My private signup answers"),fields=v.questions.map(q=>field(q,o.answers.find(r=>r.question===q)?.answer||"","textarea",160));
+    form(answers,"Save answers",fields,()=>write({...base,action:"answers",answerRevision:o.answerRevision,answers:fields.map(f=>f.c.value)}));}
+  }else if(!v.closed)body.append(node("p","RSVP to this occurrence to enter your class, specialization or signup answers."));
+  if(v.manager&&!v.closed){
+   const b=sub("Composition and signup deadline"),targets=field("Class or specialization targets",v.targets.map(t=>t.cls+(t.spec?"/"+t.spec:"")+"="+t.seats).join("\n"),"textarea",600);
+   b.append(node("p","Enter one target per line, such as priest/holy=2. Clear the field to remove targets.","muted small"));
+   form(b,"Save targets",[targets],()=>write({action:"targets",revision:v.revision,targets:targets.c.value.trim()||"clear"}));
+   const lead=field("Close signups this many minutes before the raid",(v.starts-v.signupCutoff)/60,"number");
+   form(b,"Save signup deadline",[lead],()=>write({action:"deadline",revision:v.revision,minutes:Number(lead.c.value)}));
+  }
+  if(v.manager&&v.labels){const b=sub("Attendance labels"),fs=outcomeNames.map((s,i)=>field(cap(s),v.labels[i],"text",24));
+   form(b,"Save attendance labels",fs,()=>write({action:"labels",revision:v.revision,labels:fs.map((f,i)=>outcomeNames[i]+"="+f.c.value).join("\n")}));}
+  if(!body.childNodes.length)body.append(node("p","There are no signup changes available for this occurrence."));
+ }
+ function render(view,v,page,round){
+  if(view==="templates"){templates(v);return;}
+  if(view==="signup"){signup(v);return;}
+  if(view==="series"){const s=v.series,b=sub("Weekly or fortnightly schedule");
+   b.open=true;const zone=field("IANA time zone",s?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone),wall=field("Next date and time in that zone",s?.wall||"","datetime-local"),
+    weeks=select("Repeat",[["1","Weekly"],["2","Every two weeks"]],String(s?.weeks||1));wall.c.required=true;
+   if(s)b.append(node("p","Series status: "+s.status));
+   form(b,"Save recurring schedule",[zone,wall,weeks],()=>write({action:"series",revision:v.revision,seriesRevision:s?.revision||0,zone:zone.c.value,wall:wall.c.value,weeks:Number(weeks.c.value)}));
+   if(s)b.append(button("Stop future dates",()=>{if(confirm("Stop scheduling future dates in this series?"))write({action:"stopSeries",revision:v.revision,seriesRevision:s.revision});}));return;
+  }
+  if(view==="roster"||view==="responses"){
+   for(const x of v.rows){heading(body,x.name);if(view==="roster")body.append(node("p",[x.class_name,x.spec,x.decision,x.note].filter(Boolean).join(" · ")||"No declaration"));
+    else for(const p of x.answers)body.append(node("p",p.question+" — "+p.answer));}
+   if(!v.rows.length)body.append(node("p",view==="roster"?"No current signups on this page.":"No private answers on this page."));more(v,view,page);return;
+  }
+  if(view==="rolls"||view==="results"){
+   const rev=current?.revision;if(!rev){body.append(button("Open current raid",()=>load("signup")));return;}
+   if(view==="results"){for(const r of v.rows)body.append(node("p",r.label+" · "+r.result+" · "+r.receipt));
+    if(!v.rows.length)body.append(node("p","No rolls recorded for this round."));more(v,view,page,round);return;}
+   body.append(node("p",v.opened?"Round "+v.opened+(v.opened===v.closed?" is closed.":" is open."):"No roll round has opened."));
+   if(v.own)body.append(node("p","Your roll: "+v.own.result+" · "+v.own.receipt));
+   const act=(action,round)=>write({action,round,revision:rev},"rolls");
+   if(v.live&&v.manager&&v.opened===v.closed&&v.opened<20)body.append(button("Open next round",()=>act("openRoll",v.opened+1)));
+   if(v.live&&v.manager&&v.opened>v.closed)body.append(button("Close round",()=>act("closeRoll",v.opened)));
+   if(v.live&&v.seated&&v.opened>v.closed&&!v.own)body.append(button("Roll d100",()=>act("draw",v.opened)));
+   if(v.manager&&v.opened){const picker=select("Round",Array.from({length:v.opened},(_,i)=>[String(i+1),"Round "+(i+1)]),String(v.opened));
+    form(body,"See private results",[picker],()=>load("results",1,Number(picker.c.value)));}return;
+  }
+  if(view==="wallet"||view==="ledger"){
+   if(view==="wallet")heading(body,v.balance+" virtual raid points");
+   for(const t of v.rows){const row=node("div",undefined,"stack");row.append(node("p",[t.name,new Date(t.at*1000).toLocaleDateString(),t.kind,t.amount+" points",t.lot?"lot "+t.lot:"",t.receipt].filter(Boolean).join(" · ")));
+    if(t.canReverse)row.append(button("Review reversal",()=>{if(confirm("Reverse this "+t.kind+" of "+Math.abs(t.amount)+" points?"))write({action:"reverse",revision:current.revision,receipt:t.receipt},"ledger");}));body.append(row);}
+   if(!v.rows.length)body.append(node("p","There are no ledger entries on this page."));more(v,view,page);return;
+  }
+  if(view==="recipients"){
+   if(v.rows.length){const target=select("Accepted attendee",v.rows.map(x=>[x.ref,x.name])),amount=field("Points to award",1,"number");
+    form(body,"Review attendance award",[target,amount],()=>{if(confirm("Award "+amount.c.value+" virtual points to "+target.c.selectedOptions[0].textContent+"?"))
+     write({action:"award",revision:current.revision,ref:target.c.value,page,amount:Number(amount.c.value)},"ledger");});}
+   else body.append(node("p","No accepted attendees with officer-recorded attendance on this page."));more(v,view,page);return;
+  }
+  if(view==="points"){
+   if(!current){body.append(button("Open current raid",()=>load("signup")));return;}
+   body.append(node("p",v.active?"Attendance awards have opened personal spending for this raid.":"No active attendance award for this raid."));
+   if(v.active&&v.accepted){const amount=field("Virtual points",1,"number"),lot=field("Loot lot number",1,"number");
+    form(body,"Review points spend",[amount,lot],()=>{if(confirm("Spend "+amount.c.value+" points on lot "+lot.c.value+"?"))write({action:"spend",revision:current.revision,amount:Number(amount.c.value),lot:Number(lot.c.value)},"wallet");});}
+   if(current.manager){body.append(button("Attendance awards",()=>load("recipients")),button("Organizer ledger",()=>load("ledger")));}return;
+  }
+ }
+ function openCreate(){
+  if(eventId||!live())return;
+  focusCreate=true;details.open=true;
+  const basic=body.querySelector("details[data-create-raid]");
+  if(mode==="templates"&&basic){basic.open=true;basic.querySelector("input")?.focus();focusCreate=false;return;}
+  if(started)load("templates");
+ }
+ if(!eventId&&onCreateReady){
+  initialPresets=read("templates");
+  initialPresets.then(v=>{if(live())onCreateReady(v.organizer?openCreate:null);},()=>{initialPresets=null;if(live())onCreateReady(null);});
+ }
+ details.addEventListener("toggle",()=>{if(details.open&&!started){started=true;load(mode);}});
+ return details;
+}

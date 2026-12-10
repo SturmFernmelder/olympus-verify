@@ -3249,6 +3249,9 @@
     add(main, [
       h("section", { class: "welcome mt" }, ownAvatar(S.user), h("h1", { text: `Welcome, ${discordIdentity(S.user)}` })),
       flash, contributionCard(),
+      feat("events") && communityReader() ? h("section", { class: "frame mt" },
+        h("h2", { text: "Raid planner" }), h("p", { text: "Find a raid, check open roster places or plan your next run in Olympus Forever." }),
+        h("a", { class: "btn", href: "#/community/raid-planner", text: "Open raid planner" })) : null,
       S.reapply ? h("div", { class: "mt" }, noticeBox("warn", "icon-warning", // .114: a rename Blizzard required (the Worker's rename_holds)
         h("p", null, h("strong", { text: "Apply again. " }), `Blizzard required your character ${S.reapply.from} to be renamed (now ${S.reapply.to}), so Olympus asks you to apply again.`),
         h("p", null, "Open ", h("a", { href: "#/apply", text: "Apply" }), ` and save your application once more, and verify ${S.reapply.to} again in Discord with Get my code in #⚡olympus-verify. Unless another of your characters is in the guild, your Guild Member role is on hold until the leadership approves the new application.`))) : null,
@@ -4838,7 +4841,7 @@
       ["Applications & Roster", [["", "Overview"], ["applications", "Applications"], ["votes", "Votes"], ["names", "Reserved names"], ["friends", "Friends"], ["lookup", "Lookup"], ["renames", "Renames"], ["directory-visibility", "Discord member list preferences"]]],
       ["Governance, Ranks & Appointments", [["appointments", "Appointed roles"], ["ranks", "Rank planner"], ["role-audit", "Discord role audit"], ["verification-recovery", "Stored verification"], ["approved-guilds", "Signed guild list"]]],
       ["Imperial Treasury & Stockades", [["treasury", "Treasury"], ["donation-ledger", "Donation ledger"]]],
-      ["News, Calendar & Operations", [["news", "News"], ...(feat("events") ? [["#/community/calendar", "Calendar"], ...(can("confirmedGuildData") ? [["#/community/raid-teams", "Raid teams"]] : [])] : []), ["launch-operations", "Launch operations & MOTD"], ...(anyCommunity() ? [["community", "Community"]] : [])]],
+      ["News, Calendar & Operations", [["news", "News"], ...(feat("events") ? [["#/community/calendar", "Calendar"], ...(communityReader() ? [["#/community/raid-planner", "Raid planner"]] : []), ...(can("confirmedGuildData") ? [["#/community/raid-teams", "Raid teams"]] : [])] : []), ["launch-operations", "Launch operations & MOTD"], ...(anyCommunity() ? [["community", "Community"]] : [])]],
       ["System Settings & Compliance", [["settings", "Settings"], ["audit", "Audit log"], ["ruleset-publication", "Ruleset publication"]]]
     ];
   }
@@ -7218,6 +7221,8 @@
       description: "Current holders of an Olympus membership or rank role in Discord. Shows names, portraits and permitted public roles, plus verified characters for eligible website accounts." },
     { key: "workshop", label: "Crafters & Artisans", href: "#/community/workshop", visible: () => feat("crafting") && communityReader(), icon: "pos-professions",
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
+    { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && communityReader(), icon: "icon-clock",
+      description: "Plan a Forever raid, find a roster place and open your team's Discord or Raid-Helper calendar." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "icon-friends",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",
@@ -7391,13 +7396,24 @@
         h("p", { class: "muted small", text: "Use My profile to list your professions and any recipes you wish to offer. Unticking the box hides your detailed profile and Workshop offers. The Discord member list has a separate visibility control. You can remove individual offers in My profile. Recipe ownership, rarity and skill are self-reported; confirm them before trading." })), writsPanel199("community/workshop"), craftingPanel(true)]); return;
     }
     if (sub === "profile" && feat("directory")) { if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; } return communityProfile(body); }
+    if (sub === "raid-planner" && feat("events")) {
+      const user = S.user, context = COM(), route = currentRoute();
+      const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
+      try {
+        const { renderRaidPlanner } = await import("/static/raid-planner.js");
+        if (live()) await renderRaidPlanner(body, { h, api, live, eventCard, readFailureLine, canUseTools: can("confirmedGuildData"), attendanceEnabled: feat("attendance") });
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "The raid planner could not open.", () => render()));
+      }
+      return;
+    }
     if (sub === "raid-teams" && feat("events")) {
       if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; }
       const user = S.user, route = currentRoute();
       const live = () => S.signedIn && S.user === user && currentRoute() === route && body.isConnected;
       try {
         const { renderRaidTeams } = await import("/static/raid-teams.js");
-        if (live()) return renderRaidTeams(body, parts.slice(1), { h, frame, api, live, explain, refreshCommunity, owner:user });
+        if (live()) return renderRaidTeams(body, parts.slice(1), { h, frame, api, live, explain, refreshCommunity, owner:user, applicationSpecs: M().applicationSpecs219 });
       } catch (err) {
         if (live()) add(body, readFailureBox(err, "Raid teams could not be opened.", () => render()));
       }
@@ -8289,6 +8305,15 @@
       const roster = signupsPanel(id, data.signups || [], data.nextCursor || null, e, showEvent);
       roster.id = "event-signups";
       holder.appendChild(roster);
+      if (can("confirmedGuildData")) {
+        const user = S.user, context = COM(), route = currentRoute(), panel = h("div", { class: "stack" });
+        holder.appendChild(panel);
+        const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && panel.isConnected;
+        import("/static/raid-planner.js").then(({ plannerSections }) => {
+          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage,
+            attendanceEnabled: feat("attendance") && sec(e.startsAt) <= nowSec() });
+        }).catch(err => { if (live()) panel.appendChild(readFailureBox(err, "Raid planning tools could not open.", () => render())); });
+      }
       if (openRoster) {
         openRoster = false;
         roster.setAttribute("tabindex", "-1");
@@ -8355,9 +8380,9 @@
     const reconcile = h("button", { class: "btn small", type: "button", text: "Check existing message" });
     const link = h("div", { class: "btn-row" });
     add(panel, frame("Discord announcement", h("a", { class: "btn small", href: eventHref(id), text: "Back to event" }),
-      h("p", { text: "Preview the announcement before publishing it to #📅raid-schedule. It contains the event title, time, duration and calendar link. Members can RSVP with its buttons or on the website; only the raid leader confirms the roster. This message does not ping members." }), status, preview, exactDetails, link,
+      h("p", { text: "Review the message below before publishing to the configured raid announcement channel. Olympus Forever uses #raid-announcements. Members can answer with the Discord buttons or on the website. The organizer confirms the roster." }), status, preview, exactDetails, link,
       h("div", { class: "btn-row" }, publish, remove, refresh),
-      fieldBox("event-discord-message", "Find an announcement after a lost answer", message, { hint: "Open #📅raid-schedule in Discord, copy the bot's message link, then check it here. Checking an existing message does not post another one." }), reconcile));
+      fieldBox("event-discord-message", "Find an announcement after a lost answer", message, { hint: "In the raid announcement channel, copy the bot’s message link and check it here." }), reconcile));
     const buttons = () => {
       const d = current && current.delivery, held = d && ["claimed", "unknown"].includes(d.state);
       publish.textContent = d && d.state === "posted" ? "Update announcement" : "Publish announcement";

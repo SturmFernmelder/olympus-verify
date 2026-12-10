@@ -14,7 +14,8 @@ import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {readForm338,parseForm338,formSql338,currentEmoji338,type Form338} from './raid-signup-form-data338';
 
 const slots={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
-type Slot=keyof typeof slots;
+export type RaidTemplateSlot340=keyof typeof slots;
+type Slot=RaidTemplateSlot340;
 type NumericSettings={minutes:number;capacity:number|null;roleTargets:{tank:number;healer:number;damage:number}|null;seatPolicy?:SeatPolicy335;signupForm?:Form338};
 type Saved={revision:number;settings:NumericSettings};
 type Button=Extract<HubRow222['components'][number],{type:2}>;
@@ -66,13 +67,21 @@ function checked(settings:NumericSettings):NumericSettings{
  if(capacity!==null&&roleTargets&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots exceed the signup cap.');
  return {minutes,capacity,roleTargets,...(settings.signupForm?{signupForm:readForm338(settings.signupForm)}:{}),...(settings.seatPolicy?{seatPolicy:checkedSeatPolicy335(settings.seatPolicy)}:{})};
 }
+export async function commitRaidTemplate340(env:Env,a:GuildActor219,slot:Slot,saved:Awaited<ReturnType<typeof readRaidTemplate340>>,settings:NumericSettings){
+ if(!isSlot(slot)||!await guildStaffNow219(env,a))throw Error('A current guild event organizer is required.');
+ const next=JSON.stringify({revision:saved.revision+1,settings:checked(settings)});
+ const stmt=saved.raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(key(a,slot),next):
+   env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?').bind(next,key(a,slot),saved.raw);
+ const out=await guildActorBatch219(env,a,[stmt]);
+ if(out[0]?.meta.changes!==1)throw Error('Another organizer changed this template. Open it again.');
+}
 function summary(s:NumericSettings){
  return s.minutes+' minutes · '+(s.capacity===null?'No signup cap':s.capacity+' places')+
    (s.roleTargets?' · '+s.roleTargets.tank+' tanks, '+s.roleTargets.healer+' healers, '+s.roleTargets.damage+' damage':' · No role targets')+
    (s.signupForm?'\nOptional questions: '+s.signupForm.questions.map(q=>safeDiscordText219(q,45)).join(' · ')+' · RSVP icons: '+Object.keys(s.signupForm.emoji).join(', '):'')+
    (s.seatPolicy?'\nAutomatic seats and waitlist: '+seatPolicyLabel335(s.seatPolicy):'\nSeat assignments are manual.');
 }
-async function readSlot(env:Env,a:GuildActor219,slot:Slot){
+export async function readRaidTemplate340(env:Env,a:GuildActor219,slot:Slot){
  const rows=await guildActorBatch219(env,a,[env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(a,slot))]);
  const raw=(rows[0]!.results[0] as {value?:unknown}|undefined)?.value;
  if(raw===undefined)return {raw:null,revision:0,settings:null};
@@ -87,7 +96,7 @@ export async function presetQuestionModal338(env:Env,i:Interaction,a:GuildActor2
  const p=parse(i,a);
  if(!isSlot(p.ref)||!validForeverInstall(env)||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||
     !communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Open a current Forever organizer template.');
- const slot=await readSlot(env,a,p.ref);
+ const slot=await readRaidTemplate340(env,a,p.ref);
  if(!slot.settings||p.revision!==slot.revision)throw Error('The template changed. Open it again.');
  const modal=extraRaidModal330(i,a);
  if(!modal)throw Error('Open the current signup template.');
@@ -137,7 +146,7 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
  }
  if(!isSlot(p.ref))throw Error('Choose one of the three guild template slots.');
- const saved=await readSlot(env,a,p.ref);
+ const saved=await readRaidTemplate340(env,a,p.ref);
  let note='';
  if(p.action==='saved'||p.action==='savelimits'||p.action==='saveform'){
    let settings:NumericSettings;
@@ -159,10 +168,7 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
      if(saved.settings?.seatPolicy)settings.seatPolicy={...saved.settings.seatPolicy,version:saved.revision+1};
    }
    if(saved.revision!==p.revision)throw Error('Another organizer changed this template. Open it again.');
-   const next=JSON.stringify({revision:saved.revision+1,settings});
-   const stmt=saved.raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(key(a,p.ref),next):
-     env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?').bind(next,key(a,p.ref),saved.raw);
-   const out=await guildActorBatch219(env,a,[stmt]);if(out[0]?.meta.changes!==1)throw Error('Another organizer changed this template. Open it again.');
+   await commitRaidTemplate340(env,a,p.ref,saved,settings);
    saved.settings=settings;saved.revision++;note='Saved. ';
  }else if(p.action==='created'){
    if(!saved.settings||!saved.raw||saved.revision!==p.revision)throw Error('The template changed. Open it again.');

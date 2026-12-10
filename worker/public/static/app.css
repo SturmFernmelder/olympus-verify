@@ -1518,3 +1518,20 @@ main.shell:focus-visible { outline: none; }
 .raid-teams .kv dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .raid-week-window{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));align-items:end;gap:.6rem}
+
+.raid-planner-intro {
+  background: linear-gradient(100deg,rgba(14,15,22,.98),rgba(24,18,17,.92) 54%,rgba(28,17,12,.67)),url("/static/wow/molten-core.jpg") center 43% / cover;
+}
+.raid-planner-intro p { max-width: 63ch; }
+.planner-month-nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.7rem; margin-bottom:.8rem; }
+.planner-month-nav h3 { margin:0; }
+.planner-weekdays,.planner-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.planner-weekdays { margin-bottom:.4rem; color:var(--muted); text-align:center; font-size:.85rem; }
+.planner-day { color:inherit; font:inherit; display:flex; align-items:center; justify-content:space-between; gap:2px; padding:.45em .55em; min-height:2.65rem; border:1px solid var(--border,#4c4340); border-radius:4px; background:rgba(0,0,0,.25); cursor:pointer; }
+.planner-day:hover,.planner-day:focus-visible,.planner-day[aria-pressed="true"] { border-color:var(--gold,#dfbd70); }
+.planner-day[aria-pressed="true"] { background:#514020; }
+.planner-day.is-today span { font-weight:bold; text-decoration:underline; text-underline-offset:.25em; }
+.planner-day small { font-size:.72em; color:var(--gold,#dfbd70); }
+.planner-tools summary { font-weight:600; cursor:pointer; }
+.planner-tools p:empty { display:none; }
+@media(max-width:440px) { .planner-day { padding:.3em .2em; flex-wrap:wrap; justify-content:center; } }

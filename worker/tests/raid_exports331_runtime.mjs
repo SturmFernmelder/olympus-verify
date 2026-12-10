@@ -3,10 +3,11 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {raidExportButton331} from '../src/raid-exports331';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {checkTeamSeries338} from './raid_team_series338_runtime.mjs';
+import {checkWebPlannerTools340} from './raid_planner_tools340_runtime.mjs';
 import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from '../src/forever-discord';
 import {CANONICAL_PROFILE233,CANONICAL_RANKS233} from '../src/canonical-ranks233';
 
-export async function checkExports331(base,check,organizer,attendee,teamEvent){
+export async function checkExports331(base,check,organizer,attendee,teamEvent,web){
  const env={...base,GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,INTROS_GUILD_ID:ASMONGOLD_ID,SITE_ADMINS:organizer,
    FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL,DISCORD_APP_ID:VERIFY_APP_ID,DISCORD_BOT_TOKEN:'local-poll-fixture',
    CANONICAL_RANKS233:JSON.stringify({version:1,enabled:true,profile:CANONICAL_PROFILE233,guildId:ASMONGOLD_ID,ranks:CANONICAL_RANKS233.map(r=>({...r,permissions:'0'}))})};
@@ -56,6 +57,11 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent){
      SELECT ?1,${subject},'yes',${display},lower(${display}),'healer',?2,?3,'accepted' FROM n`).bind(source,at-7200,at)
  ]);
  const eventCard=await click(officer,['r222',officer.id,officer.deadline,'event',source,1,1].join(':'));
+ const nativeTeamFile=async format=>{
+   const roster=await open(member,'team',teamEvent);
+   return extract(format==='roster'?roster:await click(member,buttons(roster).find(b=>b.label==='Export attendance (.csv)').custom_id));
+ };
+ await checkWebPlannerTools340(env,check,{...web,organizer,attendee,source,teamEvent,overlapId:eid(2),overlapWith:eid(1),nativeTeamFile});
  const roster=await click(officer,buttons(eventCard).find(b=>b.label==='Export roster (.csv)').custom_id),text=extract(roster);
  check('private guild roster CSV quotes names and exports RSVP and seat decision without a Discord ID, login, note or spreadsheet formula',
    text.includes('"Mira, ""Iron""","yes","healer","accepted"')&&text.includes('"bench"')&&

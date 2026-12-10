@@ -2,7 +2,7 @@ import type {Env} from './env';
 import type {Interaction} from './discord';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {now} from './db';
-import {DB_NOW,communityFeatures,qualifiesSql} from './community-context';
+import {DB_NOW,communityFeatures,qualifiesSql,type CommunityContext} from './community-context';
 import {unionSql226} from './community-events';
 import {scanLimit} from './community-directory';
 import {readCalendar219} from './guild-calendar219';
@@ -43,12 +43,12 @@ const cleanLabel=(value:unknown):string=>{
  return Array.from(s).slice(0,80).join('');
 };
 const encodeCsv=(cells:string[])=>cells.map(v=>'"'+v.replace(/"/g,'""')+'"').join(',');
-function csvPages(headers:string[],rows:string[][]):string[]{
+function csvPages(headers:string[],rows:string[][],pageLength=1470):string[]{
  const head=encodeCsv(headers);
  const pages:string[]=[];let part=head;
  for(const cells of rows){
    const line=encodeCsv(cells);
-   if(part.length+line.length+2>1470){pages.push(part);part=head;}
+   if(part.length+line.length+2>pageLength){pages.push(part);part=head;}
    part+='\r\n'+line;
  }
  pages.push(part);return pages;
@@ -62,7 +62,7 @@ function recordedAttendance(state:unknown,reason:unknown,label:string|undefined)
 }
 const attendanceHeaders=['Name','RSVP','Attendance','Observed outcome','Attendance label'];
 const attendees=['present','absent','excused','unknown'];
-async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:string,until:number):Promise<Output>{
+async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:string,until:number,pageLength=1470):Promise<Output>{
  const event=(await readCalendar219(env,a,ref))[0];
  if(!event)throw Error('Choose a current guild event.');
  const auth=await retainedRaidOrganizer331(env,a,event,6);
@@ -96,11 +96,11 @@ async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:stri
    const status=field(r.status,['yes','tentative','no'],'unrecorded');
    return attendance?[name,status,...recordedAttendance(r.state,r.reason_code,r.state?attendanceLabel339(config,r.state,r.reason_code):undefined)]:[name,status,field(r.role,['tank','healer','damage','melee','ranged','tentative','bench','absent']),field(r.decision,['accepted','bench','declined'],'unassigned')];
  });
- return {label:attendance?'Guild attendance':'Guild signup roster',pages:csvPages(attendance?attendanceHeaders:['Name','RSVP','Raid preference','Assignment'],rows),
+ return {label:attendance?'Guild attendance':'Guild signup roster',pages:csvPages(attendance?attendanceHeaders:['Name','RSVP','Raid preference','Assignment'],rows,pageLength),
   switchTo:attendance?'guild':canReadAttendance?'guildatt':undefined};
 }
-async function teamCsv(env:Env,a:GuildActor219,kind:'team'|'teamatt',ref:string,until:number):Promise<Output>{
- const ctx=discordRaidContext(env,a,until);
+async function teamCsv(env:Env,a:GuildActor219,kind:'team'|'teamatt',ref:string,until:number,site?:CommunityContext):Promise<Output>{
+ const ctx=site??discordRaidContext(env,a,until);
  const lookup=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT x.team_id FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id
     WHERE x.event_id=?1 AND e.retain_until>${DB_NOW} AND ${raidTeamManagerSql316('x.team_id','?2')}`).bind(ref,a.id)]);
  if(typeof lookup==='symbol')throw Error('Current team organizer access is required.');
@@ -115,11 +115,11 @@ async function teamCsv(env:Env,a:GuildActor219,kind:'team'|'teamatt',ref:string,
  const canReadAttendance=list.attendanceEnabled&&e.startsAt<=now();
  if(attendance&&!canReadAttendance)throw Error('Attendance export requires a started raid and enabled attendance.');
  const rows=list.roster.map(r=>{
-   const name=cleanLabel(r.name)||'Name withheld',answer=field(r.answer,['confirmed','unavailable','tentative','late','substitute'],'unanswered');
+   const name=cleanLabel(r.name)||'Name withheld',answer=field(r.answer,['confirmed','unavailable','tentative','late','substitute','waitlisted'],'unanswered');
    return attendance?[name,answer,...recordedAttendance(r.attendance,r.attendanceReason,r.attendanceLabel??undefined)]:
      [name,field(r.role,['tank','healer','damage','melee','ranged','flex']),Number.isSafeInteger(r.groupNumber)&&r.groupNumber>=1&&r.groupNumber<=8?String(r.groupNumber):'',answer];
  });
- return {label:attendance?'Team attendance':'Team invitations',pages:csvPages(attendance?attendanceHeaders:['Name','Role','Group','RSVP'],rows),
+ return {label:attendance?'Team attendance':'Team invitations',pages:csvPages(attendance?attendanceHeaders:['Name','Role','Group','RSVP'],rows,site?Infinity:1470),
    switchTo:attendance?'team':canReadAttendance?'teamatt':undefined};
 }
 type CalendarRow={id:string;title:string;starts_at:number;ends_at:number;updated_at:number};
@@ -129,8 +129,8 @@ function fold(line:string){
  for(const ch of line){const n=enc.encode(ch).length;if(bytes+n>75){lines.push(current);current=' ';bytes=1;}current+=ch;bytes+=n;}
  lines.push(current);return lines.join('\r\n');
 }
-async function calendar(env:Env,a:GuildActor219,until:number):Promise<Output>{
- const ctx=discordRaidContext(env,a,until),eligible=eventParticipantSql226(env,'?1');
+async function calendar(env:Env,a:GuildActor219,until:number,site?:CommunityContext):Promise<Output>{
+ const ctx=site??discordRaidContext(env,a,until),eligible=eventParticipantSql226(env,'?1');
  const time=`e.status='scheduled' AND e.starts_at>${DB_NOW} AND e.starts_at<=${DB_NOW}+604800 AND e.retain_until>${DB_NOW}`;
  const data=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT id,title,starts_at,ends_at,updated_at FROM (
    SELECT e.id,e.title,e.starts_at,e.ends_at,e.updated_at FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
@@ -149,11 +149,18 @@ async function calendar(env:Env,a:GuildActor219,until:number):Promise<Output>{
    const title=(cleanLabel(r.title)||'Olympus raid').replace(/\\/g,'\\\\').replace(/([;,])/g,'\\$1');
    const entry=['BEGIN:VEVENT','UID:'+r.id+'@olympus.roachcouncil.com','DTSTAMP:'+date(r.updated_at),'DTSTART:'+date(r.starts_at),'DTEND:'+date(r.ends_at),
      'SUMMARY:'+title,'CLASS:PRIVATE','END:VEVENT'].map(fold).join('\r\n');
-   if(part.length+entry.length+end.length+2>1470){pages.push(part+end);part=start;}
+   if(!site&&part.length+entry.length+end.length+2>1470){pages.push(part+end);part=start;}
    part+='\r\n'+entry;
  }
  pages.push(part+end);
  return {label:'My raid calendar · next seven days',pages};
+}
+/** Called with an original website session and its own service witness; a file contains all admitted rows. */
+export async function plannerFile340(env:Env,a:GuildActor219,ctx:CommunityContext,kind:Kind,ref:string){
+ if(!ctx.subject||ctx.subject.discordId!==a.id||!ctx.capabilities.confirmedGuildData||!ctx.features.has('events')||a.guild!==OLYMPUS_FOREVER_ID)throw Error('Open your signed-in raid planner.');
+ const out=kind==='calendar'?await calendar(env,a,a.deadline,ctx):kind==='team'||kind==='teamatt'?await teamCsv(env,a,kind,ref,a.deadline,ctx):await guildCsv(env,a,kind,ref,a.deadline,Infinity);
+ if(out.pages.length!==1||a.deadline<=now())throw Error('Open a fresh raid download.');
+ return out.pages[0]!;
 }
 export async function raidExport331(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  const p=parse(i,a);

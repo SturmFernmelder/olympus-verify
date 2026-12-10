@@ -72,7 +72,7 @@ export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until
  const write=env.DB.prepare(`INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,note,revision)
  SELECT e.id,s.discord_id,?6,?7,?8,1 FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
  LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
- WHERE e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.status IN('yes','tentative') AND s.revision=?4 AND COALESCE(d.revision,0)=?5 AND ?9>${DB_NOW} AND ${future}${unlock}
+ WHERE e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND s.revision=?4 AND COALESCE(d.revision,0)=?5 AND ?9>${DB_NOW} AND ${future}${unlock}
  ON CONFLICT(event_id,discord_id) DO UPDATE SET ${col},revision=raid_signup_details333.revision+1 WHERE raid_signup_details333.revision=?5`).
  bind(e.id,e.revision,a.id,sr,dr,choice&&c.cls?c.cls:null,choice&&c.spec?c.spec:null,!choice&&c.note?c.note:null,until);
  return (await guildActorBatch219(env,a,[write,...(recalculate?guildSeatStatements335(env,e.id,a.id,'','maintain',dr+1):[])]))[0]?.meta.changes===1;

@@ -16,8 +16,12 @@ function receiptMatches(body,result) {
   if (body.action==="schedule") return Array.isArray(result.eventIds) && result.eventIds.length===body.occurrences &&
     new Set(result.eventIds).size===result.eventIds.length && result.eventIds.every(id=>typeof id==="string" && /^[A-Za-z0-9_-]{22}$/.test(id));
   if (result.eventId!==body.eventId) return false;
-  if (body.action==="attendance") return result.state===body.state && result.attendanceRevision===body.attendanceRevision+1;
-  if (body.action==="rsvp") return result.answer===body.answer;
+  if (body.action==="attendance") {
+    const reason=["late","left_early"].includes(body.state)?body.state:null;
+    return result.state===(reason?"present":body.state) && (result.attendanceReason??null)===reason && result.attendanceRevision===body.attendanceRevision+1;
+  }
+  if (body.action==="decideSeat") return result.decision===body.decision && result.decisionRevision===body.decisionRevision+1;
+  if (body.action==="rsvp") return result.answer===body.answer || result.answer==="waitlisted" && ["confirmed","late"].includes(body.answer);
   return result.revision===body.revision+1;
 }
 function textMatches(stored,input) {
@@ -43,10 +47,21 @@ function readShowsChange(b,d) {
   if (!d) return false;
   if (b.area==="calendar") {
     const event=d.events?.find(e=>e.eventId===b.eventId);
-    if (!event) return false;
+    if (!event || b.startsAt!==undefined && event.startsAt!==b.startsAt) return false;
     if (b.action==="cancel") return event.status==="cancelled" && event.revision>b.revision;
-    if (b.action==="rsvp") return event.answer===b.answer && event.rsvpRevision>b.rsvpRevision;
-    if (b.action==="attendance") return d.roster?.some(s=>s.seatId===b.seatId && s.attendance===b.state && s.attendanceRevision>b.attendanceRevision);
+    if (b.action==="rsvp") {
+      const own=d.roster?.find(s=>s.ownSeat===1);
+      const same=event.answer===b.answer || event.answer==="waitlisted" && own?.ownRequestedAnswer===b.answer;
+      return same && event.rsvpRevision===b.rsvpRevision+1 && (!b.playerClass || own?.ownClass===b.playerClass && (own.ownSpec??null)===(b.spec??null)) &&
+        (!b.flexRole || own?.ownRaidRole===b.flexRole);
+    }
+    if (b.action==="deadline") return event.revision===b.revision+1 && event.startsAt-event.signupClosesAt===b.minutes*60;
+    if (b.action==="decideSeat") return event.revision===b.revision && d.roster?.some(s=>s.seatId===b.seatId && s.requestedSeat===1 &&
+      s.signupRevision===b.signupRevision && s.decisionRevision===b.decisionRevision+1 && (b.decision==="bench"?s.answer==="waitlisted":["confirmed","late"].includes(s.answer)));
+    if (b.action==="attendance") {
+      const reason=["late","left_early"].includes(b.state)?b.state:null;
+      return d.roster?.some(s=>s.seatId===b.seatId && s.attendance===(reason?"present":b.state) && (s.attendanceReason??null)===reason && s.attendanceRevision===b.attendanceRevision+1);
+    }
     if (b.action==="edit") {
       return event.revision>b.revision && textMatches(event.title,b.title) && zoneMatches(event.timezone,b.timezone) &&
         wallTime(event.startsAt,event.timezone)===b.localStart &&
@@ -91,7 +106,7 @@ export function personalTeamAttendanceLabel(h,event) {
   return h("a",{href,text:event.title});
 }
 
-export async function renderRaidTeams(root, parts, { h, frame, api, live, explain, refreshCommunity, owner }) {
+export async function renderRaidTeams(root, parts, { h, frame, api, live, explain, refreshCommunity, owner, applicationSpecs={} }) {
   root.classList.add("raid-teams");
   const link = (title, href) => h("a", { class: "btn small", href, text: title });
   const button = (title, onclick, primary = false) => h("button", { class: "btn" + (primary ? " primary" : " small"), type: "button", text: title, onclick });
@@ -244,7 +259,7 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
         if (success) await success(result);
         else if (b.action==="create") location.hash=goTeam(b.id);
         else if (!await refresh()) return;
-        if (live()) report(attempt.message);
+        if (live()) report(b.action==="rsvp" && result.answer==="waitlisted"?"Your RSVP is saved. You are on the waitlist.":attempt.message);
         return;
       }
       if(!live())return;
@@ -495,6 +510,8 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       cards.length?h("div",{class:"stack"},...cards):p("No raids are scheduled for this character in the next seven days."),exportPanel));
   }
   const ANSWERS={confirmed:"Confirmed",tentative:"Tentative",unavailable:"Unavailable",late:"Running late",substitute:"Available as substitute"};
+  const outcomes={present:"Present",late:"Late",left_early:"Left early",absent:"Absent",excused:"Excused",unknown:"Unknown"};
+  const answerLabel=a=>a==="waitlisted"?"Waitlisted":ANSWERS[a];
   function eventFields(e,t) {
     return [field("Raid name",input("title",e?.title,{maxlength:200,required:true})),h("div",{class:"grid two"},
       field("Starts on", input("localStart",e?wallTime(e.startsAt,e.timezone):"",{type:"datetime-local",required:true})),
@@ -504,16 +521,48 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       field("Preparation",area("preparation",e?.preparation,{maxlength:500}))];
   }
   function eventBody(data) {
-    return {...data,durationMin:Number(data.durationMin),assemblyMinutes:Number(data.assemblyMinutes)};
+    return {title:data.title,localStart:data.localStart,timezone:data.timezone,durationMin:Number(data.durationMin),assemblyMinutes:Number(data.assemblyMinutes),preparation:data.preparation};
   }
-  function calendarEvent(e,t,target,attendanceEnabled) {
+  function responseForm(e,target,own) {
+    const beforeCutoff=(e.signupClosesAt??e.startsAt)*1000>Date.now();
+    const answer=options("answer",beforeCutoff?ANSWERS:{unavailable:ANSWERS.unavailable},beforeCutoff?(own?.ownRequestedAnswer??e.answer):"unavailable");
+    const fields=[field("Your response",answer)];
+    if(beforeCutoff&&e.seatPolicy&&own) {
+      const cls=options("playerClass",{"":"Keep current class",...Object.fromEntries(Object.keys(applicationSpecs).map(k=>[k,k[0].toUpperCase()+k.slice(1)]))},own.ownClass??"");
+      const spec=options("spec",{},null);
+      const refreshSpecs=()=>{spec.replaceChildren(h("option",{value:"",text:"No specialization"}),...(applicationSpecs[cls.value]??[]).map(s=>
+        h("option",{value:s.key,text:s.label,selected:cls.value===own.ownClass&&s.key===own.ownSpec})));spec.disabled=!cls.value;};
+      cls.addEventListener("change",refreshSpecs);refreshSpecs();
+      const prefs=h("fieldset",{class:"stack"},h("legend",{text:"Signup preferences"}),field("Class",cls),field("Specialization",spec),
+        own.role==="flex"&&field("Role for this flexible seat",options("flexRole",{"":"Keep current role",tank:"Tank",healer:"Healer",damage:"Damage"},own.ownRaidRole??"")));
+      const toggle=()=>{prefs.disabled=answer.value==="unavailable";};answer.addEventListener("change",toggle);toggle();fields.push(prefs);
+    }
+    return form("RSVP for "+e.title,fields,data=>write(target,{action:"rsvp",eventId:e.eventId,revision:e.revision,startsAt:e.startsAt,rsvpRevision:e.rsvpRevision||0,answer:data.answer,
+      ...(data.playerClass?{playerClass:data.playerClass,...(data.spec?{spec:data.spec}:{})}:{}),...(data.flexRole?{flexRole:data.flexRole}:{})},"Your response is saved."),"Save response",false);
+  }
+  function describeSeatLimits(raw) {
+    if(!raw)return null;
+    try {
+      const {slot,version,limits}=JSON.parse(raw);
+      if(!["progression","farm","pickup"].includes(slot)||!Number.isSafeInteger(version)||version<1||!Array.isArray(limits)||limits.length>25)throw Error();
+      const ceiling=limits.map(({kind,key,max})=>{
+        if(!["class","spec","role"].includes(kind)||typeof key!=="string"||!/^[a-z-]+(?:\/[a-z-]+)?$/.test(key)||
+          !Number.isInteger(max)||max<0||max>100)throw Error();
+        return key.replace("/"," / ")+" ≤ "+max;
+      });
+      return slot+" v"+version+" · "+(ceiling.length?ceiling.join(", "):"Event capacity only");
+    }catch{return "Seat limits unavailable";}
+  }
+  function calendarEvent(e,t,target,attendanceEnabled,own) {
     const href=goTeam(t.id)+"/calendar/"+encodeURIComponent(e.eventId);
     return section(e.title,facts([["Status",e.status==="cancelled"?"Cancelled":"Scheduled"],["When",dateTime(e.startsAt)],["Ends",dateTime(e.endsAt)],
-      ["Signup deadline",dateTime(e.signupClosesAt??e.startsAt)],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",ANSWERS[e.answer]],
-      ["Preparation",e.preparation],["Published loot rules",e.loot],["Published expectations",e.expectations]]),
-      e.canRespond && e.status!=="cancelled" ? form("RSVP for "+e.title,
-        [field("Your response",options("answer",e.signupClosesAt*1000<=Date.now()?{unavailable:ANSWERS.unavailable}:ANSWERS,e.signupClosesAt*1000<=Date.now()?"unavailable":e.answer))],
-        data=>write(target,{action:"rsvp",eventId:e.eventId,revision:e.revision,rsvpRevision:e.rsvpRevision||0,answer:data.answer},"Your response is saved."),"Save response", false):null,
+      ["Signup deadline",dateTime(e.signupClosesAt??e.startsAt)],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",answerLabel(e.answer)],
+      ["Player capacity",e.capacity],["Automatic seat limits",describeSeatLimits(e.seatPolicy)],["Preparation",e.preparation],["Published loot rules",e.loot],["Published expectations",e.expectations]]),
+      own?.attendance&&attendanceEnabled?p("Your recorded attendance: "+(own.attendanceLabel??outcomes[own.attendance]??own.attendance)):null,
+      e.canRespond && e.status!=="cancelled" ? responseForm(e,target,own):null,
+      e.canManage && e.status==="scheduled" && e.startsAt*1000>Date.now() ? details("Set signup deadline",form("Set signup deadline for "+e.title,
+        [field("Minutes before the raid",input("minutes",Math.max(0,Math.round((e.startsAt-(e.signupClosesAt??e.startsAt))/60)),{type:"number",min:0,max:43200,step:1,required:true}),"Use 0 to close signups at the start. An invitee can still withdraw before the raid.")],
+        data=>write(target,{action:"deadline",eventId:e.eventId,revision:e.revision,startsAt:e.startsAt,minutes:Number(data.minutes)},"Signup deadline saved."),"Save deadline",false)):null,
       !parts[2]?link(e.canManage?(attendanceEnabled?"Review attendance and responses":"Review responses"):"View raid details",href):null,
       e.canManage && e.status!=="cancelled" && e.startsAt*1000>Date.now()?details("Edit this occurrence",form("Edit "+e.title,eventFields(e,t),
         data=>write(target,{...eventBody(data),action:"edit",eventId:e.eventId,revision:e.revision},"Occurrence updated."),"Save changes")):null,
@@ -525,28 +574,48 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
     const byId=eventId?calendar.events.filter(e=>e.eventId===eventId):calendar.events;
     const opId=requestId();
     const create=d.canManage && !eventId ? details("Schedule a raid",form("Schedule a team raid",[...eventFields(null,t),
-      h("div",{class:"grid two"},field("Event size",options("capacity",{10:"10 players",20:"20 players",40:"40 players"},40)),field("Invite roster",
+      h("div",{class:"grid two"},field("Player capacity",input("capacity",40,{type:"number",min:1,max:100,step:1,required:true})),field("Invite roster",
         options("audience",{all:"Whole team",selected:"Selected groups"},"all"))),
       h("fieldset", {class:"stack"},h("legend",{text:"Groups for a selected-group raid"}),
         h("div",{class:"btn-row"},...Array.from({length:8},(_,i)=>field("Group "+(i+1),input("groups",i+1,{type:"checkbox"}))))),
-      field("Weekly occurrences",input("occurrences",1,{type:"number",min:1,max:8,required:true}),"Choose 1 for a single raid. Each occurrence can be changed separately.")],
+      field("Weekly occurrences",input("occurrences",1,{type:"number",min:1,max:8,required:true}),"Choose 1 for a single raid. Each occurrence can be changed separately."),
+      details("Automatic seats and waitlist",h("div",{class:"stack"},
+        field("Team seat template",options("seatSlot",{"":"No automatic seat limits",progression:"Progression",farm:"Farm",pickup:"Pickup"},"")),
+        field("Seat limits",area("seatRules","",{maxlength:900}),"Use capacity only, reuse a saved template, or enter limits such as role/healer=2 and priest/holy=1 on separate lines.")))],
       (data,f)=>{
         const groups=new FormData(f).getAll("groups").map(Number);
         if(data.audience==="selected" && !groups.length) return report("Choose at least one group to invite.",true);
         if(data.audience==="all" && groups.length) return report("Choose Selected groups to invite only the checked groups.",true);
-        write(target,{...eventBody(data),action:"schedule",opId,teamRevision:t.revision,capacity:Number(data.capacity),groups,occurrences:Number(data.occurrences)},"Raid schedule saved.");
+        const rules=data.seatRules?.trim()??"";
+        if(!data.seatSlot&&rules)return report("Choose a team seat template for these limits.",true);
+        write(target,{...eventBody(data),action:"schedule",opId,teamRevision:t.revision,capacity:Number(data.capacity),groups,occurrences:Number(data.occurrences),
+          ...(data.seatSlot?{seatSlot:data.seatSlot,seatRules:rules||"capacity only"}:{})},"Raid schedule saved.");
       },"Schedule raid")):null;
     const attendanceEnabled=calendar.attendanceEnabled===true;
     const attendance=eventId && byId[0]?.canManage && calendar.roster ? section(attendanceEnabled?"Responses and attendance":"Responses",
       calendar.roster.length ? calendar.roster.map(a=>{
         const ev=byId[0];
-        return section(a.name,facts([["Raid role",ROLES[a.role]],["Response",ANSWERS[a.answer]||"Awaiting response"],["Attendance",attendanceEnabled && a.attendance]]),
-          attendanceEnabled && ev.status==="scheduled" && ev.startsAt*1000<=Date.now() && form("Record attendance for "+a.name,[field("Attendance",options("state",{present:"Present",absent:"Absent",excused:"Excused",unknown:"Unknown"},a.attendance||"unknown"))],
-          data=>write(target,{action:"attendance",eventId,revision:ev.revision,seatId:a.seatId,state:data.state,attendanceRevision:a.attendanceRevision || 0},"Attendance saved."),"Save attendance",false));
+        const observed=Object.fromEntries(Object.keys(outcomes).map((key,n)=>[key,ev.attendanceLabels?.[n]??outcomes[key]]));
+        const waiting=a.answer==="waitlisted";
+        const decide=ev.seatPolicy&&ev.status==="scheduled"&&ev.startsAt*1000>Date.now()&&a.requestedSeat===1 &&
+          Number.isInteger(a.signupRevision)&&Number.isInteger(a.decisionRevision);
+        return section(a.name,facts([["Raid role",ROLES[a.role]],["Group",a.groupNumber],["Response",answerLabel(a.answer)||"Awaiting response"],["Attendance",attendanceEnabled && a.attendance && (a.attendanceLabel??observed[a.attendanceReason??a.attendance])]]),
+          decide && button(waiting?"Confirm seat for "+a.name:"Move "+a.name+" to waitlist",()=>write(target,{action:"decideSeat",eventId,revision:ev.revision,startsAt:ev.startsAt,
+            seatId:a.seatId,signupRevision:a.signupRevision,decisionRevision:a.decisionRevision,decision:waiting?"accepted":"bench"},waiting?"Seat confirmed.":"Member moved to the waitlist.")),
+          attendanceEnabled && ev.status==="scheduled" && ev.startsAt*1000<=Date.now() && form("Record attendance for "+a.name,[field("Attendance",options("state",observed,a.attendanceReason||a.attendance||"unknown"))],
+          data=>write(target,{action:"attendance",eventId,revision:ev.revision,startsAt:ev.startsAt,seatId:a.seatId,state:data.state,attendanceRevision:a.attendanceRevision || 0},"Attendance saved."),"Save attendance",false));
       }):p("Nobody is assigned to this occurrence.")):null;
+    const own=eventId?calendar.roster?.find(r=>r.ownSeat===1):null;
+    const transferTools=eventId&&byId[0]?.canManage?h("div",{class:"stack"}):null;
     main.replaceChildren(frame(t.name+" · Calendar",row(link("Team charter",goTeam(t.id)),eventId&&link("All occurrences",goTeam(t.id)+"/calendar")),
-      create,byId.length?h("div",{class:"stack mt"},...byId.map(e=>calendarEvent(e,t,target,attendanceEnabled))):p(eventId?"This occurrence is unavailable.":"No raids have been scheduled."),attendance,
+      create,byId.length?h("div",{class:"stack mt"},...byId.map(e=>calendarEvent(e,t,target,attendanceEnabled,own))):p(eventId?"This occurrence is unavailable.":"No raids have been scheduled."),attendance,transferTools,
       row(calendarAfter && button("First page",()=>{calendarAfter="";refresh();}),calendar.next && button("Next page",()=>{calendarAfter=calendar.next;refresh();}))));
+    if(transferTools){
+      const current=()=>live()&&main.contains(transferTools);
+      import("/static/raid-planner-tools340.js").then(({mountRaidPlannerTools340})=>{
+        if(current())return mountRaidPlannerTools340(transferTools,{api,live:current,eventId,scope:"team",canManage:true,attendanceEnabled:attendanceEnabled&&byId[0].startsAt*1000<=Date.now()});
+      }).catch(()=>{if(current())transferTools.replaceChildren(p("Raid exports are unavailable. Reopen this occurrence to try again."));});
+    }
   }
   refresh = async function(manualAccessCheck = false) {
     const seq=++generation;
