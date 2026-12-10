@@ -1,3 +1,4 @@
+import {attendanceLabel339,readAttendanceLabels339} from './raid-attendance-label-data339';
 import {TITHE_ERASED_REPLAY_COVERAGE280} from './tithe-erased-replay280';
 /** Complete store inventory; selected account fields remain a curated partial copy. No identity or write authority. */
 import { FormError } from './policy-form-core';
@@ -92,7 +93,17 @@ export function projectOwnEventCopy(kind:'signups'|'created'|'attendance',r:Reco
  };
  const id=ownCopyText(kind==='created'?r.id:r.event_id,22);if(!/^[A-Za-z0-9_-]{22}$/.test(id as string))return ownCopyRefuse();
  if(kind==='signups'){const remind=ownCopyInt(r.remind_mention,0,1);if(remind===null||(r.decision===null)!==(r.decided_at===null))return ownCopyRefuse();return {...details(),eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),status:ownCopyEnum(r.status,['yes','tentative','no']),...(Object.hasOwn(r,'preference219')?{preference:ownCopyEnum(r.preference219,['tank','healer','melee','ranged','tentative','bench','absent'],true)}:{}),character:ownCopyText(r.character_name,40,true),raidRole:ownCopyEnum(r.raid_role,['tank','healer','damage'],true),rsvpStartsAt:ownCopyDate(r.rsvp_starts_at),updatedAt:ownCopyDate(r.updated_at),remindMention:remind===1,decision:ownCopyEnum(r.decision,['accepted','bench','declined'],true),decidedAt:ownCopyDate(r.decided_at,true)};}
- if(kind==='attendance')return {eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),state:ownCopyEnum(r.state,['present','absent','excused','unknown']),source:ownCopyEnum(r.source,['officer','observed']),reasonCode:ownCopyEnum(r.reason_code,['late','left_early'],true),recordedAt:ownCopyDate(r.recorded_at)};
+ if(kind==='attendance'){
+  const state=ownCopyEnum(r.state,['present','absent','excused','unknown']);
+  const reasonCode=ownCopyEnum(r.reason_code,['late','left_early'],true);
+  if(reasonCode!==null&&state!=='present')return ownCopyRefuse();
+  const config=r.attendance_config;
+  if(config!=null&&!readAttendanceLabels339(config))return ownCopyRefuse();
+  const attendanceLabel=typeof config==='string'?attendanceLabel339(config,state,reasonCode):undefined;
+  return {eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),
+    state,source:ownCopyEnum(r.source,['officer','observed']),reasonCode,recordedAt:ownCopyDate(r.recorded_at),
+    ...(attendanceLabel?{attendanceLabel}:{})};
+ }
  let roleTargets:Record<string,number>|null=null;
  if(r.role_targets!==null){
   if(typeof r.role_targets!=='string'||r.role_targets.length>128)return ownCopyRefuse();

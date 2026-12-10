@@ -1,6 +1,7 @@
 // Portable regression fixture adapted from the independently reviewed owncopy03 harness.
 // Synthetic records and Discord replies only; actual index/OAuth/form/Native D1 paths.
 import app from '../src/index.ts';
+import {communityScopedEraseStatements} from '../src/community-data-registry.ts';
 import {ADMISSION_COOKIE_PRE_SEAL_SOURCES_JSON} from '../src/privacy-write-admission-catalogue.ts';
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
 import {RAID_SCHEMA_DATA316} from '../src/raid-schema-data316.ts';
@@ -56,6 +57,25 @@ async function setup(db,caseId){
  if(caseId==='valid-sourceid-min')rows[0]=['x',legacy('x')];
  if(caseId==='valid-sourceid-max')rows[0]=['a'.repeat(128),legacy('a'.repeat(128))];
  for(const [id,row]of rows)await db.prepare("INSERT INTO audit(ts,actor,action,subject,details)VALUES(?1,'watcher','treasury.receipt242',?2,?3)").bind(id==='bad-clock'?(caseId==='bad-ts-text'?PRIVATE:caseId==='ts-zero'?0:caseId==='ts-float'?1.25:caseId==='unsafe-ts'?9007199254740992:9007199254740991):caseId==='valid-clock-edge'&&id==='current'?9007199254740991:now,'intake242:'+id,typeof row==='string'?row:JSON.stringify(row)).run();
+ if(caseId.startsWith('labels339-')){
+   const start=now-3600, eid=s=>s.padEnd(22,'_');
+   const event=(key,team)=>db.prepare('INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_at,updated_at,retain_until) VALUES(?,?,?,?,60,?,?,?,?)')
+     .bind(eid(key),team?'team316:'+eid(key):'fixture-'+key,'Test raid',start,start+3600,start-3600,now,now+86400);
+   const change=(key,who,when,labels)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',?,?)")
+     .bind(eid(key),who,start-300,JSON.stringify(['attendanceTags339',when,labels]));
+   const record=(key,who,state,reason,at)=>db.prepare("INSERT INTO community_event_attendance(event_id,discord_id,state,source,reason_code,recorded_by,recorded_at)VALUES(?,?,?,'officer',?,?,?)")
+     .bind(eid(key),who,state,reason,OTHER,at);
+   const own=['All present','Short delay','Left early','Away','Excused','Unclear'];
+   const foreign=['All seated','Short delay','Private Left','Private Away','Private Excused','Private Unknown'];
+   const author=caseId.includes('author');
+   await db.batch([event('ordinary',false),event('team',true),event('wrongDate',false),event('priorRecord',false),event('foreignEvent',false),
+     db.prepare("INSERT INTO raid_teams316(id,leader_id,leader_birth,leader_guid,name,philosophy,schedule,timezone,loot,expectations,needs,status,capacity) VALUES('label-team',?,'old','Player-1-A','Private team','','weekly','UTC','loot','','','full',20)").bind(OTHER),
+     db.prepare("INSERT INTO raid_team_events316(event_id,team_id,series_id,occurrence,request_hash,title,timezone,group_mask,assembly_minutes,preparation,charter_revision,loot,expectations) VALUES(?,'label-team','fixture',0,'fixture','Private raid','UTC',1,10,'Bring food',1,'loot','')").bind(eid('team')),
+     change('ordinary',author?ID:OTHER,start,author?own:foreign),change('team',author?ID:OTHER,start,author?own:foreign),
+     change('wrongDate',OTHER,start-100,foreign),change('priorRecord',OTHER,start,foreign),change('foreignEvent',OTHER,start,foreign),
+     record('ordinary',ID,'present','late',now),record('team',ID,'present',null,now),record('wrongDate',ID,'present',null,now),
+     record('priorRecord',ID,'absent',null,start-1),record('team',OTHER,'absent',null,now),record('foreignEvent',OTHER,'absent',null,now)]);
+ }
  if(caseId.startsWith('roll337-')){
   const put=(actor,r,draw,ref)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',?,?)")
     .bind('privateRoll337________',actor,now,JSON.stringify(['participantRoll337',r,draw,ref,now+3600]));
@@ -131,6 +151,17 @@ export const identifyFixture280={async fetch(request,bindings,ctx){
  const caseId=u.searchParams.get('case')||'member';saved=saves.get(caseId)||null;
  if(u.pathname==='/setup'){if(saved)return new Response(null,{status:409});saved=await setup(bindings['DB_'+caseId.replaceAll('-','_')],caseId);saves.set(caseId,saved);return Response.json({accounts:1000,rosterRows:1000,ownApplication:true,ownAction:true,actualLocalWorkerdD1:true});}
  if(!saved)return new Response(null,{status:409});const s=saved;
+ if(u.pathname==='/erase-label-author'&&caseId==='labels339-author-aggregate'){
+   const lifecycle=createPrivacyWriteAdmissionDatabase(s.db,'lifecycle',LAYOUT,EPOCH);
+   await lifecycle.batch(communityScopedEraseStatements({...s.env,DB:lifecycle},ID,['events']));
+   const rows=await s.db.prepare("SELECT event_id,actor,fields FROM community_event_changes ORDER BY id").all();
+   const scopes=['ordinary','team'].map(x=>x.padEnd(22,'_'));
+   const survivor=await s.db.prepare("SELECT state,reason_code FROM community_event_attendance WHERE discord_id=? AND event_id=?").bind(OTHER,scopes[1]).first();
+   return Response.json({erased:rows.results.filter(r=>scopes.includes(r.event_id)&&r.actor===null&&r.fields==='[]').length,
+     otherMarkers:rows.results.filter(r=>r.actor===OTHER&&JSON.parse(r.fields)[0]==='attendanceTags339').length,
+     otherRecorded:survivor?.state==='absent'&&survivor?.reason_code===null,
+     erasedAttendance:!(await s.db.prepare("SELECT 1 FROM community_event_attendance WHERE discord_id=?").bind(ID).first())});
+ }
  if(u.pathname==='/mutate'){const status=['verified','member','left','left_pending','unbound','queued'].includes(caseId)?caseId:'verified';await s.writer.prepare('UPDATE characters SET status=?1 WHERE discord_id=?2').bind(status,ID).run();if(caseId==='duplicate')await s.writer.prepare("INSERT INTO characters(name_key,name,discord_id,status,bound_at,verified_at,source,guid)SELECT 'duplicate current guid','Duplicate Current Guid',?1,'member',bound_at,verified_at,source,guid FROM characters WHERE discord_id=?2").bind(s.accounts[1].id,ID).run();if(caseId==='duplicate-own')await s.writer.prepare("INSERT INTO characters(name_key,name,discord_id,status,bound_at,verified_at,source,guid)SELECT 'duplicate own current guid','Duplicate Own Current Guid',discord_id,'left',bound_at,verified_at,source,guid FROM characters WHERE discord_id=?1").bind(ID).run();if(caseId==='empty-binding')await s.writer.prepare("UPDATE characters SET guid='' WHERE discord_id=?1").bind(ID).run();return Response.json({fixtureOnly:true,currentStatus:status,caseId});}
  if(u.pathname.startsWith('/front/')){
   const params=new URLSearchParams(u.search);params.delete('case');const target=BASE+u.pathname.slice('/front'.length)+(params.size?'?'+params:''),forwardHeaders=new Headers(request.headers);if(request.method==='POST'&&forwardHeaders.get('X-Fixture-Origin')===BASE)forwardHeaders.set('Origin',BASE);forwardHeaders.delete('X-Fixture-Origin');const original=new Request(target,{method:request.method,headers:forwardHeaders,...(!['GET','HEAD'].includes(request.method)?{body:request.body}:{})}),start=s.wires.length,began=Date.now(),jobs=[];

@@ -1,3 +1,4 @@
+import {ownRecordedConfig339} from './raid-attendance-copy339';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 import {cutoffSql332} from './raid-signup-deadline332';
@@ -1252,7 +1253,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
       AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
@@ -1262,7 +1263,7 @@ registerCommunityData(
     statements: [
       env.DB.prepare(`SELECT s.event_id, e.title, e.starts_at, s.status, s.character_name, s.raid_role, s.rsvp_starts_at, s.updated_at, s.remind_mention, s.decision, s.decided_at, ${rsvpPreferenceSql219()} AS preference219,d.class_name AS signup_class,d.spec AS signup_spec,d.note AS organizer_note,a.answers_json AS signup_answers FROM community_event_signups s LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id LEFT JOIN community_events e ON e.id = s.event_id LEFT JOIN raid_signup_answers338 a ON a.event_id=s.event_id AND a.discord_id=s.discord_id AND a.starts_at=s.rsvp_starts_at AND a.starts_at=e.starts_at AND s.status<>'no' WHERE s.discord_id = ?1 ORDER BY e.starts_at`).bind(id), // stage 2: + the reminder-mention choice and the organizer's decision for this sign-up (the decider withheld)
       env.DB.prepare("SELECT id, title, starts_at, status,created_at,updated_at,ends_at,duration_min,capacity,CASE WHEN role_targets IS NULL THEN NULL ELSE CASE WHEN typeof(role_targets)='text' AND length(role_targets) BETWEEN 1 AND 128 AND length(CAST(role_targets AS BLOB))<=512 AND instr(role_targets,char(0))=0 THEN role_targets ELSE json_extract('privacy_event_copy_text_refused','$') END END AS role_targets,retain_until FROM community_events WHERE created_by = ?1 ORDER BY starts_at").bind(id),
-      env.DB.prepare("SELECT a.event_id, e.title, e.starts_at, a.state, a.source, a.reason_code, a.recorded_at FROM community_event_attendance a LEFT JOIN community_events e ON e.id = a.event_id WHERE a.discord_id = ?1 ORDER BY e.starts_at").bind(id),
+      env.DB.prepare(`SELECT a.event_id, e.title, e.starts_at, a.state, a.source, a.reason_code, a.recorded_at, ${ownRecordedConfig339} AS attendance_config FROM community_event_attendance a LEFT JOIN community_events e ON e.id = a.event_id WHERE a.discord_id = ?1 ORDER BY e.starts_at`).bind(id),
     ],
     shape: ([signups, created, attendance]) => {
       const iso = (r: Record<string, unknown>, k: string) => (typeof r[k] === "number" ? secondsToIso(r[k] as number) : null);
