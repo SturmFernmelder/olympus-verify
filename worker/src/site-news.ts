@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".341", date: "2026-12-10", lines: [
+    "Forty-player charters now show Main, A, B, A1, A2, B1 and B2 units from one roster. Unassigned primary members remain visible on Main.",
+    "Team managers can record each unit’s lead and backup contacts, schedule and preparation, then open its shared calendar with the matching groups and capacity selected.",
+    "Contact labels grant no management permissions or Discord roles. Unit plans and rosters remain private to current team members.",
+  ]},
   {build: ".340", date: "2026-12-10", lines: [
     "Open Raid planner from the website to browse the Olympus calendar by month, find open roster places, or go straight to Forever raid signups and the guild’s Raid-Helper calendar.",
     "Use the event page for signup and planning tools. Private team invitations, schedules and roster decisions stay in the team calendar.",

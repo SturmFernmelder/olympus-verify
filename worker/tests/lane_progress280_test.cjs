@@ -91,6 +91,12 @@ let mf;const providerGate={arrived:false,released:false};
   if(['generation-late','generation-late-ban','erase-late'].includes(kind)){
    if(kind==='erase-late'){
     check(kind+' original OAuth Native E2 terminal completes before late append',erase?.callback===303&&middle.jobs.some(j=>j.operation_id==='d'.repeat(32)&&j.state==='complete')&&middle.privacy?.state==='retired'&&middle.users.length===0&&middle.members.length===0&&middle.characters.length===0&&middle.initialAudit.length===0,{erase,privacy:middle.privacy,jobs:middle.jobs});
+    // The actual admitted D1 wire includes four write-admission wrapper statements.
+    // Configured terminal mode adds its companion guard and one extra nickname projection.
+    const terminal=middle.terminalBatches;
+    check(kind+' registered unit cleanup fits the existing configured terminal statement ceiling',
+      terminal.length===1&&terminal[0].unitCleanupStatements===2&&terminal[0].logical>0&&terminal[0].logical+2<=150,{terminal,configuredExtraStatements:2});
+    console.log('terminal statement counts '+JSON.stringify({layout,terminal,configuredExtraStatements:2}));
     check(kind+' generic terminal eraser removed existing references before late release',middle.rows.every(r=>!r.details.includes(B0)),{middle:middle.rows});
    }else{const p=kind==='generation-late-ban'?middle.newBPrivacy:middle.privacy;check(kind+' actual original generation changes before final append',p?.generation==='9'.repeat(32)&&p?.state==='active');}
    const subject=kind==='generation-late-ban'?B1:B0,newRows=after.rows.filter(r=>r.id>initialLast);

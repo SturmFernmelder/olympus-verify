@@ -1,3 +1,4 @@
+import {raidUnitErase341,raidUnitOwnRowsSql341,raidUnitSeatCopySql341} from './raid-team-units341';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
 import {registerCommunityData, type ExportPlan} from './community-data-registry';
@@ -9,12 +10,10 @@ const ownRows = `
   SELECT 'profile' AS entry,json_object('characterGuid',character_guid,'role',role,'class',class_name,'spec',spec,
     'availability',availability,'notes',notes,'listed',listed,'updatedAt',updated_at) AS value
     FROM raid_raider_profiles316 WHERE discord_id=?1
-  UNION ALL SELECT 'charter:'||id,json_object('team',name,'philosophy',philosophy,'timezone',timezone,'schedule',schedule,
-    'loot',loot,'expectations',expectations,'needs',needs,'weeklyWindows',json(weekly_windows),'roleNeeds',json(role_needs),'capacity',capacity,'status',status,'revision',revision)
-    FROM raid_teams316 WHERE leader_id=?1
+  UNION ALL ${raidUnitOwnRowsSql341()}
   UNION ALL SELECT 'seat:'||s.id,json_object('team',t.name,'characterGuid',s.character_guid,'role',s.role,
     'state',s.state,'note',s.note,'officer',s.is_officer,'group',s.group_number,'charterRevision',s.charter_revision,
-    'createdAt',s.created_at,'updatedAt',s.updated_at)
+    'createdAt',s.created_at,'updatedAt',s.updated_at,'unitContacts',json(${raidUnitSeatCopySql341('s')}))
     FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id WHERE s.discord_id=?1
   UNION ALL SELECT 'invite:'||i.event_id||':'||s.id,json_object('eventId',i.event_id,'characterGuid',i.character_guid,
     'group',i.group_number,'answer',i.answer)
@@ -29,10 +28,11 @@ function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
     shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    packed:{selectSql:ownRows,maxRows:1003,shape:records=>({records})},
+    packed:{selectSql:ownRows,maxRows:1073,shape:records=>({records})},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[
+  ...raidUnitErase341(env,id),
   // Keep the ordinary event cleanup responsible for shared signup and attendance rows.
   // The permanent team event marker keeps the envelope private after its charter goes.
   env.DB.prepare(`UPDATE community_events SET status='cancelled',revision=revision+1,retain_until=min(retain_until,unixepoch())

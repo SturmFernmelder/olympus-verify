@@ -5,6 +5,7 @@ import { DB_NOW, FENCE_REFUSED, fenceSql, randomToken } from './community-contex
 import { weeklyWindows316, canonicalZone316, validClock316, clock316, localStartRanges316, overlapDetector316, type WeeklyWindow316 } from './raid-team-times316';
 import { apiJson } from './site-core';
 import { privacySubjectWritableSql } from './privacy-serving-authority';
+import {raidUnitReadStatement341,raidUnitsDto341,writeRaidUnit341,raidUnitSeatCleanup341} from './raid-team-units341';
 
 const BASE = '/api/community/raid-teams';
 export const RAID_TEAM_ID316 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -173,12 +174,14 @@ async function detail(request: Request, env: Env, ctx: RaidTeamContext, id: stri
       (SELECT k.name FROM characters k WHERE k.guid=s.character_guid AND k.discord_id=s.discord_id AND k.status='member' LIMIT 1) AS character
       FROM raid_team_seats316 s WHERE s.team_id=?1 AND s.discord_id=?2 AND s.account_birth=?3`).bind(id,me,ctx.subject!.accountIncarnation),
     ownCharacters(env,me),
+    raidUnitReadStatement341(env,id,me),
   ]);
   if (result===FENCE_REFUSED) return teamRefusal(env,request,'confirmedGuildData',ctx);
   const team=result[0]!.results[0] as Record<string,unknown>|undefined;
   if (!team) return apiJson({error:'not_found',message:'This raid team could not be found.'},404);
   const {canManage,isLeader:leader,ownsCharter,canViewRoster,...summary}=team;
-  return apiJson({team:teamDto(summary),canManage:!!canManage,isLeader:!!leader,ownsCharter:!!ownsCharter,canViewRoster:!!canViewRoster,members:result[1]!.results,applications:result[2]!.results,mine:result[3]!.results[0]??null,characters:result[4]!.results});
+  return apiJson({team:teamDto(summary),canManage:!!canManage,isLeader:!!leader,ownsCharter:!!ownsCharter,canViewRoster:!!canViewRoster,members:result[1]!.results,applications:result[2]!.results,mine:result[3]!.results[0]??null,characters:result[4]!.results,
+    units:raidUnitsDto341(summary.capacity,canViewRoster,result[1]!.results as {id:unknown;state:unknown;groupNumber:unknown}[],result[5]!.results as {unitKey:string;value:string}[])});
 }
 
 type SqlValue = string|number|null;
@@ -289,6 +292,7 @@ function writePlan(env:Env, ctx:RaidTeamContext, teamId:string|null, b:Record<st
       JOIN community_event_signups r ON r.event_id=e.id AND r.discord_id=former.discord_id
       WHERE e.starts_at>${DB_NOW}`;
     return patch(`state='withdrawn',note=${param(nonce)},group_number=NULL,is_officer=0`,where,[
+      raidUnitSeatCleanup341(env,teamId!,seat),
       cleanup(`UPDATE community_events SET signup_generation=signup_generation+1 WHERE id IN (${future})`),
       cleanup(`DELETE FROM community_event_signups WHERE discord_id=(SELECT discord_id FROM (${closed})) AND event_id IN (${future})`),
       cleanup(`DELETE FROM raid_team_invites316 WHERE seat_id IN (SELECT id FROM (${closed}))`),
@@ -334,7 +338,7 @@ function writePlan(env:Env, ctx:RaidTeamContext, teamId:string|null, b:Record<st
     const group=param(b.groupNumber===null?null:integer(b.groupNumber,1,8,'five-player group'));
     return patch(`group_number=${group}`,`${canManage} AND s.state='primary' AND ${seatCurrent('s')}
       AND (${group} IS NULL OR (SELECT count(*) FROM raid_team_seats316 g WHERE g.team_id=s.team_id AND g.id<>s.id
-        AND g.group_number=${group} AND g.state='primary')<5)`);
+        AND g.group_number=${group} AND g.state='primary')<5)`,[raidUnitSeatCleanup341(env,teamId!,String(b.seatId))]);
   }
   if (b.action==='remove') {
     return endMembership(`${canManage} AND s.state IN ${ACTIVE} AND s.discord_id<>?1
@@ -375,6 +379,7 @@ export async function raidTeams316(request:Request,env:Env,ctx:RaidTeamContext,p
 }
 
 export async function writeRaidTeam316(request:Request,env:Env,ctx:RaidTeamContext,id:string|null,b:Record<string,unknown>):Promise<Response> {
+  if(id&&b.action==='unit')return writeRaidUnit341(request,env,ctx,id,b);
   try {
     let receipt:DecisionReceipt|undefined;
     if(b.operationId!==undefined) {
