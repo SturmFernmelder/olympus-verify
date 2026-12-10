@@ -94,7 +94,7 @@ async function memberRoles(env:Env,guild:Guild,id:string,moderator=false,read:Hi
 /** Attended moderation uses the moderator's own destination hierarchy. An
  * administrator also needs to outrank the member. Only a guild owner bypasses
  * the role comparison. Older role IDs rank higher on the same raw position. */
-async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includeBot=false,read:HistoricalGet336=get):Promise<boolean>{
+async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includeBot=false,read:HistoricalGet336=get,subjectBarrier?:()=>void):Promise<boolean>{
  if(actor===subject||includeBot&&subject===VERIFY_APP_ID)return false;
  const [g,moderator,target,bot]=await Promise.all([
    read<{id:string;owner_id:string;roles:RankedRole[]}>(env,'/guilds/'+guild),
@@ -114,7 +114,9 @@ async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includ
    return b.id===guild||a.position>b.position||(a.position===b.position&&numeric(a.id,b.id)<0);
  };
  const top=(ids:string[])=>ids.reduce((highest,id)=>higher(roles.get(id)!,highest)?roles.get(id)!:highest,roles.get(guild)!);
- return (g.owner_id===actor||higher(top(moderator),top(target)))&&(!includeBot||!!bot&&higher(top(bot),top(target)));
+ const allowed=(g.owner_id===actor||higher(top(moderator),top(target)))&&(!includeBot||!!bot&&higher(top(bot),top(target)));
+ if(!allowed)subjectBarrier?.();
+ return allowed;
 }
 // The staff notification carries no account, reason, or moderator identity. A
 // signed interaction resolves the audit reference only after checking Ban Members
@@ -286,7 +288,23 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
    }
    if(response.status===401||response.status===403){
      reads.refused('write','ban_write',target,response,(await readInteractionBody(response,4096).catch(()=>null))??'');
-     await release();return response.status===401?{halt:'authority'}:{outcome:'refused'};
+     const denial=reads.authority;
+     // Missing Permissions can describe the bot, the guild or one member.
+     // Only count an individual disposition when newly read hierarchy proves
+     // that this member outranks a still-authorized moderator or bot.
+     let protectedSubject=false;
+     if(response.status===403&&denial?.code===50013&&reads.permitted()){
+       try{
+         const proof=reads.admission();proof.begin();
+         if(await hasFederatedBanAccess(env,operator,proof.read)){
+           let specific=false;
+           await mayBanHere(env,target,operator,id,true,proof.read,()=>{specific=true;});
+           protectedSubject=specific&&!await openAppeals334(env,proof.read,true)&&proof.fresh()&&await current(key,claim)&&reads.permitted();
+         }
+       }catch{/* A denied or incomplete read leaves the cohort paused. */}
+       reads.authority=denial;
+     }
+     await release();return protectedSubject?{outcome:'protected'}:{halt:'authority'};
    }
    await response.body?.cancel();
    if(response.status===400){await release();return {outcome:'refused'};}
