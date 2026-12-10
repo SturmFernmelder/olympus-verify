@@ -1252,9 +1252,9 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','seriesTemplate336','seriesMember336','seriesEnrollment336') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
-      AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336'))`).bind(id),
+      AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
   ],
   (env, id) => ({

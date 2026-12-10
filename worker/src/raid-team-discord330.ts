@@ -7,6 +7,7 @@ import type { GuildActor219 } from './guild-command-authority219';
 import { plainDiscordLabel280, safeDiscordText219 } from './guild-utilities219';
 import type { HubAnswer222, HubRow222 } from './raid-hub222';
 import {raidExportButton331} from './raid-exports331';
+import {teamSeriesView338,setTeamSeries338} from './raid-team-series338';
 import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { discordRaidContext, teamRead } from './raid-team-authority330';
 import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, RAID_TEAM_ID316 } from './raid-teams316';
@@ -69,6 +70,8 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
   classrsvp:{title:'Confirm your team raid seat',save:'saveclass',fields:[
     ['class','Character class',15],['spec','Specialization, when a cap requires it',24,true],['flex','Flexible seat: tank, healer or damage',7,true]]},
   deadline:{title:'Set team raid signup deadline',save:'setcutoff',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5]]},
+  seriesrule:{title:'Recurring private team raid',save:'saveseries',fields:[['start','Next local start (YYYY-MM-DDTHH:mm)',16],['zone','IANA time zone, e.g. America/Chicago',64],['weeks','Repeat every 1 or 2 weeks',1]]},
+  seriesstop:{title:'Stop future private team dates',save:'endseries',fields:[['confirm','Type STOP to end the series',4]]},
   cancel:{title:'Cancel this team raid',save:'savecancel',fields:[['confirm','Type CANCEL to cancel this occurrence',6]]},
   edit:{title:'Edit this occurrence',save:'saveedit',fields:[
     ['title','Raid title',80],['start','Local start (YYYY-MM-DDTHH:mm)',16],['duration','Duration in minutes (15–720)',3],
@@ -357,7 +360,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       {name:'Your application / seat',value:txt(d.mine?.state??'No application',40)},{name:'Your verified characters',value:txt(d.characters.map(k=>k.name).join(', '),900)}]}],components};
   }
 
-  if(!eventId.test(id)||!['event','response','saveclass','saveseat','holdseat','saveedit','savecancel','setcutoff','invites','observe','present','absent','excused','unknown'].includes(action))throw Error('Open a current team raid.');
+  if(!eventId.test(id)||!['event','response','saveclass','saveseat','holdseat','saveedit','savecancel','setcutoff','invites','observe','present','absent','excused','unknown','series','saveseries','endseries'].includes(action))throw Error('Open a current team raid.');
   const lookup=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT x.team_id FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id
     WHERE x.event_id=?1 AND e.retain_until>${DB_NOW} AND ${raidTeamOccurrenceVisible316('x.event_id','x.team_id','?2')}`).bind(id,a.id)]);
   if(typeof lookup==='symbol')throw Error('This invitation is unavailable.');
@@ -365,6 +368,23 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
   if(!team)throw Error('This invitation is unavailable.');
   let calendar=await getCalendar(team,id),e=calendar.events[0]!;
   if(c.rev&&e.revision!==c.rev)throw Error('This occurrence changed. Open it again before acting.');
+  if(['series','saveseries','endseries'].includes(action)){
+    if(!c.rev||!e.canManage||a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild)throw Error('Open a private team raid you manage in Olympus Forever.');
+    if(action==='endseries'||action==='saveseries'){
+      const f=fields(i,action);
+      if(action==='endseries'&&f.confirm!=='STOP')throw Error('Type STOP to end future scheduling.');
+      await setTeamSeries338(env,a,id,c.rev,c.page-1,action==='endseries'?null:{zone:f.zone!,wall:f.start!,weeks:Number(f.weeks)});
+      if(action==='endseries')return {content:'Future scheduling has stopped. Each existing team raid keeps its own invitations and roster.',components:[row(button('This team raid','event',id))]};
+    }
+    const view=await teamSeriesView338(env,a,id),s=view.s;
+    const actions=[button('This team raid','event',id)];
+    if(view.e.own&&(s||e.status==='scheduled'&&e.startsAt>now()))actions.push(button(s?'Change future dates…':'Start private series…','seriesrule',id,c.rev,(s?.rev??0)+1));
+    if(s)actions.push(button('Stop future dates…','seriesstop',id,c.rev,s.rev+1));
+    return {content:s?(s.held?'Scheduling is on hold. Check the originating manager’s team and Discord access, subgroup seats and calendar limits, or choose a free time for this subgroup. ':'')+
+      'Repeats every '+(s.weeks===1?'week':'two weeks')+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
+      'Start a private weekly or fortnightly series from this raid. Olympus stages dates 21 days ahead, invites current members of the selected subgroup and leaves each RSVP to its player. Repeated or skipped local hours are omitted.',
+      components:[row(...actions)]};
+  }
   if(action==='saveseat'||action==='holdseat'){
     if(a.guild!==OLYMPUS_FOREVER_ID||!e.canManage||!e.seatPolicy||!c.rev)throw Error('Open the current invitations for a team raid you manage.');
     const selected=choice(i),p=calendar.roster.find(person=>person.requestedSeat&&[person.seatId,person.signupRevision,person.decisionRevision].join(':')===selected);
@@ -435,7 +455,15 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
   if(e.canRespond)components.push(select('Your team raid RSVP','response',(e.signupClosesAt<=now()?['unavailable']:['confirmed','tentative','unavailable','late','substitute']).map(s=>({label:s,value:s+':'+e.rsvpRevision})),id,e.revision));
   if(e.canRespond&&e.seatPolicy&&e.signupClosesAt>now()&&a.guild===OLYMPUS_FOREVER_ID)components.push(row(button('Confirm with class/spec…','classrsvp',id,e.revision,e.rsvpRevision+1)));
   components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team),...(e.canManage?[raidExportButton331(a,'team',id)]:[])));
-  if(e.canManage&&e.status==='scheduled'&&e.startsAt>now())components.push(row(button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Signup deadline…','deadline',id,e.revision)]:[])));
+  if(e.canManage){
+    const upcoming=e.status==='scheduled'&&e.startsAt>now();
+    const actions=upcoming?[button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision)]:[];
+    if(a.guild===OLYMPUS_FOREVER_ID){
+      if(upcoming)actions.push(button('Signup deadline…','deadline',id,e.revision));
+      actions.push(button('Recurring team series','series',id,e.revision));
+    }
+    if(actions.length)components.push(row(...actions));
+  }
   return {content:outcome||undefined,embeds:[{title:txt(e.title,80),description:'<t:'+e.startsAt+':F> · '+e.durationMin+' minutes · '+txt(e.groupLabel,60)+' · '+txt(e.status,20),
     fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Signups close',value:'<t:'+e.signupClosesAt+':F>'},{name:'Assemble',value:'<t:'+(e.startsAt-e.assemblyMinutes*60)+':F>'},
       {name:'Preparation',value:txt(e.preparation,600)},{name:'Loot rules',value:txt(e.loot,990)},{name:'Expectations',value:txt(e.expectations,990)},

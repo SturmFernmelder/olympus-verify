@@ -41,6 +41,12 @@ Private team managers can use **Schedule with seat limits** in their team calend
 
 The private team booking form uses the charter’s time zone. Organizers can invite chosen subgroups and set a capacity, assembly offset and weekly occurrence count. Verified players can publish, hide and search recruitment profiles in Discord. Team leaders can appoint officers and transfer leadership. Team managers can remove seats, and members can leave their team. The guild event menu and team charter screens expose different organizer actions.
 
+## Private raid-team series
+
+In **/raid hub → Raid teams**, open an upcoming team raid you created and select **Recurring team series**. Choose a weekly or fortnightly local start in an IANA timezone. The date must follow the existing batch. The calendar creates occurrences up to 21 days ahead and skips ambiguous or missing local hours at daylight-saving transitions.
+
+Each new raid copies the authorized preparation, subgroup, capacity, seat policy and signup lead. It uses the charter’s current loot rules and expectations, and invites the subgroup’s current eligible members. Each participant answers the new invitation. A manager can edit or cancel one occurrence from its card, or stop future dates under **Recurring team series**. A change in the authorizing manager’s access, a conflicting raid for the same subgroup, or the charter’s invitation limits can hold future scheduling.
+
 ## Availability poll permissions and recovery
 
 The poll form requires **View Channel**, **Send Messages**, **Read Message History** and **Create Polls** (Discord API permission `SEND_POLLS`) for Olympus Verify in Forever’s **#raid-announcements**. The Worker checks the signed interaction’s effective channel permissions and reads the configured announcement channel and bot identity before sending. No broader permissions are needed. Members vote directly on the Discord message. Discord makes choices visible to channel participants. Olympus stores three latest poll receipts and does not copy voter identities. Individual voting, changing a choice and withdrawal use Discord’s own controls. [Poll permissions](https://docs.discord.com/developers/topics/permissions) · [Discord voting instructions](https://support.discord.com/hc/en-us/articles/22163184112407-Polls-FAQ)

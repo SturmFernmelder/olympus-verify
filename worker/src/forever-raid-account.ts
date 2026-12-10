@@ -19,6 +19,14 @@ export async function presentInForever(env:Env,id:string):Promise<boolean>{
   if(!validForeverInstall(env)||!/^\d{17,20}$/.test(id))return false;
   return !!await currentMember(env,OLYMPUS_FOREVER_ID,id);
 }
+/** Scheduled private team work cannot reuse an expired Discord interaction. */
+export async function currentRaidParticipant338(env:Env,id:string):Promise<boolean>{
+  return await presentInForever(env,id)&&!!await sourceParticipant(env,id,discordCommandOwner225(env,id,env.GUILD_ID));
+}
+async function sourceParticipant(env:Env,id:string,owner:boolean):Promise<DiscordMember|null>{
+  const m=await currentMember(env,env.GUILD_ID,id);
+  return m&&!heldBlockingRole(env,m.roles)&&(owner||hasCanonicalMemberAccess233(env,m.roles))?m:null;
+}
 /** An original signed Forever interaction establishes the member in that room; only the source
  * guild attests the Olympus roles. First-use account enrollment never mints a website session. */
 export type RaidAccount330 = {birth:string; generation:string|null; version:number};
@@ -26,8 +34,9 @@ export async function ensureRaidParticipant(env:Env,i:Interaction):Promise<RaidA
   const id=i.member?.user?.id;
   if(!validForeverInstall(env)||i.guild_id!==OLYMPUS_FOREVER_ID||!id||!/^\d{17,20}$/.test(id)||
      (i.member as {pending?:boolean}).pending===true)throw Error('forever_member_held');
-  const m=await currentMember(env,env.GUILD_ID,id),owner=discordCommandOwner225(env,id,env.GUILD_ID);
-  if(!m || heldBlockingRole(env,m.roles) || (!owner && !hasCanonicalMemberAccess233(env,m.roles)))throw Error('source_member_held');
+  const owner=discordCommandOwner225(env,id,env.GUILD_ID);
+  const m=await sourceParticipant(env,id,owner);
+  if(!m)throw Error('source_member_held');
   const marker=await privacySubjectKey(env,id);
   const guard=`NOT (${guildReaderUnavailableSql('?1')}) AND NOT EXISTS
     (SELECT 1 FROM privacy_denial_markers WHERE subject_key=?2 AND retain_until>unixepoch())

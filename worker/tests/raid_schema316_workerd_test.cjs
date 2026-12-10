@@ -61,7 +61,14 @@ async function run() {
         const event=(id,owner)=>writer.prepare("INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,'Fixture','',unixepoch()+86400,90,unixepoch()+91800,?2,unixepoch(),unixepoch(),unixepoch()+2500000)").bind(id,owner);
         const changes=(id,actor,fields)=>writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',?,unixepoch(),?)").bind(id,actor,JSON.stringify(fields));
         const future=new Date(Date.now()+86400000).toISOString().slice(0,16);
+        const privateEvent='private-team-series'.padEnd(22,'x'),teamKey='team-series338:'+series;
         await writer.batch([event(parent,member),event(foreign,other),
+          event(privateEvent,member),writer.prepare("UPDATE community_events SET op_id='team316:'||id WHERE id=?1").bind(privateEvent),
+          writer.prepare("INSERT INTO raid_teams316(id,leader_id,leader_birth,leader_guid,name,philosophy,schedule,timezone,loot,expectations,needs,status,capacity) VALUES('recurrence-test',?1,'old','Player-1-A','Private team','', 'weekly','UTC','loot','', '', 'full',20)").bind(member),
+          writer.prepare("INSERT INTO raid_team_events316(event_id,team_id,series_id,occurrence,request_hash,title,timezone,group_mask,assembly_minutes,preparation,charter_revision,loot,expectations) VALUES(?1,'recurrence-test','fixture',0,'fixture','Private raid','UTC',1,10,'Bring food',1,'loot','')").bind(privateEvent),
+          changes(privateEvent,null,['teamSeriesTemplate338','team-signature',{prep:'Team secret details'}]),changes(privateEvent,null,['teamSeriesMember338',series]),
+          changes(foreign,null,['teamSeriesTemplate338','other-team-signature',{prep:'Separate event'}]),
+          writer.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())").bind(teamKey,JSON.stringify({anchor:privateEvent,rev:1,zone:'UTC',wall:future,weeks:1,due:1,check:1,held:false})),
           changes(parent,null,['seriesTemplate336','private-signature',{details:'Private series fixture'}]),changes(parent,null,['seriesMember336',series]),changes(parent,member,['seriesEnrollment336','schedule']),
           changes(foreign,null,['seriesTemplate336','other-signature',{}]),writer.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())").bind(key,JSON.stringify({anchor:parent,status:'active',zone:'UTC',wall:future,weeks:1,revision:1,due:1,check:1}))]);
         const seriesVenue={...env,DB:writer,COMMUNITY_FEATURES:'events',GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,DISCORD_APP_ID:VERIFY_APP_ID,FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL};
@@ -71,7 +78,11 @@ async function run() {
         await writer.batch([roll(member),roll(other)]);
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));
         const seriesStopped=await advanceSeries336(seriesVenue);
-        const seriesClean=wasDue&&seriesStopped==='closed'&&!await seriesDue336(seriesVenue)&&!(await writer.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first())&&
+        const privateStopped=await advanceSeries336(seriesVenue);
+        const seriesClean=wasDue&&seriesStopped==='closed'&&privateStopped==='closed'&&!await seriesDue336(seriesVenue)&&
+          !(await writer.prepare('SELECT 1 FROM site_settings WHERE key IN(?,?)').bind(key,teamKey).first())&&
+          !(await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND fields<>'[]'").bind(privateEvent).first())&&
+          !!await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[1]')='other-team-signature'").bind(foreign).first()&&
           !(await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND (actor IS NOT NULL OR fields<>'[]')").bind(parent).first())&&
           !!await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[1]')='other-signature'").bind(foreign).first();
         const cleared=(await writer.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id='fixture-raid' AND at=1234 AND actor IS NULL AND fields='[]'").first()).n;

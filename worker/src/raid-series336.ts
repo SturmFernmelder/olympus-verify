@@ -22,12 +22,12 @@ type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;d
 type Raw={key:string;value:string;at:number};
 type Origin={actor:string;signature:string;profile:string;birth:string;generation:string|null};
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
-const dueSeries="key GLOB 'raid-series336:*' AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
+const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
  return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE '+dueSeries+' LIMIT 1').first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
-function rule(zone:string,wall:string,weeks:number){
+export function seriesRule336(zone:string,wall:string,weeks:number){
  if(![1,2].includes(weeks)||typeof zone!=='string'||zone.length>64)throw Error('Choose one or two weeks and a valid IANA time zone.');
  let canonical:string;
  try{canonical=new Intl.DateTimeFormat('en-US',{timeZone:zone}).resolvedOptions().timeZone;}catch{throw Error('Choose an IANA time zone such as America/Chicago.');}
@@ -93,7 +93,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  }
  if(!e.own)throw Error('Only the current series organizer can authorize new occurrences.');
  if(!raw&&(e.status!=='scheduled'||e.starts<=now()))throw Error('Choose an upcoming scheduled raid to start a series.');
- const r=rule(op.zone,op.wall,op.weeks),at=now();
+ const r=seriesRule336(op.zone,op.wall,op.weeks),at=now();
  const key=raw?.key??(prefix+randomToken()),id=key.slice(prefix.length),anchor=s?.anchor??event;
  const source=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title,e.details,e.duration_min duration,e.capacity,e.role_targets targets,
     ${formSql338('e.id')} form,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
@@ -141,10 +141,11 @@ export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
  const raw=await env.DB.prepare('SELECT key,value,updated_at at FROM site_settings WHERE '+dueSeries+' ORDER BY updated_at,key LIMIT 1').first<Raw>();
  if(!raw)return 'idle';
+ if(raw.key.startsWith('team-series338:'))return (await import('./raid-team-series338')).advanceTeamSeries338(env,raw);
  let s:State;
  try{
    s=pointer(raw);
-   rule(s.zone,s.wall,s.weeks);
+   seriesRule336(s.zone,s.wall,s.weeks);
  }catch{
    // Quarantine just this malformed pointer. Other series keep their turns.
    await env.DB.prepare("UPDATE site_settings SET value=json_set(value,'$.status','held','$.check',unixepoch()+3600),updated_at=unixepoch() WHERE key=?1 AND value=?2")
