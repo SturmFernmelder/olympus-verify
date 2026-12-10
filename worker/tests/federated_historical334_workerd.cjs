@@ -1,0 +1,292 @@
+// Synthetic Discord HTTP, genuine Workerd and D1. No provider credential or
+// network is used; every outbound method, origin, guild and route is checked.
+'use strict';
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {buildSync}=require('esbuild');
+const {Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
+const A='236932545793490944',F='1578862258392408185',owner='472099715253796864',app='1550176895671341076';
+const moderator='900000000000000013',role='900000000000000023',staff='1554266499039105075';
+const prefix='fixture private reason ',id=n=>String(800000000000000000n+BigInt(n));
+const order=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
+const script=buildSync({stdin:{resolveDir:path.resolve(__dirname,'..'),contents:`
+import {moderationPanel,syncFederatedBans} from './src/federated-bans';
+import {prepareHistorical334,activateHistorical334,advanceHistorical334,statusHistorical334,historicalPanel334} from './src/federated-historical334';
+export default {async fetch(req,env){
+ const b=await req.json();
+ if(b.op==='init'){
+   await env.DB.prepare('CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT)').run();
+   await env.DB.prepare('DELETE FROM site_settings').run();
+   return Response.json(true);
+ }
+ if(b.op==='inventory')return moderationPanel(env,b.actor,b.action);
+ if(b.op==='case')return moderationPanel(env,b.actor,'select',[b.id]);
+ if(b.op==='historicalUI')return historicalPanel334(env,b.actor,b.action);
+ try{
+  if(b.op==='auditTick'){await syncFederatedBans(env);return Response.json(true);}
+  if(b.op==='prepare')return Response.json(await prepareHistorical334(env,b.actor,b.receipt));
+  if(b.op==='activate')return Response.json(await activateHistorical334(env,b.actor,b.receipt,b.interaction));
+  if(b.op==='tick')return Response.json(await advanceHistorical334(env));
+  if(b.op==='status')return Response.json(await statusHistorical334(env,b.actor));
+  return new Response(null,{status:404});
+ }catch{return Response.json({refused:true},{status:409});}
+}};`},bundle:true,platform:'browser',format:'esm',target:'es2022',external:['node:async_hooks'],write:false}).outputFiles[0].text;
+let bans,events,auditSequence,denied,mode,targetRoles,shortPage,reads,puts,notices;
+function reset(){
+ bans={[A]:new Map(),[F]:new Map()};events={[A]:[],[F]:[]};auditSequence=0n;
+ denied=new Set();mode={};targetRoles={};shortPage=1000;reads=[];puts=[];notices=[];
+}
+function audit(g,type,subject,user,reason){
+ const eid=String((BigInt(Date.now()-1420070400000)<<22n)+ ++auditSequence);
+ events[g].push({id:eid,action_type:type,target_id:subject,user_id:user,reason});return eid;
+}
+function sourceBan(g,subject,reason,withAudit=true){
+ bans[g].set(subject,reason);
+ if(withAudit)audit(g,22,subject,moderator,reason);
+}
+const mf=new Miniflare(convertV4MiniflareOptions({name:'historical-ban-fixture',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
+ compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,unsafeRegisterWorker:false,
+ unsafeLocalExplorer:false,unsafeObservability:false,telemetry:{enabled:false},
+ bindings:{GUILD_ID:A,SITE_GUILD_ID:A,DISCORD_APP_ID:app,DISCORD_BOT_TOKEN:'fixture',COOKIE_SECRET:'local historical fixture only',
+  SITE_ADMINS:owner,ROLE_MODERATOR:role,CHANNEL_MOD_ALERTS:staff,FEDERATED_BANS_ENABLED:'true'},
+ outboundService:async req=>{
+   const u=new URL(req.url);assert.equal(u.origin,'https://discord.com');assert(u.pathname.startsWith('/api/v10/'));
+   const [route,g,resource,subject,...tail]=u.pathname.slice(9).split('/');
+   if(req.method==='GET')reads.push(u.pathname+u.search);
+   if(route==='channels'){
+     assert.equal(g,staff);
+     if(req.method==='GET')return Response.json({id:g,guild_id:A,type:0,permission_overwrites:[{id:A,type:0,allow:'0',deny:'1024'},{id:role,type:0,allow:'1024',deny:'0'}]});
+     assert.equal(resource,'messages');assert.equal(req.method,'POST');
+     const notice=await req.json();assert.deepEqual(notice.allowed_mentions,{parse:[]});assert(!JSON.stringify(notice).includes(prefix));notices.push(notice);
+     return Response.json({id:id(99999),channel_id:g});
+   }
+   assert.equal(route,'guilds');assert([A,F].includes(g));
+   if(resource==='permissions'){assert.equal(req.method,'GET');assert.equal(subject,'member');return Response.json({permissions:denied.has(g)?'0':'4'});}
+   if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:owner,roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]});}
+   if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
+   if(resource==='members'){
+     assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:[role]});
+     return targetRoles[subject]?Response.json({user:{id:subject},roles:targetRoles[subject]}):Response.json({code:10007},{status:404});
+   }
+   if(resource==='audit-logs'){
+     assert.equal(req.method,'GET');const p=u.searchParams,type=Number(p.get('action_type')),after=p.get('after'),before=p.get('before'),limit=Number(p.get('limit')??50);
+     const selected=events[g].filter(e=>(!type||e.action_type===type)&&(!after||order(e.id,after)>0)&&(!before||order(e.id,before)<0)).sort((x,y)=>order(x.id,y.id)*(after?1:-1)).slice(0,limit);
+     return Response.json({audit_log_entries:selected});
+   }
+   assert.equal(resource,'bans');assert.equal(tail.length,0);
+   if(req.method==='GET'){
+     if(mode.read403===g)return Response.json({code:50013},{status:403});
+     if(subject){
+       if(mode.ambiguous404===subject)return Response.json({code:10004},{status:404});
+       if(g===A&&mode.changedDuringRead===subject&&++mode.subjectReads===2)bans[g].set(subject,prefix+'replaced during admission');
+       return bans[g].has(subject)?Response.json({user:{id:subject},reason:bans[g].get(subject)}):Response.json({code:10026},{status:404});
+     }
+     const after=u.searchParams.get('after')||'0',limit=Number(u.searchParams.get('limit'));
+     assert(Number.isInteger(limit)&&limit>0&&limit<=1000);
+     const ids=[...bans[g].keys()].filter(x=>order(x,after)>0).sort(order).slice(0,Math.min(limit,shortPage));
+     return Response.json(ids.map(x=>({user:{id:x},reason:bans[g].get(x)})));
+   }
+   assert.equal(req.method,'PUT','historical reconciliation must not DELETE a ban or a message');
+   assert(subject);assert.deepEqual(await req.json(),{delete_message_seconds:0});
+   const reason=decodeURIComponent(req.headers.get('X-Audit-Log-Reason')??'');assert(reason.length>0);assert(!reason.includes(prefix));
+   puts.push({g,id:subject,reason});
+   if(mode.rejected===subject)return Response.json({code:50013},{status:403});
+   if(mode.limited===subject)return Response.json({retry_after:29},{status:429,headers:{'Retry-After':'29'}});
+   bans[g].set(subject,reason);audit(g,22,subject,app,reason);
+   if(mode.lost===subject)return new Response(null,{status:502});return new Response(null,{status:204});
+ }}));
+const call=async(op,extra={})=>(await mf.dispatchFetch('http://fixture.invalid/',{method:'POST',body:JSON.stringify({op,actor:owner,...extra})})).json();
+const actions=data=>data.components.flatMap(r=>r.components);
+async function matchedReceipt(){
+ let view=(await call('inventory',{action:'totals'})).data;
+ for(let i=0;i<700&&!view.content.includes('Complete ban comparison');i++){
+   assert.equal(view.flags,64);const next=actions(view).find(x=>x.label==='Continue comparison');assert(next,view.content);
+   view=(await call('inventory',{action:next.custom_id.replace('primeapp:bans:','')})).data;
+ }
+ assert.equal(view.flags,64);const digest=/Receipt: ([\w-]{16})\./.exec(view.content);assert(digest,view.content);
+ return digest[1];
+}
+async function setup(){
+ reset();assert.equal(await call('init'),true);
+}
+async function untilPhase(phases,max=70){
+ let state=await call('status');
+ for(let turn=0;turn<max&&!phases.includes(state.phase);turn++){
+   const before=puts.length;
+   await call('tick');state=await call('status');
+   assert(puts.length-before<=2,'one advance exceeded its two-subject ceiling');
+ }
+ assert(phases.includes(state.phase),'unexpected persisted phase: '+JSON.stringify(state));return state;
+}
+async function capture(){
+ const receipt=await matchedReceipt();
+ await call('prepare',{receipt});
+ const ready=await untilPhase(['ready']);
+ assert.equal(puts.length,0,'capturing a signed cohort changed Discord');return {ready,receipt};
+}
+async function start(receipt){
+ const result=await call('activate',{receipt,interaction:id(91000)});
+ const state=await call('status');
+ assert.equal(state.phase,'running',JSON.stringify(result));return state;
+}
+async function noStoredSourceData(subjects){
+ const db=await mf.getD1Database('DB');
+ const rows=(await db.prepare('SELECT key,value,updated_by FROM site_settings').all()).results;
+ assert(rows.length>0);
+ const raw=JSON.stringify(rows);
+ assert(!raw.includes(prefix),'source reason persisted');
+ for(const subject of subjects)assert(!raw.includes(subject),'an inspected account ID was persisted in plaintext');
+}
+async function green(){
+ await setup();shortPage=2;
+ const left=id(10),right=id(11),shared=id(12),newArrival=id(13);
+ sourceBan(A,left,prefix+'first');sourceBan(F,right,prefix+'reverse',false);
+ sourceBan(A,shared,prefix+'independent A');sourceBan(F,shared,prefix+'independent F');
+ const receipt=await matchedReceipt();
+ await call('prepare',{actor:moderator,receipt});assert.equal((await call('status')).phase,'absent');
+ await call('prepare',{receipt:'AAAAAAAAAAAAAAAA'});assert.equal((await call('status')).phase,'absent');
+ await call('prepare',{receipt});await untilPhase(['ready']);
+ await call('activate',{actor:moderator,receipt,interaction:id(91001)});
+ assert.equal((await call('status')).phase,'ready');
+ denied.add(F);await call('activate',{receipt,interaction:id(91002)});denied.clear();
+ assert.equal((await call('status')).phase,'ready');
+ await call('activate',{receipt:'AAAAAAAAAAAAAAAA',interaction:id(91003)});
+ assert.equal((await call('status')).phase,'ready');assert.equal(puts.length,0);
+ await start(receipt);
+ // This new ban was never part of the signed historical scope.
+ sourceBan(A,newArrival,prefix+'added after enrollment',false);
+ await Promise.all([call('tick'),call('tick'),call('tick')]);
+ const state=await untilPhase(['review']);
+ assert.equal(state.total,2);assert.equal(state.next,2);assert.equal(state.counts.confirmed,2);
+ assert.deepEqual([state.final.a,state.final.f,state.final.both],[1,0,3]);
+ assert.deepEqual(puts.map(p=>[p.g,p.id]).sort(),[[F,left],[A,right]].sort());
+ assert(!bans[F].has(newArrival));assert.equal(bans[A].get(shared),prefix+'independent A');assert.equal(bans[F].get(shared),prefix+'independent F');
+ await Promise.all([call('tick'),call('tick')]);assert.equal(puts.length,2);
+ await noStoredSourceData([left,right,shared,newArrival]);
+ const review=(await call('case',{id:left})).data;
+ assert.equal(review.flags,64);assert(review.content.includes(prefix+'first'));
+ denied.add(F);
+ const limited=(await call('case',{actor:moderator,id:left})).data;
+ assert.equal(limited.flags,64);assert(!limited.content.includes(prefix));assert.match(limited.content,/requires Ban Members/);
+ denied.clear();
+}
+async function sameCountsDrift(){
+ await setup();const before=id(20),after=id(21);
+ sourceBan(A,before,prefix+'before',false);const receipt=await matchedReceipt();
+ bans[A].delete(before);sourceBan(A,after,prefix+'after',false);
+ await call('prepare',{receipt});await untilPhase(['changed']);
+ await call('activate',{receipt,interaction:id(91004)});await call('tick');
+ assert.equal(puts.length,0);assert.equal((await call('status')).phase,'changed');
+}
+async function caseOutcomes(){
+ await setup();
+ const subjects=Array.from({length:8},(_,n)=>id(30+n));
+ for(const subject of subjects)sourceBan(A,subject,prefix+subject,false);
+ const {receipt}=await capture();await start(receipt);
+ const [unknownAck,deniedByProvider,originalGone,independent,appealed,forged,normal]=subjects;
+ mode.lost=unknownAck;mode.rejected=deniedByProvider;bans[A].delete(originalGone);
+ sourceBan(F,independent,prefix+'other',false);bans[A].set(forged,'Olympus cross-ban from a fabricated origin');
+ // The forward-only audit engine first establishes its cursor, then consumes a
+ // real synthetic Discord unban. Its native case record takes precedence.
+ assert.equal(await call('auditTick'),true);audit(F,23,appealed,moderator,'fixture appeal');
+ assert.equal(await call('auditTick'),true);
+ const done=await untilPhase(['review']);
+ assert.equal(done.counts.uncertain,1);assert.equal(done.counts.refused,1);
+ assert.equal(done.counts.sourceChanged,2);assert.equal(done.counts.already,1);assert.equal(done.counts.appeal,1);
+ assert.equal(done.counts.confirmed,2);assert.equal(done.next,subjects.length);
+ assert.equal(puts.filter(p=>p.id===unknownAck).length,1);assert.equal(puts.filter(p=>p.id===deniedByProvider).length,1);
+ assert.deepEqual(puts.map(p=>p.id).sort(),[unknownAck,deniedByProvider,normal,subjects[7]].sort());
+ assert(!bans[F].has(appealed));assert(!bans[F].has(originalGone));assert(!bans[F].has(forged));
+ assert.equal(bans[F].get(independent),prefix+'other');
+ for(let n=0;n<3;n++)await call('tick');
+ assert.equal(puts.filter(p=>p.id===unknownAck).length,1);
+ await noStoredSourceData(subjects);
+}
+async function completeReadback(){
+ await setup();sourceBan(A,id(70),null,false);sourceBan(F,id(71),null,false);
+ const {receipt}=await capture();await start(receipt);
+ const state=await untilPhase(['complete']);
+ assert.equal(state.next,2);assert.equal(state.counts.confirmed,2);
+ assert.deepEqual([state.final.a,state.final.f,state.final.both],[0,0,2]);
+ assert.equal(state.cleanupPending,true);await call('tick');assert.equal((await call('status')).continue,false);
+}
+async function retainedAppealAndCleanup(){
+ await setup();const subject=id(75),good=id(76);
+ sourceBan(A,subject,prefix+'retained',false);sourceBan(A,good,prefix+'allowed',false);
+ audit(F,23,subject,moderator,'earlier appeal');
+ // Bury the real unban behind a whole retained audit page. No live audit
+ // consumer has run, so only the independent historical sweep can find it.
+ for(let n=0;n<113;n++)audit(F,23,id(400+n),moderator,'other appeal');
+ const {receipt}=await capture();await start(receipt);
+ const state=await untilPhase(['review']);
+ assert.equal(state.counts.confirmed,1);assert.equal(state.counts.appeal,1);assert.equal(state.cleanupPending,true);
+ assert.deepEqual(puts.map(p=>p.id),[good]);assert(!bans[F].has(subject));
+ const db=await mf.getD1Database('DB');
+ const blocks=()=>db.prepare("SELECT COUNT(*) AS n FROM site_settings WHERE key GLOB 'federation334:ban-snapshot:*:block:*'").first('n');
+ const markers=()=>db.prepare("SELECT COUNT(*) AS n FROM site_settings WHERE key GLOB 'federation334:appeal:*'").first('n');
+ assert.equal(await blocks(),1);assert((await markers())>100);
+ await db.prepare("CREATE TRIGGER fixture_block_cleanup BEFORE DELETE ON site_settings WHEN OLD.key GLOB 'federation334:ban-snapshot:*:block:*' BEGIN SELECT RAISE(ABORT,'fixture cleanup interruption'); END").run();
+ await call('tick');assert.equal((await call('status')).cleanupPending,true);assert.equal(await blocks(),1);
+ await db.prepare('DROP TRIGGER fixture_block_cleanup').run();
+ // Advance only the persisted fixture's retry clock after the failure.
+ await db.prepare("UPDATE site_settings SET value=json_set(value,'$.waitUntil',0) WHERE key='federation334:historical-job'").run();
+ denied.add(F);await call('tick');denied.clear();
+ assert.equal((await call('status')).cleanupPending,false);assert.equal(await blocks(),0);assert.equal(await markers(),0);
+ assert.equal(puts.length,1);
+}
+async function staleSourceProtectedAndPaused(){
+ await setup();const changed=id(72);
+ sourceBan(A,changed,prefix+'initial',false);sourceBan(F,owner,prefix+'protected owner',false);
+ const {receipt}=await capture();await start(receipt);
+ const panel=(await call('historicalUI',{action:'status'})).data;
+ const pause=actions(panel).find(x=>x.label==='Pause catch-up');assert(pause);assert.equal(panel.flags,64);
+ const paused=(await call('historicalUI',{action:pause.custom_id.replace('primeapp:bans:historical:','')})).data;
+ const resume=actions(paused).find(x=>x.label==='Resume this receipt');assert(resume);assert.equal((await call('status')).phase,'paused');
+ await call('tick');assert.equal(puts.length,0);
+ denied.add(F);
+ const refused=(await call('historicalUI',{action:resume.custom_id.replace('primeapp:bans:historical:','')})).data;
+ assert.equal(refused.flags,64);assert.match(refused.content,/owner.*Ban Members/i);
+ denied.clear();assert.equal((await call('status')).phase,'paused');
+ await call('historicalUI',{action:resume.custom_id.replace('primeapp:bans:historical:','')});
+ mode.changedDuringRead=changed;mode.subjectReads=0;
+ const state=await untilPhase(['review']);
+ assert.equal(state.counts.protected,1);assert.equal(state.counts.sourceChanged,1);assert.equal(puts.length,0);
+}
+async function rateLimit(){
+ await setup();const subject=id(80);
+ sourceBan(A,subject,prefix+'rate',false);const {receipt}=await capture();await start(receipt);
+ mode.limited=subject;await call('tick');
+ const state=await call('status');
+ assert(state.waitUntil>=Math.floor(Date.now()/1000)+25,JSON.stringify(state));
+ assert.equal(state.next,0);assert.equal(state.counts.confirmed,0);assert.equal(puts.length,1);assert(!bans[F].has(subject));
+ mode.limited=null;await Promise.all([call('tick'),call('tick')]);assert.equal(puts.length,1,'backoff was bypassed');
+}
+async function ambiguousRead(){
+ for(const failure of ['read403','ambiguous404']){
+   await setup();const subject=id(82);sourceBan(A,subject,prefix+'read',false);
+   const {receipt}=await capture();await start(receipt);mode[failure]=failure==='read403'?F:subject;
+   await call('tick');const state=await call('status');
+   assert.equal(puts.length,0);assert.equal(state.counts.confirmed,0);
+   assert(!bans[F].has(subject));assert(!JSON.stringify(state).includes(prefix));
+ }
+}
+async function scale(){
+ await setup();
+ // Production-size disparity. Numeric IDs and private reasons remain synthetic.
+ // A complete read-only capture reaches the last encrypted block and checked
+ // row while normal scheduled advances remain bounded to two accounts.
+ const size=10896;
+ for(let n=0;n<size;n++)sourceBan(n%11===0?F:A,id(10000+n),null,false);
+ const {ready,receipt}=await capture();assert.equal(ready.total,size);
+ await noStoredSourceData([id(10000),id(10000+size-1)]);
+ await start(receipt);await call('tick');
+ assert.equal(puts.length,2);assert.equal((await call('status')).next,2);
+}
+async function main(){
+ try{
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,ambiguousRead,scale]){
+     await test();process.stdout.write(test.name+' passed\n');
+   }
+ }finally{await mf.dispose();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
