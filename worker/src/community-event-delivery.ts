@@ -326,7 +326,9 @@ export async function qualifyDestination(env: Env, d: Destination): Promise<stri
   if (!app || !SNOWFLAKE.test(app)) return null;
   try {
     const channel = await discord(env, "GET", `/channels/${d.channel}`);
-    if (channel.status !== 200 || !record(channel.value) || channel.value.id !== d.channel || channel.value.guild_id !== d.guild || channel.value.type !== 0) return null;
+    if (channel.status !== 200 || !record(channel.value) || channel.value.id !== d.channel || channel.value.guild_id !== d.guild) return null;
+    const foreverAnnouncement = validForeverInstall(env) && d.guild === OLYMPUS_FOREVER_ID && d.channel === FOREVER_RAID_CHANNEL && channel.value.type === 5;
+    if (channel.value.type !== 0 && !foreverAnnouncement) return null;
     const self = await discord(env, "GET", "/users/@me");
     if (self.status !== 200 || !record(self.value) || self.value.id !== app || self.value.bot !== true) return null;
     return self.value.id;

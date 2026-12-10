@@ -24,7 +24,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-raid-reg-test',s
   unsafeLocalExplorer:false,unsafeObservability:false,bindings:{SITE_ADMINS:owner,GUILD_ID:source,SITE_GUILD_ID:source,FOREVER_RAID_CHANNEL_ID:'1578863624179548270',DISCORD_APP_ID:app,DISCORD_BOT_TOKEN:'fixture'},outboundService:async req=>{
     const url=new URL(req.url);assert.equal(url.origin,'https://discord.com');
     const p=url.pathname.replace(/^\/api\/v10/,'');
-    if(p==='/channels/1578863624179548270')return Response.json({id:'1578863624179548270',guild_id:mode==='wrongVenue'?source:destination,type:0});
+    if(p==='/channels/1578863624179548270')return Response.json({id:'1578863624179548270',guild_id:mode==='wrongVenue'?source:destination,type:5});
     if(p==='/guilds/'+destination+'/members/'+app){reads++;return mode==='uninstalled'?new Response('{}',{status:404}):Response.json({user:{id:app,bot:true}});}
     const hit=p.match(/^\/applications\/(\d+)\/guilds\/(\d+)\/commands(?:\/(\d+))?$/);
     assert.ok(hit);const [,foundApp,guild,id]=hit;

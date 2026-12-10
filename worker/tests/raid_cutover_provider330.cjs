@@ -15,7 +15,7 @@ module.exports=()=>{
   if(member){assert([source,forever].includes(member[1]));assert.equal(r.method,'GET');return Response.json({user:{id:member[2],username:'fixture',bot:false},pending:false,roles:['1554261979684933742']});}
   const channel=/^\/channels\/(\d+)(?:\/messages(?:\/(\d+))?)?$/.exec(p);assert(channel);
   assert([old,current].includes(channel[1]));const place=channel[1],id=channel[2];
-  if(!p.includes('/messages')){assert.equal(r.method,'GET');return Response.json({id:place,guild_id:place===old?source:forever,type:0});}
+  if(!p.includes('/messages')){assert.equal(r.method,'GET');return Response.json({id:place,guild_id:place===old?source:forever,type:place===old?0:5});}
   if(r.method==='POST') {
    assert.equal(id,undefined);assert(!cutover||place===current,'post in former venue');const b=await r.json();assert(b.enforce_nonce&&b.nonce);
    const key=String(800000000000000980n+BigInt(++sequence));
