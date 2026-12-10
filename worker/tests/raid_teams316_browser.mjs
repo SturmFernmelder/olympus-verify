@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {readBrowserScenario} from './raid_browser_process.mjs';
+import {browserRun,readBrowserScenario} from './raid_browser_process.mjs';
 
-async function browserScenario() {
+async function browserScenario(progress) {
   const {renderRaidTeams,personalTeamAttendanceLabel}=await import('/static/raid-teams.js');
   const base='#/community/raid-teams',teamId='db9d29c6-1311-4fee-82a0-d3dbd670aaa2',eventId='E'.repeat(22);
   const character={name:'Fixture Healer',guid:'Player-87-00000200'};
@@ -26,7 +27,7 @@ async function browserScenario() {
     loot:'Two soft reserves',expectations:'',needs:'',status:'recruiting',capacity:20,roleNeeds:[],
     weeklyWindows:[{day:2,start:'19:00',end:'21:00'},{day:2,start:'22:00',end:'01:00'},{day:5,start:'18:00',end:'20:00'}]};
   const decisionReceipts=new Map();
-  const checks=[],assert=(name,v)=>{if(!v)throw Error(name);checks.push(name);},root=document.querySelector('main');
+  const checks=[],assert=(name,v)=>{if(!v)throw Error(name);checks.push(name);progress(checks.length,name);},root=document.querySelector('main');
   function h(tag,attrs,...children) {
     const node=document.createElement(tag);
     for(const [k,v] of Object.entries(attrs||{})) {
@@ -426,18 +427,49 @@ for(const candidate of candidates)try{await fs.access(candidate);executable=cand
 assert.ok(executable,'Set OLYMPUS_CHROMIUM to an installed Chromium browser.');
 console.log('Testing the raid planner in '+executable);
 const profiles=await fs.mkdtemp(path.join(os.tmpdir(),'olympus-raid-browser-'));
-let complete;
-const script='('+browserScenario.toString()+')().then(result=>fetch("/result",{method:"POST",body:JSON.stringify(result)}),err=>fetch("/result",{method:"POST",body:JSON.stringify({error:String(err.stack||err)})}));';
+async function runViewport(scenario){
+  const route=location.pathname.slice(0,location.pathname.lastIndexOf('/'));
+  const width=Number(route.split('/')[2]);
+  async function signal(kind,value){
+    const r=await fetch(route+'/'+kind,{method:'POST',body:JSON.stringify(value)});
+    if(!r.ok)throw Error('Fixture callback was refused: '+kind+' '+r.status);
+  }
+  await signal('ready',{width});
+  // A burst of synchronous assertions needs just its most recent progress update.
+  let latest=null,sending=null;
+  function progress(count,name){
+    latest={count,name};
+    if(!sending)sending=(async()=>{
+      try{while(latest){const value=latest;latest=null;await signal('progress',value);}}
+      finally{sending=null;}
+    })().catch(()=>{});
+  }
+  try{
+    const result=await scenario(progress);
+    if(sending)await sending;
+    await signal('result',result);
+  }catch(error){await signal('result',{error:String(error.stack||error)});}
+}
+const script='('+runViewport.toString()+')('+browserScenario.toString()+');';
+let active;
 const server=http.createServer(async(req,res)=>{
-  if(req.method==='POST'&&req.url==='/result'){
-    let text='';for await(const chunk of req)text+=chunk;
-    res.end();complete(JSON.parse(text));return;
+  const run=active,route=run?'/viewport/'+run.width+'/'+run.token:null;
+  if(req.method==='POST'){
+    const kind=req.url.split('/').pop();
+    if(!run||req.url!==route+'/'+kind||!['ready','progress','result'].includes(kind)){res.writeHead(404);res.end();return;}
+    let text='';for await(const chunk of req){
+      text+=chunk;
+      if(text.length>131072){res.writeHead(413);res.end();return;}
+    }
+    let value;try{value=JSON.parse(text);}catch{res.writeHead(400);res.end();return;}
+    const accepted=active===run&&run.receive(run.token,kind,value);
+    res.writeHead(accepted?204:409);res.end();return;
   }
-  if(/^\/viewport\/(390|1440)$/.test(req.url)){
+  if(run&&req.url===route){
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    res.end('<!doctype html><iframe src="/index.html" title="Raid teams" width="'+req.url.split('/')[2]+'" height="900" frameborder="0"></iframe>');return;
+    res.end('<!doctype html><iframe src="'+route+'/page" title="Raid teams" width="'+run.width+'" height="900" frameborder="0"></iframe>');return;
   }
-  if(req.url==='/index.html'){
+  if(run&&req.url===route+'/page'){
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; font-src 'none'; img-src 'none'");
     res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><main class="container"></main><script type="module" src="/scenario.js"></script>');return;
@@ -454,12 +486,12 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
   for(const width of [1440,390]){
-    const p=new Promise(resolve=>{complete=resolve;});
+    const run=browserRun(width,randomUUID());active=run;
     console.log('Opening the '+width+'px browser fixture.');
     const browser=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync',
       '--hide-scrollbars','--window-size='+width+',900','--user-data-dir='+path.join(profiles,String(width)),
-      'http://127.0.0.1:'+server.address().port+'/viewport/'+width],{stdio:['ignore','ignore','pipe'],windowsHide:true});
-    const result=await readBrowserScenario(browser,p);
+      'http://127.0.0.1:'+server.address().port+'/viewport/'+width+'/'+run.token],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result=await readBrowserScenario(browser,run);active=null;
     assert.equal(result.error,undefined,result.error);console.log(JSON.stringify({requestedWidth:width,...result}));
     assert.ok(Math.abs(result.width-width)<=2,'chromium viewport width did not match the intended layout');
   }
