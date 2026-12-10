@@ -3,6 +3,7 @@ import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-even
 import {cutoffSql332} from './raid-signup-deadline332';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
+import {automaticSeatSql335,forgetAutomaticSeat335,guildSeatStatements335,seatPolicySql335} from './raid-seat-policy335';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
  * map, ported from Olympus Forever's src/events.ts and src/attendance.ts (frozen candidate manifest 296db2c8…; the CS-5
@@ -538,6 +539,11 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
   // Answer changes and actual team departure release it. Moving the raid requires a fresh confirmation.
   const currentStart = w.teamScope ? " AND o.rsvp_starts_at=e.starts_at" : "";
   const heldPlaces = w.teamScope ? `(SELECT COUNT(*) FROM community_event_signups o WHERE o.event_id=e.id AND o.status='yes'${currentStart})` : placesHeld(env,"?1");
+  // A repeat of the same signup keeps its assigned seat, including when an
+  // organizer has since overridden a class limit for a different member.
+  const changedAuto=w.teamScope?'0':`(excluded.status='yes' AND community_event_signups.decision='accepted' AND
+    (community_event_signups.rsvp_starts_at IS NOT excluded.rsvp_starts_at OR (?11=0 AND community_event_signups.raid_role IS NOT excluded.raid_role) OR
+     (?10=0 AND community_event_signups.character_key IS NOT excluded.character_key)) AND ${automaticSeatSql335('community_event_signups')})`;
   // ?1 event, ?2 me, ?3 version (fence), ?4 status, ?5 name, ?6 key, ?7 role, ?8 now, ?9 revision, ?10 keepChar, ?11 keepRole, ?12 nonce, ?13 limit, ?14 expiry (fence), ?15 anyRevision, ?16 eventRevision (0 = any), ?17 remindMention (NULL = keep)
   return [
     env.DB.prepare(
@@ -547,22 +553,24 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
          AND ${w.teamScope ? "e.op_id='team316:'||e.id" : "e.op_id NOT LIKE 'team316:%'"}
          AND (?4='no' OR ${cutoffSql332()} > ${DB_NOW})
          AND (?15 = 1 OR ?9 = 0 OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.revision = ?9))
-         AND (?4 <> 'yes' OR e.capacity IS NULL OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.status = 'yes'${currentStart}) OR ${heldPlaces} < e.capacity)
+         AND (?4 <> 'yes' OR e.capacity IS NULL OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.status = 'yes'${currentStart}) OR ${heldPlaces} < e.capacity
+              OR ${seatPolicySql335('e.id')} IS NOT NULL)
          AND ${calendarRoom("json_array(?2)", "?13")}
          AND ${w.fence}
        ON CONFLICT(event_id, discord_id) DO UPDATE SET
-         status = excluded.status,
+         status = CASE WHEN excluded.status='yes' AND community_event_signups.decision IN('bench','declined') AND ${w.teamScope?'0':seatPolicySql335('?1')+' IS NOT NULL'} THEN 'tentative' ELSE excluded.status END,
          character_name = CASE WHEN ?10 = 1 THEN community_event_signups.character_name ELSE excluded.character_name END,
          character_key = CASE WHEN ?10 = 1 THEN community_event_signups.character_key ELSE excluded.character_key END,
          raid_role = CASE WHEN ?11 = 1 THEN community_event_signups.raid_role ELSE excluded.raid_role END,
          remind_mention = CASE WHEN ?17 IS NULL THEN community_event_signups.remind_mention ELSE ?17 END,
-         decision = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decision END,
+         decision = CASE WHEN excluded.status = 'no' OR ${changedAuto} THEN NULL ELSE community_event_signups.decision END,
          decided_by = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decided_by END,
          decided_at = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decided_at END,
          decision_revision = CASE WHEN excluded.status = 'no' AND (community_event_signups.status <> 'no' OR community_event_signups.decision IS NOT NULL) THEN community_event_signups.decision_revision + 1 ELSE community_event_signups.decision_revision END,
          revision = community_event_signups.revision + 1, rsvp_starts_at = excluded.rsvp_starts_at, updated_at = excluded.updated_at, write_nonce = excluded.write_nonce
        WHERE ?15 = 1 OR community_event_signups.revision = ?9 RETURNING write_nonce AS confirmed_nonce`,
     ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.teamScope ? [w.teamScope] : [])),
+    ...(w.teamScope?[]:w.status==='no'?[forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
@@ -1080,7 +1088,10 @@ export function rosterDecisionSql(env:Env, clear:boolean, target:string, open:st
   const change=clear ? 'decision=NULL, decided_by=NULL, decided_at=NULL' : 'decision=?4, decided_by=?5, decided_at=?6';
   const answer=clear ? 'decision IS NOT NULL' : "(?4<>'accepted' OR status IN ('yes','tentative'))";
   const capacity=clear ? '' : `AND (?4<>'accepted' OR e.capacity IS NULL OR community_event_signups.decision='accepted' OR ${acceptedHeld(env,"e.id")}<e.capacity)`;
-  return `UPDATE community_event_signups SET ${change}, decision_revision=decision_revision+1
+  const disposition=clear?'':`, status=CASE WHEN ?4 IN('bench','declined') AND status='yes' AND ${seatPolicySql335('?1')} IS NOT NULL THEN 'tentative'
+    WHEN ?4='accepted' AND decision='bench' AND status='tentative' AND EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=?1 AND h.actor=community_event_signups.discord_id AND
+        CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='autoSeat335' AND json_extract(h.fields,'$[1]')=community_event_signups.decision_revision) THEN 'yes' ELSE status END`;
+  return `UPDATE community_event_signups SET ${change}${disposition}, decision_revision=decision_revision+1
     WHERE event_id=?1 AND ${target} AND decision_revision=?7 AND ${answer}
     AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND ${open} ${capacity}) AND ${fence}
     RETURNING discord_id, decision, decision_revision AS revision, decided_at`;

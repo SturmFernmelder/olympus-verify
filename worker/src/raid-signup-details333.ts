@@ -10,6 +10,7 @@ import {eventDeliveryChanged} from './community-event-delivery';
 import {eventReminderChanged} from './community-event-reminders';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
+import {guildSeatStatements335} from './raid-seat-policy335';
 
 export type Target333={cls:string;spec:string;seats:number};
 export const classes333=Object.keys(APPLICATION_SPECS_219);
@@ -61,6 +62,8 @@ export async function own333(env:Env,a:GuildActor219,e:CalendarEvent219):Promise
 export type Change333={cls:string;spec:string}|{note:string};
 export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,sr:number,dr:number,c:Change333){
  const choice='cls' in c;
+ const prior=choice&&e.seat_policy?await own333(env,a,e):null;
+ const recalculate=choice&&e.seat_policy&&(prior?.status!=='yes'||(prior.class_name??'')!==c.cls||(prior.spec??'')!==c.spec);
  if(choice&&((c.cls!==''&&!specs333(c.cls))||(c.spec&&!specs333(c.cls)?.some(s=>s.key===c.spec))))throw Error('Choose a class and specialization from this event.');
  if(!choice&&(c.note.length>180||/[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069\uFEFF]/u.test(c.note)))throw Error('Use one line of up to 180 characters for the organizer note.');
  // Class and note edits have their own revision. Editing a note cannot reconfirm a moved raid or change an assigned place.
@@ -72,7 +75,7 @@ export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until
  WHERE e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.status IN('yes','tentative') AND s.revision=?4 AND COALESCE(d.revision,0)=?5 AND ?9>${DB_NOW} AND ${future}${unlock}
  ON CONFLICT(event_id,discord_id) DO UPDATE SET ${col},revision=raid_signup_details333.revision+1 WHERE raid_signup_details333.revision=?5`).
  bind(e.id,e.revision,a.id,sr,dr,choice&&c.cls?c.cls:null,choice&&c.spec?c.spec:null,!choice&&c.note?c.note:null,until);
- return (await guildActorBatch219(env,a,[write]))[0]?.meta.changes===1;
+ return (await guildActorBatch219(env,a,[write,...(recalculate?guildSeatStatements335(env,e.id,a.id,'','maintain',dr+1):[])]))[0]?.meta.changes===1;
 }
 export type OfficerRow333={name:string;class_name:string|null;spec:string|null;note:string|null;decision:string|null};
 export async function assignedClasses333(env:Env,a:GuildActor219,e:CalendarEvent219){
