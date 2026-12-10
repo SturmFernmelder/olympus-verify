@@ -67,7 +67,7 @@ export async function verifyInteraction(env: Env, request: Request, body: string
  * The request body as text, or null once it exceeds `max` bytes, by Content-Length or as it streams in: nothing over the
  * cap is buffered further or decoded, and the stream is cancelled.
  */
-export async function readInteractionBody(request: Request, max = MAX_INTERACTION_BYTES): Promise<string | null> {
+export async function readInteractionBody(request: Pick<Request, "headers" | "body">, max = MAX_INTERACTION_BYTES): Promise<string | null> {
   const declared = request.headers.get("Content-Length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > max)) return null;
   if (!request.body) return "";
