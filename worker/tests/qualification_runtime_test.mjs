@@ -53,7 +53,7 @@ async function provision(db,layout='canonical'){
 
 export default {async fetch(request,bindings,ctx){
   const kind=new URL(request.url).pathname.slice(1), checks=[];
-  if(request.method!=='POST'||!['baseline','lease','treasury','reconciliation'].includes(kind)||ONCE.has(kind))return new Response(null,{status:404});
+  if(request.method!=='POST'||!['baseline','lease','treasury','reconciliation','raidPlanner'].includes(kind)||ONCE.has(kind))return new Response(null,{status:404});
   ONCE.add(kind);
   const check=(name,condition,observed)=>{if(!condition)throw Error(name+(observed===undefined?'':': '+JSON.stringify(observed)));checks.push({name,passed:true,...(observed===undefined?{}:{observed})});};
   const refused=async work=>{try{await work();return false;}catch{return true;}};
@@ -109,6 +109,8 @@ export default {async fetch(request,bindings,ctx){
       await checkPrimeApplicationDispatch(env,check,ctx);
       await checkTeamCalendar316(env,db,ctx,check);
       await checkPrimeDiscordIntake(env,db,check);
+    }else if(kind==='raidPlanner'){
+      await checkTeamCalendar316(env,db,ctx,check,'raidPlanner');
     }else if(kind==='lease'){
       const now=(await db.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS t").first()).t;
       const owner=freshLeaseValue(now+FRESH_LEASE_SECONDS,'d'.repeat(32)),foreign=freshLeaseValue(now+FRESH_LEASE_SECONDS,'e'.repeat(32));

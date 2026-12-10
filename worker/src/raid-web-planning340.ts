@@ -1,0 +1,122 @@
+import type {Env} from './env';
+import type {CommunityContext} from './community-context';
+import {browserEventId340,captureWebRaidPlanner340,webPlannerScope340} from './raid-web-authority340';
+import {apiJson,PAGE_VERSION,readJson,sameOrigin} from './site-core';
+import {type GuildActor219,guildActorBatch219,currentGuildActor219} from './guild-command-authority219';
+import {readCalendar219,type CalendarEvent219} from './guild-calendar219';
+import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {APPLICATION_SPECS_219} from './application-specs219';
+import {change333,own333,saveTargets333,assignedClasses333,targets333,officer333} from './raid-signup-details333';
+import {setGuildSignupDeadline332} from './raid-event-edit330';
+import {eventForm338,ownAnswers338,answersForForm338,organizerAnswers338,writeAnswers338} from './raid-signup-answers338';
+import {configureSeries336,seriesView336} from './raid-series336';
+import {eventRolls337,type RollAction337} from './raid-rolls337';
+import {attendanceLabels339} from './raid-attendance-label-data339';
+import {saveAttendanceLabels339} from './raid-attendance-labels339';
+import {checkedSeatPolicy335} from './raid-seat-policy335';
+import {changePreset340,websitePresets340,integer340,string340,PlannerInput340,type PlannerBody340} from './raid-web-presets340';
+import {webEventPoints340,webWallet340,writeWebPoints340} from './raid-web-points340';
+import {now} from './db';
+
+const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
+const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
+const edits=['template','schedule','scheduleBasic','class','note','answers','targets','deadline','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse'];
+async function eventRead(env:Env,a:GuildActor219,id:unknown){
+ if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
+ return (await readCalendar219(env,a,id))[0];
+}
+async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:string,page:number,round:number){
+ if(view==='signup'){
+   const staff=!!await retainedRaidOrganizer331(env,a,e,6),form=eventForm338(e);
+   const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
+   return {eventId:e.id,revision:e.revision,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
+     manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
+     questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
+       cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
+     labels:staff&&e.attendance_editable?attendanceLabels339(e.attendance_labels):null};
+ }
+ if(view==='roster'||view==='responses'){
+    if(view==='roster'){const rows=await officer333(env,a,e,a.deadline,page);return rows?{rows:rows.slice(0,5),next:rows.length>5?page+1:null}:null;}
+    const rows=await organizerAnswers338(env,a,e,a.deadline,page),form=eventForm338(e);
+    return rows?{rows:rows.slice(0,3).map(r=>({name:r.name,answers:form?answersForForm338(form,r.answers_json):[]})),next:rows.length>3?page+1:null}:null;
+ }
+ if(view==='series'){
+   const {s}=await seriesView336(env,a,e.id);
+   return {revision:e.revision,series:s?{revision:s.revision,zone:s.zone,wall:s.wall,weeks:s.weeks,status:s.status}:null};
+ }
+ if(view==='rolls'||view==='results'){
+   const v=await eventRolls337(env,a,e.id,e.revision,a.deadline,round,view==='results'?'results':'view',page);
+   return {opened:v.opened,closed:v.closed,live:v.live,seated:v.seated,manager:v.organizer,
+     own:v.own?{round:v.own.round,result:v.own.result,receipt:v.own.receipt}:null,rows:v.results.slice(0,10).map(({label,result,receipt})=>({label,result,receipt})),next:v.results.length>10?page+1:null};
+ }
+ return webEventPoints340(env,a,e,view,page);
+}
+async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:PlannerBody340){
+ if(e.revision!==integer340(b.revision,1))return null;
+ const revision=()=>integer340(b.signupRevision,1),detail=()=>integer340(b.detailRevision,0);
+ switch(b.action){
+  case 'targets': return await saveTargets333(env,a,e,a.deadline,string340(b.targets,600))?{saved:true}:null;
+  case 'deadline': return await setGuildSignupDeadline332(env,a,e,a.deadline,String(integer340(b.minutes,0,43200)))?{saved:true}:null;
+  case 'class':return await change333(env,a,e,a.deadline,revision(),detail(),{cls:string340(b.cls,25),spec:string340(b.spec,32)})?{saved:true}:null;
+  case 'note':return await change333(env,a,e,a.deadline,revision(),detail(),{note:string340(b.note,180)})?{saved:true}:null;
+  case 'answers':{
+   const form=eventForm338(e);
+   if(!form||!Array.isArray(b.answers)||b.answers.length!==form.questions.length)return null;
+   const answers=form.questions.flatMap((question,index)=>{const value=string340((b.answers as unknown[])[index],160).trim();return value?[{question,answer:value}]:[];});
+   return await writeAnswers338(env,a,e,a.deadline,revision(),integer340(b.answerRevision,0),answers)?{saved:true}:null;
+  }
+  case 'series':case 'stopSeries':{
+   const rule=b.action==='series'?{zone:string340(b.zone,80),wall:string340(b.wall,24),weeks:integer340(b.weeks,1,2)}:null;
+   await configureSeries336(env,a,e.id,e.revision,integer340(b.seriesRevision,0),rule);return {saved:true};
+  }
+  case 'openRoll':case 'closeRoll':case 'draw':{
+   const act:RollAction337=b.action==='draw'?'draw':b.action==='openRoll'?'open':'close',round=integer340(b.round,1,20);
+   const r=await eventRolls337(env,a,e.id,e.revision,a.deadline,round,act,1);
+   if(act==='open'&&r.opened!==round||act==='close'&&r.closed!==round)return null;
+   return {saved:true,round,result:act==='draw'?r.own?.result:undefined,receipt:act==='draw'?r.own?.receipt:undefined};
+  }
+  case 'labels':{
+    if(!await retainedRaidOrganizer331(env,a,e,6))return null;
+    return await saveAttendanceLabels339(env,a,e,a.deadline,string340(b.labels,250))?{saved:true}:null;
+  }
+  case 'award':case 'reverse':case 'spend':return writeWebPoints340(env,a,e,b);
+  default:throw new PlannerInput340('Choose a current raid action.');
+ }
+}
+export async function handleGuildPlanning340(request:Request,env:Env,ctx:CommunityContext):Promise<Response>{
+ if(!ctx.features.has('events'))return apiJson({error:'feature_off'},404);
+ const write=request.method==='POST';
+ if(!write&&request.method!=='GET')return apiJson({error:'method_not_allowed'},405,{Allow:'GET, POST'});
+ if(write&&!sameOrigin(request))return apiJson({error:'invalid_origin'},403);
+ if(write&&request.headers.get('X-Olympus')!==PAGE_VERSION)return apiJson({error:'reload',message:'Refresh this page to load the current raid planner. Your request was not applied.'},409);
+ if(!ctx.subject||!ctx.capabilities.confirmedGuildData)return apiJson({error:'raid_member_required'},403);
+ let actor:GuildActor219;
+ try{actor=await captureWebRaidPlanner340(env,ctx);}catch{return apiJson({error:'raid_access_unavailable',message:'Confirm that you belong to Olympus Forever and have a verified guild character, then try again.'},403);}
+ try{
+   const u=new URL(request.url);let data:unknown;
+   if(write){
+    const b=await readJson(request);
+    if(u.search||!b||typeof b.action!=='string'||!edits.includes(b.action))throw new PlannerInput340('Choose an action from this planner.');
+    if(b.viewer!==await webPlannerScope340(env,actor))return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the raid planner.'},403);
+    if(b.action==='template'||b.action==='schedule'||b.action==='scheduleBasic')data=await changePreset340(env,actor,b);
+    else{const e=await eventRead(env,actor,b.event);if(!e)return conflict();data=await writeEvent340(env,actor,e,b);}
+   }else{
+    const view=u.searchParams.get('view')??'templates',p=u.searchParams.get('page')??'1',r=u.searchParams.get('round')??'0';
+    if(!reads.includes(view)||!/^\d{1,12}$/.test(p)||!/^\d{1,2}$/.test(r))throw new PlannerInput340('Choose a valid raid view.');
+    const page=integer340(Number(p),1,['wallet','ledger'].includes(view)?Number.MAX_SAFE_INTEGER:100);
+    if(view==='operation'){
+      const id=await browserEventId340(env,actor,string340(u.searchParams.get('operation'),36));
+      const [result]=await guildActorBatch219(env,actor,[env.DB.prepare("SELECT id,title,revision FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND retain_until>unixepoch()").bind(id,actor.id)]);
+      data={event:result?.results[0]??null};
+    }else if(view==='templates')data=await websitePresets340(env,actor);
+    else if(view==='wallet')data=await webWallet340(env,actor,page);
+    else {const e=await eventRead(env,actor,u.searchParams.get('event'));if(!e)return apiJson({error:'raid_unavailable'},404);
+     data=await currentEvent340(env,actor,e,view,page,integer340(Number(r),0,20));}
+   }
+   if(!data||!await currentGuildActor219(env,actor))return conflict();
+   return apiJson(write?data:{...data as Record<string,unknown>,viewer:await webPlannerScope340(env,actor)});
+ }catch(e){
+   if(e instanceof PlannerInput340)return apiJson({error:'invalid_planner_request',message:e.message},400);
+   return conflict();
+ }
+}

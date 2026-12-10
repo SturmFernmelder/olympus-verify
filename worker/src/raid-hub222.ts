@@ -229,7 +229,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  }
  const history=p.action==='history';
  const events=event?[]:await readCalendar219(env,a,undefined,p.page,history);
- const calendarLink=siteMemberLink(host,'community/calendar'+(event?'/'+event.id:''));
+ const calendarLink=siteMemberLink(host,event?'community/calendar/'+event.id:'community/raid-planner');
  const embeds:GuildEmbed219[]=[{title:event?safeDiscordText219(event.title,80):history?'Raid attendance & history':'Olympus raid & event hub',url:calendarLink,
   description:event?'<t:'+event.starts_at+':F> · '+event.duration_min+' minutes'+(event.status==='cancelled'?' · Cancelled':'')+'\n'+raidCapacityText(event)+(event.signup_cutoff!==event.starts_at?'\nSignups close <t:'+event.signup_cutoff+':F>.':'')+'\n'+safeDiscordText219(event.details,500)+(event.seat_policy?'\nAutomatic seat rules: '+seatPolicyLabel335(checkedSeatPolicy335(JSON.parse(event.seat_policy))):'')+'\nEvent ID: '+event.id+(event.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(attendanceLabel339(event.attendance_labels,event.own_attendance,event.own_reason),25):'')
    :history?(events.length?'Choose a past event to see its roster and your recorded attendance.':'No past events remain in the calendar history.')

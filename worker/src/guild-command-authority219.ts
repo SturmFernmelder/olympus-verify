@@ -9,6 +9,7 @@ import { officerRoles } from './env';
 import { now } from './db';
 import { userOf, type Interaction } from './discord';
 import { DB_NOW } from './community-context';
+import { originalWebRaidPlanner340 } from './raid-web-authority340';
 import { discordMemberFenceSql } from './discord-member-fence219';
 import { isRaidInteraction, foreverRaidMode } from './forever-discord';
 import { destination, sourceDestination, discord } from './community-event-delivery';
@@ -36,7 +37,7 @@ export async function captureGuildActor219(env: Env, i: Interaction, admittedAt:
   return a;
 }
 export function guildActorFence219(env:Env,a:GuildActor219,idParameter:number):string {
-  if (witnesses.get(a)!==env) throw Error('guild_command_original_actor_held');
+  if (witnesses.get(a)!==env && !originalWebRaidPlanner340(env,a)) throw Error('guild_command_original_actor_held');
   const owner=a.verification==='bot-owner';
   const authorityGuild=foreverRaidMode(env)&&a.guild===destination(env)?.guild?env.GUILD_ID:a.guild;
   if(owner&&!discordCommandOwner225(env,a.id,authorityGuild))return `(?${idParameter} IS NULL AND 0)`;
@@ -48,7 +49,9 @@ export async function currentGuildActor219(env:Env,a:GuildActor219):Promise<bool
 }
 export async function guildActorBatch219(env:Env,a:GuildActor219,statements:D1PreparedStatement[]):Promise<D1Result[]> {
   const probe=env.DB.prepare(`SELECT CASE WHEN ${guildActorFence219(env,a,1)} THEN 1 ELSE json_extract('guild_command_actor_held','$') END admitted`).bind(a.id);
-  return (await env.DB.batch([probe,...statements])).slice(1);
+  const result=(await env.DB.batch([probe,...statements])).slice(1);
+  originalWebRaidPlanner340(env,a);
+  return result;
 }
 /** Fresh role proof, not the roles snapshot in the original interaction. Role
  * names and hierarchy positions never act as identifiers. No REST retry. */

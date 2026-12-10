@@ -59,6 +59,14 @@ jobs:
       - name: TypeScript, targeted genuine Workerd D1 behavior, D1 statement ceilings and query plans
         run: npm run qualify -- --target lease --target treasury --target reconciliation --target promotions
         working-directory: worker
+      - name: Verify website raid planning on genuine Workerd D1
+        working-directory: worker
+        run: node scripts/qualification-workerd.cjs --group raidPlanner
+      - name: Verify website raid planning in responsive Chromium
+        working-directory: worker
+        run: |
+          node --test tests/raid_browser_process_test.mjs
+          node tests/raid_teams316_browser.mjs
       - name: Verify the guild roster directory, profile registration and raid calendar
         working-directory: worker
         run: |

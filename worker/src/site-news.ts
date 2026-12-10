@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".340", date: "2026-12-10", lines: [
+    "Open Raid planner from the website to browse the Olympus calendar by month, find open roster places, or go straight to Forever raid signups and the guild’s Raid-Helper calendar.",
+    "Use the event page for signup and planning tools. Private team invitations, schedules and roster decisions stay in the team calendar.",
+  ]},
   {build: ".339", date: "2026-12-10", lines: [
     "Raid organizers in Olympus Forever can choose event-specific names for attendance outcomes before recording attendance. Members can see their own recorded outcome in Discord.",
     "Open My raid points in the Forever raid hub to see your virtual balance and receipts. Guild raid organizers can award points for an accepted seat with observed attendance. A participant can spend their own available points on a numbered loot lot.",

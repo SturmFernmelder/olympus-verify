@@ -1,5 +1,6 @@
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import {browserEventId340,originalWebRaidPlanner340} from './raid-web-authority340';
 import {cutoffSql332} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
@@ -57,9 +58,9 @@ export function calendarStartUtc219(value:string):string {
   throw Error('Enter a valid ISO start time with whole seconds and Z or a UTC offset.');
  }
 }
-export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:{
- interaction:string;source:{slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number}
-}):Promise<CalendarEvent219> {
+type EventSource219={slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number};
+type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true}|{slot:string;value:string}|{event:string;revision:number}};
+export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:EventRequest219):Promise<CalendarEvent219> {
  if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
  const at=now(),title=parseField('title',v.title,at) as string,details=parseField('details',v.details??'',at) as string;
  if(typeof v.starts!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(v.starts))throw Error('Include Z or a UTC offset in the start time.');
@@ -68,13 +69,19 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  const durationMin=parseField('durationMin',v.minutes,at) as number,capacity=parseField('capacity',v.capacity??null,at) as number|null;
  const roleTargets=parseField('roleTargets',v.roleTargets??null,at) as {tank:number;healer:number;damage:number}|null;
  if(roleTargets&&capacity!==null&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots must fit within the signup cap.');
- if(request&&!/^[1-9]\d{16,19}$/.test(request.interaction))throw Error('Open the current scheduling form.');
+ if(request){
+  const web=originalWebRaidPlanner340(env,a);
+  const valid='webOperation' in request?web&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(request.webOperation):
+   !web&&/^[1-9]\d{16,19}$/.test(request.interaction);
+  if(!valid)throw Error('Open the current scheduling form.');
+ }
  const poll=request&&'poll' in request.source?request.source:null;
  if(poll&&(!['progression','farm','pickup'].includes(poll.poll)||!/^[A-Za-z0-9_-]{20,24}$/.test(poll.ref)||
     !Number.isSafeInteger(poll.until)||poll.until<=at||poll.until>a.deadline))throw Error('Open the original availability poll.');
  // Multiple organizers or tied options share one event identity for this
  // original poll, including retry after a lost interaction response.
  const id=poll?(await sign(env.COOKIE_SECRET,'raid-poll-event336',a.guild+'/'+poll.poll+'/'+poll.ref)).slice(0,22):
+  request&&'webOperation' in request?await browserEventId340(env,a,request.webOperation):
   request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
  const pollKey=poll?'raid-availability331:'+a.guild+':'+poll.poll:'';
  const seatPolicy=request&&v.seatPolicy?checkedSeatPolicy335(v.seatPolicy):null;
@@ -83,7 +90,9 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  let sourceSql='',sourceArgs:(number|string)[]=[];
  if(request){
   const source=request.source;
-  if('slot' in source){
+  if('basic' in source){
+   if(!('webOperation' in request)||v.seatPolicy||v.signupForm)throw Error('Open the basic website raid form.');
+  }else if('slot' in source){
    if(!['progression','farm','pickup'].includes(source.slot))throw Error('Choose a current signup template.');
    sourceSql=' AND EXISTS(SELECT 1 FROM site_settings WHERE key=?14 AND value=?15)';
    sourceArgs=['raid-signup-template330:'+a.guild+':'+source.slot,source.value];

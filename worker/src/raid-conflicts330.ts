@@ -13,7 +13,7 @@ const limit = 100;
 /** The shared RSVP and the exact currently active, invited seat must agree. A
  * previously invited character grants no access after a transfer, erasure or
  * withdrawal, even if its owner still has another seat in the same team. */
-export async function raidConflicts330(env: Env, actor: GuildActor219): Promise<HubAnswer222> {
+export async function personalConflicts340(env: Env, actor: GuildActor219) {
   if (actor.guild !== OLYMPUS_FOREVER_ID || !communityFeatures(env).has('events')) throw Error('Open the raid calendar in Olympus Forever.');
   const rows = await guildActorBatch219(env, actor, [env.DB.prepare(`
     SELECT e.id, CASE WHEN x.event_id IS NULL THEN e.title ELSE x.title END title,
@@ -33,7 +33,7 @@ export async function raidConflicts330(env: Env, actor: GuildActor219): Promise<
     ORDER BY begins,e.id LIMIT ?4`).bind(actor.id,actor.birth,horizon,limit+1)]);
   const bookings = rows[0]!.results as Booking[];
   const truncated=bookings.length>limit;
-  const conflicts: string[]=[];
+  const conflicts:{begins:number;first:string;second:string}[]=[];
   let total=0;
   for(let k=0;k<Math.min(bookings.length,limit);k++) {
     const a=bookings[k]!;
@@ -41,10 +41,14 @@ export async function raidConflicts330(env: Env, actor: GuildActor219): Promise<
       const b=bookings[j]!;
       if (b.begins>=a.ends) break;
       total++;
-      if(conflicts.length<10) conflicts.push(`<t:${b.begins}:f> · ${safeDiscordText219(a.title,75)} / ${safeDiscordText219(b.title,75)}`);
+      if(conflicts.length<10) conflicts.push({begins:b.begins,first:a.title,second:b.title});
     }
   }
-  const notes=[conflicts.length?conflicts.join('\n'):'No overlapping commitments found.'];
+  return {conflicts,total,truncated,checked:Math.min(bookings.length,limit),days:30};
+}
+export async function raidConflicts330(env: Env, actor: GuildActor219): Promise<HubAnswer222> {
+  const {conflicts,total,truncated}=await personalConflicts340(env,actor);
+  const notes=[conflicts.length?conflicts.map(c=>`<t:${c.begins}:f> · ${safeDiscordText219(c.first,75)} / ${safeDiscordText219(c.second,75)}`).join('\n'):'No overlapping commitments found.'];
   if(total>conflicts.length) notes.push(`Showing the first ${conflicts.length} of ${total} overlaps checked.`);
   if(truncated) notes.push(`The first ${limit} bookings were checked. Additional bookings exist.`);
   return {embeds:[{title:'Your raid schedule conflicts',description:notes.join('\n'),footer:{text:'Next 30 days. Includes confirmed team assembly time. Tentative, benched and declined signups are excluded.'}}],

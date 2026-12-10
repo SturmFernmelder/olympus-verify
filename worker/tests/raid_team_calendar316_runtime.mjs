@@ -1,12 +1,12 @@
 import worker from '../src/index.ts';
 import {weeklyRaidStarts316} from '../src/raid-team-calendar316.ts';
 import { checkTeamDiscord330 } from './raid_team_discord330_runtime.mjs';
-import {checkSignupDeadline332} from './raid_signup_deadline332_runtime.mjs';
+import {checkSignupDeadline332,checkWebsiteRaidActions340} from './raid_signup_deadline332_runtime.mjs';
 import { checkExtraRaid330 } from './raid_extra330_runtime.mjs';
 import { checkAvailability331 } from './raid_availability331_runtime.mjs';
 import { checkExports331 } from './raid_exports331_runtime.mjs';
 
-export async function checkTeamCalendar316(base,rawDB,ctx,check) {
+export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar') {
   const db=base.DB;
   const zone='America/Chicago';
   const dst=weeklyRaidStarts316('2027-03-07T19:00',zone,2);
@@ -42,9 +42,9 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check) {
     await db.prepare(`INSERT INTO raid_team_seats316(id,team_id,discord_id,account_birth,character_guid,role,state,group_number,charter_revision)
       SELECT ?1,?2,discord_id,account_incarnation,?4,'tank','primary',?5,1 FROM site_users WHERE discord_id=?3`).bind(seat,id,subject,guid,g).run();
   }
-  const api=async(cookie,path,body,method,local=env)=>{
+  const api=async(cookie,path,body,method,local=env,headers={})=>{
     const res=await worker.fetch(new Request(site+'/api/community'+path,{method:method??(body?'POST':'GET'),
-      headers:{Cookie:cookie,Origin:site,'X-Olympus':'2','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),local,ctx);
+      headers:{Cookie:cookie,Origin:site,'X-Olympus':'2','Content-Type':'application/json',...headers},body:body?JSON.stringify(body):undefined}),local,ctx);
     return {status:res.status,data:await res.json()};
   };
   const start=new Date((at+2*86400)*1000).toISOString().slice(0,16);
@@ -54,10 +54,18 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check) {
   const made=await api(lm,team,form);
   if(made.status!==201)throw Error('private calendar schedule HTTP '+made.status+':'+JSON.stringify(made.data));
   const [first,second]=made.data.eventIds;
+  if(group==='raidPlanner'){
+    // Produce a real app-owned poll and team occurrence before opening their website controls.
+    const fixture={...env,DB:db};
+    await checkAvailability331(fixture,check,member,leader);
+    await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
+    await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form);
+    return;
+  }
   await checkTeamDiscord330({...env,DB:db},check,id,first,member,leader);
   await checkExtraRaid330({...env,DB:db},check,member,leader);
   await checkAvailability331({...env,DB:db},check,member,leader);
-  await checkExports331({...env,DB:db},check,member,leader,first,id);
+  await checkExports331({...env,DB:db},check,member,leader,first);
   await checkSignupDeadline332({...env,DB:db},check,api,mm,lm,member,leader,team,form);
   check('two independent occurrences share existing event clock with private notices closed',made.data.eventIds.length===2&&
     !!await db.prepare("SELECT 1 FROM community_events WHERE id=?1 AND title='Team raid' AND details='' AND publication_closed=1 AND reminder_closed=1").bind(first).first());

@@ -2,7 +2,7 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 
-export async function checkTeamSeats335(env,check,api,memberCookie,leadCookie,m,l,team,form){
+export async function checkTeamSeats335(env,check,api,memberCookie,leadCookie,m,l,team,form,plannerOnly=false){
  const db=env.DB,t=team.split('/')[2],ids=[];
  const ctl=(a,action,ref,rev=1)=>['r222',a.id,a.deadline,'t330',action,ref.length===36?ref.replace(/-/g,''):ref,rev.toString(36),1].join(':');
  const parts=view=>(view.components??[]).flatMap(row=>row.components);
@@ -17,6 +17,22 @@ export async function checkTeamSeats335(env,check,api,memberCookie,leadCookie,m,
  const schedule=(cookie,op,slot,rules,capacity=2)=>api(cookie,team,{...form,opId:op.repeat(22),groups:[],capacity,occurrences:1,seatSlot:slot,seatRules:rules});
  const own=async(cookie,event)=>(await api(cookie,team+'?eventId='+event)).data.events[0];
  const resp=(cookie,id,rev,answer,extra={})=>api(cookie,team,{action:'rsvp',eventId:id,revision:1,rsvpRevision:rev,answer,...extra});
+ if(plannerOnly){
+   const scheduled=await schedule(leadCookie,'j','farm','capacity only',2),event=scheduled.data.eventIds?.[0];
+   if(!event)throw Error('Private planner fixture occurrence was not created.');
+   try{
+     const [member,lead]=await Promise.all([resp(memberCookie,event,0,'confirmed',{playerClass:'priest',spec:'holy'}),resp(leadCookie,event,0,'late',{playerClass:'priest',spec:'holy'})]);
+     if(member.status!==200||lead.status!==200)throw Error('Private planner fixture invitations were not admitted.');
+     const [memberDetail,leaderDetail]=await Promise.all([memberCookie,leadCookie].map(c=>api(c,team+'?eventId='+event)));
+     const one=memberDetail.data.roster,leadOwn=leaderDetail.data.roster.find(row=>row.ownSeat===1),other=leaderDetail.data.roster.find(row=>row.ownSeat===0);
+     check('private website RSVP readback binds the intended answer and declared preferences to the current occurrence and subject, omitting another invitee’s class/spec/role even for the charter manager',
+       one.length===1&&one[0].ownSeat===1&&one[0].ownClass==='priest'&&one[0].ownSpec==='holy'&&one[0].ownRequestedAnswer==='confirmed'&&
+       leadOwn?.ownClass==='priest'&&leadOwn?.ownRequestedAnswer==='late'&&other?.ownClass===null&&other?.ownSpec===null&&other?.ownRaidRole===null&&other?.ownRequestedAnswer===null);
+   }finally{
+     await db.batch([db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(event),db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(event),db.prepare('DELETE FROM community_events WHERE id=?').bind(event)]);
+   }
+   return;
+ }
  const first=await click(l,ctl(l,'calendar',t)),memberView=await click(m,ctl(m,'calendar',t));
  const create=parts(first).find(c=>c.label==='Schedule with seat limits…');
  check('current private charter manager gets a native team seat-template form; a guild-wide officer with no team delegation does not',

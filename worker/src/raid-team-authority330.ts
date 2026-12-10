@@ -1,6 +1,7 @@
 /** Both entry points run the same team ledger. A Discord interaction carries its own
  * original witness. Only the website branch accepts a signed browser session. */
 import type { Env } from './env';
+import { originalWebRaidPlanner340 } from './raid-web-authority340';
 import { admitted, admittedRead, communityFeatures, fenceSql, FENCE_REFUSED, refusal, type CommunityContext, type CommunitySubject } from './community-context';
 import { currentGuildActor219,guildActorBatch219, type GuildActor219 } from './guild-command-authority219';
 import { apiJson } from './site-core';
@@ -18,7 +19,7 @@ export async function originalRaidControl330(env:Env,ctx:RaidTeamContext) {
 }
 
 export function discordRaidContext(env: Env, actor: GuildActor219, until: number): DiscordRaidContext {
-  if (!Number.isSafeInteger(until) || until > actor.deadline) throw Error('Open the raid hub again.');
+  if (originalWebRaidPlanner340(env,actor) || !Number.isSafeInteger(until) || until > actor.deadline) throw Error('Open the raid hub again.');
   const ctx=Object.freeze({actor, subject: Object.freeze({discordId:actor.id, privacyGeneration:actor.generation,
     accountIncarnation:actor.birth, sessionVersion:actor.version, expiresAt:until}),
     capabilities: Object.freeze({confirmedGuildData:true as const}), features:communityFeatures(env)});

@@ -215,11 +215,14 @@ async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
   const attendanceFields=attendanceEnabled?", CASE WHEN a.recorded_at>=e.starts_at THEN a.state END attendance, CASE WHEN a.recorded_at>=e.starts_at AND a.state='present' AND a.reason_code IN('late','left_early') THEN a.reason_code END attendanceReason, COALESCE(a.revision,0) attendanceRevision":'';
   const attendanceJoin=attendanceEnabled?'LEFT JOIN community_event_attendance a ON a.event_id=e.id AND a.discord_id=s.discord_id':'';
   if(selected)sql.push(db.prepare(`SELECT s.id seatId,k.name,s.role,i.group_number groupNumber,${answerColumns}${attendanceFields},
-    r.revision signupRevision,r.decision_revision decisionRevision,
+    r.revision signupRevision,r.decision_revision decisionRevision,(s.discord_id=?2) ownSeat,
+    CASE WHEN s.discord_id=?2 AND r.rsvp_starts_at=e.starts_at AND i.answer_nonce=r.write_nonce THEN i.answer END ownRequestedAnswer,
+    pref.class_name ownClass,pref.spec ownSpec,CASE WHEN s.discord_id=?2 AND r.rsvp_starts_at=e.starts_at THEN r.raid_role END ownRaidRole,
     CASE WHEN i.answer_nonce=r.write_nonce AND i.answer IN('confirmed','late') AND r.rsvp_starts_at=e.starts_at THEN 1 ELSE 0 END requestedSeat
     FROM raid_team_events316 x ${personalJoin}
     JOIN community_events e ON e.id=x.event_id JOIN characters k ON k.guid=s.character_guid AND k.discord_id=s.discord_id AND k.status='member'
     LEFT JOIN community_event_signups r ON r.event_id=e.id AND r.discord_id=s.discord_id
+    LEFT JOIN raid_signup_details333 pref ON s.discord_id=?2 AND r.rsvp_starts_at=e.starts_at AND pref.event_id=e.id AND pref.discord_id=?2
     ${attendanceJoin}
     WHERE x.team_id=?1 AND x.event_id=?3 AND e.retain_until>${DB_NOW} AND ${member('s.team_id','s.discord_id')}
     AND (${allow} OR s.discord_id=?2) ORDER BY i.group_number,k.name_key LIMIT 201`).bind(team,me,selected));
@@ -358,7 +361,7 @@ async function attendance(env:Env,ctx:RaidTeamContext,team:string,b:Body){
       WHERE e.id=?1 AND e.attendance_nonce=?5 ON CONFLICT(event_id,discord_id) DO UPDATE SET state=excluded.state,source=excluded.source,
       reason_code=excluded.reason_code,recorded_by=excluded.recorded_by,recorded_at=excluded.recorded_at,revision=community_event_attendance.revision+1,write_nonce=excluded.write_nonce`)
     .bind(id,seat,state,ctx.subject!.discordId,nonce,reason)]);
-  return out===FENCE_REFUSED?held():apiJson({eventId:id,state,attendanceRevision:rowRev+1});
+  return out===FENCE_REFUSED?held():apiJson({eventId:id,state,attendanceReason:reason,attendanceRevision:rowRev+1});
 }
 export async function handleRaidTeamCalendar316(request:Request,env:Env,ctx:RaidTeamContext):Promise<Response>{
   if(!ctx.features.has('events'))return missing();

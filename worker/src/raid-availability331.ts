@@ -7,6 +7,7 @@ import {destination,discord,ownMessage,qualifyDestination} from './community-eve
 import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID} from './forever-discord';
 import {currentGuildActor219,guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {createCalendar219} from './guild-calendar219';
+import {canReadRaidPolls340} from './raid-poll-audience340';
 
 const tracks={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
 type Track=keyof typeof tracks;
@@ -101,11 +102,28 @@ function observed(v:unknown,d:NonNullable<ReturnType<typeof destination>>,app:st
  if(results&&(!Array.isArray(results.answer_counts)||typeof results.is_finalized!=='boolean'||results.answer_counts.length>p.dates.length||
      new Set(results.answer_counts.map(x=>x?.id)).size!==results.answer_counts.length||
      !results.answer_counts.every(x=>x&&poll.answers!.some(ans=>ans.answer_id===x.id)&&Number.isSafeInteger(x.count)&&x.count>=0)))return null;
- return {message:v.id,final:results?.is_finalized===true,counts:results?poll.answers.map(ans=>results.answer_counts.find(x=>x.id===ans.answer_id)?.count??0):null};
+ return {message:v.id,final:results?.is_finalized===true,closed:Date.parse(poll.expiry)<=Date.now(),counts:results?poll.answers.map(ans=>results.answer_counts.find(x=>x.id===ans.answer_id)?.count??0):null};
 }
 function maySend(i:Interaction){
  const bits=(i as Interaction&{app_permissions?:unknown}).app_permissions;
  return typeof bits==='string'&&/^\d{1,25}$/.test(bits)&&((BigInt(bits)&8n)===8n||(BigInt(bits)&requiredPollPerms)===requiredPollPerms);
+}
+/** Observer path only. The native vote, posting and finalization flows keep their own controls. */
+export async function plannerPolls340(env:Env,a:GuildActor219){
+ const d=destination(env);
+ if(a.guild!==OLYMPUS_FOREVER_ID||d?.guild!==a.guild||d.channel!==FOREVER_RAID_CHANNEL||!await canReadRaidPolls340(env,a.id))throw Error('Open the Forever raid announcement channel with your verified account.');
+ const polls=await Promise.all((Object.keys(tracks) as Track[]).map(async track=>{
+  const original=await get(env,a,track),receipt=original.value,name=tracks[track];
+  if(!receipt||receipt.state==='refused')return {name,status:'none' as const};
+  if(!receipt.message||receipt.state==='held')return {name,status:'unavailable' as const};
+  const remote=await discord(env,'GET','/channels/'+d.channel+'/messages/'+receipt.message);
+  const result=remote.status===200?observed(remote.value,d,env.DISCORD_APP_ID!,track,receipt,receipt.message):null;
+  if(!result||(await get(env,a,track)).raw!==original.raw)return {name,status:'unavailable' as const};
+  return {name,status:result.final?'finished' as const:result.closed?'closed' as const:'open' as const,
+   options:receipt.dates.map((startsAt,i)=>({startsAt,votes:result.counts?.[i]??null}))};
+ }));
+ if(!await canReadRaidPolls340(env,a.id)||!await currentGuildActor219(env,a))throw Error('Your access changed. Reopen the planner.');
+ return {polls};
 }
 export async function availability331(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  const c=control(a,i),d=destination(env),track=c.track;

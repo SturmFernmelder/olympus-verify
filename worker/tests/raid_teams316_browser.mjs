@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {readBrowserScenario} from './raid_browser_process.mjs';
 
 async function browserScenario() {
   const {renderRaidTeams,personalTeamAttendanceLabel}=await import('/static/raid-teams.js');
@@ -42,7 +43,8 @@ async function browserScenario() {
   const raid={eventId,title:'BWL healer run',teamName:team.name,groupMask:3,groupLabel:'Groups 1, 2',timezone:'UTC',startsAt:Math.floor(Date.now()/1000)+36000,
     revision:1,status:'scheduled',assemblyMinutes:15,preparation:'Bring a flask',loot:team.loot,expectations:team.expectations};
   raid.endsAt=raid.startsAt+5400;
-  const mine=()=>({...raid,answer,canRespond:true,canManage:persona==='leader',rsvpRevision:answer?1:0});
+  const planner={active:false,revision:1,decisionRevision:0,observation:0};
+  const mine=()=>({...raid,answer,canRespond:true,canManage:persona==='leader',rsvpRevision:planner.active?planner.revision:answer?1:0});
   async function api(method,url,body) {
     const path=url.split('?')[0],manager=persona==='leader';
     if(refusal?.method===method)throw Object.assign(Error('Review guild membership'),{status:refusal.status,data:{error:'standing_held'}});
@@ -51,7 +53,10 @@ async function browserScenario() {
       if(params.has('receipt'))return {operationId:params.get('receipt'),decision:params.get('decision'),
         state:decisionReceipts.has(params.get('receipt'))?'applied':'unrecorded'};
       if(path.endsWith('/my-next-raid')) return {characters:[character],selectedGuid:character.guid,events:scheduled&&seat?.state==='primary'?[mine()]:[],raid:mine(),addonImport:'OLR1|'+character.guid+'|123|1'};
-      if(path.endsWith('/calendar'))return {events:scheduled&&seat?.state==='primary'?[mine()]:[],attendanceEnabled,roster:seat?.state==='primary'?[{seatId:seat.id,name:character.name,role:'healer',answer,...(attendanceEnabled?{attendance:null}:{})}]:[]};
+      if(path.endsWith('/calendar'))return {events:scheduled&&seat?.state==='primary'?[mine()]:[],attendanceEnabled,roster:seat?.state==='primary'?[{seatId:seat.id,name:character.name,role:planner.active?'flex':'healer',answer,
+        ...(planner.active?{ownSeat:manager?0:1,ownRequestedAnswer:manager?null:planner.requested,ownClass:manager?null:planner.cls,ownSpec:manager?null:planner.spec,
+          ownRaidRole:manager?null:planner.role,requestedSeat:1,signupRevision:planner.revision,decisionRevision:planner.decisionRevision}:{}),
+        ...(attendanceEnabled?{attendance:planner.observation?'present':null,attendanceReason:planner.reason??null,attendanceLabel:planner.reason==='late'?'Second pull':null,attendanceRevision:planner.observation}:{})}]:[]};
       if(path.endsWith(teamId))return {team:{...team,...charterRead},characters:[manager?leader:character],members:seat?.state==='primary'?[seat]:[],
         applications:manager&&seat?.state==='submitted'?[seat]:[],canManage:manager,canViewRoster:manager||seat?.state==='primary',isLeader:manager,ownsCharter:manager||ownerOnHold,mine:manager?{id:'s1',role:'tank',state:'primary'}:seat};
       return {teams:[team],players:[],characters:[character],profile};
@@ -66,6 +71,25 @@ async function browserScenario() {
       }
       dropDecision=null;
       throw Object.assign(Error('Connection closed after dispatch'),{status:0});
+    }
+    if(planner.active && body.area==='calendar') {
+      if(body.action==='deadline' && manager && body.revision===raid.revision){
+        raid.signupClosesAt=raid.startsAt-body.minutes*60;raid.revision++;
+        throw Object.assign(Error('Deadline receipt lost'),{status:0});
+      }
+      if(body.action==='rsvp'&&!manager&&body.rsvpRevision===planner.revision){
+        planner.requested=body.answer;planner.cls=body.playerClass;planner.spec=body.spec;planner.role=body.flexRole;planner.revision++;answer='waitlisted';
+        throw Object.assign(Error('Waitlisted receipt lost'),{status:0});
+      }
+      if(body.action==='decideSeat'&&manager&&body.signupRevision===planner.revision&&body.decisionRevision===planner.decisionRevision&&body.seatId===seat.id){
+        answer=body.decision==='accepted'?planner.requested:'waitlisted';planner.decisionRevision++;
+        throw Object.assign(Error('Seat receipt lost'),{status:0});
+      }
+      if(body.action==='attendance'&&manager&&attendanceEnabled&&body.seatId===seat.id&&body.attendanceRevision===planner.observation){
+        planner.reason=body.state;planner.observation++;
+        return {eventId,state:'present',attendanceReason:planner.reason,attendanceRevision:planner.observation};
+      }
+      throw Object.assign(Error('Planner rejected this operation'),{status:409});
     }
     switch(body.action) {
       case 'profile':
@@ -116,7 +140,7 @@ async function browserScenario() {
       if(outcome!==200)throw Object.assign(Error('Charter access check failed'),{status:outcome});
       return api(method,url,body,options);
     }
-    await renderRaidTeams(root,parts,{h,frame,api:observedApi,owner,live:()=>n===tepoch,explain:e=>e.message,
+    await renderRaidTeams(root,parts,{h,frame,api:observedApi,owner,applicationSpecs:{priest:[{key:'holy',label:'Holy'}],warrior:[{key:'arms',label:'Arms'}]},live:()=>n===tepoch,explain:e=>e.message,
       refreshCommunity:async({live})=>{
         refreshes++;
         if(waitForContext)await new Promise(r=>{releaseContext=r;});
@@ -180,7 +204,10 @@ async function browserScenario() {
   await until(()=>root.textContent.includes('Choose at least one group to invite.'));
   assert('empty subgroup selection cannot invite whole team',!scheduled);
   for(const box of schedule.querySelectorAll('input[name=groups]'))box.checked=['1','2'].includes(box.value);
+  schedule.elements.seatSlot.value='farm';schedule.elements.seatRules.value='priest/holy=2';
   schedule.requestSubmit();await until(()=>scheduled && !!by('button','Retry the same request'));
+  const sentSchedule=writes.map(s=>JSON.parse(s)).find(b=>b.action==='schedule');
+  assert('the web charter freezes the selected template and exact seat limits on the scheduled occurrence',sentSchedule.seatSlot==='farm'&&sentSchedule.seatRules==='priest/holy=2');
   assert('an unreadable HTTP 201 freezes the original schedule and keeps its status unknown',!!schedule.closest('[inert]') && root.textContent.includes('save result is unknown'));
   schedule.elements.title.value='Changed after the lost answer'; schedule.requestSubmit();
   assert('frozen form cannot submit a replacement operation',writes.filter(s=>JSON.parse(s).action==='schedule').length===1);
@@ -217,11 +244,45 @@ async function browserScenario() {
   occurrence.elements.preparation.value=' Bring water\r\nMeet early  ';occurrence.requestSubmit();await until(()=>by('button','Check the current record'));
   await click('button','Check the current record',()=>root.textContent.includes('The current record confirms'));
   assert('calendar edit readback recognizes normalized title, zone and multiline preparation',!!by('h3','Café practice')&&writes.filter(s=>JSON.parse(s).action==='edit'&&JSON.parse(s).area==='calendar').length===1);
-  raid.startsAt=Math.floor(Date.now()/1000)-100;attendanceEnabled=false;await draw();
+  planner.active=true;raid.seatPolicy=JSON.stringify({slot:'farm',version:1,limits:[{kind:'spec',key:'priest/holy',max:2}]});await draw();
+  await until(()=>by('a','Download roster CSV'));
+  const download=new URL(by('a','Download roster CSV').href);
+  assert('manager CSV targets the actual private team occurrence, and upcoming raids do not offer attendance export',
+    download.pathname==='/api/community/raid-planner/tools'&&download.searchParams.get('scope')==='team'&&download.searchParams.get('event')===eventId&&!by('a','Download attendance CSV'));
+  const deadline=root.querySelector('form[aria-label^="Set signup deadline for"]');
+  deadline.elements.minutes.value=30;deadline.requestSubmit();await until(()=>by('button','Check the current record'));
+  await click('button','Check the current record',()=>root.textContent.includes('The current record confirms'));
+  assert('set signup deadline confirms the exact thirty minute change with one write',raid.signupClosesAt===raid.startsAt-1800&&writes.filter(s=>JSON.parse(s).action==='deadline').length===1);
+  persona='member';await draw();
+  const preferred=root.querySelector('form[aria-label^="RSVP for"]');
+  preferred.elements.answer.value='confirmed';preferred.elements.playerClass.value='priest';preferred.elements.playerClass.dispatchEvent(new Event('change'));
+  assert('specializations are limited to the selected class and manager controls are hidden',preferred.elements.spec.options.length===2&&
+    preferred.elements.spec.options[1].textContent==='Holy'&&!by('button','Save deadline')&&!by('button','Move '+character.name+' to waitlist'));
+  preferred.elements.spec.value='holy';preferred.elements.flexRole.value='healer';preferred.requestSubmit();await until(()=>by('button','Check the current record'));
+  const verifiedSpec=planner.spec;planner.spec='shadow';
+  await click('button','Check the current record',()=>!!by('button','Stop retrying and reload current access'));
+  assert('a waitlisted response cannot resolve a lost save for a different specialization',!!by('button','Retry the same request'));
+  planner.spec=verifiedSpec;await click('button','Check the current record',()=>root.textContent.includes('The current record confirms'));
+  assert('the original requested answer, class, spec and flex role are all confirmed by the saved waitlist readback',planner.cls==='priest'&&planner.spec==='holy'&&planner.role==='healer'&&root.textContent.includes('Waitlisted'));
+  persona='leader';await draw();
+  await click('button','Confirm seat for '+character.name,()=>by('button','Check the current record'));
+  await click('button','Check the current record',()=>root.textContent.includes('The current record confirms'));
+  await click('button','Move '+character.name+' to waitlist',()=>by('button','Check the current record'));
+  await click('button','Check the current record',()=>root.textContent.includes('The current record confirms'));
+  assert('manager can assign and release an invited member’s seat using exact signup and decision revisions',planner.decisionRevision===2&&answer==='waitlisted');
+  raid.startsAt=Math.floor(Date.now()/1000)-100;raid.attendanceLabels=['Present','Second pull','Partial run','Absent','Excused','Unknown'];attendanceEnabled=false;answer='late';await draw();
   assert('disabled attendance omits states and recording controls but retains member responses',
     !!by('h3','Responses') && !by('dt','Attendance') && !by('button','Save attendance') && root.textContent.includes('Running late'));
   attendanceEnabled=true;await draw();
   assert('enabled attendance allows team managers to record participation after the start',!!by('button','Save attendance'));
+  await until(()=>by('a','Download attendance CSV'));
+  const log=root.querySelector('form[aria-label^="Record attendance for"]');
+  assert('the charter’s six observed attendance labels are offered with their stable meanings',log.elements.state.options.length===6&&[...log.elements.state.options].some(o=>o.value==='late'&&o.text==='Second pull'));
+  log.elements.state.value='late';log.requestSubmit();await until(()=>root.textContent.includes('Attendance saved.'));
+  persona='member';await draw();
+  assert('the invited member sees their observed attendance without access to marking or changes to seats',root.textContent.includes('Your recorded attendance: Second pull')&&
+    !by('button','Save attendance')&&!by('button','Save deadline')&&!by('a','Download roster CSV')&&!by('a','Download attendance CSV')&&!by('button','Confirm seat for '+character.name));
+  planner.active=false;persona='leader';await draw();
   location.hash=base+'/'+teamId;await until(()=>by('button','Confirm transfer to '+character.name));
   persona='member';ownerOnHold=true;await draw();
   assert('charter owner on verification hold sees the transfer requirement and cannot leave or manage',root.textContent.includes('Restore verification of its founding character') && !by('button','Confirm leave team') && !by('summary','Edit team charter'));
@@ -347,16 +408,23 @@ async function browserScenario() {
   assert('automatic and manual access recovery sent no writes',writes.length===beforeRetry);
   assert('directory reads, other raid views, write requests and receipt checks never send charter labels',
     unexpectedCharterLabels.length===0);
+  const {checkPlannerLanding340}=await import('/fixture-planner.js');
+  await checkPlannerLanding340(h,root,assert);
+  const {checkPlannerTools340}=await import('/fixture-planner-tools.js');
+  await checkPlannerTools340(root,assert);
+  const {checkGuildPlanner340}=await import('/fixture-guild-planner.js');
+  await checkGuildPlanner340(root,assert);
   return {width:innerWidth,checks};
 }
 
 const assets=new URL('../public/static/',import.meta.url);
-const candidates=[process.env.OLYMPUS_CHROMIUM,
+const candidates=[process.env.OLYMPUS_CHROMIUM,process.env.CHROME_BIN,
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe',
-  '/usr/bin/chromium','/usr/bin/google-chrome','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+  '/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
 let executable;
 for(const candidate of candidates)try{await fs.access(candidate);executable=candidate;break;}catch{}
 assert.ok(executable,'Set OLYMPUS_CHROMIUM to an installed Chromium browser.');
+console.log('Testing the raid planner in '+executable);
 const profiles=await fs.mkdtemp(path.join(os.tmpdir(),'olympus-raid-browser-'));
 let complete;
 const script='('+browserScenario.toString()+')().then(result=>fetch("/result",{method:"POST",body:JSON.stringify(result)}),err=>fetch("/result",{method:"POST",body:JSON.stringify({error:String(err.stack||err)})}));';
@@ -374,24 +442,26 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; font-src 'none'; img-src 'none'");
     res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><main class="container"></main><script type="module" src="/scenario.js"></script>');return;
   }
+  if(req.url==='/fixture-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner340_browser_scenario.mjs',import.meta.url)));return;}
+  if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
+  if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
+  if(req.url==='/static/raid-planning340.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('raid-planning340.js',assets)));return;}
   if(req.url==='/scenario.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(script);return;}
-  const name={'/static/app.css':'app.css','/static/raid-teams.js':'raid-teams.js'}[req.url];
-  if(name){res.setHeader('Content-Type',name.endsWith('.css')?'text/css':'text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(name,assets)));return;}
+  const name={'/static/app.css':'app.css','/static/raid-teams.js':'raid-teams.js','/static/raid-planner-tools340.js':'raid-planner-tools340.js','/static/raid-planner.js':'raid-planner.js'}[req.url];
+  if(name){try{const data=await fs.readFile(new URL(name,assets));res.setHeader('Content-Type',name.endsWith('.css')?'text/css':'text/javascript; charset=utf-8');res.end(data);}catch{res.writeHead(404);res.end();}return;}
   res.writeHead(404);res.end();
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
   for(const width of [1440,390]){
-    let timer;
-    const p=new Promise((r,j)=>{complete=r;timer=setTimeout(()=>j(Error('browser workflow timeout')),20000);});
+    const p=new Promise(resolve=>{complete=resolve;});
+    console.log('Opening the '+width+'px browser fixture.');
     const browser=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync',
       '--hide-scrollbars','--window-size='+width+',900','--user-data-dir='+path.join(profiles,String(width)),
-      'http://127.0.0.1:'+server.address().port+'/viewport/'+width],{stdio:'ignore',windowsHide:true});
-    try{
-      const result=await p;
-      assert.equal(result.error,undefined,result.error);console.log(JSON.stringify({requestedWidth:width,...result}));
-      assert.ok(Math.abs(result.width-width)<=2,'chromium viewport width did not match the intended layout');
-    }finally{clearTimeout(timer);browser.kill();await new Promise(r=>browser.exitCode!==null?r():browser.once('exit',r));}
+      'http://127.0.0.1:'+server.address().port+'/viewport/'+width],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result=await readBrowserScenario(browser,p);
+    assert.equal(result.error,undefined,result.error);console.log(JSON.stringify({requestedWidth:width,...result}));
+    assert.ok(Math.abs(result.width-width)<=2,'chromium viewport width did not match the intended layout');
   }
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));
   // Only the isolated browser profile made by this test.
