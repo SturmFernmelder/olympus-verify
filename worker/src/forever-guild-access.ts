@@ -10,7 +10,7 @@ import {
   routineMembership232Facts, routineMembership232Predicate,
 } from './routine-membership-authority232';
 import {addCounts333,completePass333,completeRange333,deferRange333,freshCounts333,insideRange333,pending333,
-  readProgress333,retryCursor333,saveRetryCursor333,expireCursor333,type CensusProgress333,type CensusReceipt333} from './forever-role-census333';
+  readProgress333,retryCursor333,saveRetryCursor333,expireCursor333,recoveringRetry333,retrySkip333,visitRetryRow333,type CensusProgress333,type CensusReceipt333} from './forever-role-census333';
 
 export const FOREVER_GUILD_ID = '1578862258392408185';
 const PRIME_ROLE_ID = '1579487172858486814';
@@ -60,7 +60,8 @@ function blocksPage(fault:Diagnostic):boolean {
 type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic};
 type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;current:number;granted:number;removed:number;held:number;
   independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility;
-  lane:'census'|'retry';pendingRetryRanges:number;retryWaitingFor?:'cursor_key'|'fresh_roster';lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333};
+  lane:'census'|'retry';pendingRetryRanges:number;retryWaitingFor?:'cursor_key'|'fresh_roster';metadataPrefixReplayed?:number;
+  lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333};
 
 function validMember(row: unknown): row is Member {
   if (!row || typeof row !== 'object') return false;
@@ -210,7 +211,8 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
       if(evidence?.holdReason==='source_stale'||evidence?.holdReason==='source_missing'||evidence?.holdReason==='source_incomplete')return 'deferred';
       return stop('membership_proof');
     }
-    const cause = native && routineMembership232Facts(native).cause;
+    const facts=native?routineMembership232Facts(native):null;
+    const cause = facts?.cause;
     if (cause === 'rename_hold') return stop('membership_proof');
     const desired = firstStanding && cause === 'eligible' && !target.pending;
     if (target.pending && firstStanding && cause === 'eligible') return 'held';
@@ -221,18 +223,35 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
     if (!currentTarget || currentTarget.user.bot) return 'current';
     if (sourceEligible(env,v,currentSource) !== firstStanding || currentTarget.pending !== target.pending) return 'held';
     if (currentTarget.roles.includes(v.role) === desired) {if(!desired) reportOtherView(currentTarget,freshChat);return 'current';}
-    const condition = native && routineMembership232Predicate(env,native,2);
-    const admitted = await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':''))
-      .bind(lease.token,...(condition?.values??[])).first();
-    if (!admitted) return 'held';
-    const check = () => {
-      if (Date.now() >= lease.until*1000 || !validForeverInstall(env) || !v.current() ||
-          env.FOREVER_PRIME_ROLE_ID !== v.role || env.FOREVER_GUILD_CHAT_ID !== v.channel) return held();
-      if (native) assertRoutineMembership232(env,native);
+    const current=()=>Date.now()<lease.until*1000&&validForeverInstall(env)&&v.current()&&
+      env.FOREVER_PRIME_ROLE_ID===v.role&&env.FOREVER_GUILD_CHAT_ID===v.channel;
+    const clockExpired=()=>!!facts&&Math.floor(Date.now()/1000)>=facts.snapshotExportedAt+600;
+    const staleBeforeWrite=async()=>{
+      if(!clockExpired()||!current()||!await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT).bind(lease.token).first())return false;
+      const audit=await captureRoutineMembershipAudit285(env,id);
+      if(audit.cap)closeRoutineMembership232(audit.cap);
+      return audit.holdReason==='source_stale'&&current();
     };
-    check();
-    await observe('role_write',rest(env,desired?'PUT':'DELETE',`/guilds/${FOREVER_GUILD_ID}/members/${id}/roles/${v.role}`,undefined,1,
-      desired?'Verified OLYMPUS PRIME guild membership':'OLYMPUS PRIME membership or verified Discord standing ended',undefined,false,check));
+    let expiredCheck=false,invoked=false,checkingNative=true;
+    const check=()=>{
+      if(!current())return held();
+      if(clockExpired()){expiredCheck=true;return held();}
+      if(native)try{assertRoutineMembership232(env,native);}catch(error){expiredCheck=clockExpired();throw error;}
+    };
+    try{
+      check();
+      const condition=native&&routineMembership232Predicate(env,native,2);
+      checkingNative=false;
+      const admitted=await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':''))
+        .bind(lease.token,...(condition?.values??[])).first();
+      if(!admitted)return await staleBeforeWrite()?'deferred':'held';
+      check();
+      await rest(env,desired?'PUT':'DELETE',`/guilds/${FOREVER_GUILD_ID}/members/${id}/roles/${v.role}`,undefined,1,
+        desired?'Verified OLYMPUS PRIME guild membership':'OLYMPUS PRIME membership or verified Discord standing ended',undefined,false,()=>{check();invoked=true;});
+    }catch(error){
+      if((expiredCheck||checkingNative)&&!invoked&&await staleBeforeWrite())return 'deferred';
+      throw new CensusHold(diagnostic('role_write',error));
+    }
     const observed = await member(env,FOREVER_GUILD_ID,id);
     if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)) return 'held';
     if (observed && !desired) reportOtherView(observed,freshChat);
@@ -255,7 +274,7 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
   let lease:Lease|null=null;
   const counts=freshCounts333();
   const time=()=>Math.floor(Date.now()/1000);
-  let retryAfter:string|null=null,retryComplete=false;
+  let retryAfter:string|null=null,retryComplete=false,retrySkipped=0,warmRetry=false;
   try {
     lease=await observe('lease',claim(env));
     if (!lease) {out.state='busy';return out;}
@@ -269,7 +288,13 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       // and Discord admission immediately before any effect.
       const fresh=await observe('membership_proof',env.DB.prepare('SELECT 1 AS available FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND complete=1 AND trusted=1 AND exported_at>unixepoch()-600 AND exported_at>=?1 AND exported_at<=unixepoch()').bind(linksNotBefore(env)).first());
       if(fresh)retryAfter=await retryCursor333(progress,env.COOKIE_SECRET,time());
-      else out.retryWaitingFor='fresh_roster';
+      else{
+        out.retryWaitingFor='fresh_roster';
+        if(recoveringRetry333(progress)){
+          retryAfter=await retryCursor333(progress,env.COOKIE_SECRET,time(),true);
+          warmRetry=retryAfter!==null;
+        }
+      }
     }
     out.lane=retryAfter===null?'census':'retry';
     progress.retryTurn=out.lane==='census';
@@ -281,7 +306,13 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       if (!validMember(m) || BigInt(m.user.id)<=last) return stop('member_page_order');
       last=BigInt(m.user.id);
     }
-    const slice=out.lane==='retry'?page.filter(m=>insideRange333(progress,m.user.id)):page;
+    const inRange=out.lane==='retry'?page.filter(m=>insideRange333(progress,m.user.id)):page;
+    retrySkipped=out.lane==='retry'?retrySkip333(progress,inRange.map(m=>m.user.id),inRange.length<page.length||page.length===0):0;
+    // Before there is fresh proof, re-locate only the anonymous covered
+    // prefix. No individual member check or role operation runs on this lane.
+    if(warmRetry)out.metadataPrefixReplayed=retrySkipped;
+    const slice=warmRetry?[]:inRange.slice(retrySkipped);
+    if(retrySkipped)retryAfter=inRange[retrySkipped-1]!.user.id;
     const candidates=await discoverCandidates(env,slice,role);
     let consumed=0;
     for (const m of slice) {
@@ -322,9 +353,9 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       else if(m.roles.includes(role)||candidates.has(m.user.id))counts.candidates++;
       else counts.otherMembers++;
       if(out.lane==='census')lease.after=m.user.id;
-      else retryAfter=m.user.id;
+      else{visitRetryRow333(progress,m.user.id);retryAfter=m.user.id;}
     }
-    retryComplete=out.lane==='retry'&&consumed===slice.length&&(page.length===0||slice.length<page.length);
+    retryComplete=out.lane==='retry'&&!warmRetry&&consumed===slice.length&&(page.length===0||inRange.length<page.length);
     out.passComplete=out.lane==='census'&&page.length===0;
     if(out.passComplete) lease.after='0';
     out.state='ok';
@@ -338,7 +369,7 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       let ready=true;
       if(out.lane==='retry'){
         if(retryComplete)completeRange333(progress,time());
-        else if(counts.metadata>0&&retryAfter!==null){
+        else if((counts.metadata>0||retrySkipped>0)&&retryAfter!==null){
           try{await saveRetryCursor333(progress,env.COOKIE_SECRET!,retryAfter,time());}
           catch{out.state='held';out.diagnostic={stage:'lease_save'};ready=false;}
         }

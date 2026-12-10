@@ -25,6 +25,7 @@ async function main() {
     import {CANONICAL_RANKS233, CANONICAL_PROFILE233} from './src/canonical-ranks233';
     import {syncForeverGuildAccess} from './src/forever-guild-access';
     import {freshProgress333,deferRange333,pending333,retryCursor333,completeRange333,expireCursor333,saveRetryCursor333} from './src/forever-role-census333';
+    import {checkRetryFairness333} from './tests/forever_retry_fairness333_runtime.mjs';
     const init=fixture295(seed);
     export default {async fetch(req,b){
       if(new URL(req.url).pathname==='/init')return init.fetch(new Request('https://fixture.test/serving-v1-valid-guid',{method:'POST'}),b);
@@ -35,6 +36,7 @@ async function main() {
       if(new URL(req.url).pathname==='/fixture'){const {sql,args}=await req.json();return Response.json(await e.DB.prepare(sql).bind(...args).run());}
       if(new URL(req.url).pathname==='/retry')e.COOKIE_SECRET='local private cursor fixture';
       if(new URL(req.url).pathname==='/range-saturation'){
+        await checkRetryFairness333();
         const state=freshProgress333(10),key='local saturation fixture';
         for(let i=0;i<1024;i++)deferRange333(state,String((BigInt(i)<<54n)+1n),10);
         const full=pending333(state),size=state.ranges.length;
@@ -51,7 +53,7 @@ async function main() {
     }};`},platform:'browser',target:'es2022',bundle:true,format:'esm',write:false,external:['node:async_hooks']}).outputFiles[0].text;
   const targetRoles=new Map([[subject,new Set([other])]]);
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
-  let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0;
+  let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0,recheckDelay=0,writeDelay=0;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
   const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set();
   const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
@@ -65,6 +67,7 @@ async function main() {
       if(p==='/guilds/'+target)return Response.json({id:target,owner_id:owner?subject:'800000000000000001'});
       if(p==='/guilds/'+target+'/roles'){
         roleReads++;
+        if(recheckDelay&&roleReads===2){await new Promise(r=>setTimeout(r,Math.max(0,recheckDelay-Date.now())));recheckDelay=0;}
         const below=hierarchy==='below'||hierarchy==='changed-on-recheck'&&roleReads>1;
         return Response.json([{id:target,permissions:'0',managed:false},{id:role,name:'OLYMPUS PRIME Member',permissions:elevated?'8':'0',managed:false,position:2},
           {id:appRole,name:'Olympus Verify',permissions:hierarchy==='no-manage'?'0':'268435456',managed:true,tags:{bot_id:hierarchy==='other-app'?subject:app},position:below?1:3},
@@ -96,6 +99,7 @@ async function main() {
       assert.equal(guild,target);assert.equal(rest,'roles');assert.equal(roleId,role);
       writes.push(req.method);changedIds.push(id);if(req.method==='PUT')targetRoles.get(id).add(role);
       else {assert.equal(req.method,'DELETE');targetRoles.get(id).delete(role);}
+      if(writeDelay){await new Promise(r=>setTimeout(r,Math.max(0,writeDelay-Date.now())));writeDelay=0;}
       if(loseReply){loseReply=false;return new Response(null,{status:502});}
       return new Response(null,{status:204});
     }}));
@@ -229,12 +233,45 @@ async function main() {
     // round-robin continues to the older second range before revisiting it.
     let retrySummary=null;
     for(let i=0;i<20&&!retrySummary;i++){const r=await once('/retry');assert(r.checksAttempted<=4);retrySummary=r.lastCompletedRetry;}
-    assert(retrySummary);assert.equal(retrySummary.scope,'retry-ranges');assert.equal(retrySummary.counts.granted,1);assert(retrySummary.counts.held>=7);
+    assert(retrySummary);assert.equal(retrySummary.scope,'retry-range-visits');assert.equal(retrySummary.counts.granted,1);assert(retrySummary.counts.held>=7);
     assert.equal(targetRoles.get(subject).has(role),true);assert(targetRoles.get(bot).has(role));
     assert.equal(writes.length,beforeDeferred+2);assert.equal(changedIds.at(-1),subject);
     await fixtureWrite("UPDATE site_settings SET value=json_set(value,'$.progress.completed.unexpected',?) WHERE key='forever:prime-access:v1'",privateMarker);
     const corrupt=await once('/retry');assert.equal(corrupt.state,'held');assert.equal(corrupt.diagnostic.stage,'lease');
     assert(!JSON.stringify(corrupt).includes(privateMarker));assert.equal(writes.length,beforeDeferred+2);
+    targetRoles.clear();targetRoles.set(subject,new Set());departedIds.clear();
+    const priorWriteCount=writes.length;
+    const expiring=async()=>{
+      await fixtureWrite("DELETE FROM site_settings WHERE key='forever:prime-access:v1'");
+      await fixtureWrite("UPDATE roster_snapshots SET exported_at=unixepoch()-595 WHERE id=(SELECT MAX(id) FROM roster_snapshots)");
+      return (600+await db.prepare('SELECT exported_at FROM roster_snapshots ORDER BY id DESC LIMIT 1').first('exported_at'))*1000+100;
+    };
+    recheckDelay=await expiring();roleReads=0;
+    const expired=await once('/retry');assert.equal(recheckDelay,0);assert.equal(expired.pendingRetryRanges,1);assert.equal(expired.held,1);
+    assert.equal(writes.length,priorWriteCount,'expired native capability never called Discord');
+    await fixtureWrite(fresh);
+    assert.equal((await once('/retry')).granted,1,'a revalidated fresh roster resolves the actually missed grant');
+    targetRoles.get(subject).delete(role);writeDelay=await expiring();loseReply=true;
+    const uncertain=await once('/retry');assert.equal(writeDelay,0);assert.equal(uncertain.held,1);assert.equal(uncertain.pendingRetryRanges,0);
+    assert.deepEqual(uncertain.diagnostic,{stage:'role_write',httpStatus:502});assert.equal(writes.length,priorWriteCount+2);
+    await fixtureWrite("DELETE FROM site_settings WHERE key='forever:prime-access:v1'");
+    targetRoles.get(subject).delete(role);
+    for(const i of [-4,-3,-2,-1])targetRoles.set(at(i),new Set([role]));
+    await fixtureWrite(expire);
+    for(let i=0;i<3;i++)await once('/retry');
+    await fixtureWrite(fresh);const prefix=await once('/retry');assert.equal(prefix.lane,'retry');assert.equal(prefix.held,4);assert.equal(prefix.granted,0);
+    await fixtureWrite(expire);
+    // The native clock remains untouched. The retry cursor's stored expiry
+    // has elapsed, as after a day without fresh evidence.
+    await fixtureWrite("UPDATE site_settings SET value=json_set(value,'$.progress.active.expires',unixepoch()-1) WHERE key='forever:prime-access:v1'");
+    const beforePrefix=writes.length;
+    await once('/retry');const warming=await once('/retry');
+    assert.equal(warming.metadataPrefixReplayed,4);assert.equal(warming.checksAttempted,0);assert.equal(writes.length,beforePrefix);
+    await once('/retry');await fixtureWrite(fresh);
+    const lateMember=await once('/retry');assert.equal(lateMember.lane,'retry');assert.equal(lateMember.granted,1);assert.equal(lateMember.checksAttempted,1);
+    assert.equal(writes.length,beforePrefix+1);assert.equal(changedIds.at(-1),subject);
+    console.log('PASS an expired 24-hour identity cursor replays only a nonidentifying prefix while stale; the next fresh window reaches the fifth candidate in the same dense subcell.');
+    console.log('PASS genuine roster-clock expiry after capture queues an uninvoked role effect; losing a provider reply after dispatch never enters the freshness queue.');
     console.log('PASS automatic stale-evidence retry, budget and lease, complete pass counters, encrypted retry continuation, two freshness windows, 1,024-range saturation and expiry fairness. No bot, unrelated role or uncertain member was modified.');
     console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, confirmed departure, hidden-room role writes, fresh hierarchy, redacted diagnostics, lost ACK, 1,000-member sparse Discord census, every existing holder visited and 429 continuation');
   }finally{await mf.dispose();}
