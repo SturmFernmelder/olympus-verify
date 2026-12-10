@@ -822,13 +822,13 @@ export function settingsFrom(env: Env, rows: Array<{ key: string; value: string 
 }
 
 export async function loadSettings(env: Env): Promise<SiteSettings> {
-  const rows = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
+  const rows = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
   return settingsFrom(env, rows.results);
 }
 
 /** The one settings read behind loadSiteState. Exported so the boot can carry it inside its own read batch
  * (Evergreen 12 Nov 2026, CL2-073) instead of a separate round trip. */
-export const SITE_STATE_SQL = "SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND "+NICKNAME_SETTINGS_FILTER233;
+export const SITE_STATE_SQL = "SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233;
 
 /** The settings and the resolved game identity from the rows SITE_STATE_SQL returned. */
 export async function siteStateFrom(env: Env, rows: Array<{ key: string; value: string }>): Promise<{ settings: SiteSettings; ruleset: RulesetSnapshot }> {

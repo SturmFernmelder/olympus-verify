@@ -100,7 +100,12 @@ return x.rows()
         originals = plain(rows); self.assertEqual(len(originals), 1)
         original = next(iter(originals.values()))
         self.assertEqual(original["character"], "\u00c9lan Sender-RealmTwo")
-        self.write(originals); intake242.collect(self.w); intake242.drain(self.w, collect_inputs=False)
+        # The native Lua receipt was created on the synthetic fixture clock.
+        # Exercise its original bytes while it is still inside the acceptance window.
+        self.write(originals)
+        with patch.object(time, "time", return_value=original["requestedAt"]):
+            intake242.collect(self.w)
+            intake242.drain(self.w, collect_inputs=False)
         sent = self.calls[0][2]["entries"][0]
         self.assertEqual(sent, {key:value for key,value in original.items() if key != "status"})
         self.assertEqual(sent["evidence"]["mac"], policy.tithe_mac(SECRET, sent))

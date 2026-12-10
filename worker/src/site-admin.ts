@@ -289,7 +289,7 @@ async function appointedAccounts(env: Env, appointed: Record<string, string>) {
 }
 
 async function saveSettings(env: Env, actor: string, body: Record<string, unknown>): Promise<Response> {
-  const read = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
+  const read = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
   const cur = settingsFrom(env, read.results);
   const storedValues = new Map(read.results.map((r) => [r.key, r.value]));
   const next: Partial<Record<keyof SiteSettings, string>> = {};

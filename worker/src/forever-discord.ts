@@ -1,0 +1,28 @@
+import type { Env } from './env';
+import type { Interaction } from './discord';
+
+export const ASMONGOLD_ID = '236932545793490944';
+export const OLYMPUS_FOREVER_ID = '1578862258392408185';
+export const FOREVER_RAID_CHANNEL = '1578863624179548270';
+export const VERIFY_APP_ID = '1550176895671341076';
+
+export function isRaidInteraction(i: Interaction): boolean {
+  if (i.type === 2 || i.type === 4) return i.data?.name === 'raid' || i.data?.name === 'event';
+  return /^(?:r222|raid219|raid):/.test(i.data?.custom_id ?? '');
+}
+
+/** Only the signed raid surface belongs in Forever. Verification and officer commands retain their original guild. */
+export function interactionVenueAllowed(env:Env,i:Interaction):boolean {
+  if(i.type===1)return true;
+  const source=env.SITE_GUILD_ID||env.GUILD_ID;
+  if(source && i.guild_id===source)return true;
+  return validForeverInstall(env) && foreverRaidMode(env) && i.guild_id===OLYMPUS_FOREVER_ID && isRaidInteraction(i);
+}
+
+export function foreverRaidMode(env: Env): boolean {
+  return env.FOREVER_RAID_CHANNEL_ID !== undefined;
+}
+
+export function validForeverInstall(env: Env): boolean {
+  return env.GUILD_ID === ASMONGOLD_ID && env.SITE_GUILD_ID === ASMONGOLD_ID && env.DISCORD_APP_ID === VERIFY_APP_ID;
+}

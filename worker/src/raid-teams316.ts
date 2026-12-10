@@ -1,6 +1,7 @@
 /** Standing raid teams. Accepting a seat leaves event RSVPs to the player; leaving releases future invitations. */
+import { teamRead, teamWrite, teamRefusal, type RaidTeamContext } from './raid-team-authority330';
 import type { Env } from './env';
-import { admitted, admittedRead, DB_NOW, FENCE_REFUSED, fenceSql, randomToken, refusal, type CommunityContext } from './community-context';
+import { DB_NOW, FENCE_REFUSED, fenceSql, randomToken } from './community-context';
 import { weeklyWindows316, canonicalZone316, validClock316, clock316, localStartRanges316, overlapDetector316, type WeeklyWindow316 } from './raid-team-times316';
 import { apiJson } from './site-core';
 import { privacySubjectWritableSql } from './privacy-serving-authority';
@@ -109,10 +110,11 @@ function ownCharacters(env:Env, me:string) {
   return env.DB.prepare(`SELECT c.guid,c.name FROM characters c WHERE c.discord_id=?1 AND c.status='member' AND c.guid IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM characters d WHERE d.guid=c.guid AND d.name_key<>c.name_key) ORDER BY c.name COLLATE NOCASE`).bind(me);
 }
-async function listing(request: Request, env: Env, ctx: CommunityContext) {
+async function listing(request: Request, env: Env, ctx: RaidTeamContext) {
   const me=ctx.subject!.discordId, q=new URL(request.url).searchParams, teamPage=page(q.get('teamPage')), playerPage=page(q.get('playerPage'));
   const query=field(q.get('q'),'search',100).toLowerCase(), zoneFilter=field(q.get('timezone'),'time zone',64);
   const playerClass=field(q.get('class'),'class',40),spec=field(q.get('spec'),'specialization',80).toLowerCase();
+  const exactCharacter=field(q.get('playerName'),'character name',80);
   const status=q.get('status') || '', role=q.get('role') || '';
   if (status) choice(status,STATUS,'team status');
   if (role) choice(role,ROLE,'role');
@@ -125,13 +127,13 @@ async function listing(request: Request, env: Env, ctx: CommunityContext) {
   let localRanges='';
   if(wantsTimes){
     const viewerZone=zone(q.get('viewerZone')||'UTC');
-    const dates=await admittedRead(env,ctx,'confirmedGuildData',[env.DB.prepare("SELECT DISTINCT timezone FROM raid_teams316 WHERE weekly_windows<>'[]'")]);
-    if(dates===FENCE_REFUSED)return refusal(env,request,'confirmedGuildData');
+    const dates=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare("SELECT DISTINCT timezone FROM raid_teams316 WHERE weekly_windows<>'[]'")]);
+    if(dates===FENCE_REFUSED)return teamRefusal(env,request,'confirmedGuildData',ctx);
     const zones=dates[0]!.results.map(row=>String((row as {timezone:string}).timezone));
     localRanges=JSON.stringify(localStartRanges316(Math.floor(Date.now()/1000),viewerZone,day,clock316(from),clock316(to),zones));
   }
   const weekMinute="((json_extract(w.value,'$.day')-1)*1440+CAST(substr(json_extract(w.value,'$.start'),1,2) AS INTEGER)*60+CAST(substr(json_extract(w.value,'$.start'),4,2) AS INTEGER))";
-  const result=await admittedRead(env,ctx,'confirmedGuildData',[
+  const result=await teamRead(env,ctx,'confirmedGuildData',[
     env.DB.prepare(`SELECT ${teamProjection()} FROM raid_teams316 t
       WHERE (?1='' OR instr(lower(t.name||' '||t.needs||' '||t.philosophy||' '||t.schedule),?1)>0)
       AND (?2='' OR t.status=?2) AND (?3='' OR t.timezone=?3 COLLATE NOCASE)
@@ -144,7 +146,8 @@ async function listing(request: Request, env: Env, ctx: CommunityContext) {
       WHERE p.listed=1 AND ${current('p.discord_id','p.account_birth','p.character_guid')} AND (?1='' OR p.role=?1)
       AND (?2='' OR instr(lower(k.name||' '||p.spec||' '||p.availability),?2)>0)
       AND (?3='' OR p.class_name=?3 COLLATE NOCASE) AND (?4='' OR instr(lower(p.spec),?4)>0)
-      ORDER BY k.name COLLATE NOCASE,p.discord_id LIMIT 26 OFFSET ?5`).bind(role,query,playerClass,spec,(playerPage-1)*PAGE),
+      AND (?6='' OR k.name=?6)
+      ORDER BY k.name COLLATE NOCASE,p.discord_id LIMIT 26 OFFSET ?5`).bind(role,query,playerClass,spec,(playerPage-1)*PAGE,exactCharacter),
     ownCharacters(env,me),
     env.DB.prepare(`SELECT ${profileProjection},p.character_guid AS guid,p.listed,p.revision FROM raid_raider_profiles316 p
       LEFT JOIN characters k ON k.guid=p.character_guid AND k.discord_id=p.discord_id AND k.status='member'
@@ -152,15 +155,15 @@ async function listing(request: Request, env: Env, ctx: CommunityContext) {
     env.DB.prepare(`SELECT t.id AS teamId,t.name,s.id,s.state,s.revision FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id
       WHERE s.discord_id=?1 AND s.account_birth=?2 ORDER BY s.updated_at DESC,s.id LIMIT 100`).bind(me,ctx.subject!.accountIncarnation),
   ]);
-  if (result===FENCE_REFUSED) return refusal(env,request,'confirmedGuildData');
+  if (result===FENCE_REFUSED) return teamRefusal(env,request,'confirmedGuildData',ctx);
   return apiJson({teams:(result[0]!.results.slice(0,PAGE) as Record<string,unknown>[]).map(teamDto),players:result[1]!.results.slice(0,PAGE),characters:result[2]!.results,
     profile:result[3]!.results[0]??null,myTeams:result[4]!.results,nextTeams:result[0]!.results.length>PAGE?teamPage+1:null,nextPlayers:result[1]!.results.length>PAGE?playerPage+1:null});
 }
-async function detail(request: Request, env: Env, ctx: CommunityContext, id: string) {
+async function detail(request: Request, env: Env, ctx: RaidTeamContext, id: string) {
   const me=ctx.subject!.discordId;
   const from=`FROM raid_team_seats316 s JOIN characters k ON k.guid=s.character_guid AND k.discord_id=s.discord_id
     WHERE s.team_id=?1 AND ${seatCurrent('s')}`;
-  const result=await admittedRead(env,ctx,'confirmedGuildData',[
+  const result=await teamRead(env,ctx,'confirmedGuildData',[
     env.DB.prepare(`SELECT ${teamProjection()},${raidTeamManagerSql316('t.id','?2')} AS canManage,${isLeader('t.id','?2')} AS isLeader,${raidTeamMemberSql316('t.id','?2')} AS canViewRoster,
       (t.leader_id=?2 AND t.leader_birth=?3) AS ownsCharter FROM raid_teams316 t WHERE t.id=?1`).bind(id,me,ctx.subject!.accountIncarnation),
     env.DB.prepare(`SELECT ${seatProjection} ${from} AND s.state IN ${ACTIVE} AND ${raidTeamMemberSql316('s.team_id','?2')} ORDER BY s.state,s.group_number,k.name COLLATE NOCASE`).bind(id,me),
@@ -171,7 +174,7 @@ async function detail(request: Request, env: Env, ctx: CommunityContext, id: str
       FROM raid_team_seats316 s WHERE s.team_id=?1 AND s.discord_id=?2 AND s.account_birth=?3`).bind(id,me,ctx.subject!.accountIncarnation),
     ownCharacters(env,me),
   ]);
-  if (result===FENCE_REFUSED) return refusal(env,request,'confirmedGuildData');
+  if (result===FENCE_REFUSED) return teamRefusal(env,request,'confirmedGuildData',ctx);
   const team=result[0]!.results[0] as Record<string,unknown>|undefined;
   if (!team) return apiJson({error:'not_found',message:'This raid team could not be found.'},404);
   const {canManage,isLeader:leader,ownsCharter,canViewRoster,...summary}=team;
@@ -182,7 +185,7 @@ type SqlValue = string|number|null;
 interface WritePlan { first: D1PreparedStatement; after: D1PreparedStatement[]; id?: string }
 const RECEIPT_ACTION='community.raid_team_decision';
 type DecisionReceipt={operationId:string;kind:string;key:string;proof:string;charterRevision:number|null};
-async function decisionReceipt(ctx:CommunityContext,team:string,op:unknown,kind:unknown,seat:unknown,revision:unknown,charter:unknown):Promise<DecisionReceipt> {
+async function decisionReceipt(ctx:RaidTeamContext,team:string,op:unknown,kind:unknown,seat:unknown,revision:unknown,charter:unknown):Promise<DecisionReceipt> {
   if(typeof op!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(op)||typeof seat!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(seat))
     throw new FieldError('Check the original operation and seat references.');
   const action=choice(kind,['transfer','remove','decline'],'original decision'),rev=integer(revision,1,2147483646,'original revision');
@@ -194,8 +197,8 @@ async function decisionReceipt(ctx:CommunityContext,team:string,op:unknown,kind:
   const s=ctx.subject!,key=await digest(['raid-decision316',s.discordId,s.accountIncarnation,op]);
   return {operationId:op,kind:action,key,charterRevision,proof:JSON.stringify(await digest([key,team,action,seat,rev,charterRevision]))};
 }
-async function decisionRead(env:Env,ctx:CommunityContext,r:DecisionReceipt) {
-  const out=await admittedRead(env,ctx,'confirmedGuildData',[env.DB.prepare(
+async function decisionRead(env:Env,ctx:RaidTeamContext,r:DecisionReceipt) {
+  const out=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(
     'SELECT details=?4 AS matched FROM audit WHERE actor=?1 AND action=?2 AND subject=?3 LIMIT 1'
   ).bind(ctx.subject!.discordId,RECEIPT_ACTION,r.key,r.proof)]);
   if(out===FENCE_REFUSED)return FENCE_REFUSED;
@@ -203,7 +206,7 @@ async function decisionRead(env:Env,ctx:CommunityContext,r:DecisionReceipt) {
   return row ? (row.matched===1?'applied':'different') : 'unrecorded';
 }
 
-function writePlan(env:Env, ctx:CommunityContext, teamId:string|null, b:Record<string,unknown>,checkedPrimaries?:string,receipt?:DecisionReceipt):WritePlan {
+function writePlan(env:Env, ctx:RaidTeamContext, teamId:string|null, b:Record<string,unknown>,checkedPrimaries?:string,receipt?:DecisionReceipt):WritePlan {
   const s=ctx.subject!, args:SqlValue[]=[s.discordId,s.sessionVersion,s.expiresAt];
   const param=(v:SqlValue)=>'?' + args.push(v);
   const guard=fenceSql('confirmedGuildData',1,2,3,s.privacyGeneration,s.accountIncarnation) +
@@ -349,9 +352,9 @@ function writePlan(env:Env, ctx:CommunityContext, teamId:string|null, b:Record<s
   throw new FieldError('Choose a supported raid team action.');
 }
 
-export async function raidTeams316(request:Request,env:Env,ctx:CommunityContext,path=new URL(request.url).pathname):Promise<Response> {
+export async function raidTeams316(request:Request,env:Env,ctx:RaidTeamContext,path=new URL(request.url).pathname):Promise<Response> {
   if (!ctx.features.has('events')) return apiJson({error:'feature_off'},404);
-  if (!ctx.capabilities.confirmedGuildData || !ctx.subject) return refusal(env,request,'confirmedGuildData');
+  if (!ctx.capabilities.confirmedGuildData || !ctx.subject) return teamRefusal(env,request,'confirmedGuildData',ctx);
   const id=path===BASE?null:path.startsWith(BASE+'/')?path.slice(BASE.length+1):'';
   if (id!==null && !RAID_TEAM_ID316.test(id)) return apiJson({error:'not_found'},404);
   try {
@@ -361,7 +364,7 @@ export async function raidTeams316(request:Request,env:Env,ctx:CommunityContext,
       if(!/^[1-9]\d{0,9}$/.test(revision))throw new FieldError('Check the original revision.');
       const r=await decisionReceipt(ctx,id,params.get('receipt'),params.get('decision'),params.get('seat'),Number(revision),Number(params.get('charterRevision')));
       const state=await decisionRead(env,ctx,r);
-      return state===FENCE_REFUSED?refusal(env,request,'confirmedGuildData'):apiJson({operationId:r.operationId,decision:r.kind,state});
+      return state===FENCE_REFUSED?teamRefusal(env,request,'confirmedGuildData',ctx):apiJson({operationId:r.operationId,decision:r.kind,state});
     }
     if (request.method==='GET') return id ? await detail(request,env,ctx,id) : await listing(request,env,ctx);
     return apiJson({error:'method_not_allowed'},405,{Allow:'GET, POST'});
@@ -371,7 +374,7 @@ export async function raidTeams316(request:Request,env:Env,ctx:CommunityContext,
   }
 }
 
-export async function writeRaidTeam316(request:Request,env:Env,ctx:CommunityContext,id:string|null,b:Record<string,unknown>):Promise<Response> {
+export async function writeRaidTeam316(request:Request,env:Env,ctx:RaidTeamContext,id:string|null,b:Record<string,unknown>):Promise<Response> {
   try {
     let receipt:DecisionReceipt|undefined;
     if(b.operationId!==undefined) {
@@ -382,12 +385,12 @@ export async function writeRaidTeam316(request:Request,env:Env,ctx:CommunityCont
     let checkedPrimaries:string|undefined;
     if(id && b.action==='respond' && b.state==='primary' && b.confirmOverlap!==true) {
       const subject=ctx.subject!,seat=field(b.seatId,'seat reference',64,true),revision=integer(b.revision,1,2147483646,'current revision');
-      const schedule=await admittedRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT t.id,t.revision,t.timezone,t.weekly_windows
+      const schedule=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT t.id,t.revision,t.timezone,t.weekly_windows
         FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id
         WHERE s.discord_id=?1 AND s.account_birth=?2 AND ${seatCurrent('s')}
         AND ((s.state='primary' AND t.id<>?3) OR (s.id=?4 AND s.state='offered_primary' AND t.id=?3 AND s.revision=?5 AND s.charter_revision=t.revision))`)
         .bind(subject.discordId,subject.accountIncarnation,id,seat,revision)]);
-      if(schedule===FENCE_REFUSED)return refusal(env,request,'confirmedGuildData');
+      if(schedule===FENCE_REFUSED)return teamRefusal(env,request,'confirmedGuildData',ctx);
       const rows=schedule[0]!.results as {id:string;revision:number;timezone:string;weekly_windows:string}[], target=rows.find(r=>r.id===id),others=rows.filter(r=>r!==target);
       if(!target)return apiJson({error:'conflict',message:'Refresh the current offer and charter before accepting.'},409);
       const timings=(r:typeof target)=>({zone:r!.timezone,windows:JSON.parse(r!.weekly_windows) as WeeklyWindow316[]});
@@ -402,11 +405,11 @@ export async function writeRaidTeam316(request:Request,env:Env,ctx:CommunityCont
       plan.after.push(env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details)
         SELECT ${DB_NOW},?1,?2,?3,?4 WHERE changes()=1`).bind(ctx.subject!.discordId,RECEIPT_ACTION,receipt.key,receipt.proof));
     }
-    const result=await admitted(env,ctx,[plan.first,...plan.after]);
+    const result=await teamWrite(env,ctx,[plan.first,...plan.after]);
     const operation=receipt?{operationId:receipt.operationId,decision:receipt.kind}:{};
     if (result!==FENCE_REFUSED) return apiJson({ok:true,...operation,...(plan.id?{id:plan.id}:{})});
     if (receipt && await decisionRead(env,ctx,receipt)==='applied') return apiJson({ok:true,...operation});
-    const access=await refusal(env,request,'confirmedGuildData');
+    const access=await teamRefusal(env,request,'confirmedGuildData',ctx);
     if (access.status!==409) return access;
     return apiJson({error:'conflict',message:'The request could not be applied. Reload the team and check the current offer, charter, permissions and available places.'},409);
   } catch (err) {

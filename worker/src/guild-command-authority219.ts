@@ -10,16 +10,19 @@ import { now } from './db';
 import { userOf, type Interaction } from './discord';
 import { DB_NOW } from './community-context';
 import { discordMemberFenceSql } from './discord-member-fence219';
-import { destination, discord } from './community-event-delivery';
+import { isRaidInteraction, foreverRaidMode } from './forever-discord';
+import { destination, sourceDestination, discord } from './community-event-delivery';
 import { privacyAccountIncarnation, readPrivacySubject } from './privacy-serving-authority';
 
 export interface GuildActor219 { readonly id: string; readonly birth: string; readonly version: number; readonly generation: string|null; readonly deadline: number; readonly guild: string; readonly verification: 'character'|'bot-owner' }
 const witnesses = new WeakMap<object, Env>();
 export async function captureGuildActor219(env: Env, i: Interaction, admittedAt: number, signedAt: number): Promise<GuildActor219> {
-  const d=destination(env), user=userOf(i);
+  const raid=isRaidInteraction(i), d=raid?destination(env):sourceDestination(env), user=userOf(i);
   if (!d || i.guild_id!==d.guild || !user || !/^[0-9]{17,20}$/.test(user.id) || ((user as {bot?:unknown}).bot!==undefined&&(user as {bot?:unknown}).bot!==false)
       || !Number.isSafeInteger(admittedAt) || !Number.isSafeInteger(signedAt) || Math.abs(admittedAt-signedAt)>300) throw Error('guild_command_unavailable');
-  const verification=discordCommandOwner225(env,user.id,i.guild_id)?'bot-owner':'character';
+  const foreignRaid=raid && foreverRaidMode(env);
+  if (foreignRaid) await (await import('./forever-raid-account')).ensureRaidParticipant(env, i);
+  const verification=discordCommandOwner225(env,user.id,foreignRaid?env.GUILD_ID:i.guild_id)?'bot-owner':'character';
   const deadline=Math.min(admittedAt+180,signedAt+300);
   if (deadline<=now()) throw Error('guild_command_expired');
   const row=await env.DB.prepare('SELECT account_incarnation,session_version FROM site_users WHERE discord_id=?1 AND in_server=1 AND denied=0').bind(user.id).first<{account_incarnation:unknown;session_version:number}>();
@@ -34,7 +37,8 @@ export async function captureGuildActor219(env: Env, i: Interaction, admittedAt:
 export function guildActorFence219(env:Env,a:GuildActor219,idParameter:number):string {
   if (witnesses.get(a)!==env) throw Error('guild_command_original_actor_held');
   const owner=a.verification==='bot-owner';
-  if(owner&&!discordCommandOwner225(env,a.id,a.guild))return `(?${idParameter} IS NULL AND 0)`;
+  const authorityGuild=foreverRaidMode(env)&&a.guild===destination(env)?.guild?env.GUILD_ID:a.guild;
+  if(owner&&!discordCommandOwner225(env,a.id,authorityGuild))return `(?${idParameter} IS NULL AND 0)`;
   return `(${discordMemberFenceSql(idParameter,a.generation,a.birth,owner)} AND EXISTS(SELECT 1 FROM site_users v219 WHERE v219.discord_id=?${idParameter} AND v219.session_version=${a.version}) AND ${DB_NOW}<${a.deadline})`;
 }
 export async function currentGuildActor219(env:Env,a:GuildActor219):Promise<boolean> {
@@ -54,12 +58,14 @@ export async function guildStaffNow219(env:Env,a:GuildActor219):Promise<boolean>
 /** Role transport proof only: callers retain their original account/generation
  * SQL proof on both sides of this await. Does not create account authority. */
 export async function guildOrganizerMemberNow219(env:Env,id:string,guild:string):Promise<boolean> {
-  if(!/^[0-9]{17,20}$/.test(id)||guild!==destination(env)?.guild)return false;
+  const fromSource = guild === sourceDestination(env)?.guild;
+  if(!/^[0-9]{17,20}$/.test(id)||(!fromSource && guild!==destination(env)?.guild))return false;
   // Keep the role lane outside the static privacy/reminder import graph.
   const { captureLaneConfig }=await import('./full-release-roles');
   const cap=captureLaneConfig(env), roles=new Set([...officerRoles(env),env.ROLE_RAID_LEADER,...cap.staffMap.filter(row=>[0,1,2,4].includes(row.idx)).map(row=>row.role),...[0,1,2,4].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
   const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
-  const r=await discord(env,'GET',`/guilds/${guild}/members/${id}`);
+  if(!fromSource && foreverRaidMode(env) && !await (await import('./forever-raid-account')).presentInForever(env,id)) return false;
+  const r=await discord(env,'GET',`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`);
   const m=r.value as {user?:{id?:unknown;bot?:unknown};pending?:unknown;roles?:unknown}|null;
   if (r.status!==200 || !m || m.user?.id!==id || (m.user.bot!==undefined&&m.user.bot!==false) || (m.pending!==undefined&&m.pending!==false) || !Array.isArray(m.roles) || m.roles.some(x=>typeof x!=='string'||!/^[0-9]{17,20}$/.test(x))) return false;
   return (admins.has(id)||m.roles.some(role=>roles.has(role)));
@@ -80,7 +86,8 @@ export async function guildCalendarRolesNow219(env:Env,id:string,guild:string):P
   const leaders=new Set([env.ROLE_GUILD_LEADER,env.ROLE_GUILD_MASTER].filter(Boolean));
   const council=new Set([...officers.filter(role=>role!==env.ROLE_OFFICER||leaders.has(role)),...cap.staffMap.filter(row=>[0,1].includes(row.idx)).map(row=>row.role),...[0,1].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
   const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
-  const r=await discord(env,'GET',`/guilds/${guild}/members/${id}`);
+  if(foreverRaidMode(env) && !await (await import('./forever-raid-account')).presentInForever(env,id)) return none;
+  const r=await discord(env,'GET',`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`);
   const m=r.value as {user?:{id?:unknown;bot?:unknown};pending?:unknown;roles?:unknown}|null;
   if (r.status!==200 || !m || m.user?.id!==id || (m.user.bot!==undefined&&m.user.bot!==false) || (m.pending!==undefined&&m.pending!==false) || !Array.isArray(m.roles) || m.roles.some(x=>typeof x!=='string'||!/^[0-9]{17,20}$/.test(x))) return none;
   const held=m.roles as string[];

@@ -7,6 +7,7 @@ import { DB_NOW, communityFeatures, randomToken } from './community-context';
 import { scanLimit } from './community-directory';
 import { calendarRoom, EVENT_RETENTION_S, historyStatement, opHash, parseField, rsvpStatements, timeOf } from './community-events';
 import { isoToSeconds, secondsToIso } from './community-time';
+import {sign} from './site-core';
 import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaffNow219, type GuildActor219 } from './guild-command-authority219';
 import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOICES_219, type RsvpChoice219 } from './guild-calendar-metadata219';
 
@@ -40,7 +41,7 @@ export function raidCapacityText(e:CalendarEvent219):string {
   :`Capacity ${e.capacity}`;
  return `${capacity} · ${e.accepted} accepted · ${e.bench} on the officer waitlist`;
 }
-function calendarStartUtc219(value:string):string {
+export function calendarStartUtc219(value:string):string {
  if(value.endsWith('Z'))return value;
  try {
   // Validate the wall-clock date before Date.parse can normalize an impossible date.
@@ -50,20 +51,41 @@ function calendarStartUtc219(value:string):string {
   throw Error('Enter a valid ISO start time with whole seconds and Z or a UTC offset.');
  }
 }
-export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>):Promise<CalendarEvent219> {
+export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:{
+ interaction:string;source:{slot:string;value:string}|{event:string;revision:number}
+}):Promise<CalendarEvent219> {
  if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
  const at=now(),title=parseField('title',v.title,at) as string,details=parseField('details',v.details??'',at) as string;
  if(typeof v.starts!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(v.starts))throw Error('Include Z or a UTC offset in the start time.');
  const startsAt=parseField('startsAt',calendarStartUtc219(v.starts),at) as number;
  if(startsAt<=at)throw Error('Schedule a future start time.');
  const durationMin=parseField('durationMin',v.minutes,at) as number,capacity=parseField('capacity',v.capacity??null,at) as number|null;
- const id=randomToken(),nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets:null});
+ const roleTargets=parseField('roleTargets',v.roleTargets??null,at) as {tank:number;healer:number;damage:number}|null;
+ if(roleTargets&&capacity!==null&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots must fit within the signup cap.');
+ if(request&&!/^[1-9]\d{16,19}$/.test(request.interaction))throw Error('Open the current scheduling form.');
+ const id=request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
+ const nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets});
+ let sourceSql='',sourceArgs:(number|string)[]=[];
+ if(request){
+  const source=request.source;
+  if('slot' in source){
+   if(!['progression','farm','pickup'].includes(source.slot))throw Error('Choose a current signup template.');
+   sourceSql=' AND EXISTS(SELECT 1 FROM site_settings WHERE key=?14 AND value=?15)';
+   sourceArgs=['raid-signup-template330:'+a.guild+':'+source.slot,source.value];
+  }else{
+   sourceSql=` AND EXISTS(SELECT 1 FROM community_events WHERE id=?14 AND revision=?15 AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW})`;
+   sourceArgs=[eventId219(source.event),source.revision];
+  }
+ }
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
-  SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,NULL,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW} ON CONFLICT DO NOTHING`)
-  .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S),historyStatement(env,id,'created',a.id,at,[],nonce),
+  SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
+  .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);
- if(out[0]?.meta.changes!==1)throw Error('The event creation could not be confirmed. Check /raid list before scheduling again.');
- const event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('The created event readback is held. Check the website calendar.');return event;
+ if(out[0]?.meta.changes!==1){
+  const replay=request&&await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND op_hash=?3').bind(id,a.id,hash)]);
+  if(!replay||!replay[0]?.results.length)throw Error('The event creation could not be confirmed. Check /raid list before scheduling again.');
+ }
+ const event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('The created event readback is held. Check /raid list.');return event;
 }
 export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string):Promise<boolean> {
  if(!communityFeatures(env).has('events')||!(RSVP_CHOICES_219 as readonly string[]).includes(choice))throw Error('Choose Tank, Healer, Melee, Ranged, Tentative, Bench or Absent.');
