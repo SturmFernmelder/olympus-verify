@@ -84,6 +84,16 @@ async function walk(op,snapshot){
  // Lists are asymmetric: drive enough pages for a full first pass and change the next pass only.
  for(let i=0;i<2;i++)assert.equal((await call('final',{snapshot:third.snapshot})).state,'capturing');
  lists[A]=[id(2),id(10)];assert.equal((await walk('final',third.snapshot)).state,'changed');
+ const fourth=await compare(third.reply);
+ assert(await call('purge',{snapshot:fourth.snapshot}));
+ await db.prepare('INSERT INTO site_settings VALUES(?1,?2,unixepoch())').bind('federation334:ban-snapshot:'+fourth.snapshot.job+':block:9','unreadable synthetic remnant').run();
+ assert(await call('purge',{snapshot:fourth.snapshot}));
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM site_settings WHERE value=?1').bind('unreadable synthetic remnant').first()).n,0);
+ assert.equal((await call('advance',{snapshot:fourth.snapshot})).state,'held');assert.equal((await call('final',{snapshot:fourth.snapshot})).state,'held');
+ const fifth=await compare(fourth.reply);
+ onRead=()=>call('purge',{snapshot:fifth.snapshot}).then(x=>assert.equal(x,true));
+ assert.equal((await call('advance',{snapshot:fifth.snapshot})).state,'held');assert.equal(await call('row',{snapshot:fifth.snapshot,index:0}),null);
+ assert.equal((await db.prepare("SELECT COUNT(*) n FROM site_settings WHERE key LIKE ?1").bind('%'+fifth.snapshot.job+':block:%').first()).n,0);
  console.log('PASS equal-sized account substitution is held during capture and independently between final passes. Zero provider writes.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>mf.dispose());
 

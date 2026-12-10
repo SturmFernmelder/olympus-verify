@@ -127,13 +127,16 @@ export async function purgeSnapshot334(env:Env,s:Snapshot334):Promise<boolean>{
  try{
   if(!valid(s))return false;
   const k=await cipher(env),{m,raw}=await read(env,s,k);
-  if(m?.state==='purged')return true;
-  if(!m||!raw)return false;
-  const cleared:Manifest={job:s.job,digest:s.digest,created:m.created,state:'purged',rows:0,blocks:0,tail:[]};
-  const key=manifest(s),next=await encode(k,s,key,cleared);
-  const [h]=await env.DB.batch([env.DB.prepare('UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?2').bind(key,raw,next),
-   env.DB.prepare('DELETE FROM site_settings WHERE (key GLOB ?1 OR key=?4) AND EXISTS(SELECT 1 FROM site_settings WHERE key=?2 AND value=?3)').bind(root(s)+'block:*',key,next,root(s)+'final')]);
-  return h?.meta.changes===1;
+  const cleared:Manifest={job:s.job,digest:s.digest,created:m?.created??now(),state:'purged',rows:0,blocks:0,tail:[]};
+  const key=manifest(s),next=m?.state==='purged'&&raw?raw:await encode(k,s,key,cleared);
+  const claim=raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())').bind(key,next):
+   env.DB.prepare('UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?2').bind(key,raw,next);
+  const checked='EXISTS(SELECT 1 FROM site_settings WHERE key=?2 AND value=?3)';
+  const residual='(key GLOB ?1 OR key=?4)';
+  const args=[root(s)+'block:*',key,next,root(s)+'final'];
+  const [, ,receipt]=await env.DB.batch([claim,env.DB.prepare('DELETE FROM site_settings WHERE '+residual+' AND '+checked).bind(...args),
+    env.DB.prepare('SELECT 1 AS purged WHERE '+checked+' AND NOT EXISTS(SELECT 1 FROM site_settings WHERE '+residual+')').bind(...args)]);
+  return (receipt?.results?.[0] as {purged?:unknown}|undefined)?.purged===1;
  }catch{return false;}
 }
 
