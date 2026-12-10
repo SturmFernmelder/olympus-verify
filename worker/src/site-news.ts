@@ -81,6 +81,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".336", date: "2026-12-10", lines: [
     "Olympus Forever raid organizers can schedule a guild raid from a completed availability poll. Tied dates stay available until an organizer chooses and confirms one.",
     "A guild raid can repeat weekly or every other week in its organizer’s chosen time zone. Each occurrence has its own signup list. Organizers can change one raid or stop future scheduling in Discord.",
+    "When Discord briefly delays confirmation of a verified PRIME role change in Olympus Forever, the bot can check the result again without repeating the role change.",
   ]},
   {build: ".335", date: "2026-12-10", lines: [
     "In Olympus Forever, guild raid organizers and private raid team managers can schedule from reusable class, specialization and role seat limits. Members see a confirmed seat or waitlist after signing up. Organizers can offer an open seat to a waitlisted participant.",
