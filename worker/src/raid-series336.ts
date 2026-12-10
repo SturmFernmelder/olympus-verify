@@ -20,6 +20,10 @@ type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;d
 type Raw={key:string;value:string;at:number};
 type Origin={actor:string;signature:string;profile:string;birth:string;generation:string|null};
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
+const dueSeries="key GLOB 'raid-series336:*' AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
+export async function seriesDue336(env:Env){
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE '+dueSeries+' LIMIT 1').first();
+}
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 function rule(zone:string,wall:string,weeks:number){
  if(![1,2].includes(weeks)||typeof zone!=='string'||zone.length>64)throw Error('Choose one or two weeks and a valid IANA time zone.');
@@ -132,8 +136,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  * The original organizer and current provider and account proofs gate each creation. */
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
- const raw=await env.DB.prepare(`SELECT key,value,updated_at at FROM site_settings WHERE key GLOB 'raid-series336:*' AND json_valid(value)
-   AND json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() ORDER BY updated_at,key LIMIT 1`).first<Raw>();
+ const raw=await env.DB.prepare('SELECT key,value,updated_at at FROM site_settings WHERE '+dueSeries+' ORDER BY updated_at,key LIMIT 1').first<Raw>();
  if(!raw)return 'idle';
  let s:State;
  try{

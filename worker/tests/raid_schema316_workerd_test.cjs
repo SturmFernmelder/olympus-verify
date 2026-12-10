@@ -14,7 +14,7 @@ async function run() {
     import {readOriginalCompleteSchema} from './src/privacy-schema-source-plan.ts';
     import './src/community-events.ts';
     import {communityScopedEraseStatements} from './src/community-data-registry.ts';
-    import {advanceSeries336} from './src/raid-series336.ts';
+    import {advanceSeries336,seriesDue336} from './src/raid-series336.ts';
     import {ASMONGOLD_ID,VERIFY_APP_ID,FOREVER_RAID_CHANNEL} from './src/forever-discord.ts';
     export default {async fetch(request,env) {
       if(new URL(request.url).pathname==='/signup-details'){
@@ -43,9 +43,11 @@ async function run() {
         await writer.batch([event(parent,member),event(foreign,other),
           changes(parent,null,['seriesTemplate336','private-signature',{details:'Private series fixture'}]),changes(parent,null,['seriesMember336',series]),changes(parent,member,['seriesEnrollment336','schedule']),
           changes(foreign,null,['seriesTemplate336','other-signature',{}]),writer.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())").bind(key,JSON.stringify({anchor:parent,status:'active',zone:'UTC',wall:future,weeks:1,revision:1,due:1,check:1}))]);
+        const seriesVenue={...env,DB:writer,COMMUNITY_FEATURES:'events',GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,DISCORD_APP_ID:VERIFY_APP_ID,FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL};
+        const wasDue=await seriesDue336(seriesVenue);
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));
-        const seriesStopped=await advanceSeries336({...env,DB:writer,COMMUNITY_FEATURES:'events',GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,DISCORD_APP_ID:VERIFY_APP_ID,FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL});
-        const seriesClean=seriesStopped==='closed'&&!(await writer.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first())&&
+        const seriesStopped=await advanceSeries336(seriesVenue);
+        const seriesClean=wasDue&&seriesStopped==='closed'&&!await seriesDue336(seriesVenue)&&!(await writer.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first())&&
           !(await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND (actor IS NOT NULL OR fields<>'[]')").bind(parent).first())&&
           !!await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[1]')='other-signature'").bind(foreign).first();
         const cleared=(await writer.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id='fixture-raid' AND at=1234 AND actor IS NULL AND fields='[]'").first()).n;

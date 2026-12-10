@@ -1,6 +1,6 @@
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
-import {advanceSeries336,nextSeries336} from '../src/raid-series336';
+import {advanceSeries336,nextSeries336,seriesDue336} from '../src/raid-series336';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 
 export async function checkSeries336(env,check,owner,member){
@@ -41,10 +41,11 @@ export async function checkSeries336(env,check,owner,member){
  check('private series picker offers and opens only the current organizer’s indexed event',pick.options.some(o=>o.value===id)&&picked.content.includes('Every week')&&wrong);
  const key=(await db.prepare("SELECT key FROM site_settings WHERE key GLOB 'raid-series336:*'").first()).key;
  const series=key.slice('raid-series336:'.length),rows=()=>db.prepare("SELECT id,title,details,capacity FROM community_events WHERE op_id LIKE ? ORDER BY starts_at").bind('series336:'+series+':%').all();
+ const due=await seriesDue336(env);
  const pair=await Promise.all([advanceSeries336(env),advanceSeries336(env)]);
  const generated=(await rows()).results,oldId=generated[0].id;
  check('two signed continuation jobs race safely for one local occurrence; generated calendar has its own signup and publication lifecycle',
-   pair.filter(x=>x==='created').length===1&&generated.length===1&&generated[0].title==='Weekly fixture'&&generated[0].capacity===12&&
+   due&&pair.filter(x=>x==='created').length===1&&generated.length===1&&generated[0].title==='Weekly fixture'&&generated[0].capacity===12&&
    !(await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(oldId).first())&&
    !(await db.prepare('SELECT 1 FROM community_event_reminders WHERE event_id=?').bind(oldId).first()));
  const profiles=(await db.prepare('SELECT fields FROM community_event_changes WHERE event_id=?').bind(oldId).all()).results.map(row=>JSON.parse(row.fields));
@@ -63,7 +64,7 @@ export async function checkSeries336(env,check,owner,member){
  const paused=await advanceSeries336(env);
  const ended=await submit(owner,controls(modified).find(b=>b.label==='Stop future scheduling…'),{confirm:'STOP'});
  check('fortnightly reconfiguration waits until its rolling horizon; stopping the series preserves existing single events and deletes its active template',
-   modified.content.includes('Every two weeks')&&paused==='idle'&&ended.content.includes('stopped')&&await advanceSeries336(env)==='idle'&&
+   modified.content.includes('Every two weeks')&&paused==='idle'&&ended.content.includes('stopped')&&!await seriesDue336(env)&&await advanceSeries336(env)==='idle'&&
    !(await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first())&&(await rows()).results.length===2);
  for(const row of [...runs,{id}])await db.batch([db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(row.id),db.prepare('DELETE FROM community_events WHERE id=?').bind(row.id)]);
 }
