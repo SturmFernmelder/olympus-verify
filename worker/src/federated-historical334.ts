@@ -15,7 +15,7 @@ type Reason='owner'|'authority'|'capture'|'lease'|'provider'|'final_drift'|'exce
 const freshCounts=()=>({confirmed:0,already:0,sourceChanged:0,protected:0,appeal:0,uncertain:0,refused:0});
 type Counts=ReturnType<typeof freshCounts>;
 type Job={v:1;phase:Phase;snapshot:Snapshot334;receipt:string;next:number;counts:Counts;waitUntil:number;
-  appeals:AppealPage334;cleanupPending:boolean;resetFinal?:boolean;
+  appeals:AppealPage334;cleanupPending:boolean;resetFinal?:boolean;disabledSince?:number;
   lease:string|null;until:number;reason?:Reason;resume?:'capturing'|'running'|'verifying';completed?:number;final?:{a:number;f:number;both:number;finished:number;digest:string}};
 export type HistoricalStatus334={phase:Phase|'absent';receipt?:string;next:number;total:number;counts:Counts;waitUntil:number;reason?:Reason;cleanupPending?:boolean;
   directions?:{a:number;f:number;both:number};final?:Job['final'];continue:boolean};
@@ -42,6 +42,7 @@ async function load(env:Env):Promise<{raw:string;j:Job;updated:number}|null>{
     !Object.keys(freshCounts()).every(k=>Number.isSafeInteger(j.counts[k as HistoricalOutcome334])&&j.counts[k as HistoricalOutcome334]>=0)||
     Object.values(j.counts).reduce((a,b)=>a+b,0)!==j.next||
     !Number.isSafeInteger(r.updated_at)||r.updated_at<=0||
+    j.disabledSince!==undefined&&(!Number.isSafeInteger(j.disabledSince)||j.disabledSince<=0)||
     j.reason!==undefined&&!['owner','authority','capture','lease','provider','final_drift','exceptions','idle_expired'].includes(j.reason))throw Error('historical_state_held');
   return {raw:r.value,j,updated:r.updated_at};
 }
@@ -63,21 +64,36 @@ async function expire335(env:Env,s:Loaded335){
   const j=s.j;
   j.phase='cancelled';j.reason='idle_expired';j.completed=now();j.cleanupPending=true;
   j.lease=null;j.until=0;j.waitUntil=0;delete j.resume;delete j.resetFinal;
-  return store(env,s.raw,j);
+  delete j.disabledSince;return store(env,s.raw,j);
 }
 /** D1 housekeeping only. Runs independently of the cross-ban switch and
  * provider availability. Idle time starts when a job enters ready/paused;
  * opening its status does not extend it. Per-account appeal holds survive. */
 export async function expireAbandonedHistorical335(env:Env):Promise<void>{
   if(!validForeverInstall(env))return;
+  const enabledNow=enabled(env);
   const due=await env.DB.prepare(`SELECT 1 FROM site_settings WHERE key=?1 AND
     ((updated_at<=unixepoch()-?2 AND json_extract(value,'$.phase') IN ('ready','paused')) OR
-     (json_extract(value,'$.cleanupPending')=1 AND json_extract(value,'$.waitUntil')<=unixepoch()))`)
-    .bind(slot,idleRetention335).first();
+     (json_extract(value,'$.cleanupPending')=1 AND json_extract(value,'$.waitUntil')<=unixepoch()) OR
+     (json_extract(value,'$.phase') IN ('capturing','running','verifying') AND
+        ((?3=0 AND (json_type(value,'$.disabledSince') IS NULL OR json_extract(value,'$.disabledSince')<=unixepoch()-?2)) OR
+         (?3=1 AND json_type(value,'$.disabledSince')='integer'))))`)
+    .bind(slot,idleRetention335,enabledNow?1:0).first();
   if(!due)return;
   const s=await load(env);if(!s)return;
   let raw=s.raw;
-  if(idleExpired335(s)){
+  const active=['capturing','running','verifying'].includes(s.j.phase);
+  if(active&&s.j.lease&&s.j.until>now())return;
+  if(active&&enabledNow&&s.j.disabledSince){
+    delete s.j.disabledSince;await store(env,raw,s.j);return;
+  }
+  if(active&&!enabledNow&&!s.j.disabledSince){
+    // Give a pre-upgrade or rate-limited active job a full disabled grace
+    // period. The clock starts at observation, never its old progress time.
+    s.j.disabledSince=now();await store(env,raw,s.j);return;
+  }
+  const disabledExpired=active&&!enabledNow&&s.j.disabledSince!==undefined&&s.j.disabledSince+idleRetention335<=now();
+  if(idleExpired335(s)||disabledExpired){
     const expired=await expire335(env,s);if(!expired)return;
     raw=expired;
   }
@@ -141,7 +157,7 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
   if(!enabled(env))return initial();
   const prior=await load(env);if(!prior||!view(prior.j).continue)return view(prior?.j);
   const j=prior.j,base=j.phase as 'capturing'|'running'|'verifying',token=crypto.randomUUID();
-  j.lease=token;j.until=now()+leaseSeconds;
+  j.lease=token;j.until=now()+leaseSeconds;delete j.disabledSince;
   let raw=await store(env,prior.raw,j);if(!raw)return latest(env);
   const leaseCurrent=()=>now()<j.until&&enabled(env);
   const active=async(caseKey?:string,caseClaim?:string)=>{

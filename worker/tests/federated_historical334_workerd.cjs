@@ -45,7 +45,7 @@ export default {async fetch(req,env){
   if(b.op==='prepare')return Response.json(await prepareHistorical334(env,b.actor,b.receipt));
   if(b.op==='activate')return Response.json(await activateHistorical334(env,b.actor,b.receipt,b.interaction));
   if(b.op==='tick')return Response.json(await advanceHistorical334(env));
-  ${retention?"if(b.op==='expire'){await expireAbandonedHistorical335({...env,FEDERATED_BANS_ENABLED:'false'});return Response.json(true);}":''}
+  ${retention?"if(b.op==='expire'){await expireAbandonedHistorical335({...env,FEDERATED_BANS_ENABLED:b.disabled?'false':'true'});return Response.json(true);}":''}
   if(b.op==='status')return Response.json(await statusHistorical334(env,b.actor));
   return new Response(null,{status:404});
  }catch{return Response.json({refused:true},{status:409});}
@@ -342,6 +342,15 @@ async function expireAbandonedCohorts(){
      await call('activate',{receipt});assert.equal((await call('status')).phase,'cancelled');
    }
  }
+ await setup();sourceBan(A,id(92),null,false);const {receipt}=await capture();await start(receipt);await age(30*86400);
+ const readState=async()=>JSON.parse(await db.prepare("SELECT value FROM site_settings WHERE key='federation334:historical-job'").first('value'));
+ await call('expire',{disabled:true});const observed=await readState();
+ assert.equal(observed.phase,'running');assert(observed.disabledSince>=Date.now()/1000-10);
+ await call('expire');assert.equal((await readState()).disabledSince,undefined);
+ await call('expire',{disabled:true});
+ await db.prepare("UPDATE site_settings SET value=json_set(value,'$.disabledSince',unixepoch()-8*86400) WHERE key='federation334:historical-job'").run();
+ const before=reads.length;await call('expire',{disabled:true});assert.equal(reads.length,before);assert.equal(puts.length,0);
+ assert.equal((await readState()).phase,'cancelled');assert.equal(await blocks(),0);
 }
 async function botAuthority(){
  await setup();const peer=id(81);sourceBan(A,peer,prefix+'peer',false);targetRoles[peer]=[role];
