@@ -53,19 +53,41 @@ export class HistoricalReads336 {
   }
   close(){clearTimeout(this.timer);this.controller.abort();}
   permitted(){return this.current()&&!this.controller.signal.aborted&&Date.now()<this.deadline;}
-  waits(){return this.delayed;}
   writeLimited(until:number){
     this.observed={stage:'write',family:'ban_write',status:429,retries:0,until,recovered:false};
   }
   at(stage:Exclude<Stage,'write'>):HistoricalGet336 {
-    return <T>(env:Env,path:string)=>{
-      const {family,bucket}=route(path);
-      const previous=this.pending.get(bucket)??Promise.resolve();
-      const task=previous.then(()=>this.request<T>(env,path,stage,family,bucket));
-      this.pending.set(bucket,task.catch(()=>{}));return task;
-    };
+    return <T>(env:Env,path:string)=>this.enqueue<T>(env,path,stage);
   }
-  private async request<T>(env:Env,path:string,stage:Stage,family:Family,bucket:string):Promise<T>{
+  /** Short-lived per-candidate proof. If one route must wait, discard every
+   * observation dispatched before that wait, including 404 Unknown Member.
+   * An observation obtained after it remains usable across the bounded
+   * recheck. Nothing is shared with another candidate or scheduler signal. */
+  admission(){
+    const seen=new Map<string,{generation:number;value?:unknown;absent?:DiscordError}>();
+    const used=new Set<string>();
+    const read:HistoricalGet336=async<T>(env:Env,path:string)=>{
+      used.add(path);
+      const prior=seen.get(path);
+      if(prior&&prior.generation===this.delayed){if(prior.absent)throw prior.absent;return prior.value as T;}
+      let generation=-1;
+      try{
+        const value=await this.enqueue<T>(env,path,'admission',at=>{generation=at;});
+        seen.set(path,{generation,value});return value;
+      }catch(e){
+        if(e instanceof DiscordError&&e.status===404)seen.set(path,{generation,absent:e});
+        throw e;
+      }
+    };
+    return {read,begin:()=>used.clear(),fresh:()=>used.size>0&&[...used].every(k=>seen.get(k)?.generation===this.delayed)};
+  }
+  private enqueue<T>(env:Env,path:string,stage:Stage,dispatch?:(generation:number)=>void){
+    const {family,bucket}=route(path);
+    const previous=this.pending.get(bucket)??Promise.resolve();
+    const task=previous.then(()=>this.request<T>(env,path,stage,family,bucket,dispatch));
+    this.pending.set(bucket,task.catch(()=>{}));return task;
+  }
+  private async request<T>(env:Env,path:string,stage:Stage,family:Family,bucket:string,dispatch?:(generation:number)=>void):Promise<T>{
     let own:HistoricalPacing336|undefined;
     for(let attempt=0;;attempt++){
       for(;;){
@@ -77,6 +99,7 @@ export class HistoricalReads336 {
         // A different in-flight read can extend a global cooldown while this
         // timer sleeps. Observe the new deadline before dispatch.
       }
+      dispatch?.(this.delayed);
       const res=await credentialFetch(API+path,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN},signal:this.controller.signal});
       const reached=Date.now();
       const reset=seconds(res.headers.get('X-RateLimit-Reset-After'));
@@ -96,6 +119,7 @@ export class HistoricalReads336 {
         if(own){own.recovered=true;this.observed=own;}
         return value;
       }
+      this.delayed++;
       const text=await readInteractionBody(res,8192);let info:{retry_after?:unknown;global?:unknown}={};
       try{info=JSON.parse(text??'')??{};}catch{/* A malformed body can still carry an authoritative header. */}
       const ms=Math.ceil(1000*(Math.max(seconds(res.headers.get('Retry-After')),seconds(info.retry_after),reset)||60));

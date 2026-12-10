@@ -92,10 +92,11 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
      }
    }
    if(resource==='permissions'){assert.equal(req.method,'GET');assert.equal(subject,'member');return Response.json({permissions:denied.has(g)?'0':'4'});}
-   if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:owner,roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]});}
+   if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:mode.hierarchy?moderator:owner,
+     roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'},...(mode.hierarchy?[{id:id(501),position:7,permissions:'0'},{id:id(502),position:9,permissions:'4'}]:[])]});}
    if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
    if(resource==='members'){
-     assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:subject===app&&mode.botWithoutBan===g?[]:[role]});
+     assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:subject===app&&mode.botWithoutBan===g?[]:subject===app&&mode.hierarchy?[id(502)]:[role]});
      return targetRoles[subject]?Response.json({user:{id:subject},roles:targetRoles[subject]}):Response.json({code:10007},{status:404});
    }
    if(resource==='audit-logs'){
@@ -334,6 +335,17 @@ async function boundedReadPacing(){
  }
  await boot();mode.pace={guild:F,resource:'audit-logs',left:1,seen:[],onLimit:()=>denied.add(A)};
  result=await call('tick');assert.equal(result.next,0);assert.equal(result.reason,'authority');assert.equal(puts.length,0);
+ // The subject joins above the approving moderator, but below the bot,
+ // during the last audit read. Discord itself would allow the bot to act.
+ await boot();mode.hierarchy=true;mode.pace={guild:F,resource:'audit-logs',left:1,seen:[],onLimit:()=>{targetRoles[subject]=[id(501)];}};
+ result=await call('tick');assert.equal(result.counts.protected,1);assert.equal(puts.length,0);
+ // A second, different route stalls while refreshing the initial hierarchy.
+ // The appeal that appears then invalidates the previous successful audit.
+ await boot();let second=0;mode.pace={guild:F,resource:'audit-logs',left:1,seen:[],onLimit:()=>{
+   mode.pace={guild:F,resource:'members',subject:app,left:1,seen:[],onLimit:()=>{second++;audit(F,23,subject,moderator,'appeal during recheck');}};
+ }};
+ result=await call('tick');assert.equal(second,1);assert.equal(result.next,0);assert.equal(puts.length,0);
+ assert(result.waitUntil>Math.floor(Date.now()/1000));
  // A long retry interval after a definite 204 retains the one attempted
  // reservation. The next eligible run reads it back without another PUT.
  await boot();mode.pace={guild:F,resource:'bans',subject,afterPut:true,header:'31',left:1,seen:[]};

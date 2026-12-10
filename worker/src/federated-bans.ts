@@ -217,7 +217,7 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  const event=String(new DataView(mac.buffer,mac.byteOffset).getBigUint64(0)||1n);
  const why=copyReason(from,event,'reviewed');
  if(!await current())return {halt:'lease'};
- const candidate=reads.at('candidate'),admission=reads.at('admission'),readback=reads.at('readback');
+ const candidate=reads.at('candidate'),readback=reads.at('readback');
  const appeal=await retainedAppeal334(env,job,id);
  if(appeal){
    // Keep the appeal in the ordinary moderation case after the temporary
@@ -244,24 +244,21 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  const release=()=>env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,claim).run();
  let dispatched=false,acknowledged=false,expiredBeforeDispatch=false;
  try{
-   // A cooldown in the expensive hierarchy lookup must not leave us using
-   // permissions or unban evidence collected before that wait.
-   const outranks=await mayBanHere(env,target,operator,id,true,admission);
-   const [original,existing]=await Promise.all([readBan(env,from,id,admission),readBan(env,target,id,admission)]);
-   let authorized=await hasFederatedBanAccess(env,operator,admission);
-   const beforeAppeals=reads.waits();
-   let appeals=await openAppeals334(env,admission);
-   if(authorized&&!appeals&&reads.waits()!==beforeAppeals){
-     // A cooldown delayed the last unban lookup. Re-observe both the actor
-     // and the appeal streams before taking the account lock to Discord.
-     authorized=await hasFederatedBanAccess(env,operator,admission);
-     appeals=await openAppeals334(env,admission);
+   const proof=reads.admission();
+   for(let pass=1;;pass++){
+     proof.begin();
+     const outranks=await mayBanHere(env,target,operator,id,true,proof.read);
+     const [original,existing]=await Promise.all([readBan(env,from,id,proof.read),readBan(env,target,id,proof.read)]);
+     const authorized=await hasFederatedBanAccess(env,operator,proof.read);
+     const appeals=await openAppeals334(env,proof.read);
+     let stopped:HistoricalDecision334|undefined;
+     if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
+     else if(appeals)stopped={waitUntil:now()+15};else if(!original||(original.reason??null)!==(first.reason??null))stopped={outcome:'sourceChanged'};
+     else if(existing)stopped={outcome:'already'};
+     if(stopped){await release();return stopped;}
+     if(proof.fresh())break;
+     if(pass===3){await release();return {waitUntil:now()+2};}
    }
-   let stopped:HistoricalDecision334|undefined;
-   if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
-   else if(appeals)stopped={waitUntil:now()+15};else if(!original||(original.reason??null)!==(first.reason??null))stopped={outcome:'sourceChanged'};
-   else if(existing)stopped={outcome:'already'};
-   if(stopped){await release();return stopped;}
    if(!await current(key,claim)){
      await release();return await current()?{outcome:'appeal'}:{halt:'lease'};
    }
@@ -282,7 +279,11 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
    if((await readBan(env,target,id,readback))?.reason!==why)return {outcome:'uncertain'};
    await record(env,key,claim,{...details,mode:'mirrored'});return {outcome:'confirmed'};
  }catch(error){
-   if(acknowledged&&error instanceof HistoricalWait336)return {waitUntil:error.until};
+   if(acknowledged){
+     // Discord accepted this PUT. Keep its claim and resume only the GET.
+     if(error instanceof DiscordError&&(error.status===401||error.status===403))return {halt:'authority'};
+     return {waitUntil:error instanceof HistoricalWait336?error.until:now()+60};
+   }
    if(dispatched)return {outcome:'uncertain'};
    await release();if(expiredBeforeDispatch)return {halt:'lease'};throw error;
  }
