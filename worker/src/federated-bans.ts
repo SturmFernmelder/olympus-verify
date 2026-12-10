@@ -2,7 +2,7 @@
  * Automatic copies consume original Discord audit events only. Unbans always pause the account. */
 import {API, credentialFetch, DISCORD_BOT_USER_AGENT, DiscordError, readInteractionBody, reply, rest} from './discord';
 import {officerRoles,staffChannel,staffRoles,type Env} from './env';
-import {ASMONGOLD_ID as A, OLYMPUS_FOREVER_ID as O, VERIFY_APP_ID, validForeverInstall} from './forever-discord';
+import {ASMONGOLD_ID as A, OLYMPUS_FOREVER_ID as O, VERIFY_APP_ID, holdsForeverQuarantine338, quarantineMessage338, validForeverInstall} from './forever-discord';
 import {SCHEDULED_CAPS} from './scheduled-budget';
 import {now} from './db';
 import {sign,unb64u} from './site-core';
@@ -28,7 +28,7 @@ function quotedReason(s:unknown,max:number){
 }
 class Held extends Error {}
 export class HistoricalAuthority334 extends Error {
- constructor(readonly guild:Guild){super('historical_bot_permission_missing');}
+ constructor(readonly guild:Guild,readonly cause:'bot_permission_missing'|'bot_quarantined'='bot_permission_missing'){super(cause);}
 }
 const held=():never=>{throw new Held('Discord could not establish both servers’ current moderation state. No automatic retry was authorized for an uncertain ban.');};
 async function get<T>(env:Env,path:string):Promise<T>{return rest<T>(env,'GET',path,undefined,1);}
@@ -91,6 +91,12 @@ async function memberRoles(env:Env,guild:Guild,id:string,moderator=false,read:Hi
    throw error;
  }
 }
+/** A cross-server copy uses the Forever installation in both directions. */
+export async function requireUnrestrictedForever338(env:Env,read:HistoricalGet336=get){
+ const roles=await memberRoles(env,O,VERIFY_APP_ID,true,read);
+ if(!roles)throw new HistoricalAuthority334(O);
+ if(holdsForeverQuarantine338(roles))throw new HistoricalAuthority334(O,'bot_quarantined');
+}
 /** Attended moderation uses the moderator's own destination hierarchy. An
  * administrator also needs to outrank the member. Only a guild owner bypasses
  * the role comparison. Older role IDs rank higher on the same raw position. */
@@ -99,6 +105,10 @@ async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includ
  const [g,moderator,target,bot]=await Promise.all([
    read<{id:string;owner_id:string;roles:RankedRole[]}>(env,'/guilds/'+guild),
    memberRoles(env,guild,actor,true,read),memberRoles(env,guild,subject,false,read),includeBot?memberRoles(env,guild,VERIFY_APP_ID,true,read):null]);
+ if(includeBot){
+   if(guild===O&&bot&&holdsForeverQuarantine338(bot))throw new HistoricalAuthority334(O,'bot_quarantined');
+   if(guild===A)await requireUnrestrictedForever338(env,read);
+ }
  if(!g||g.id!==guild||!validId(g.owner_id)||moderator===null||g.owner_id===subject)return false;
  if(g.owner_id===actor&&!includeBot)return true;
  if(!Array.isArray(g.roles)||g.roles.length>250||!g.roles.every(r=>r&&validId(r.id)&&Number.isSafeInteger(r.position)&&r.position>=0&&
@@ -162,10 +172,13 @@ async function copy(env:Env,id:string,from:Guild,event:string,key:string,prior:s
  const target=other(from),source=await readBan(env,from,id);
  if(!source||(source.reason??null)!==expectedReason||await readBan(env,target,id))return false;
  if(!await admit())return held();
+ await requireUnrestrictedForever338(env);
  if(operator&&!await mayBanHere(env,target,operator,id))return false;
  const old:State|null=prior?JSON.parse(prior):null;
  const details={origin:from,event,evidence,copyOrigin:from,copyEvent:event,resumeAfter:old?.resumeAfter};
  const claim=await record(env,key,prior,{mode:'attempted',...details});
+ const release=()=>prior===null?env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?').bind(key,claim).run():
+   env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?').bind(prior,key,claim).run();
  // On timeout/crash the attempt stays held. An observed existing ban is never overwritten.
  const original=await readBan(env,from,id);
  if(!original||original.reason!==source.reason||await readBan(env,target,id)||!await admit()||(await state(env,key)).raw!==claim)return false;
@@ -175,13 +188,16 @@ async function copy(env:Env,id:string,from:Guild,event:string,key:string,prior:s
      if(!allowed){
        // No PUT has been submitted. Roll back only this claim if it still
        // owns the row. A concurrent appeal or new moderator decision wins.
-       const undo=prior===null?env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?').bind(key,claim):
-         env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?').bind(prior,key,claim);
-       await undo.run();
+       await release();
      }
    }
    if(!allowed||(await state(env,key)).raw!==claim)return false;
  }
+ try{await requireUnrestrictedForever338(env);}catch(error){
+   // The provider has received no write. Preserve any concurrent moderation decision.
+   await release();throw error;
+ }
+ if((await state(env,key)).raw!==claim)return false;
  const why=copyReason(from,event,evidence);
  const response=await credentialFetch(API+`/guilds/${target}/bans/${id}`,{method:'PUT',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,'User-Agent':DISCORD_BOT_USER_AGENT,
  'Content-Type':'application/json','X-Audit-Log-Reason':encodeURIComponent(why)},body:JSON.stringify({delete_message_seconds:0})});
@@ -265,6 +281,7 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
      const [original,existing]=await Promise.all([readBan(env,from,id,proof.read),readBan(env,target,id,proof.read)]);
      const authorized=await hasFederatedBanAccess(env,operator,proof.read);
      const appeals=await openAppeals334(env,proof.read);
+     await requireUnrestrictedForever338(env,proof.refresh);
      let stopped:HistoricalDecision334|undefined;
      if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
      else if(appeals)stopped={waitUntil:now()+15};else if(!original||(original.reason??null)!==(first.reason??null))stopped={outcome:'sourceChanged'};
@@ -493,8 +510,15 @@ export async function moderationPanel(env:Env,actor:string,action:string,values?
  const token=async(kind:string)=>deadline.toString(36)+'.'+(await sign(env.COOKIE_SECRET,'forever-review-v1',
    JSON.stringify([actor,id,kind,deadline,s.raw,a?.reason??null,!!a,o?.reason??null,!!o,snapshot]))).slice(0,24);
  if(parsed&&(deadline<now()||deadline>now()+600||parsed[3]!==await token(act)))return reply('The case or review has changed. Inspect the account again before confirming.');
+ if(parsed){
+   try{await requireUnrestrictedForever338(env);}catch(error){
+     if(error instanceof HistoricalAuthority334&&error.cause==='bot_quarantined')return reply(quarantineMessage338);
+     throw error;
+   }
+ }
  const frozen=async()=>deadline>=now()&&await hasFederatedBanAccess(env,actor)&&JSON.stringify(await inspect())===snapshot;
  if(act==='release'&&s.data&&(s.data.mode==='paused'||s.data.mode==='attempted')&&await frozen()){
+  await requireUnrestrictedForever338(env);
   await record(env,key,s.raw,{...s.data,mode:'released',resumeAfter:startCursor()});
   return reply('The moderator released the pause for future original bans. Current bans were left as reviewed.');
  }

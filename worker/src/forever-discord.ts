@@ -9,6 +9,10 @@ export const foreverRaidForumLink332=(actorGuild:string,interactionGuild:string|
   actorGuild===OLYMPUS_FOREVER_ID&&interactionGuild===OLYMPUS_FOREVER_ID?
     'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+FOREVER_RAID_SIGNUPS:null;
 export const VERIFY_APP_ID = '1550176895671341076';
+// The Forever moderators' explicit installation hold is independent of Discord permission bits.
+const FOREVER_QUARANTINE_ROLE_ID='1579159787281850475';
+export const holdsForeverQuarantine338=(roles:readonly string[]):boolean=>roles.includes(FOREVER_QUARANTINE_ROLE_ID);
+export const quarantineMessage338='Olympus Verify holds the Quarantine role in Olympus Forever. Ask the Forever moderators to review the incident in their server audit log.';
 
 export function isRaidInteraction(i: Interaction): boolean {
   if (i.type === 2 || i.type === 4) return i.data?.name === 'raid' || i.data?.name === 'event';

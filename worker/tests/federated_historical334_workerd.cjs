@@ -8,6 +8,7 @@ const {buildSync}=require('esbuild');
 const {Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
 const A='236932545793490944',F='1578862258392408185',owner='472099715253796864',app='1550176895671341076';
 const moderator='900000000000000013',role='900000000000000023',staff='1554266499039105075';
+const quarantine='1579159787281850475';
 const prefix='fixture private reason ',id=n=>String(800000000000000000n+BigInt(n));
 const order=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
 const workerRoot=path.resolve(__dirname,'..');
@@ -120,6 +121,8 @@ const options=script=>convertV4MiniflareOptions({name:'historical-ban-fixture',s
      roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'},...(mode.hierarchy?[{id:id(501),position:7,permissions:'0'},{id:id(502),position:9,permissions:'4'},{id:id(503),position:12,permissions:'0'}]:[])]});}
    if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
    if(resource==='members'){
+     if(g===F&&subject===app&&mode.quarantineAt&&++mode.quarantineReads>=mode.quarantineAt)
+       return Response.json({user:{id:app,bot:true},roles:[role,quarantine]});
      assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:subject===app&&mode.botWithoutBan===g?[]:subject===app&&mode.hierarchy?[id(502)]:[role]});
      return targetRoles[subject]?Response.json({user:{id:subject},roles:targetRoles[subject]}):Response.json({code:10007},{status:404});
    }
@@ -353,7 +356,9 @@ async function boundedReadPacing(){
  assert.equal(result.next,1);assert.equal(result.counts.confirmed,1);assert.equal(puts.length,1);
  assert.equal(result.pacing.family,'member');assert.equal(result.pacing.stage,'admission');
  assert.equal(result.pacing.recovered,true);assert.equal(result.pacing.retries,2);
- const stamps=mode.pace.seen;assert.equal(stamps.length,3);
+ // Three attempts consumed the initial two declared limits. The hierarchy and
+ // final installation check then each obtain their own current bot member.
+ const stamps=mode.pace.seen;assert.equal(stamps.length,5);
  assert(stamps[1]-stamps[0]>=85&&stamps[2]-stamps[1]>=85,JSON.stringify(stamps));
  // Revocation or an unban arriving during that same wait vetoes a copy.
  for(const effect of ['authority','unban']){
@@ -443,6 +448,24 @@ async function expireAbandonedCohorts(){
  await db.prepare("UPDATE site_settings SET value=json_set(value,'$.disabledSince',unixepoch()-8*86400) WHERE key='federation334:historical-job'").run();
  const before=reads.length;await call('expire',{disabled:true});assert.equal(reads.length,before);assert.equal(puts.length,0);
  assert.equal((await readState()).phase,'cancelled');assert.equal(await blocks(),0);
+}
+async function guildQuarantine(){
+ for(const from of [A,F])for(const boundary of [1,3]){
+   await setup();sourceBan(from,id(844),prefix+'current ban',false);const {receipt}=await capture();
+   mode.quarantineReads=0;mode.quarantineAt=1;
+   const heldStart=(await call('historicalUI',{action:'activate:'+receipt})).data;
+   assert.match(heldStart.content,/Quarantine role in Olympus Forever/);assert.equal((await call('status')).phase,'ready');
+   mode.quarantineAt=0;await start(receipt);
+   mode.quarantineAt=boundary;mode.quarantineReads=0;
+   const observed=await call('tick');assert.equal(observed.phase,'paused');assert.equal(observed.reason,'authority');
+   assert.equal(observed.authority.cause,'bot_quarantined');assert.equal(observed.authority.server,'forever');
+   assert.equal(observed.next,0);assert.equal(puts.length,0);assert.equal(observed.counts.protected,0);
+   const db=await mf.getD1Database('DB');assert.equal(await db.prepare("SELECT count(*) FROM site_settings WHERE key GLOB 'federation330:case:*'").first('count(*)'),0);
+   const probe=(await call('historicalUI',{action:'probe:'+receipt})).data;assert.match(probe.content,/Quarantine role in Olympus Forever/);assert(!probe.content.includes(prefix));
+   const denied=(await call('historicalUI',{action:'resume:'+receipt})).data;assert.match(denied.content,/Quarantine role in Olympus Forever/);
+   assert.equal((await call('status')).phase,'paused');
+   mode.quarantineAt=0;await call('tick');assert.equal((await call('status')).phase,'paused');assert.equal(puts.length,0);
+ }
 }
 async function botAuthority(){
  await setup();const peer=id(81);sourceBan(A,peer,prefix+'peer',false);targetRoles[peer]=[role];
@@ -619,7 +642,7 @@ async function main(){
    if(process.argv[2]==='--upgrade-from'){
      await upgradeFrom(path.resolve(process.argv[3]));console.log('Previous Worker to current Worker passed on the same D1');return;
    }
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,boundedReadPacing,botAuthority,ambiguousRead,authorityDiagnostics,permissionWritePauses,scale]){
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,priorServerUnban,expireAbandonedCohorts,staleSourceProtectedAndPaused,rateLimit,boundedReadPacing,botAuthority,guildQuarantine,ambiguousRead,authorityDiagnostics,permissionWritePauses,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}
