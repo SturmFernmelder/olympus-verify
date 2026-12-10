@@ -1,11 +1,26 @@
 /** Bounded reads for an already activated historical moderation job. The
  * signed controller and its per-case lease remain the only write authority. */
-import {API, credentialFetch, DiscordError, readInteractionBody} from './discord';
+import {API, credentialFetch, DISCORD_BOT_USER_AGENT, DiscordError, readInteractionBody} from './discord';
 import type {Env} from './env';
 import {ASMONGOLD_ID, OLYMPUS_FOREVER_ID} from './forever-discord';
 
 type Stage='owner'|'candidate'|'admission'|'readback'|'write';
 type Family='permission'|'guild'|'member'|'ban'|'audit';
+export type HistoricalAuthority337={stage:Stage;family:Family|'ban_write';server:'asmongold'|'forever';
+ cause:'http_json'|'http_html'|'http_other'|'edge_challenge'|'actor_permission_missing'|'actor_permission_invalid'|'bot_permission_missing';
+ status:0|401|403;code:0|40001|50001|50013};
+export function validAuthority337(d:HistoricalAuthority337):boolean{
+ if(!d||Object.keys(d).sort().join(',')!=='cause,code,family,server,stage,status'||!['asmongold','forever'].includes(d.server)||
+    !['owner','candidate','admission','readback','write'].includes(d.stage)||!['permission','guild','member','ban','audit','ban_write'].includes(d.family)||
+    (d.stage==='write')!==(d.family==='ban_write'))return false;
+ if(d.cause==='actor_permission_missing'||d.cause==='actor_permission_invalid')return d.family==='permission'&&d.status===0&&d.code===0;
+ if(d.cause==='bot_permission_missing')return d.stage==='admission'&&d.family==='member'&&d.status===0&&d.code===0;
+ return ['http_json','http_html','http_other','edge_challenge'].includes(d.cause)&&[401,403].includes(d.status)&&
+   (d.code===0||d.cause==='http_json'&&[40001,50001,50013].includes(d.code));
+}
+export function describeAuthority337(d:HistoricalAuthority337):string{
+ return [d.stage,d.family,d.server,d.cause,...(d.status?['HTTP '+d.status]:[]),...(d.code?['Discord '+d.code]:[])].join(' / ');
+}
 export type HistoricalPacing336={stage:Stage;family:Family|'ban_write';status:429;retries:number;until:number;recovered:boolean};
 export type HistoricalGet336=<T>(env:Env,path:string)=>Promise<T>;
 
@@ -47,6 +62,24 @@ export class HistoricalReads336 {
   private deadline:number;
   private timer:ReturnType<typeof setTimeout>;
   observed?:HistoricalPacing336;
+  authority?:HistoricalAuthority337;
+  missingBot(guild:string){
+    this.authority={stage:'admission',family:'member',server:guild===ASMONGOLD_ID?'asmongold':'forever',cause:'bot_permission_missing',status:0,code:0};
+  }
+  refused(stage:Stage,family:Family|'ban_write',guild:string,response:Response,body:string){
+    if(response.status!==401&&response.status!==403)return;
+    let code:HistoricalAuthority337['code']=0,cause:HistoricalAuthority337['cause']='http_other';
+    if(response.headers.get('cf-mitigated')==='challenge')cause='edge_challenge';
+    else if(response.headers.get('content-type')?.toLowerCase().includes('text/html'))cause='http_html';
+    else try{
+      const parsed=JSON.parse(body);
+      if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+        cause='http_json';
+        if(parsed.code===40001||parsed.code===50001||parsed.code===50013)code=parsed.code;
+      }
+    }catch{/* Response content and unknown error codes stay out of job state. */}
+    this.authority={stage,family,server:guild===ASMONGOLD_ID?'asmongold':'forever',cause,status:response.status,code};
+  }
   constructor(until:number,private current:()=>boolean){
     this.deadline=Math.min(until*1000,Date.now()+22000);
     this.timer=setTimeout(()=>this.controller.abort(),Math.max(0,this.deadline-Date.now()));
@@ -100,13 +133,15 @@ export class HistoricalReads336 {
         // timer sleeps. Observe the new deadline before dispatch.
       }
       dispatch?.(this.delayed);
-      const res=await credentialFetch(API+path,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN},signal:this.controller.signal});
+      const res=await credentialFetch(API+path,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,'User-Agent':DISCORD_BOT_USER_AGENT},signal:this.controller.signal});
+      const guild=bucket.split('/')[0]!;
       const reached=Date.now();
       const reset=seconds(res.headers.get('X-RateLimit-Reset-After'));
       if(res.headers.get('X-RateLimit-Remaining')==='0'&&reset>0)this.cooldown.set(bucket,reached+Math.ceil(reset*1000));
       if(res.status!==429){
         if(!res.ok){
           const body=(await readInteractionBody(res,8192))??'';
+          this.refused(stage,family,guild,res,body);
           if(own&&res.status===404){
             let code:unknown;try{code=JSON.parse(body)?.code;}catch{/* An ambiguous 404 is held. */}
             if(family==='member'&&code===10007||family==='ban'&&code===10026){own.recovered=true;this.observed=own;}
@@ -116,6 +151,12 @@ export class HistoricalReads336 {
         const raw=await readInteractionBody(res,2*1024*1024);
         if(raw===null)throw Error('historical_read_body');
         const value=JSON.parse(raw) as T;
+        if(family==='permission'){
+          const bits=(value as {permissions?:unknown}|null)?.permissions;
+          const valid=typeof bits==='string'&&/^\d{1,25}$/.test(bits);
+          if(!valid||(BigInt(bits as string)&12n)===0n)this.authority={stage,family,server:guild===ASMONGOLD_ID?'asmongold':'forever',
+            cause:valid?'actor_permission_missing':'actor_permission_invalid',status:0,code:0};
+        }
         if(own){own.recovered=true;this.observed=own;}
         return value;
       }

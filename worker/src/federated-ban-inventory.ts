@@ -1,4 +1,4 @@
-import {API,credentialFetch,readInteractionBody,reply} from './discord';
+import {API,credentialFetch,DISCORD_BOT_USER_AGENT,readInteractionBody,reply} from './discord';
 import type {Env} from './env';
 import {ASMONGOLD_ID as A,OLYMPUS_FOREVER_ID as F,validForeverInstall} from './forever-discord';
 import {b64u,sign} from './site-core';
@@ -82,7 +82,7 @@ class RateLimit extends Error{constructor(readonly seconds:number){super('invent
 class PageTooLarge extends Error{}
 async function page(env:Env,guild:string,after:string,limit:number){
  const url=API+'/guilds/'+guild+'/bans?limit='+limit+(after==='0'?'':'&after='+after);
- const response=await credentialFetch(url,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN}});
+ const response=await credentialFetch(url,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,'User-Agent':DISCORD_BOT_USER_AGENT}});
  if(response.status===429){
   const raw=response.headers.get('Retry-After'),delays:number[]=[];
   if(raw&&/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw)&&Number.isFinite(Number(raw)))delays.push(Number(raw));

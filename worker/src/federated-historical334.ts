@@ -3,10 +3,10 @@ import type {Env} from './env';
 import {now} from './db';
 import {ASMONGOLD_ID,validForeverInstall} from './forever-discord';
 import {discordCommandOwner225,DISCORD_BOT_OWNER_225} from './discord-command-owner225';
-import {copyHistoricalCase334,ensureHistoricalUnbanCursor336,hasFederatedBanAccess,HistoricalAuthority334,retryDelay334,type HistoricalOutcome334} from './federated-bans';
+import {copyHistoricalCase334,ensureHistoricalUnbanCursor336,hasFederatedBanAccess,HistoricalAuthority334,probeHistoricalCase337,retryDelay334,type HistoricalOutcome334} from './federated-bans';
 import {readMatched334,captureNext334,readSnapshotRow334,verifyFinal334,resetFinal334,purgeSnapshot334,type Snapshot334} from './federated-ban-snapshot334';
 import {clearRetainedAppeals334,retainedAppealsPage334,validAppealPage334,type AppealPage334} from './federated-ban-appeals334';
-import {HistoricalReads336,HistoricalWait336,validPacing336,type HistoricalGet336,type HistoricalPacing336} from './federated-ban-reads336';
+import {describeAuthority337,HistoricalReads336,HistoricalWait336,validAuthority337,validPacing336,type HistoricalAuthority337,type HistoricalGet336,type HistoricalPacing336} from './federated-ban-reads336';
 
 const slot='federation334:historical-job',limit=2,leaseSeconds=120;
 const idleRetention335=7*86400;
@@ -16,10 +16,10 @@ type Reason='owner'|'authority'|'capture'|'lease'|'provider'|'final_drift'|'exce
 const freshCounts=()=>({confirmed:0,already:0,sourceChanged:0,protected:0,appeal:0,uncertain:0,refused:0});
 type Counts=ReturnType<typeof freshCounts>;
 type Job={v:1;phase:Phase;snapshot:Snapshot334;receipt:string;next:number;counts:Counts;waitUntil:number;
-  appeals:AppealPage334;cleanupPending:boolean;resetFinal?:boolean;disabledSince?:number;pacing?:HistoricalPacing336;
+  appeals:AppealPage334;cleanupPending:boolean;resetFinal?:boolean;disabledSince?:number;pacing?:HistoricalPacing336;authority?:HistoricalAuthority337;
   lease:string|null;until:number;reason?:Reason;resume?:'capturing'|'running'|'verifying';completed?:number;final?:{a:number;f:number;both:number;finished:number;digest:string}};
 export type HistoricalStatus334={phase:Phase|'absent';receipt?:string;next:number;total:number;counts:Counts;waitUntil:number;reason?:Reason;cleanupPending?:boolean;
-  directions?:{a:number;f:number;both:number};final?:Job['final'];pacing?:HistoricalPacing336;continue:boolean};
+  directions?:{a:number;f:number;both:number};final?:Job['final'];pacing?:HistoricalPacing336;authority?:HistoricalAuthority337;probeAvailable?:true;continue:boolean};
 const initial=():HistoricalStatus334=>({phase:'absent',next:0,total:0,counts:freshCounts(),waitUntil:0,continue:false});
 const snapshotOK=(s:Snapshot334)=>s&&/^[a-f0-9]{32}$/.test(s.job)&&/^[A-Za-z0-9_-]{43}$/.test(s.digest)&&Number.isSafeInteger(s.finished)&&
   s.counts&&[s.counts.a,s.counts.f,s.counts.both].every(v=>Number.isSafeInteger(v)&&v>=0);
@@ -45,6 +45,7 @@ async function load(env:Env):Promise<{raw:string;j:Job;updated:number}|null>{
     !Number.isSafeInteger(r.updated_at)||r.updated_at<=0||
     j.disabledSince!==undefined&&(!Number.isSafeInteger(j.disabledSince)||j.disabledSince<=0)||
     j.pacing!==undefined&&!validPacing336(j.pacing)||
+    j.authority!==undefined&&!validAuthority337(j.authority)||
     j.reason!==undefined&&!['owner','authority','capture','lease','provider','final_drift','exceptions','idle_expired'].includes(j.reason))throw Error('historical_state_held');
   return {raw:r.value,j,updated:r.updated_at};
 }
@@ -57,6 +58,7 @@ function view(j?:Job):HistoricalStatus334{
   if(!j)return initial();
   return {phase:j.phase,receipt:j.receipt,next:j.next,total:j.snapshot.counts.a+j.snapshot.counts.f,counts:{...j.counts},waitUntil:j.waitUntil,
     ...(j.reason?{reason:j.reason}:{}),directions:{...j.snapshot.counts},...(j.final?{final:{...j.final}}:{}),...(j.pacing?{pacing:{...j.pacing}}:{}),
+    ...(j.authority?{authority:{...j.authority}}:{}),...(j.phase==='paused'&&j.resume==='running'&&j.next<j.snapshot.counts.a+j.snapshot.counts.f?{probeAvailable:true}:{}),
     cleanupPending:j.cleanupPending,continue:(j.cleanupPending||['capturing','running','verifying'].includes(j.phase))&&j.waitUntil<=now()&&(!j.lease||j.until<=now())};
 }
 async function latest(env:Env){return view((await load(env))?.j);}
@@ -169,7 +171,7 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
       env.DB.prepare('SELECT 1 FROM site_settings WHERE key=?1 AND value=?2 AND EXISTS(SELECT 1 FROM site_settings WHERE key=?3 AND value=?4)').bind(slot,raw,caseKey,caseClaim);
     return !!await stmt.first()&&leaseCurrent();
   };
-  const pause=(reason:Reason)=>{j.resume=base;j.phase='paused';j.reason=reason;};
+  const pause=(reason:Reason)=>{j.resume=base;j.phase='paused';j.reason=reason;if(reason==='authority')delete j.authority;};
   try{
     // Complete persisted cleanup even when the former moderator lost access.
     // This only removes our own encrypted cohort and keyed appeal markers.
@@ -218,11 +220,13 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
   }catch(error){
     if(error instanceof HistoricalWait336)j.waitUntil=error.until;
     else if(error instanceof DiscordError&&error.status===429)j.waitUntil=discordRetryDeadline334(error)??retryDelay334(error.body);
-    else if(error instanceof HistoricalAuthority334||error instanceof DiscordError&&(error.status===401||error.status===403))pause('authority');
+    else if(error instanceof HistoricalAuthority334){reads?.missingBot(error.guild);pause('authority');}
+    else if(error instanceof DiscordError&&(error.status===401||error.status===403))pause('authority');
     else j.waitUntil=now()+60;
   }finally{
     reads?.close();
     if(reads?.observed)j.pacing=reads.observed;
+    if(reads?.authority)j.authority=reads.authority;
   }
   j.lease=null;j.until=0;
   if(!await store(env,raw,j))return latest(env);
@@ -237,10 +241,13 @@ function summary(r:HistoricalStatus334){
     ...(r.directions?['Approved list: Asmongold only '+r.directions.a+', Forever only '+r.directions.f+', both '+r.directions.both+'.']:[]),
     ...(r.cleanupPending?['Private cohort cleanup is pending.']:[]),
     ...(r.pacing?['Last Discord rate limit · '+r.pacing.stage+' / '+r.pacing.family+' · '+r.pacing.retries+' read retries · '+(r.pacing.recovered?'read recovered':'deferred')+'.']:[]),
+    ...(r.authority?['Last access observation · '+describeAuthority337(r.authority)+'.']:[]),
     ...(r.reason?['Hold or review: '+r.reason+'.']:[]),...(r.waitUntil>now()?['Next eligible check <t:'+r.waitUntil+':R>.']:[]),
     ...(r.final?['Final stable comparison: Asmongold only '+r.final.a+', Forever only '+r.final.f+', both '+r.final.both+'.']:[])].join('\n');
 }
 export async function historicalPanel334(env:Env,actor:string,action:string){
+  const probe=/^probe:([A-Za-z0-9_-]{16})$/.exec(action);
+  if(probe)return probePaused337(env,actor,probe[1]!);
   if(!await allowed(env,actor))return reply('Only the configured owner with Ban Members in both servers can manage a historical comparison.');
   const p=/^(prepare|activate|pause|resume|cancel):([A-Za-z0-9_-]{16})$/.exec(action);
   if(action!=='status'&&!p)return reply('Open the current historical comparison.');
@@ -261,10 +268,35 @@ export async function historicalPanel334(env:Env,actor:string,action:string){
     controls.push(button('Activate both directions','activate:'+r.receipt,4));
   }
   if(['capturing','running','verifying'].includes(r.phase))controls.push(button('Pause catch-up','pause:'+r.receipt));
+  if(r.probeAvailable)controls.push(button('Check current access','probe:'+r.receipt));
   if(r.phase==='paused')controls.push(button('Resume this receipt','resume:'+r.receipt));
   if(['paused','ready'].includes(r.phase)){
     message+='\nSeven days in this state ends this job and clears its private work list. Individual appeal holds remain open.';
     controls.push(button('End and clear private list','cancel:'+r.receipt,4));
   }
   return reply(message,{components:[{type:1,components:controls}]});
+}
+
+/** GET-only checks of the same held cohort. No status change, case reservation or audit cursor update. */
+async function probePaused337(env:Env,actor:string,receipt:string){
+  const owner=()=>enabled(env)&&discordCommandOwner225(env,actor,ASMONGOLD_ID);
+  if(!owner())return reply('Only the configured owner can check this paused comparison.');
+  const reads=new HistoricalReads336(now()+22,owner);
+  const missing=()=>reply('Current access could not be confirmed.'+(reads.authority?' '+describeAuthority337(reads.authority)+'.':''));
+  try{
+    if(!await hasFederatedBanAccess(env,actor,reads.at('owner')))return missing();
+    const s=await load(env);
+    if(!s||s.j.phase!=='paused'||s.j.resume!=='running'||s.j.receipt!==receipt)return reply('Open the current paused historical comparison.');
+    const entry=await readSnapshotRow334(env,s.j.snapshot,s.j.next);
+    if(!entry)return reply('The paused comparison has no available candidate to check.');
+    const result=await probeHistoricalCase337(env,actor,entry,reads);
+    if(!await hasFederatedBanAccess(env,actor,reads.at('owner')))return missing();
+    if(!reads.permitted()||(await load(env))?.raw!==s.raw)return reply('The comparison changed during this check. Open its current status.');
+    return reply(result+' The historical job is still paused.');
+  }catch(error){
+    if(error instanceof HistoricalAuthority334)reads.missingBot(error.guild);
+    if(reads.authority)return missing();
+    if(reads.observed)return reply('The read-only check reached a Discord rate limit on '+reads.observed.stage+' / '+reads.observed.family+'.');
+    return reply('The requested read checks are unavailable.');
+  }finally{reads.close();}
 }
