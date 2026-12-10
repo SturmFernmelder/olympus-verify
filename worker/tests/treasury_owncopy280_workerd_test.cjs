@@ -8,6 +8,8 @@ const { build } = require('esbuild');
 const { Miniflare, Log, LogLevel, convertV4MiniflareOptions } = require('miniflare');
 const args = process.argv.slice(2), option = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const groups = {
+  raidAttendance: ['labels339-author-aggregate','labels339-author-history','labels339-attendee-aggregate','labels339-attendee-history'],
+  raidPoints: ['points339-aggregate','points339-history','points339-badaggregate','points339-badhistory'],
   raidAnswers: ['answers338-current','answers338-stale','answers338-malformed'],
   malformed: ['nul-sourceid', 'nul-v2-sourceid', 'bad-ts-text', 'verified'],
   ownership: ['short-hex', 'duplicate', 'duplicate-own', 'empty-binding'],
@@ -70,7 +72,7 @@ let mf;
       const callback = await call('GET', '/auth/callback?code=code-' + ID + '&state=' + encodeURIComponent(state), { cookie: jar(login) });
       assert.equal(callback.status, 303, 'normal original OAuth callback');
       let normal;
-      const eventHistory=(group==='raidSeats'||group==='raidRoll')&&!kind.endsWith('-aggregate');
+      const eventHistory=(group==='raidSeats'||group==='raidRoll')&&!kind.endsWith('-aggregate')||kind==='labels339-author-history';
       if(eventHistory){
         const account = await call('GET','/privacy/account',{cookie:jar(callback)});
         const forms=[...(await account.text()).matchAll(/<form method="post" action="\/privacy\/account\/export">([\s\S]*?)<\/form>/g)];
@@ -96,8 +98,50 @@ let mf;
       assert(originalForm, 'original access export form');
       const form = { csrf: /name="csrf" value="([^"]+)"/.exec(originalForm[1])[1], grant: /name="grant" value="([^"]+)"/.exec(originalForm[1])[1] };
       if(eventHistory)form.collection='eventChanges';
+      if(kind==='labels339-attendee-history')form.collection='community.events.attendance';
+      if(group==='raidPoints'){
+        check('signed-in identify form offers all 42 histories including the points ledger '+kind,html.includes('42 individual history download options')&&html.includes('<option value="community.raidPoints">'));
+        if(kind.endsWith('history'))form.collection='community.raidPoints';
+      }
       const identified = await call('POST', '/privacy/access/export', { cookie, form }), identifiedRaw = await identified.text();
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
+      if(group==='raidAttendance'){
+        check(kind+' both real OAuth copies returned',normal.status===200&&identified.status===200);
+        check(kind+' other participants and unrelated labels are withheld',[normalRaw,identifiedRaw].every(raw=>!raw.includes('Private Away')&&!raw.includes('foreignEvent')&&!raw.includes('attendanceTags339')));
+        if(kind.includes('author')){
+          const identify=JSON.parse(identifiedRaw),entries=eventHistory?identify.history.entries:identify.eventChanges.rows;
+          const labels={present:'All present',late:'Short delay',left_early:'Left early',absent:'Away',excused:'Excused',unknown:'Unclear'};
+          const valid=rows=>rows.length===2&&rows.every(row=>Number.isSafeInteger(row.attendanceLabels?.startsAt)&&JSON.stringify(row.attendanceLabels.outcomes)===JSON.stringify(labels));
+          check(kind+' organizer receives their exact six ordinary and private team mappings',valid(entries)&&(eventHistory?Object.values(labels).every(label=>normalRaw.includes(label)):valid(JSON.parse(normalRaw).eventChanges.entries)));
+          if(!eventHistory){
+            const outcome=await (await mf.dispatchFetch('http://fixture.invalid/erase-label-author?case='+kind,{method:'POST'})).json();
+            check('registered erasure clears both author maps, keeping another actor and their canonical attendance',outcome.erased===2&&outcome.otherMarkers===3&&outcome.otherRecorded&&outcome.erasedAttendance);
+          }
+        }else{
+          const identify=JSON.parse(identifiedRaw),normalRows=JSON.parse(normalRaw).community.events.attendance;
+          const portable=kind.endsWith('history')?identify.history.entries:identify.community.events.attendance;
+          for(const [i,rows] of [normalRows,portable].entries()){
+            const row=key=>rows.find(r=>r.eventId===key.padEnd(22,'_')),ordinary=row('ordinary'),team=row('team');
+            check(kind+' account path '+i+' includes only the actual recorded outcome from that occurrence',rows.length===4&&ordinary?.state==='present'&&ordinary.reasonCode==='late'&&ordinary.attendanceLabel==='Short delay'&&team?.state==='present'&&team.attendanceLabel==='All seated'&&!Object.hasOwn(row('wrongDate'),'attendanceLabel')&&!Object.hasOwn(row('priorRecord'),'attendanceLabel'));
+          }
+        }
+        continue;
+      }
+      if(group==='raidPoints'){
+        if(kind.includes('-bad')){
+          check('damaged raid points are withheld on both actual account routes '+kind,normal.status>=400&&identified.status>=400&&![normalRaw,identifiedRaw].some(v=>v.includes('Private Raw Text')));
+          continue;
+        }
+        check('both actual privacy routes returned copies '+kind,normal.status===200&&identified.status===200);
+        const summary=raw=>JSON.parse(raw).community.raid_teams.records.find(r=>r.entry==='raidPoints')?.value;
+        const own=summary(normalRaw),expected=['OwnAward','OwnSpend','RecordedForOther'].map(v=>v.padEnd(22,'_'));
+        const portable=kind==='points339-aggregate'?summary(identifiedRaw)?.preview:JSON.parse(identifiedRaw).history?.entries;
+        check('both signed-in and identify-only point projections are subject-limited '+kind,
+          own?.balance===95&&own?.entries===3&&[own.preview,portable].every(rows=>rows?.length===3&&expected.every(k=>rows.some(r=>r.receipt===k)))&&
+          !JSON.stringify([own,portable]).includes('ForeignSpend')&&!JSON.stringify([own,portable]).includes('300000000000000004'));
+        check('sender/recipient roles are attributed without other account IDs '+kind,portable?.some(r=>r.receipt===expected[2]&&r.relationship==='organizer')&&portable?.some(r=>r.receipt===expected[1]&&r.relationship==='holder'));
+        continue;
+      }
       if(group==='raidAnswers'){
         const valid=kind!=='answers338-malformed';
         const expectedStatus=valid?200:503;

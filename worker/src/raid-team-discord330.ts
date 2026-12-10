@@ -1,5 +1,7 @@
 import { now } from './db';
-import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import {attendanceLabels339,labelSql339,outcomes339,type Outcome339} from './raid-attendance-label-data339';
+import {attendanceUnlocked219} from './guild-calendar-metadata219';
+import {foreverRaidMode,OLYMPUS_FOREVER_ID} from './forever-discord';
 import type { Env } from './env';
 import type { Interaction } from './discord';
 import { DB_NOW } from './community-context';
@@ -12,7 +14,7 @@ import {currentEmoji338,parseForm338,readForm338} from './raid-signup-form-data3
 import {questionButton338} from './raid-signup-questions338';
 import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { discordRaidContext, teamRead } from './raid-team-authority330';
-import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, RAID_TEAM_ID316 } from './raid-teams316';
+import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, raidTeamManagerSql316, RAID_TEAM_ID316 } from './raid-teams316';
 import { handleRaidTeamCalendar316, writeRaidTeamCalendar316 } from './raid-team-calendar316';
 
 type Button = Extract<HubRow222['components'][number],{type:2}>;
@@ -75,6 +77,7 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
   classrsvp:{title:'Confirm your team raid seat',save:'saveclass',fields:[
     ['class','Character class',15],['spec','Specialization, when a cap requires it',24,true],['flex','Flexible seat: tank, healer or damage',7,true]]},
   deadline:{title:'Set team raid signup deadline',save:'setcutoff',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5]]},
+  edittags:{title:'Edit team attendance labels',save:'savetags',fields:[['labels','One outcome=label per line (blank resets)',360,true]]},
   seriesrule:{title:'Recurring private team raid',save:'saveseries',fields:[['start','Next local start (YYYY-MM-DDTHH:mm)',16],['zone','IANA time zone, e.g. America/Chicago',64],['weeks','Repeat every 1 or 2 weeks',1]]},
   seriesstop:{title:'Stop future private team dates',save:'endseries',fields:[['confirm','Type STOP to end the series',4]]},
   cancel:{title:'Cancel this team raid',save:'savecancel',fields:[['confirm','Type CANCEL to cancel this occurrence',6]]},
@@ -82,15 +85,29 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
     ['title','Raid title',80],['start','Local start (YYYY-MM-DDTHH:mm)',16],['duration','Duration in minutes (15–720)',3],
     ['assembly','Assembly minutes before start (0–120)',3],['prep','Preparation for the team',500,true]]},
 };
-export function raidTeamModal330(i:Interaction,a:GuildActor219) {
+export function raidTeamModal330(i:Interaction,a:GuildActor219,tagValue?:string) {
   if(i.type!==3)return null;
-  const c=parse(a,i);if(!Object.hasOwn(forms,c.action))return null;
+  const c=parse(a,i);if(!Object.hasOwn(forms,c.action)||c.action==='edittags'&&tagValue===undefined)return null;
   const form=forms[c.action]!;
   return {type:9,data:{custom_id:controlId(a,{...c,action:form.save}),title:form.title,
     components:form.fields.map(([custom_id,label,max_length,optional])=>({type:1,
-      components:[{type:4,custom_id,style:max_length>100?2:1,label,max_length,required:!optional,
+      components:[{type:4,custom_id,style:max_length>100?2:1,label,max_length,required:!optional,...(custom_id==='labels'&&tagValue!==undefined?{value:tagValue}:{}),
         ...(custom_id==='repeat'?{placeholder:'1; all; 40; 15   or   4; 1,3; 10; 5'}:custom_id==='timing'?{placeholder:'120; 4; all; 40; 15'}:
           custom_id==='rules'?{placeholder:'role/healer=4, priest=3, priest/holy=2, or reuse'}:{})}]}))}};
+}
+export async function raidTeamAttendanceModal339(env:Env,i:Interaction,a:GuildActor219){
+  if(i.type!==3||i.data?.component_type!==2||i.data.custom_id?.split(':')[4]!=='edittags')return null;
+  const c=parse(a,i);
+  if(!c.rev||!foreverRaidMode(env)||a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild)throw Error('Open the current team raid in Forever.');
+  const ctx=discordRaidContext(env,a,c.until);
+  if(!ctx.features.has('attendance')||!ctx.features.has('events'))throw Error('Team attendance is disabled.');
+  const rows=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT ${labelSql339('e')} labels FROM community_events e JOIN raid_team_events316 x ON e.id=x.event_id
+    JOIN raid_teams316 t ON t.id=x.team_id WHERE e.id=?1 AND e.revision=?2 AND e.op_id='team316:'||e.id AND t.status<>'inactive'
+    AND ${raidTeamManagerSql316('t.id','?3')} AND e.status='scheduled' AND e.retain_until>unixepoch() AND e.attendance_generation=0 AND ${attendanceUnlocked219('e.id')}
+    AND NOT EXISTS(SELECT 1 FROM community_event_attendance a WHERE a.event_id=e.id)`).bind(c.id,c.rev,a.id)]);
+  if(!Array.isArray(rows)||!rows[0]?.results[0])throw Error('Open an unlocked team raid you currently manage.');
+  const labels=attendanceLabels339((rows[0].results[0] as {labels:string|null}).labels);
+  return raidTeamModal330(i,a,outcomes339.map((s,n)=>s+'='+labels[n]).join('\n'));
 }
 function fields(i:Interaction,action:string) {
   const def=Object.values(forms).find(f=>f.save===action),rows=i.data?.components;
@@ -109,8 +126,8 @@ interface Seat {id:string;character:string;state:string;role:string;revision:num
 interface Profile {character:string;role:string;playerClass:string;spec:string;availability:string;notes:string;guid?:string;listed?:number;revision?:number}
 interface Directory { teams:Team[];players:Profile[];profile:Profile|null;characters:{name:string;guid:string}[];nextTeams:number|null;nextPlayers:number|null }
 interface Detail {team:Team;canManage:boolean;canViewRoster:boolean;isLeader:boolean;mine:Seat|null;characters:{name:string;guid:string}[];members:Seat[];applications:Seat[]}
-interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number;seatPolicy:string|null;signupForm:string|null}
-interface Calendar {events:Occurrence[];next:string|null;attendanceEnabled:boolean;roster:{seatId:string;name:string;role:string;groupNumber:number;answer:string|null;attendance?:string|null;attendanceRevision?:number;signupRevision:number|null;decisionRevision:number|null;requestedSeat:number}[]}
+interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number;seatPolicy:string|null;signupForm:string|null;attendanceMutable?:number;attendanceLabels?:string[]}
+interface Calendar {events:Occurrence[];next:string|null;attendanceEnabled:boolean;roster:{seatId:string;name:string;role:string;groupNumber:number;answer:string|null;attendance?:string|null;attendanceReason?:'late'|'left_early'|null;attendanceLabel?:string|null;attendanceRevision?:number;signupRevision:number|null;decisionRevision:number|null;requestedSeat:number}[]}
 async function data<T>(response:Response):Promise<T> {
   const body=await response.json() as T&{message?:string};
   if(!response.ok)throw Error(typeof body.message==='string'?body.message.slice(0,280):'This raid team or invitation is unavailable.');
@@ -122,6 +139,9 @@ function numberField(value:string|undefined) {
 }
 export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
   const c=parse(a,i),ctx=discordRaidContext(env,a,c.until);
+  const foreverAttendance=foreverRaidMode(env)&&a.guild===OLYMPUS_FOREVER_ID&&i.guild_id===a.guild;
+  const legacyAttendance=!foreverRaidMode(env)&&a.guild===env.GUILD_ID&&i.guild_id===a.guild;
+  const attendanceOutcomes:readonly Outcome339[]=foreverAttendance?outcomes339:legacyAttendance?['present','absent','excused','unknown']:[];
   if(!ctx.features.has('events'))throw Error('The guild calendar is switched off.');
   const cid=(action:string,id='-',rev=0,page=1)=>controlId(a,{action,id,rev,page,until:c.until});
   const button=(title:string,action:string,id='-',rev=0,page=1):Button=>({type:2,style:2,label:title,custom_id:cid(action,id,rev,page)});
@@ -366,7 +386,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       {name:'Your application / seat',value:txt(d.mine?.state??'No application',40)},{name:'Your verified characters',value:txt(d.characters.map(k=>k.name).join(', '),900)}]}],components};
   }
 
-  if(!eventId.test(id)||!['event','response','saveclass','saveseat','holdseat','saveedit','savecancel','setcutoff','invites','observe','present','absent','excused','unknown','series','saveseries','endseries'].includes(action))throw Error('Open a current team raid.');
+  if(!eventId.test(id)||!['event','response','saveclass','saveseat','holdseat','saveedit','savecancel','setcutoff','invites','savetags','observe',...outcomes339,'series','saveseries','endseries'].includes(action))throw Error('Open a current team raid.');
   const lookup=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT x.team_id FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id
     WHERE x.event_id=?1 AND e.retain_until>${DB_NOW} AND ${raidTeamOccurrenceVisible316('x.event_id','x.team_id','?2')}`).bind(id,a.id)]);
   if(typeof lookup==='symbol')throw Error('This invitation is unavailable.');
@@ -399,13 +419,19 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       signupRevision:p.signupRevision,decisionRevision:p.decisionRevision,decision:action==='saveseat'?'accepted':'bench'}));
     outcome=txt(p.name,90)+(action==='saveseat'?' has a confirmed seat.':' is on the waitlist.');action='invites';
   }
-  if(action==='observe'||['present','absent','excused','unknown'].includes(action)){
-    if(!calendar.attendanceEnabled||!e.canManage||e.startsAt>now()||e.status!=='scheduled'||!c.rev)throw Error('Select a started team raid you manage.');
+  const outcomeLabel=(state:Outcome339)=>foreverAttendance?e.attendanceLabels?.[outcomes339.indexOf(state)]??state:state;
+  if(action==='savetags'){
+    if(!foreverAttendance||!e.canManage||!e.attendanceMutable)throw Error('Open an unlocked team raid you currently manage.');
+    await data(await writeRaidTeamCalendar316(env,ctx,team,{action:'attendanceLabels',eventId:id,revision:c.rev,labels:fields(i,action).labels}));
+    action='invites';outcome='Attendance labels updated.';
+  }
+  if(action==='observe'||outcomes339.includes(action as Outcome339)){
+    if(!attendanceOutcomes.length||!calendar.attendanceEnabled||!e.canManage||e.startsAt>now()||e.status!=='scheduled'||!c.rev||action!=='observe'&&!attendanceOutcomes.includes(action as Outcome339))throw Error('Select a started team raid you manage in its current Discord server.');
     if(action==='observe'){
       const state=choice(i);
-      if(!['present','absent','excused','unknown'].includes(state))throw Error('Choose the observed attendance.');
+      if(!attendanceOutcomes.includes(state as Outcome339))throw Error('Choose the observed attendance.');
       const options=calendar.roster.slice((c.page-1)*25,c.page*25).map(p=>({label:label(p.name),value:p.seatId+':'+p.attendanceRevision}));
-      if(options.length)components.push(select('Record '+state+' for one invitee',state,options,id,c.rev));
+      if(options.length)components.push(select('Record '+outcomeLabel(state as Outcome339)+' for one invitee',state,options,id,c.rev));
       // A paged invitation view carries the offset into this attendance selector.
       components.push(row(button('Return to invitations','invites',id,c.rev,c.page)));
       return {content:'Choose the member whose attendance you observed.',components};
@@ -413,7 +439,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     const [seatId,revision]=choice(i).split(':'),person=calendar.roster.find(p=>p.seatId===seatId&&String(p.attendanceRevision)===revision);
     if(!person)throw Error('Open the current invitations before recording attendance.');
     await data(await writeRaidTeamCalendar316(env,ctx,team,{action:'attendance',eventId:id,revision:c.rev,seatId,attendanceRevision:person.attendanceRevision,state:action}));
-    outcome='Observed attendance recorded.';
+    outcome='Attendance recorded: '+outcomeLabel(action as Outcome339)+'.';action='invites';
   }
   if(action==='response'){
     const match=/^(confirmed|tentative|unavailable|late|substitute):(\d{1,10})$/.exec(choice(i));
@@ -452,11 +478,11 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
         if(options.length)components.push(select(verb==='saveseat'?'Confirm a waitlisted signup':'Move a confirmed signup to waitlist',verb,options,id,e.revision));
       }
     }
-    if(calendar.attendanceEnabled&&e.canManage&&e.startsAt<=now()&&e.status==='scheduled'&&page.length)components.push(row({type:3,
+    if(attendanceOutcomes.length&&calendar.attendanceEnabled&&e.canManage&&e.startsAt<=now()&&e.status==='scheduled'&&page.length)components.push(row({type:3,
       custom_id:cid('observe',id,e.revision,c.page),placeholder:'Record attendance on this page',min_values:1,max_values:1,
-      options:['present','absent','excused','unknown'].map(state=>({label:state,value:state}))}));
-    components.push(row(button('Raid details','event',id)));
-    return {content:outcome||undefined,embeds:[{title:txt(e.title,80)+' · invitations',description:page.map(p=>txt(p.name,70)+' · '+txt(p.role,16)+' · '+txt(p.answer??'No response',30)+(p.attendance?' · '+txt(p.attendance,20):'')).join('\n')||'No visible invitations.'}],components};
+      options:attendanceOutcomes.map(state=>({label:outcomeLabel(state),value:state}))}));
+    components.push(row(button('Raid details','event',id),...(foreverAttendance&&e.canManage&&e.attendanceMutable?[button('Edit attendance labels…','edittags',id,e.revision)]:[])));
+    return {content:outcome||undefined,embeds:[{title:txt(e.title,80)+' · invitations',description:page.map(p=>txt(p.name,70)+' · '+txt(p.role,16)+' · '+txt(p.answer??'No response',30)+(p.attendance?' · '+txt(foreverAttendance?p.attendanceLabel??p.attendance:p.attendance,24):'')).join('\n')||'No visible invitations.'}],components};
   }
   const form=e.signupForm&&a.guild===OLYMPUS_FOREVER_ID?readForm338(JSON.parse(e.signupForm),'team'):null;
   if(e.canRespond){

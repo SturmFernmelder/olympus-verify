@@ -65,8 +65,16 @@ function migration338(epoch) {
   return [neutral,...checkObjects(previous,'raid338_predecessor'),...answers.tables.map(t=>t.sql),...answers.triggers.map(t=>t.sql),
     ...checkObjects([...previous,...answers.objects],'raid338_successor'),neutral];
 }
+function migration339(epoch) {
+  const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
+  const {RAID_SCHEMA_DATA338:answers}=require('../src/raid-signup-schema-data338.ts');
+  const {RAID_SCHEMA_DATA339:points}=require('../src/raid-points-schema-data339.ts');
+  const previous=[...baseline.objects,...delta.objects,...signup.objects,...answers.objects],neutral=preflight(epoch);
+  return [neutral,...checkObjects(previous,'raid339_predecessor'),...[...points.tables,...points.indexes,...points.triggers].map(o=>o.sql),
+    ...checkObjects([...previous,...points.objects],'raid339_successor'),neutral];
+}
 function render(epoch,kind=false) {
-  const statements=kind==='answers'?migration338(epoch):kind===true?migration333(epoch):migration(epoch);
+  const statements=kind==='points'?migration339(epoch):kind==='answers'?migration338(epoch):kind===true?migration333(epoch):migration(epoch);
   return statements.map(sql=>sql+';').join('\n')+'\n';
 }
 function readEpoch(file) {
@@ -78,10 +86,10 @@ if(require.main===module) {
   const args=process.argv.slice(2),flag=(name)=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
   const out=flag('--output'),epochFile=flag('--epoch-file'),backup=flag('--from-db');
   if(!out||(!epochFile===!backup))throw Error('Usage: node scripts/raid-schema-migration316.cjs (--from-db RESTORED.sqlite | --epoch-file PRIVATE-FILE) --output PRIVATE.sql');
-  if(args.includes('--signup-answers')&&args.includes('--signup-details'))throw Error('Select one successor migration.');
-  const kind=args.includes('--signup-answers')?'answers':args.includes('--signup-details');
+  if(['--signup-answers','--signup-details','--raid-points'].filter(f=>args.includes(f)).length>1)throw Error('Select one successor migration.');
+  const kind=args.includes('--raid-points')?'points':args.includes('--signup-answers')?'answers':args.includes('--signup-details');
   const sql=render(backup?readEpoch(backup):fs.readFileSync(epochFile,'utf8').trim(),kind);
   fs.writeFileSync(path.resolve(out),sql,{flag:'wx',mode:0o600});
   console.log('Wrote one transaction input with predecessor and successor proofs. No provider was contacted.');
 }
-module.exports={migration,migration333,migration338,render,baseline,delta};
+module.exports={migration,migration333,migration338,migration339,render,baseline,delta};

@@ -3,6 +3,7 @@
  * Parent retention and existing actor anonymization cover these records.
  */
 import {ownRaidRoll337} from './raid-roll-record337';
+import {readAttendanceLabels339} from './raid-attendance-label-data339';
 export const RSVP_CHOICES_219=['tank','healer','melee','ranged','tentative','bench','absent'] as const;
 export type RsvpChoice219=typeof RSVP_CHOICES_219[number];
 const TOKEN=/^[A-Za-z0-9_-]{22}$/;
@@ -17,6 +18,8 @@ export function metadataFields219(raw:unknown):string[]|null {
   switch(v[0]){
     case 'seriesEnrollment336':
       return v.length===2&&(v[1]==='schedule'||v[1]==='stop')?['recurringRaidSchedule']:null;
+    case 'attendanceTags339':
+      return readAttendanceLabels339(raw)?['attendanceLabels']:null;
     case 'participantRoll337':
       return ownRaidRoll337(raw)?['raidRoll']:null;
     case 'autoSeat335':

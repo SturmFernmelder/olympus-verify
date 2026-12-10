@@ -6,6 +6,7 @@ import {DB_NOW,communityFeatures,qualifiesSql} from './community-context';
 import {unionSql226} from './community-events';
 import {scanLimit} from './community-directory';
 import {readCalendar219} from './guild-calendar219';
+import {attendanceLabel339,labelSql339} from './raid-attendance-label-data339';
 import {rsvpPreferenceSql219} from './guild-calendar-metadata219';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
@@ -52,8 +53,14 @@ function csvPages(headers:string[],rows:string[][]):string[]{
  }
  pages.push(part);return pages;
 }
-type ExportRow={present:1|null;label:string|null;character:string|null;status:string|null;role:string|null;decision:string|null;state:string|null};
+type ExportRow={present:1|null;label:string|null;character:string|null;status:string|null;role:string|null;decision:string|null;state:string|null;reason_code:string|null};
 const field=(v:unknown,allowed:readonly string[],fallback='')=>typeof v==='string'&&allowed.includes(v)?v:fallback;
+function recordedAttendance(state:unknown,reason:unknown,label:string|undefined):string[]{
+ const observed=field(state,attendees,'unrecorded');
+ const outcome=observed==='present'?field(reason,['late','left_early'],observed):observed;
+ return [observed,outcome,cleanLabel(label)||outcome];
+}
+const attendanceHeaders=['Name','RSVP','Attendance','Observed outcome','Attendance label'];
 const attendees=['present','absent','excused','unknown'];
 async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:string,until:number):Promise<Output>{
  const event=(await readCalendar219(env,a,ref))[0];
@@ -65,24 +72,31 @@ async function guildCsv(env:Env,a:GuildActor219,kind:'guild'|'guildatt',ref:stri
  // Export the chosen character or a distinct guild nickname. An absent display
  // label must not fall back to the member's Discord login or unrelated alts.
  const nickname="CASE WHEN u.nick IS NOT NULL AND lower(trim(u.nick))<>lower(trim(COALESCE(u.username,''))) THEN u.nick END";
- const query=attendance?`SELECT 1 present,${nickname} label,s.character_name character,x.rsvp status,NULL role,NULL decision,x.state,x.discord_id sort
-   FROM (${unionSql226(env)}) x JOIN site_users u ON u.discord_id=x.discord_id LEFT JOIN community_event_signups s ON s.event_id=?1 AND s.discord_id=x.discord_id`:
+ const query=attendance?`SELECT 1 present,${nickname} label,s.character_name character,x.rsvp status,NULL role,NULL decision,x.state,x.reason_code,x.discord_id sort
+   FROM (${unionSql226(env,true)}) x JOIN site_users u ON u.discord_id=x.discord_id LEFT JOIN community_event_signups s ON s.event_id=?1 AND s.discord_id=x.discord_id`:
    `SELECT 1 present,${nickname} label,s.character_name character,s.status,
-   COALESCE(${rsvpPreferenceSql219()},s.raid_role) role,s.decision,NULL state,s.discord_id sort
+   COALESCE(${rsvpPreferenceSql219()},s.raid_role) role,s.decision,NULL state,NULL reason_code,s.discord_id sort
    FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}`;
  const limit=scanLimit(env);
- const data=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT r.present,r.label,r.character,r.status,r.role,r.decision,r.state
-   FROM community_events e LEFT JOIN (${query}) r ON 1 WHERE e.id=?1 AND e.revision=?2 AND e.retain_until>${DB_NOW} AND e.op_id NOT LIKE 'team316:%'
+ const scope=`e.id=?1 AND e.revision=?2 AND e.retain_until>${DB_NOW} AND e.op_id NOT LIKE 'team316:%'
    AND ?4>${DB_NOW} AND (${auth.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)}
-   ${attendance?'AND e.starts_at<='+DB_NOW:''} ORDER BY r.sort LIMIT ?3`).bind(ref,event.revision,limit+1,until,a.id,...auth.values)]);
+   ${attendance?'AND e.starts_at<='+DB_NOW:''}`;
+ const params=[ref,event.revision,limit+1,until,a.id,...auth.values];
+ const reads=[env.DB.prepare(`SELECT r.present,r.label,r.character,r.status,r.role,r.decision,r.state,r.reason_code
+   FROM community_events e LEFT JOIN (${query}) r ON 1 WHERE ${scope} ORDER BY r.sort LIMIT ?3`).bind(...params)];
+ if(attendance)reads.push(env.DB.prepare(`SELECT ${labelSql339('e')} config FROM community_events e WHERE ${scope}`).bind(...params));
+ const data=await guildActorBatch219(env,a,reads);
+ const configRow=data[1]?.results[0] as {config:string|null}|undefined;
+ const config=configRow?.config;
+ if(attendance&&config===undefined)throw Error('The current attendance labels could not be confirmed.');
  const all=data[0]!.results as ExportRow[];
  if(!all.length||all.length>limit)throw Error('The current complete roster could not be exported.');
  const rows=all.filter(r=>r.present===1).map(r=>{
    const name=cleanLabel(r.character)||cleanLabel(r.label)||'Name withheld';
    const status=field(r.status,['yes','tentative','no'],'unrecorded');
-   return attendance?[name,status,field(r.state,attendees,'unrecorded')]:[name,status,field(r.role,['tank','healer','damage','melee','ranged','tentative','bench','absent']),field(r.decision,['accepted','bench','declined'],'unassigned')];
+   return attendance?[name,status,...recordedAttendance(r.state,r.reason_code,r.state?attendanceLabel339(config,r.state,r.reason_code):undefined)]:[name,status,field(r.role,['tank','healer','damage','melee','ranged','tentative','bench','absent']),field(r.decision,['accepted','bench','declined'],'unassigned')];
  });
- return {label:attendance?'Guild attendance':'Guild signup roster',pages:csvPages(attendance?['Name','RSVP','Attendance']:['Name','RSVP','Raid preference','Assignment'],rows),
+ return {label:attendance?'Guild attendance':'Guild signup roster',pages:csvPages(attendance?attendanceHeaders:['Name','RSVP','Raid preference','Assignment'],rows),
   switchTo:attendance?'guild':canReadAttendance?'guildatt':undefined};
 }
 async function teamCsv(env:Env,a:GuildActor219,kind:'team'|'teamatt',ref:string,until:number):Promise<Output>{
@@ -95,17 +109,17 @@ async function teamCsv(env:Env,a:GuildActor219,kind:'team'|'teamatt',ref:string,
  const response=await handleRaidTeamCalendar316(new Request('https://guild.invalid/api/community/raid-teams/'+team+'/calendar?eventId='+ref),env,ctx);
  if(!response.ok)throw Error('Open the current team calendar and choose a raid.');
  const list=await response.json<{events:{eventId:string;canManage:number;startsAt:number}[];attendanceEnabled:boolean;
-   roster:{name:string;role:string;answer:string|null;groupNumber:number;attendance?:string|null}[]}>();
+   roster:{name:string;role:string;answer:string|null;groupNumber:number;attendance?:string|null;attendanceReason?:string|null;attendanceLabel?:string|null}[]}>();
  const e=list.events[0],attendance=kind==='teamatt';
  if(list.events.length!==1||e?.eventId!==ref||e.canManage!==1||!Array.isArray(list.roster)||list.roster.length>200)throw Error('Current team organizer access is required.');
  const canReadAttendance=list.attendanceEnabled&&e.startsAt<=now();
  if(attendance&&!canReadAttendance)throw Error('Attendance export requires a started raid and enabled attendance.');
  const rows=list.roster.map(r=>{
    const name=cleanLabel(r.name)||'Name withheld',answer=field(r.answer,['confirmed','unavailable','tentative','late','substitute'],'unanswered');
-   return attendance?[name,answer,field(r.attendance,attendees,'unrecorded')]:
+   return attendance?[name,answer,...recordedAttendance(r.attendance,r.attendanceReason,r.attendanceLabel??undefined)]:
      [name,field(r.role,['tank','healer','damage','melee','ranged','flex']),Number.isSafeInteger(r.groupNumber)&&r.groupNumber>=1&&r.groupNumber<=8?String(r.groupNumber):'',answer];
  });
- return {label:attendance?'Team attendance':'Team invitations',pages:csvPages(attendance?['Name','RSVP','Attendance']:['Name','Role','Group','RSVP'],rows),
+ return {label:attendance?'Team attendance':'Team invitations',pages:csvPages(attendance?attendanceHeaders:['Name','Role','Group','RSVP'],rows),
    switchTo:attendance?'team':canReadAttendance?'teamatt':undefined};
 }
 type CalendarRow={id:string;title:string;starts_at:number;ends_at:number;updated_at:number};

@@ -69,7 +69,8 @@ function installCurrentEntryEpoch(db, options = {}) {
   const {RAID_SCHEMA_DATA316:raid} = require('../../src/raid-schema-data316.ts');
   const {RAID_SCHEMA_DATA333:signup} = require('../../src/raid-signup-schema-data333.ts');
   const {RAID_SCHEMA_DATA338:answers} = require('../../src/raid-signup-schema-data338.ts');
-  for (const object of [...raid.tables,...raid.indexes,...raid.triggers,...signup.tables,...signup.triggers,...answers.tables,...answers.triggers]) db.exec(object.sql);
+  const {RAID_SCHEMA_DATA339:points}=require('../../src/raid-points-schema-data339.ts');
+  for (const object of [...raid.tables,...raid.indexes,...raid.triggers,...signup.tables,...signup.triggers,...answers.tables,...answers.triggers,...points.tables,...points.indexes,...points.triggers]) db.exec(object.sql);
   return Object.freeze({layout,epoch,installed,metadata:ENTRY_METADATA});
 }
 // Test adapter metadata only, never a production SQL admission/parser. Identify

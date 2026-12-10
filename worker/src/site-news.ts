@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".339", date: "2026-12-10", lines: [
+    "Raid organizers in Olympus Forever can choose event-specific names for attendance outcomes before recording attendance. Members can see their own recorded outcome in Discord.",
+    "Open My raid points in the Forever raid hub to see your virtual balance and receipts. Guild raid organizers can award points for an accepted seat with observed attendance. A participant can spend their own available points on a numbered loot lot.",
+  ]},
   {build: ".338", date: "2026-12-10", lines: [
     "In Olympus Forever, organizers can add optional signup questions and RSVP emoji to guild and private team raids. Each event keeps its original form. You can edit or clear your own answers, and only current event organizers can read other attendees’ responses.",
     "A private team manager can schedule weekly or fortnightly raids in a selected time zone. Each occurrence invites the eligible subgroup and starts with a fresh roster.",

@@ -1,7 +1,7 @@
 // Exercise the same SQL statements exported for D1 against SQLite, including atomic failure exits.
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {migration,migration333,migration338,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {migration,migration333,migration338,migration339,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
 const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
 const epoch='1'.repeat(32);
 function fixture(){
@@ -78,6 +78,11 @@ console.log('Signup details migration upgrades only the exact .316 schema and ro
   assert.throws(()=>atomic(db,incomplete.join(';\n')+';'),/malformed JSON/);assert(!exists(db,'raid_signup_answers338'));
   atomic(db,answers);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sqlite_schema').get().n,n+6);
+  const points=render(epoch,'points'),incompletePoints=migration339(epoch).filter(sql=>!sql.startsWith('CREATE UNIQUE INDEX raid_points339_lot'));
+  assert.throws(()=>atomic(db,incompletePoints.join(';\n')+';'),/malformed JSON/);
+  assert(!exists(db,'raid_points339'));
+  atomic(db,points);assert.equal(db.prepare('SELECT COUNT(*) n FROM sqlite_schema').get().n,n+16);
+  assert.throws(()=>atomic(db,points),/malformed JSON/);
   assert.throws(()=>atomic(db,answers),/malformed JSON/);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM pragma_foreign_key_check').get().n,0);
   db.close();

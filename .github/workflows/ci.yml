@@ -70,6 +70,8 @@ jobs:
           node tests/treasury_owncopy280_workerd_test.cjs --group recurring
           node tests/treasury_owncopy280_workerd_test.cjs --group raidRoll
           node tests/treasury_owncopy280_workerd_test.cjs --group raidAnswers
+          node tests/treasury_owncopy280_workerd_test.cjs --group raidPoints
+          node tests/treasury_owncopy280_workerd_test.cjs --group raidAttendance
           node tests/raid_forum316_workerd.cjs
       - name: Verify cross-server moderation, PRIME access and the Forever raid venue
         working-directory: worker

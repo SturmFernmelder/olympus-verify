@@ -1,3 +1,4 @@
+import {ownRecordedConfig339} from './raid-attendance-copy339';
 import { rsvpPreferenceSql219 } from './guild-calendar-metadata219';
 /** Closed own-copy collection descriptors. Client strings select a name, never SQL, columns, owners or ordering. */
 import type { Env } from './env';
@@ -54,7 +55,7 @@ const sources:Record<PrivacyFamilyHistoryCollection,string>={
  'community.directory.crafts':'SELECT rowid AS __history_id,0 AS __history_at,profession,recipe_name,updated_at FROM community_craft_offers WHERE discord_id=?1',
  'community.events.signups':`SELECT s.rowid AS __history_id,0 AS __history_at,s.event_id,e.title,e.starts_at,s.status,s.character_name,s.raid_role,s.rsvp_starts_at,s.updated_at,s.remind_mention,s.decision,s.decided_at,${rsvpPreferenceSql219()} AS preference219,d.class_name AS signup_class,d.spec AS signup_spec,d.note AS organizer_note,a.answers_json AS signup_answers FROM community_event_signups s LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id LEFT JOIN community_events e ON e.id=s.event_id LEFT JOIN raid_signup_answers338 a ON a.event_id=s.event_id AND a.discord_id=s.discord_id AND a.starts_at=s.rsvp_starts_at AND a.starts_at=e.starts_at AND s.status<>'no' WHERE s.discord_id=?1`,
  'community.events.created':'SELECT rowid AS __history_id,0 AS __history_at,id,title,starts_at,status,created_at,updated_at,ends_at,duration_min,capacity,role_targets,retain_until FROM community_events WHERE created_by=?1',
- 'community.events.attendance':'SELECT a.rowid AS __history_id,0 AS __history_at,a.event_id,e.title,e.starts_at,a.state,a.source,a.reason_code,a.recorded_at FROM community_event_attendance a LEFT JOIN community_events e ON e.id=a.event_id WHERE a.discord_id=?1',
+ 'community.events.attendance':`SELECT a.rowid AS __history_id,0 AS __history_at,a.event_id,e.title,e.starts_at,a.state,a.source,a.reason_code,a.recorded_at,${ownRecordedConfig339} AS attendance_config FROM community_event_attendance a LEFT JOIN community_events e ON e.id=a.event_id WHERE a.discord_id=?1`,
  'community.trials.trials':`SELECT t.rowid AS __history_id,0 AS __history_at,CASE WHEN instr(t.status,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE t.status END AS status,t.started_at,t.review_due_at,CASE WHEN instr(t.outcome_reason,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE t.outcome_reason END AS outcome_reason,t.concluded_at,t.created_at,t.updated_at,t.retain_until FROM community_trials t WHERE t.discord_id=?1 AND t.retain_until>${now}`,
  'community.restrictions.cases':`SELECT c.rowid AS __history_id,0 AS __history_at,CASE WHEN instr(c.category,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE c.category END AS category,c.set_at,c.review_at,c.expires_at,CASE WHEN instr(c.appeal_status,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE c.appeal_status END AS appeal_status,CASE WHEN instr(c.review_outcome,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE c.review_outcome END AS review_outcome,c.reviewed_at,c.acknowledged_at,c.resolved_at,c.updated_at,c.retain_until,(c.resolved_at IS NULL AND c.appeal_status<>'overturned' AND (c.category='ban' OR c.expires_at>${now})) AS active FROM community_restriction_cases c WHERE c.discord_id=?1 AND ${live('c')}`,
  'community.restrictions.watchList':`SELECT w.rowid AS __history_id,0 AS __history_at,c.category,w.character_name,w.added_at,w.review_at,w.expires_at,w.renewed_at,w.renewal_reason FROM community_restriction_characters w JOIN community_restriction_cases c ON c.id=w.case_id WHERE c.discord_id=?1 AND w.expires_at>${now} AND ${live('c')}`,
@@ -89,7 +90,7 @@ const results=['published','reconciled','removed','admission_changed','discord_r
 const projectedFields:Partial<Record<PrivacyFamilyHistoryCollection,string>>={
  'community.councillor_verification.betaFernWindows':BETA_WINDOW_OWN_FIELDS,
  'community.directory.professions':'profession,skill,updated_at','community.directory.alts':'name,status,proof,claimed_at,reviewed_at,updated_at','community.directory.crafts':'profession,recipe_name,updated_at',
- 'community.events.signups':'event_id,title,starts_at,status,character_name,raid_role,rsvp_starts_at,updated_at,remind_mention,decision,decided_at,preference219,signup_class,signup_spec,organizer_note,signup_answers','community.events.created':'id,title,starts_at,status,created_at,updated_at,ends_at,duration_min,capacity,role_targets,retain_until','community.events.attendance':'event_id,title,starts_at,state,source,reason_code,recorded_at',
+ 'community.events.signups':'event_id,title,starts_at,status,character_name,raid_role,rsvp_starts_at,updated_at,remind_mention,decision,decided_at,preference219,signup_class,signup_spec,organizer_note,signup_answers','community.events.created':'id,title,starts_at,status,created_at,updated_at,ends_at,duration_min,capacity,role_targets,retain_until','community.events.attendance':'event_id,title,starts_at,state,source,reason_code,recorded_at,attendance_config',
  'community.trials.trials':'status,started_at,review_due_at,outcome_reason,concluded_at,created_at,updated_at,retain_until','community.restrictions.cases':'category,set_at,review_at,expires_at,appeal_status,review_outcome,reviewed_at,acknowledged_at,resolved_at,updated_at,retain_until,active',
  'community.restrictions.watchList':'category,character_name,added_at,review_at,expires_at,renewed_at,renewal_reason','community.departures.departures':'character_name,kind,observed_at,status,created_at,reviewed_at,retain_until',
  'community.contributions.obligations':'guild_scope,period_start,due_at,policy_version,amount_copper,paid,paid_magnitude,eligible,state,acknowledged_at,officer_contact_at,final_notice_at,final_acknowledged_at,final_officer_contact_at,created_at,updated_at,retain_until',
@@ -123,7 +124,8 @@ function project(c:PrivacyFamilyHistoryCollection,r:Rec):Rec {
 }
 /** Hidden native rowid order is stable across mutable display timestamps; rowid is never an exported data field. */
 /** Collection-only own metadata, never extra aggregate previews or authorization. */
-export const PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS=['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates'] as const;
+import {validPointsSql339} from './raid-points-copy339';
+export const PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS=['verification.battleNetCharacters','verification.rosterEffects','site.settingUpdates','community.raidPoints'] as const;
 export type PrivacyCollectionOnlyHistoryCollection=typeof PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS[number];
 /** These human writes update actor and time together. Background state such as officer_digest does not. */
 export const PRIVACY_OWN_SETTING_KEYS=['namesOpenAt','namesTimeConfirmed','namesOpen','launchAt','autoQueue','applicationsOpen','votingOpen','notice','appointed','noVote','newsOn','leadership','betaClosedAt','betaResetAt','betaResetFor','bnetLogin','bnetEnableIntent','rulesetMode','rulesetActiveRevision','rulesetActiveDigest','rulesetActivatedAt','rulesetActivatedBy','betaResetPolicyV1','betaRetentionAnchorV1','loginAnimation','royalWritsOn'] as const; // finite human-written keys, including the .196/.200 switches; values remain withheld
@@ -134,12 +136,26 @@ const originalLabel=(v:unknown,nullable=false):string|null=>nullable&&v===null?n
 export function privacyCollectionOnlyHistoryNote(c:string):string|null {
  if(c==='verification.battleNetCharacters')return 'Historical own character labels read from retained data, with original fetch time and existing freshness filters. The dormant Battle.net connector remains off. IDs and tags are withheld. Missing, filtered or expired rows do not prove no data is retained.';
  if(c==='verification.rosterEffects')return 'Retained own roster processing intents attributable to the original account link captured when you connected Discord. Missing original linkage refuses this download; legacy unlinked rows need attended review. An absent parent run and unrecorded processing time remain null. Recorded processing time is recorded before provider work and does not confirm a successful role change.';
+ if(c==='community.raidPoints')return 'Your own virtual raid points and transactions you recorded as an organizer. Other account identities are omitted.';
  if(c==='site.settingUpdates')return 'Key and original update time only for 26 known settings while you remain the current last updater. A current valid beta scan cursor matching your account adds its key and update time only. Setting values and other people are withheld. This is current metadata, not edit history, consent evidence, appointment or access authority.';
  return null;
 }
 
 export function privacyCollectionOnlyHistoryDefinition(c:PrivacyCollectionOnlyHistoryCollection,g:PrivacyAccessGrant):PrivacyHistoryDefinition {
  if(!PRIVACY_COLLECTION_ONLY_HISTORY_COLLECTIONS.includes(c))return fail();
+ if(c==='community.raidPoints'){
+  const fields=['receipt','event_id','starts_at','kind','lot','amount','reversed_receipt','at','relationship'];
+  const source=`SELECT id AS __history_id,0 AS __history_at,CASE WHEN ${validPointsSql339} THEN receipt ELSE json_extract('privacy_copy_unconfirmed','$') END AS receipt,event_id,starts_at,kind,lot,amount,reversed_receipt,at,
+    CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END AS relationship
+    FROM raid_points339 WHERE subject=?1 OR recorded_by=?1`;
+  return {idField:'__history_id',timeField:'__history_at',statements:(env,id,p,limit)=>boundedPrivacyHistoryStatements(env,id,source,fields,'__history_id','__history_at',p,limit),project:r=>{
+    if(![r.receipt,r.event_id].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{22}$/.test(v))||
+       (r.reversed_receipt!==null&&(typeof r.reversed_receipt!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(r.reversed_receipt)))||
+       !['award','spend','reverse'].includes(String(r.kind))||!Number.isSafeInteger(r.amount)||Math.abs(Number(r.amount))>10000||r.amount===0||
+       !originalWhole(r.lot)||r.lot>99||!['holderAndOrganizer','holder','organizer'].includes(String(r.relationship)))return fail();
+    return {receipt:r.receipt,eventId:r.event_id,startsAt:originalTime(r.starts_at),kind:r.kind,lot:r.lot,amount:r.amount,reverses:r.reversed_receipt,at:originalTime(r.at),relationship:r.relationship};
+  }};
+ }
  let context:Readonly<{originalGeneration:string}>|undefined;
  if(c==='verification.rosterEffects'){
   if(typeof g.generation!=='string'||!/^[0-9a-f]{32}$/.test(g.generation))throw new FormError('privacy_history_generation_unavailable',409);
