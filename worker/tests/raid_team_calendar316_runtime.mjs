@@ -2,6 +2,8 @@ import worker from '../src/index.ts';
 import {weeklyRaidStarts316} from '../src/raid-team-calendar316.ts';
 import { checkTeamDiscord330 } from './raid_team_discord330_runtime.mjs';
 import { checkExtraRaid330 } from './raid_extra330_runtime.mjs';
+import { checkAvailability331 } from './raid_availability331_runtime.mjs';
+import { checkExports331 } from './raid_exports331_runtime.mjs';
 
 export async function checkTeamCalendar316(base,rawDB,ctx,check) {
   const db=base.DB;
@@ -53,6 +55,8 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check) {
   const [first,second]=made.data.eventIds;
   await checkTeamDiscord330({...env,DB:db},check,id,first,member,leader);
   await checkExtraRaid330({...env,DB:db},check,member,leader);
+  await checkAvailability331({...env,DB:db},check,member,leader);
+  await checkExports331({...env,DB:db},check,member,leader,first,id);
   check('two independent occurrences share existing event clock with private notices closed',made.data.eventIds.length===2&&
     !!await db.prepare("SELECT 1 FROM community_events WHERE id=?1 AND title='Team raid' AND details='' AND publication_closed=1 AND reminder_closed=1").bind(first).first());
   check('retry of same original schedule preserves occurrence IDs and frozen invitation set', (await api(lm,team,form)).data.eventIds[0]===first&&

@@ -16,10 +16,11 @@ const EVENT_OPEN=`e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.st
 
 /** Discord controls have a signed actor. Reusing a website session here would
  * lose that original actor's deadline, account birth, or privacy generation. */
-async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles):Promise<Manager|null> {
-  if (!communityFeatures(env).has('events')||event.status!=='scheduled'||event.starts_at<=now()) return null;
+async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles,retainedRead=false):Promise<Manager|null> {
+  if (!communityFeatures(env).has('events')||!retainedRead&&(event.status!=='scheduled'||event.starts_at<=now())) return null;
+  const scope=retainedRead?`e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW}`:EVENT_OPEN;
   const eligible=await env.DB.prepare(`SELECT e.created_by FROM community_events e WHERE e.id=?1 AND e.revision=?2
-    AND ${EVENT_OPEN} AND ${qualifiesSql('?3')} AND ${guildActorFence219(env,a,3)}`).bind(eventId219(event.id),event.revision,a.id).first<{created_by:string|null}>();
+    AND ${scope} AND ${qualifiesSql('?3')} AND ${guildActorFence219(env,a,3)}`).bind(eventId219(event.id),event.revision,a.id).first<{created_by:string|null}>();
   if (!eligible) return null;
   if (siteAdmins(env).has(a.id)) return {sql:'1',values:[]};
   const own=eligible.created_by===a.id;
@@ -30,7 +31,8 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   const war=await eventWarHeadForAccount(env,a.id);
   return war?.condition(firstWarParam) ?? null;
 }
-export {manager as raidOrganizerFence307};
+export const raidOrganizerFence307=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles)=>manager(env,a,event,firstWarParam,displayRoles);
+export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number)=>manager(env,a,event,firstWarParam,undefined,true);
 
 export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEvent219,displayRoles:Roles):Promise<boolean> {
   return !!await manager(env,a,event,9,displayRoles);

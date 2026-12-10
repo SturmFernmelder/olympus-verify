@@ -9069,3 +9069,11 @@ From the owner's `/olympus-intros status` in Asmongold, use **Compare server ban
 Use **Move raid commands to Olympus Forever** from the same owner panel. Check both command registries, then run `/raid hub` in Forever. Inspect the shared calendar, private team calendar, signups, organizer controls and channel destination. Preserve existing Raid-Helper events and their signups. Use [the feature comparison](raid-helper-comparison.md) before making any cutover decision.
 
 For rollback, deploy the previous qualified .329 main commit and review Discord's command inventories. A code rollback alone cannot reverse a ban, restore a removed role, or move an application command. Review individual cases with the original Discord evidence before making a corrective change.
+
+## 10 December 2026 — .331 Forever raid availability and exports
+
+After the release gate, open **/raid hub** in Forever’s **#raid-announcements**. An organizer can open **Availability polls**, choose Progression, Farm or Pickup and enter two UTC dates. Check **View Channel**, **Read Message History**, **Send Messages** and **Create Polls** on the existing bot in that channel. Attended acceptance needs an agreed new poll. Have two volunteers vote, one change their choice and the other withdraw. Compare the final counts with the native poll and preserve the message ID. A held delivery can be recovered through its original reference and message ID. [Poll controls and recovery](raid-helper-comparison.md)
+
+Have an organizer open a retained guild raid and a managed private team occurrence and compare the private CSVs with the original roster and observed attendance. A member can export their own next seven days to iCalendar. Confirm that an unrelated member cannot export the same private event and that changing membership invalidates a continuation. All of these actions use the existing Forever guild commands.
+
+For rollback, deploy Build .330 from `2e48bb62`. Discord retains posted poll messages and votes. The three poll custody slots in the existing settings store preserve original message references for a roll-forward. Before posting again, review any uncertain prior receipt. Existing Raid-Helper signup posts remain in their original forum.

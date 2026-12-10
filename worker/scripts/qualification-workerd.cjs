@@ -14,6 +14,7 @@ const directoryViewer='800000000000000781',directoryTarget='800000000000000782',
 const raidOrganizer='800000000000000761',raidAttendee='800000000000000762';
 const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
 const raidCutover330=require('../tests/raid_cutover_provider330.cjs')();
+const availability331=require('../tests/raid_availability_provider331.cjs')();
 const teamAccounts=['800000000000000861','800000000000000862','800000000000000863','800000000000000864'];
 const oauthFixtures=new Map([
   ...teamAccounts.map((id,i)=>['raid-team-test-'+i,{id,token:'raid-team-token-'+i,username:'raid_team_'+i,roles:[]}]),
@@ -46,6 +47,7 @@ async function run(){
         assert.equal(u.origin,'https://discord.com','only synthetic Discord HTTP is permitted');
         assert.equal(u.search,'','unexpected outbound query');
         const cutoverReply=await raidCutover330(request,p);if(cutoverReply)return cutoverReply;
+        const pollReply=await availability331(request,p);if(pollReply)return pollReply;
         const raidNoticeReply=await raidNotice330(request,p);if(raidNoticeReply)return raidNoticeReply;
         if(request.method==='GET'&&p==='/__fixture/member-profile')return Response.json({last:directoryReply});
         if(request.method==='PATCH'&&p==='/webhooks/800000000000000002/directory-ephemeral-test-only/messages/@original'){
