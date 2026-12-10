@@ -111,4 +111,3 @@ export function guildSeatStatements335(env:Env,event:string,member:string,proof:
  const cleanup=env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=?2 AND ${autoMark} AND NOT EXISTS(SELECT 1 FROM community_event_signups s WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND s.decided_by IS NULL AND s.decision_revision=json_extract(h.fields,'$[1]'))`).bind(event,member);
  return [change,mark,cleanup];
 }
-

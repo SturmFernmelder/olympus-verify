@@ -116,4 +116,3 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  check('a retained past raid keeps its original seat template when an organizer inspects the archive',
    archive.content.includes('priest/holy')&&archive.content.includes('role/healer')&&archive.content.includes('empty signups'));
 }
-
