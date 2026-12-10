@@ -9136,4 +9136,6 @@ Back up D1 and verify a local restore, integrity and foreign keys. The release u
 
 In the owner's private **Historical catch-up** panel, read the existing receipt and counts. For an active copy job that paused, choose **Check current access**. The check reads the two servers' current permissions and, if allowed, inspects the current candidate's ban, destination hierarchy and audit routes. It leaves the job paused. Report only the server, route family, error classification and aggregate counts. A later probe cannot prove the cause of a past refusal that lacked this detail.
 
+If the destination server has quarantined the bot or removed its moderation permissions, preserve the pause for its moderators to review. A general Discord authorization refusal keeps the current case under review. A target-specific refusal counts as protected only when fresh hierarchy and permission checks establish the individual restriction.
+
 To roll back, redeploy the prior qualified Worker with existing bindings and variables. Keep the approved moderation receipt in its current state and verify both servers' role and ban processing separately.
