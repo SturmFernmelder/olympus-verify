@@ -7,7 +7,7 @@ import {now} from './db';
 type Access=(env:Env,actor:string)=>Promise<boolean>;
 type Counts={a:number;f:number;both:number};
 type Acc={counts:Counts;digest:string;tail:string[]};
-type Inventory={job:string;revision:number;expires:number;wait:number;phase:'first'|'second'|'matched'|'changed';after:string;
+type Inventory={job:string;revision:number;expires:number;wait:number;phase:'first'|'second'|'matched'|'changed';after:string;limit?:number;
  aDone:boolean;fDone:boolean;acc:Acc;first?:{counts:Counts;digest:string};finished?:number};
 const pageSize=1000,blockSize=64,ttl=3600,slot='federation332:private-ban-inventory',domain='olympus/ban-inventory/332';
 const enc=new TextEncoder(),maxId=18446744073709551615n;
@@ -36,7 +36,8 @@ async function open(key:CryptoKey,raw:string):Promise<Inventory|null>{
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(match[1]!),additionalData:enc.encode(slot)},key,un64(match[2]!));
   const s=JSON.parse(new TextDecoder().decode(bytes)) as Inventory;
   if(!/^[a-f0-9]{32}$/.test(s.job)||!Number.isSafeInteger(s.revision)||s.revision<0||!Number.isSafeInteger(s.expires)||s.expires<=now()||
-    !['first','second','matched','changed'].includes(s.phase)||s.after!=='0'&&!isId(s.after))return null;
+    !['first','second','matched','changed'].includes(s.phase)||s.after!=='0'&&!isId(s.after)||
+    s.limit!==undefined&&(!Number.isInteger(s.limit)||s.limit<1||s.limit>pageSize))return null;
   return s;
  }catch{return null;}
 }
@@ -72,13 +73,15 @@ async function report(env:Env,actor:string,s:Inventory,note=''){
   const {a,f,both}=s.acc.counts;
   text='**Ban comparison in progress**\nPass '+(s.phase==='first'?'1':'2')+' of 2 · '+(a+f+both)+' distinct accounts compared on this pass.\n';
   text+=s.wait>now()?'Discord rate-limited this read. Continue <t:'+s.wait+':R>.':'Choose Continue comparison to read up to one more page from each server.';
+  if(s.limit!==undefined)text+=' The response size limit reduced each page to '+s.limit+' accounts.';
   text+=' Progress expires <t:'+s.expires+':R>.';
  }
  return reply([note,text].filter(Boolean).join('\n'),{components:await controls(env,actor,s)});
 }
 class RateLimit extends Error{constructor(readonly seconds:number){super('inventory_rate_limit');}}
-async function page(env:Env,guild:string,after:string){
- const url=API+'/guilds/'+guild+'/bans?limit='+pageSize+(after==='0'?'':'&after='+after);
+class PageTooLarge extends Error{}
+async function page(env:Env,guild:string,after:string,limit:number){
+ const url=API+'/guilds/'+guild+'/bans?limit='+limit+(after==='0'?'':'&after='+after);
  const response=await credentialFetch(url,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN}});
  if(response.status===429){
   const raw=response.headers.get('Retry-After'),delays:number[]=[];
@@ -90,8 +93,15 @@ async function page(env:Env,guild:string,after:string){
   throw new RateLimit(delays.length?Math.max(1,Math.ceil(Math.max(...delays))):30);
  }
  if(response.status!==200){await response.body?.cancel();throw Error('inventory_page_held');}
- const rows=JSON.parse(await readInteractionBody(response,2_000_000)??'') as {user?:{id?:unknown}}[];
- if(!Array.isArray(rows)||rows.length>pageSize)throw Error('inventory_page_held');
+ const declared=response.headers.get('Content-Length');
+ if(declared!==null&&!/^\d+$/.test(declared)){await response.body?.cancel();throw Error('inventory_page_held');}
+ const body=await readInteractionBody(response,2_000_000);
+ if(body===null){
+  if(response.body&&!response.bodyUsed&&!response.body.locked)await response.body.cancel();
+  throw new PageTooLarge();
+ }
+ const rows=JSON.parse(body) as {user?:{id?:unknown}}[];
+ if(!Array.isArray(rows)||rows.length>limit)throw Error('inventory_page_held');
  let prev=after;
  return rows.map(r=>{const id=r?.user?.id;if(!isId(id)||compare(id,prev)<=0)throw Error('inventory_order_held');prev=id;return id;});
 }
@@ -128,11 +138,15 @@ async function digest(env:Env,s:Inventory,entries:string[],finished:boolean){
  }
 }
 async function advance(env:Env,s:Inventory){
- const pages=await Promise.allSettled([s.aDone?[]:page(env,A,s.after),s.fDone?[]:page(env,F,s.after)]);
+ const limit=s.limit??pageSize;
+ const pages=await Promise.allSettled([s.aDone?[]:page(env,A,s.after,limit),s.fDone?[]:page(env,F,s.after,limit)]);
  const failures=pages.filter(x=>x.status==='rejected');
  if(failures.length){
   const waits=failures.flatMap(x=>x.reason instanceof RateLimit?[x.reason.seconds]:[]);
-  if(waits.length){s.wait=now()+Math.max(...waits);return;}
+  const oversize=failures.some(x=>x.reason instanceof PageTooLarge);
+  if(oversize&&limit>1)s.limit=Math.max(1,Math.floor(limit/2));
+  if(waits.length)s.wait=now()+Math.max(...waits);
+  if(waits.length||oversize&&limit>1)return;
   throw Error('inventory_page_held');
  }
  const a=(pages[0] as PromiseFulfilledResult<string[]>).value,f=(pages[1] as PromiseFulfilledResult<string[]>).value;

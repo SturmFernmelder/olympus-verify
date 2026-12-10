@@ -14,6 +14,7 @@ if(b.action==='expire')return Response.json(await env.DB.prepare('UPDATE site_se
 return moderationPanel(env,b.actor,b.action);}};`
  },bundle:true,platform:'browser',format:'esm',target:'es2022',write:false,external:['node:async_hooks']}).outputFiles[0].text;
 let bans={[A]:[],[F]:[]},pageMax=1000,rateOnce=false,badOnce=false,deny=false,withdrawAfterRead=false,reads=0;
+let bulky='',oversized=0;const requestedLimits=[];
 const mf=new Miniflare(convertV4MiniflareOptions({name:'resumable-inventory',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
  compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,telemetry:{enabled:false},unsafeRegisterWorker:false,
  unsafeLocalExplorer:false,unsafeObservability:false,bindings:{COOKIE_SECRET:'local-inventory-fixture',GUILD_ID:A,SITE_GUILD_ID:A,DISCORD_APP_ID:appId,DISCORD_BOT_TOKEN:'local-fixture'},
@@ -22,11 +23,17 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'resumable-inventory',scr
   const u=new URL(req.url);assert.equal(u.origin,'https://discord.com');
   const p=u.pathname.split('/').slice(3),g=p[1];assert.equal(p[0],'guilds');assert([A,F].includes(g));
   if(p[2]==='permissions'){assert.equal(p[3],'member');assert([mod,other].includes(p[4]));return Response.json({permissions:deny?'0':'4'});}
-  assert.equal(p[2],'bans');assert.equal(p.length,3);assert.equal(u.searchParams.get('limit'),'1000');reads++;
+  assert.equal(p[2],'bans');assert.equal(p.length,3);const limit=Number(u.searchParams.get('limit'));assert(Number.isInteger(limit)&&limit>=1&&limit<=1000);requestedLimits.push(limit);reads++;
   if(rateOnce&&g===A){rateOnce=false;return new Response(null,{status:429,headers:{'Retry-After':'2'}});}
   if(withdrawAfterRead)deny=true;
   if(badOnce&&g===A){badOnce=false;return Response.json([{user:{id:fid(3)}},{user:{id:fid(2)}}]);}
-  const after=BigInt(u.searchParams.get('after')||0),ids=bans[g].filter(x=>BigInt(x)>after).slice(0,pageMax);
+  const after=BigInt(u.searchParams.get('after')||0),ids=bans[g].filter(x=>BigInt(x)>after).slice(0,Math.min(pageMax,limit));
+  if(bulky&&g===A){
+   const payload=new TextEncoder().encode(JSON.stringify(ids.map(id=>({user:{id,username:'privatefixture'},reason:'🛡'.repeat(510)}))));
+   if(payload.length>2_000_000)oversized++;
+   const headers={'Content-Type':'application/json'};if(bulky==='declared')headers['Content-Length']=String(payload.length);
+   return new Response(new ReadableStream({start(c){c.enqueue(payload);c.close();}}),{headers});
+  }
   return Response.json(ids.map(id=>({user:{id,username:'privatefixture'},reason:'private moderator text'})));
  }}));
 const call=async(action,actor=mod)=>(await mf.dispatchFetch('http://fixture.local/',{method:'POST',body:JSON.stringify({action,actor})})).json();
@@ -71,4 +78,15 @@ async function walk(first,predicate,limit=90){
  bans[A]=[];bans[F]=[];v=await call('totals');const empty=await walk(v,s=>s.includes('Complete ban comparison'));
  assert.match(empty.data.content,/Asmongold only: \*\*0\*\*/);assert.match(empty.data.content,/Banned in both: \*\*0\*\*/);
  console.log('PASS expiring the old job rejects replay; both empty lists yield zero totals after two independent reads. Zero provider writes.');
+ const large=Array.from({length:1302},(_,i)=>fid(10+i));bans[A]=large;bans[F]=[large[5],large[14],large[1200]];pageMax=1000;
+ v=empty;
+ for(const mode of ['declared','streamed']){
+  bulky=mode;const beforeOverflow=oversized;requestedLimits.length=0;
+  v=await call(action(v,'Start fresh comparison'));
+  assert(v.data.content.includes('0 distinct accounts')&&v.data.content.includes('500 accounts'),v.data.content);
+  assert.equal(oversized,beforeOverflow+1);assert.deepEqual(requestedLimits,[1000,1000]);
+  v=await walk(v,s=>s.includes('Complete ban comparison'));assert(requestedLimits.slice(2).every(n=>n===500));
+  assert.match(v.data.content,/Asmongold only: \*\*1299\*\*/);assert.match(v.data.content,/Olympus Forever only: \*\*0\*\*/);assert.match(v.data.content,/Banned in both: \*\*3\*\*/);
+ }
+ console.log('PASS declared and streamed oversized provider pages preserve counts and cursor, shrink only the GET limit and finish both complete reads.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>mf.dispose());
