@@ -3,7 +3,7 @@
 import type { Env } from './env';
 import type { Interaction } from './discord';
 import { now } from './db';
-import { destination } from './community-event-delivery';
+import { sourceDestination } from './community-event-delivery';
 import { guildActorBatch219, type GuildActor219 } from './guild-command-authority219';
 import { guideLookup219, workshopLookup219, referenceLookup219, safeDiscordText219, type GuildEmbed219 } from './guild-utilities219';
 import type { HubAnswer222, HubRow222 } from './raid-hub222';
@@ -44,7 +44,7 @@ export function olympusModal224(i:Interaction,a:GuildActor219):unknown|null {
  return {type:9,data:{custom_id:id(a,String(spec[0])),title:spec[1],components:[{type:1,components:[{type:4,custom_id:spec[2],label:spec[3],style:1,max_length:spec[4],required:true}]}]}};
 }
 export async function olympusHub224(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222> {
- let p=action(i,a);const host=destination(env)!.host,base='https://'+host;
+ let p=action(i,a);const host=sourceDestination(env)!.host,base='https://'+host;
  const open=(route:string)=>siteMemberLink(host,route);
  if(p==='section'){p=selected(i);if(!SECTIONS.some(([v])=>v===p))throw Error('Choose one current hub section.');}
  let embeds:GuildEmbed219[]=[];const components:HubRow222[]=[];

@@ -12,7 +12,7 @@ import { apiJson, isSiteAdmin, PAGE_VERSION, sameOrigin } from "./site-core";
 import { admitted, admittedRead, DB_NOW, fenceSql, FENCE_REFUSED, organizerIds, communityFeatures, qualifiesSql, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
 import { privacyAccountIncarnation, privacyAccountIncarnationLiteralFenceSql, privacyGenerationLiteralFenceSql, privacyProviderCustodyDatabase, privacySubjectWritableSql } from "./privacy-serving-authority";
 import { registerServingPrivacyFamilies } from './privacy-business-catalog';
-import { eventAdoptedCustody, type EventCustodyProof, contentOf, destination, discord, eventDiscordMemberPresent, exactContent, knownRefusal, ownMessage, qualifyDestination } from "./community-event-delivery";
+import { eventAdoptedCustody, type EventCustodyProof, contentOf, destination, discord, eventDiscordMemberPresent, exactContent, knownRefusal, ownMessage, qualifyDestination,raidReceiptVenue330 } from "./community-event-delivery";
 import { secondsToIso } from "./community-time";
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -173,7 +173,7 @@ export async function runEventReminders(env: Env, selected219?:Readonly<{eventId
   const originalNonce=privacyAccountIncarnation(r.consent_account_incarnation);
   const roleMode219=organizerMarker219(r.organizer_marker,r.actor,r.op_id);
   if(roleMode219===null)return 0;
-  const ownerMode225=roleMode219 && r.actor!==null && discordCommandOwner225(env,r.actor,d.guild);
+  const ownerMode225=roleMode219 && r.actor!==null && discordCommandOwner225(env,r.actor,env.FOREVER_RAID_CHANNEL_ID!==undefined?env.GUILD_ID:d.guild);
   const rotated = await env.DB.prepare(`UPDATE community_event_reminders SET last_attempt_at=${DB_NOW} WHERE event_id=?1 AND state='armed' AND op_id=?2 RETURNING last_attempt_at`)
     .bind(r.event_id, r.op_id).first<{ last_attempt_at: number }>();
   if (!rotated) return 0;
@@ -195,7 +195,7 @@ export async function runEventReminders(env: Env, selected219?:Readonly<{eventId
     .bind(...selectedValues(r.updated_at), r.claim_nonce).first<{ updated_at: number; mention_ids: string | null }>();
   if (!claim) return 0;
   const mentions = mentionIdsOf(claim.mention_ids), content = reminderContent(r.frozen_content, mentions)!;
-  const prePostRoles219=(!roleMode219 || await guildOrganizerMemberNow219(env,r.actor,d.guild)) && (!ownerMode225 || discordCommandOwner225(env,r.actor,d.guild));
+  const prePostRoles219=(!roleMode219 || await guildOrganizerMemberNow219(env,r.actor,d.guild)) && (!ownerMode225 || discordCommandOwner225(env,r.actor,env.FOREVER_RAID_CHANNEL_ID!==undefined?env.GUILD_ID:d.guild));
   // Reconsume the same selected row and generation after claim; no fresh authority is adopted before POST.
   const proof = await env.DB.prepare(`SELECT 1 AS ok FROM community_event_reminders r WHERE event_id=?1 AND state='claimed'
     AND claim_nonce=?3 AND r.mention_ids IS ?19 AND ${recipientsConsentSql(env, "r.")} AND ${selected} AND ${current} AND ${authority}`).bind(...selectedValues(claim.updated_at), claim.mention_ids).first<{ ok: number }>();
@@ -210,7 +210,7 @@ export async function runEventReminders(env: Env, selected219?:Readonly<{eventId
       pointer = sent.value.id; if (exactContent(sent.value, content)) state = "posted";
     }
   } catch { /* unknown transport/redirect/abort/body result stays held; no automatic resend */ }
-  const postRoles219=(!roleMode219 || await guildOrganizerMemberNow219(env,r.actor,d.guild).catch(()=>false)) && (!ownerMode225 || discordCommandOwner225(env,r.actor,d.guild));
+  const postRoles219=(!roleMode219 || await guildOrganizerMemberNow219(env,r.actor,d.guild).catch(()=>false)) && (!ownerMode225 || discordCommandOwner225(env,r.actor,env.FOREVER_RAID_CHANNEL_ID!==undefined?env.GUILD_ID:d.guild));
   const settlementIds219=postRoles219?ids:JSON.stringify({...JSON.parse(ids),roleActor:null});
   const db = privacyProviderCustodyDatabase(env), custody: EventCustodyProof = {
     eventId: r.event_id, revision: r.event_revision, startsAt: r.starts_at, opId: r.op_id, nonce,
@@ -265,7 +265,7 @@ export async function eventReminderMessage(request: Request, env: Env, ctx: Comm
   if (!r || r.op_id !== v.opId || !r.claim_nonce || (remove ? !r.message_id : !["claimed", "unknown"].includes(r.state))) return answer(request, env, ctx, v.eventId, "reminder_custody_unqualified");
   if (!remove && r.message_id && r.message_id !== v.messageId) return answer(request, env, ctx, v.eventId, "reminder_custody_unqualified");
   const d = { guild: r.guild_id, channel: r.channel_id, host: r.host };
-  if (env.SITE_GUILD_ID !== d.guild) return answer(request, env, ctx, v.eventId, "reminder_destination_changed");
+  if (!raidReceiptVenue330(env,d)) return answer(request, env, ctx, v.eventId, "reminder_destination_changed");
   const bot = await qualifyDestination(env, d); if (!bot || !(await eventDiscordMemberPresent(env, ctx.subject!.discordId, d.guild))) return answer(request, env, ctx, v.eventId, "reminder_destination_unqualified");
   const messageId = remove ? r.message_id! : v.messageId as string;
   const found = await discord(env, "GET", `/channels/${d.channel}/messages/${messageId}`);

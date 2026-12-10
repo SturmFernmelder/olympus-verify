@@ -3,12 +3,14 @@
  * A durable claim precedes each Discord effect. A lost response is held, never treated as permission to post again.
  * This is publication only: it registers no command, scheduler, reminder, role writer or new authority capability.
  */
+import {foreverRaidMode, validForeverInstall, OLYMPUS_FOREVER_ID, FOREVER_RAID_CHANNEL} from './forever-discord';
 import type { Env } from "./env";
 import { projectOwnPublicationCopy } from './privacy-account-coverage';
 import { now } from "./db";
 import { API, credentialFetch } from "./discord";
 import { apiJson, isSiteAdmin, PAGE_VERSION, sameOrigin } from "./site-core";
-import { admitted, admittedRead, communityFeatures, DB_NOW, fenceSql, FENCE_REFUSED, organizerIds, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
+import { communityFeatures, DB_NOW, fenceSql, FENCE_REFUSED, organizerIds, randomToken, refusal, registerCommunityData } from "./community-context";
+import { teamWrite as admitted, teamRead as admittedRead, originalRaidControl330, type RaidTeamContext } from "./raid-team-authority330";
 import { secondsToIso } from "./community-time";
 import { privacyAccountIncarnationLiteralFenceSql, privacyProviderCustodyDatabase } from "./privacy-serving-authority";
 import { siteMemberLink } from "./site-return";
@@ -37,7 +39,7 @@ const revision = (v: unknown) => { if (typeof v !== "number" || !Number.isSafeIn
 const bad = (e: unknown) => e instanceof Bad ? apiJson({ error: e.code }, e.status) : null;
 
 /** No client-supplied destination or bot-host URL enters the frozen announcement. Ambiguous mappings refuse. */
-export function destination(env: Env): Destination | null {
+export function sourceDestination(env: Env): Destination | null {
   const guild = env.SITE_GUILD_ID ?? "", host = (env.SITE_HOST ?? "").toLowerCase();
   const maps = (env.INTROS_CHANNELS ?? "").split(",").map((v) => v.split("=").map((s) => s.trim())).filter(([k]) => k === "raid-signups");
   if (!SNOWFLAKE.test(guild) || env.INTROS_GUILD_ID !== guild || maps.length !== 1 || maps[0]!.length !== 2 || !SNOWFLAKE.test(maps[0]![1]!)) return null;
@@ -45,9 +47,28 @@ export function destination(env: Env): Destination | null {
   try { if (new URL(`https://${host}`).host !== host) return null; } catch { return null; }
   return { guild, channel: maps[0]![1]!, host };
 }
+/** During the Forever cutover, missing or malformed destination evidence holds all raid publication. */
+export function destination(env: Env): Destination | null {
+  const source=sourceDestination(env);
+  if (!foreverRaidMode(env)) return source;
+  const channel=env.FOREVER_RAID_CHANNEL_ID;
+  return source && validForeverInstall(env) && channel === FOREVER_RAID_CHANNEL
+    ? {guild: OLYMPUS_FOREVER_ID, channel, host: source.host} : null;
+}
 const enabled = (env: Env) => env.EVENT_DISCORD_DELIVERY === "on" && communityFeatures(env).has("events");
 const sameDestination = (a: Destination, b: Destination | null) => !!b && a.guild === b.guild && a.channel === b.channel && a.host === b.host;
-const organizer = (env: Env, ctx: CommunityContext) => !!ctx.subject && (isSiteAdmin(env, ctx.subject.discordId) || organizerIds(env).has(ctx.subject.discordId));
+/** Read/delete an existing Olympus receipt at its original venue. All sends use destination(). */
+export function raidReceiptVenue330(env:Env,d:Destination):boolean {
+  if(!foreverRaidMode(env))return env.SITE_GUILD_ID===d.guild;
+  return validForeverInstall(env) && (sameDestination(d,destination(env))||sameDestination(d,sourceDestination(env)));
+}
+function priorVenueBlocks(row:Delivery|null,d:Destination):boolean {
+  if(!row||row.guild_id===d.guild&&row.channel_id===d.channel)return false;
+  // A definite pre-send/provider refusal with no message also proves there is nothing to transfer.
+  return row.cleanup_requested!==0||row.message_id!==null||!(row.state==='removed'||
+    row.state==='refused'&&(row.result_code==='admission_changed'||row.result_code==='discord_refused'));
+}
+const organizer = (env: Env, ctx: RaidTeamContext) => !!ctx.subject && (isSiteAdmin(env, ctx.subject.discordId) || organizerIds(env).has(ctx.subject.discordId));
 /**
  * CL2-016 (owner ruling, 13 Nov 2026, "Officers: own events"): an officer can edit, take attendance for and cancel the
  * events they created; admins keep control of every event. "Officer" is the predicate the calendar's Discord side
@@ -57,7 +78,7 @@ const organizer = (env: Env, ctx: CommunityContext) => !!ctx.subject && (isSiteA
  * unless the caller is a site admin, so another officer's event stays admin-only. A provider failure refuses.
  * Dynamic import: the authority module imports this one.
  */
-export async function eventOfficerNow(env: Env, ctx: CommunityContext): Promise<boolean> {
+export async function eventOfficerNow(env: Env, ctx: RaidTeamContext): Promise<boolean> {
   return (await eventRolesNow(env, ctx)).officer;
 }
 /**
@@ -68,7 +89,7 @@ export async function eventOfficerNow(env: Env, ctx: CommunityContext): Promise<
  * unchanged CL2-016 predicate, `council` is slots 0 and 1 of the same role set). Both need a roster-confirmed account;
  * a provider failure is false for both, so it refuses. Dynamic import: the authority module imports this one.
  */
-export async function eventRolesNow(env: Env, ctx: CommunityContext): Promise<Readonly<{ officer: boolean; council: boolean }>> {
+export async function eventRolesNow(env: Env, ctx: RaidTeamContext): Promise<Readonly<{ officer: boolean; council: boolean }>> {
   const none = Object.freeze({ officer: false, council: false });
   const d = destination(env);
   if (!ctx.subject || !ctx.capabilities.confirmedGuildData || !d) return none;
@@ -86,7 +107,7 @@ export const WAR_HEAD_OFFICES = Object.freeze(["office_94", "office_97", "office
  * the published map unchanged since the capture and the account still active, so a withdrawn appointment refuses at
  * the write itself. Null without a roster-confirmed account or on any failure. */
 export interface WarHeadProof { condition: (firstParameter: number) => { sql: string; values: readonly string[] } }
-export async function eventWarHeadNow(env: Env, ctx: CommunityContext): Promise<WarHeadProof | null> {
+export async function eventWarHeadNow(env: Env, ctx: RaidTeamContext): Promise<WarHeadProof | null> {
   if (!ctx.subject || !ctx.capabilities.confirmedGuildData) return null;
   return eventWarHeadForAccount(env,ctx.subject.discordId);
 }
@@ -107,9 +128,9 @@ export async function eventWarHeadForAccount(env: Env, account: string): Promise
  *             War Head on an event that is not its own (round 5 follow-up, 13 Nov 2026, Codex Root's finding on 3158b82:
  *             the proof used to be reduced to the flag, so a withdrawal after the capture was not seen at the write). */
 type DeliveryAuthority = Readonly<{ manages: boolean; senior: boolean; warHead: WarHeadProof | null }>;
-const managers = new WeakMap<CommunityContext, Promise<DeliveryAuthority>>();
-const organizerOwn = new WeakMap<CommunityContext, Map<string, Promise<boolean>>>();
-async function authorityNow(env: Env, ctx: CommunityContext): Promise<DeliveryAuthority> {
+const managers = new WeakMap<RaidTeamContext, Promise<DeliveryAuthority>>();
+const organizerOwn = new WeakMap<RaidTeamContext, Map<string, Promise<boolean>>>();
+async function authorityNow(env: Env, ctx: RaidTeamContext): Promise<DeliveryAuthority> {
   if (ctx.subject && isSiteAdmin(env, ctx.subject.discordId)) return { manages: true, senior: true, warHead: null };
   const warHead = await eventWarHeadNow(env, ctx);
   if (warHead) return { manages: true, senior: false, warHead };
@@ -119,7 +140,7 @@ async function authorityNow(env: Env, ctx: CommunityContext): Promise<DeliveryAu
 /** A listed organizer manages its own announcements without a provider call, as before; whether it may also act on
  * another officer's event is proved only when the event is not its own (one creator read, then the full proof).
  * A fresh proof replaces the held one, so the statements after beforeSend (settle, the answer) use the newest proof. */
-async function deliveryAuthority(env: Env, ctx: CommunityContext, eventId: string | null, fresh = false): Promise<DeliveryAuthority> {
+async function deliveryAuthority(env: Env, ctx: RaidTeamContext, eventId: string | null, fresh = false): Promise<DeliveryAuthority> {
   if (ctx.subject && isSiteAdmin(env, ctx.subject.discordId)) return { manages: true, senior: true, warHead: null };
   if (organizer(env, ctx)) {
     if (eventId === null) return { manages: true, senior: false, warHead: null };
@@ -136,7 +157,7 @@ async function deliveryAuthority(env: Env, ctx: CommunityContext, eventId: strin
   if (!held) { held = authorityNow(env, ctx); managers.set(ctx, held); }
   return held;
 }
-async function manages(env: Env, ctx: CommunityContext, fresh = false, eventId: string | null = null): Promise<boolean> {
+async function manages(env: Env, ctx: RaidTeamContext, fresh = false, eventId: string | null = null): Promise<boolean> {
   return (await deliveryAuthority(env, ctx, eventId, fresh)).manages;
 }
 /** The authority a claim binds (round 5 follow-up 2). A War Head's condition is inside the claim and a site admin is
@@ -147,7 +168,7 @@ async function manages(env: Env, ctx: CommunityContext, fresh = false, eventId: 
  * just before the effect. A holder of both a War Head appointment and the High Council role is proved as a War Head
  * only (authorityNow reads no role for a War Head): if the appointment is withdrawn mid-request the statement refuses
  * although the role would admit it. That fails closed; asking again starts a new request with a new proof. */
-async function claimAuthority(env: Env, ctx: CommunityContext, e: EventRow): Promise<DeliveryAuthority> {
+async function claimAuthority(env: Env, ctx: RaidTeamContext, e: EventRow): Promise<DeliveryAuthority> {
   const held = await deliveryAuthority(env, ctx, e.id);
   const me = ctx.subject!.discordId;
   if (!held.senior || held.warHead || isSiteAdmin(env, me) || (e.created_by != null && e.created_by === me)) return held;
@@ -170,11 +191,12 @@ const notYours = (erased: boolean) => apiJson({ error: "not_event_organizer", me
   : `This event belongs to another organizer. Only that organizer, ${MANAGERS} can change its announcement.` }, 403);
 type NotYours = { notYours: true; erased: boolean };
 const isNotYours = (v: unknown): v is NotYours => record(v) && v.notYours === true;
-async function gate(request: Request, env: Env, ctx: CommunityContext, write = false): Promise<Response | null> {
+async function gate(request: Request, env: Env, ctx: RaidTeamContext, write = false): Promise<Response | null> {
   if (!ctx.subject || !ctx.capabilities.confirmedGuildData) return refusal(env, request, "confirmedGuildData");
   // The page-version and origin refusal comes before the role read (review of 142e84f, 13 Nov 2026): since 8ddec47
   // manages() may read the member from Discord, and a stale or foreign write is refused without that call, as on live.
-  if (write && (request.headers.get("X-Olympus") !== PAGE_VERSION || !sameOrigin(request))) return apiJson({ error: "reload" }, 409);
+  if ("actor" in ctx && !await originalRaidControl330(env,ctx)) return apiJson({error:"expired_raid_control"},409);
+  if (write && !("actor" in ctx) && (request.headers.get("X-Olympus") !== PAGE_VERSION || !sameOrigin(request))) return apiJson({ error: "reload" }, 409);
   if (!(await manages(env, ctx))) return apiJson({ error: "not_organizer", message: "Event announcements are managed by the event's organizer, the High Council, the War Heads and site administrators." }, 403);
   return null;
 }
@@ -202,6 +224,7 @@ async function bodyOf(request: Request, keys: string[]): Promise<Record<string, 
 }
 const escapeTitle = (text: string) => text.replace(/[\\`*_{}\[\]()<>#|~]/g, "\\$&");
 export function contentOf(e: EventRow, d: Destination): string {
+  if(d.guild===OLYMPUS_FOREVER_ID)return `**${escapeTitle(e.title)}**\n<t:${e.starts_at}:F> · <t:${e.starts_at}:R> · ${e.duration_min} minutes\nUse the signup buttons here or open /raid hub to choose a role and view the roster.`;
   const signupUrl = siteMemberLink(d.host, `community/calendar/${e.id}`);
   return `**${escapeTitle(e.title)}**\n<t:${e.starts_at}:F> · <t:${e.starts_at}:R>\nDuration: ${e.duration_min} minutes\n[Sign up on the Olympus calendar](${signupUrl})\nUse /raid or the calendar to choose a role or preference. Bench is a request, not a roster decision. The organizer confirms the raid roster.`;
 }
@@ -211,17 +234,17 @@ export function contentOf(e: EventRow, d: Destination): string {
 export const RAID_BUTTONS = [["yes", "Sign up", 3], ["tentative", "Tentative", 2], ["no", "Can't make it", 2]] as const;
 export type Button = { type: 2; style: number; label: string; custom_id?: string; url?: string };
 export type ActionRow = { type: 1; components: Button[] };
-export function componentsOf(eventId: string, revision: number, host: string, legacyFragment = false): ActionRow[] {
+export function componentsOf(eventId: string, revision: number, host: string, legacyFragment = false, discordOnly = false): ActionRow[] {
   const route = `community/calendar/${eventId}`;
   const url = legacyFragment ? `https://${host}/#/${route}` : siteMemberLink(host, route);
   return [{ type: 1, components: [
     ...RAID_BUTTONS.map(([status, label, style]): Button => ({ type: 2, style, label, custom_id: `raid:rsvp:${eventId}:${revision}:${status}` })),
     { type: 2, style: 2, label: "Remind me", custom_id: `raid:remind:${eventId}:${revision}` }, // stage 2: toggles the reminder mention of an existing sign-up
-    { type: 2, style: 5, label: "Open on the site", url },
+    ...(discordOnly ? [] : [{ type: 2 as const, style: 5, label: "Open on the site", url }]),
   ] }];
 }
 export interface Payload { content: string; components: ActionRow[]; allowed_mentions: { parse: [] } }
-export const payloadOf = (e: EventRow, d: Destination): Payload => ({ content: contentOf(e, d), components: componentsOf(e.id, e.revision, d.host), allowed_mentions: { parse: [] } });
+export const payloadOf = (e: EventRow, d: Destination): Payload => ({ content: contentOf(e, d), components: componentsOf(e.id, e.revision, d.host, false, d.guild===OLYMPUS_FOREVER_ID), allowed_mentions: { parse: [] } });
 /** The hash binds the text, the buttons and the (constant) allowed_mentions; the frozen row stores the text, the buttons are recomputed from its revision. */
 const hashOf = async (p: Payload) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ content: p.content, components: p.components, allowed_mentions: p.allowed_mentions }))))].map((b) => b.toString(16).padStart(2, "0")).join("");
 function summary(row: Delivery | null, e: EventRow) {
@@ -233,7 +256,7 @@ function summary(row: Delivery | null, e: EventRow) {
  * Round 5: a senior manager reads any event's announcement; a War Head's appointment condition is in both statements.
  * An event that exists but is not the caller's to manage (or no longer is) answers whose it is (one more statement,
  * on that path only). */
-async function read(env: Env, ctx: CommunityContext, eventId: string): Promise<{ event: EventRow; delivery: Delivery | null } | typeof FENCE_REFUSED | NotYours | null> {
+async function read(env: Env, ctx: RaidTeamContext, eventId: string): Promise<{ event: EventRow; delivery: Delivery | null } | typeof FENCE_REFUSED | NotYours | null> {
   const me = ctx.subject!.discordId;
   const authority = await deliveryAuthority(env, ctx, eventId);
   if (authority.manages) {
@@ -255,7 +278,7 @@ async function read(env: Env, ctx: CommunityContext, eventId: string): Promise<{
 /** `effect`: this request reached Discord (a POST, PATCH, GET-then-DELETE was attempted and settled). If the caller no
  * longer manages the event by then, the pre-effect role refusal would read as "nothing happened", so the answer is
  * held instead, without event details (round 5 follow-up 2). The page keeps the operation for any held answer. */
-async function answer(request: Request, env: Env, ctx: CommunityContext, eventId: string, extra: Record<string, unknown> = {}, status = 200, outcome = false, effect = outcome): Promise<Response> {
+async function answer(request: Request, env: Env, ctx: RaidTeamContext, eventId: string, extra: Record<string, unknown> = {}, status = 200, outcome = false, effect = outcome): Promise<Response> {
   const out = await read(env, ctx, eventId);
   if (effect && (out === FENCE_REFUSED || isNotYours(out))) return apiJson({ error: "delivery_held", message: `This request reached Discord and its result is recorded, but you no longer manage this event's announcement. Its organizer, ${MANAGERS} can check it.` }, 409);
   if (out === FENCE_REFUSED) return refusal(env, request, "confirmedGuildData");
@@ -267,7 +290,7 @@ async function answer(request: Request, env: Env, ctx: CommunityContext, eventId
 }
 
 /** GET preview is the exact safe content a publish must bind with payloadHash; member/sign-up DTOs never enter it. */
-export async function eventDeliveryPreview(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
+export async function eventDeliveryPreview(request: Request, env: Env, ctx: RaidTeamContext): Promise<Response> {
   const no = await gate(request, env, ctx); if (no) return no;
   try {
     const eventId = id(new URL(request.url).searchParams.get("eventId"));
@@ -285,7 +308,8 @@ export async function eventDeliveryPreview(request: Request, env: Env, ctx: Comm
     if (current.event.revision !== out.event.revision || (d ? !sameDestination(d, destination(env)) : destination(env) !== null)) return apiJson({ error: "stale_revision" }, 409);
     return apiJson({ eventId, revision: current.event.revision, enabled: enabled(env), payload,
       payloadHash, publicationClosed: current.event.publication_closed === 1, publicationBlock: current.event.publication_closed === 1 ? "publication_closed" : null,
-      canPublish: !!payload && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
+      previousVenueHeld:!!d && priorVenueBlocks(current.delivery,d),
+      canPublish: !!d && !!payload && !priorVenueBlocks(current.delivery,d) && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
       delivery: summary(current.delivery, current.event) });
   } catch (e) { return bad(e) ?? Promise.reject(e); }
 }
@@ -302,14 +326,16 @@ export async function qualifyDestination(env: Env, d: Destination): Promise<stri
   if (!app || !SNOWFLAKE.test(app)) return null;
   try {
     const channel = await discord(env, "GET", `/channels/${d.channel}`);
-    if (channel.status !== 200 || !record(channel.value) || channel.value.id !== d.channel || channel.value.guild_id !== d.guild || channel.value.type !== 0) return null;
+    if (channel.status !== 200 || !record(channel.value) || channel.value.id !== d.channel || channel.value.guild_id !== d.guild) return null;
+    const foreverAnnouncement = validForeverInstall(env) && d.guild === OLYMPUS_FOREVER_ID && d.channel === FOREVER_RAID_CHANNEL && channel.value.type === 5;
+    if (channel.value.type !== 0 && !foreverAnnouncement) return null;
     const self = await discord(env, "GET", "/users/@me");
     if (self.status !== 200 || !record(self.value) || self.value.id !== app || self.value.bot !== true) return null;
     return self.value.id;
   } catch { return null; }
 }
 /** Membership failure/outage is HOLD, never an inferred departure or an authorization grant. */
-async function memberPresent(env: Env, ctx: CommunityContext, guild: string): Promise<boolean> {
+async function memberPresent(env: Env, ctx: RaidTeamContext, guild: string): Promise<boolean> {
   return eventDiscordMemberPresent(env, ctx.subject!.discordId, guild);
 }
 export async function eventDiscordMemberPresent(env: Env, actor: string, guild: string): Promise<boolean> {
@@ -378,7 +404,7 @@ export function eventAdoptedCustody(db: D1Database, purpose: "event_publication"
  *     send) records an exactly proved pointer whoever proved it, because that only adds the message id its removal
  *     needs and changes no management state (it stays unknown, removal requested). A caller who no longer manages the
  *     event writes nothing to a row that is not held for removal. */
-async function settle(env: Env, ctx: CommunityContext, p: EventCustodyProof, result: "posted" | "refused" | "unknown" | "removed", code: string, pointer: string | null = null, fenced: "managed" | "custodyOnly" | null = null) {
+async function settle(env: Env, ctx: RaidTeamContext, p: EventCustodyProof, result: "posted" | "refused" | "unknown" | "removed", code: string, pointer: string | null = null, fenced: "managed" | "custodyOnly" | null = null) {
   const me = ctx.subject!.discordId, senior = seniorFence(await deliveryAuthority(env, ctx, p.eventId), 9, 17), db = privacyProviderCustodyDatabase(env);
   const stillCurrent = `actor=?5 AND ${privacyAccountIncarnationLiteralFenceSql('actor_account_incarnation',ctx.subject!.accountIncarnation)} AND session_version=?6 AND session_expires=?7 AND cleanup_requested=0
     AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND publication_closed=0 AND revision=?8 AND starts_at=?15 AND status='scheduled' AND starts_at>${DB_NOW} AND starts_at<=created_at+${START_HORIZON_S} AND retain_until>${DB_NOW} AND (created_by=?5 OR ${senior.sql}))
@@ -412,9 +438,9 @@ async function settle(env: Env, ctx: CommunityContext, p: EventCustodyProof, res
  *     officer's event the claim itself was admitted by a read made immediately before it (claimAuthority), so the
  *     claim can rewrite another officer's row only if the role is removed during that one claim statement.
  *   - a site admin is configuration and keeps the flag, as before this round. */
-async function beforeSend(env: Env, ctx: CommunityContext, e: EventRow, nonce: string, d: Destination, remove = false): Promise<boolean> {
+async function beforeSend(env: Env, ctx: RaidTeamContext, e: EventRow, nonce: string, d: Destination, remove = false): Promise<boolean> {
   const authority = await deliveryAuthority(env, ctx, e.id, true);
-  if (!authority.manages || (!remove && (!enabled(env) || !sameDestination(d, destination(env))))) return false;
+  if (("actor" in ctx && !await originalRaidControl330(env,ctx)) || !authority.manages || (remove?!raidReceiptVenue330(env,d):(!enabled(env) || !sameDestination(d,destination(env))))) return false;
   const s = ctx.subject!, senior = seniorFence(authority, 7, 10);
   const active = remove ? "" : `AND publication_closed=0 AND revision=?5 AND status='scheduled' AND starts_at>${DB_NOW} AND starts_at<=created_at+${START_HORIZON_S}`;
   const proof = await env.DB.prepare(`SELECT (${fenceSql("confirmedGuildData", 2, 3, 4,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}) AS ok FROM community_event_deliveries d
@@ -425,7 +451,7 @@ async function beforeSend(env: Env, ctx: CommunityContext, e: EventRow, nonce: s
 }
 
 /** POST publication {eventId,revision,opId,payloadHash}; only a definite refused send can be explicitly retried. */
-export async function eventDeliveryPublish(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
+export async function eventDeliveryPublish(request: Request, env: Env, ctx: RaidTeamContext): Promise<Response> {
   const no = await gate(request, env, ctx, true); if (no) return no;
   if (!enabled(env)) return apiJson({ error: "feature_disabled" }, 503);
   const d = destination(env); if (!d) return apiJson({ error: "delivery_not_configured" }, 503);
@@ -444,6 +470,7 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Comm
     if (hash !== body.payloadHash) throw new Bad("preview_changed", 409);
     if (old?.cleanup_requested === 1) return answer(request, env, ctx, eventId, { error: "removal_pending" }, 409);
     if (old && ["claimed", "unknown"].includes(old.state)) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
+    if (priorVenueBlocks(old,d)) return answer(request,env,ctx,eventId,{error:"previous_venue_held",message:"Review the original announcement and remove its confirmed message before publishing in the new venue."},409);
     if (old?.op_id === op && old.payload_hash !== hash) throw new Bad("op_conflict", 409);
     if (old?.state === "posted" && old.payload_hash === hash) return answer(request, env, ctx, eventId, { replay: true });
     if (old?.message_id && (old.guild_id !== d.guild || old.channel_id !== d.channel)) throw new Bad("delivery_destination_changed", 409);
@@ -467,7 +494,10 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Comm
       ON CONFLICT(event_id,purpose) DO UPDATE SET event_revision=excluded.event_revision,starts_at=excluded.starts_at,guild_id=excluded.guild_id,channel_id=excluded.channel_id,
         message_id=excluded.message_id,frozen_content=excluded.frozen_content,payload_hash=excluded.payload_hash,op_id=excluded.op_id,claim_nonce=excluded.claim_nonce,state='claimed',
         actor=excluded.actor,actor_account_incarnation=excluded.actor_account_incarnation,session_version=excluded.session_version,session_expires=excluded.session_expires,updated_at=excluded.updated_at,retain_until=MIN(community_event_deliveries.retain_until,excluded.retain_until),result_code=NULL
-      WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0`)
+      WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0
+        AND ((community_event_deliveries.guild_id=excluded.guild_id AND community_event_deliveries.channel_id=excluded.channel_id)
+          OR (community_event_deliveries.message_id IS NULL AND (community_event_deliveries.state='removed' OR (community_event_deliveries.state='refused'
+              AND community_event_deliveries.result_code IN('admission_changed','discord_refused')))))`)
       .bind(eventId, s.discordId, s.sessionVersion, s.expiresAt, rev, old?.claim_nonce ?? "", senior.flag, d.guild, d.channel, old?.state === "removed" ? null : old?.message_id ?? null, content, hash, op, nonce, e.title, e.starts_at, e.duration_min, ...senior.values)]);
     if (claimed === FENCE_REFUSED) return answer(request, env, ctx, eventId, { error: "delivery_not_claimed" }, 409);
     if (!(await beforeSend(env, ctx, e, nonce, d))) {
@@ -492,7 +522,7 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Comm
 }
 
 /** Reconciliation accepts only an exact known pointer, or the unknown create's stored nonce AND exact frozen content. */
-export async function eventDeliveryReconcile(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
+export async function eventDeliveryReconcile(request: Request, env: Env, ctx: RaidTeamContext): Promise<Response> {
   const no = await gate(request, env, ctx, true); if (no) return no;
   try {
     const body = await bodyOf(request, ["eventId", "opId", "messageId"]), eventId = id(body.eventId), op = id(body.opId, "invalid_op_id");
@@ -505,7 +535,7 @@ export async function eventDeliveryReconcile(request: Request, env: Env, ctx: Co
     if (!row || row.op_id !== op || !["claimed", "unknown"].includes(row.state)) return answer(request, env, ctx, eventId, { error: "delivery_not_held" }, 409);
     if (row.message_id && row.message_id !== body.messageId) throw new Bad("delivery_custody_unqualified", 409);
     const d = { guild: row.guild_id, channel: row.channel_id, host: (env.SITE_HOST ?? "").toLowerCase() };
-    if (env.SITE_GUILD_ID !== d.guild) throw new Bad("delivery_destination_changed", 409);
+    if (!raidReceiptVenue330(env,d)) throw new Bad("delivery_destination_changed",409);
     const bot = await qualifyDestination(env, d); if (!bot) throw new Bad("delivery_destination_unqualified", 409);
     if (!(await memberPresent(env, ctx, d.guild))) throw new Bad("membership_unconfirmed", 409);
     const response = await discord(env, "GET", `/channels/${d.channel}/messages/${body.messageId}`);
@@ -516,7 +546,7 @@ export async function eventDeliveryReconcile(request: Request, env: Env, ctx: Co
     const content = row.frozen_content;
     if (content === null || row.payload_hash === null) throw new Bad("delivery_custody_unqualified", 409);
     const matchesStoredHash = async (components: ActionRow[]) => await hashOf({ content, components, allowed_mentions: { parse: [] } }) === row.payload_hash;
-    let components = componentsOf(eventId, row.event_revision, d.host);
+    let components = componentsOf(eventId, row.event_revision, d.host, false, d.guild===OLYMPUS_FOREVER_ID);
     if (!(await matchesStoredHash(components))) {
       components = componentsOf(eventId, row.event_revision, d.host, true);
       if (!(await matchesStoredHash(components))) throw new Bad("delivery_custody_unqualified", 409);
@@ -536,7 +566,7 @@ export async function eventDeliveryReconcile(request: Request, env: Env, ctx: Co
 }
 
 /** Explicit removal remains available with publication OFF. It never guesses a pointer or deletes a non-bot message. */
-export async function eventDeliveryRemove(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
+export async function eventDeliveryRemove(request: Request, env: Env, ctx: RaidTeamContext, expected?:{op:string;messageId:string}): Promise<Response> {
   const no = await gate(request, env, ctx, true); if (no) return no;
   try {
     const body = await bodyOf(request, ["eventId", "opId"]), eventId = id(body.eventId), op = id(body.opId, "invalid_op_id");
@@ -546,9 +576,10 @@ export async function eventDeliveryRemove(request: Request, env: Env, ctx: Commu
     if (!out) return apiJson({ error: "event_not_found" }, 404);
     const row = out.delivery;
     if (!row || row.state === "removed") return answer(request, env, ctx, eventId, { replay: true });
+    if (expected && (row.op_id!==expected.op || row.message_id!==expected.messageId)) throw new Bad("delivery_receipt_changed",409);
     if (!row.message_id) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
     const d = { guild: row.guild_id, channel: row.channel_id, host: (env.SITE_HOST ?? "").toLowerCase() };
-    if (env.SITE_GUILD_ID !== d.guild) throw new Bad("delivery_destination_changed", 409);
+    if (!raidReceiptVenue330(env,d)) throw new Bad("delivery_destination_changed",409);
     const bot = await qualifyDestination(env, d); if (!bot) throw new Bad("delivery_destination_unqualified", 409);
     if (!(await memberPresent(env, ctx, d.guild))) throw new Bad("membership_unconfirmed", 409);
     const message = await discord(env, "GET", `/channels/${d.channel}/messages/${row.message_id}`);

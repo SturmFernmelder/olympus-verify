@@ -67,6 +67,14 @@ jobs:
           node tests/raid_calendar307_frontend_test.cjs
           node tests/raid_schema316_workerd_test.cjs
           node tests/raid_forum316_workerd.cjs
+      - name: Verify cross-server moderation, PRIME access and the Forever raid venue
+        working-directory: worker
+        run: |
+          node tests/federated_bans_workerd.cjs
+          node tests/forever_guild_access_workerd.cjs
+          node tests/forever_raid_registration_workerd.cjs
+          node tests/forever_raid_venue_workerd.cjs
+          python3 -m unittest discover -s ../tools/tests -p test_discord_ban_audit.py
       - name: Verify blank-realm PRIME rosters and selected Initiate checks
         working-directory: worker
         run: node tests/prime_realm_binding_workerd_test.cjs

@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".330", date: "2026-12-10", lines: [
+    "Olympus Forever has Discord raid-team and guild-access controls. The moderation comparison distinguishes original bans from mirrored bans.",
+  ]},
   {
     build: ".329", date: "2026-12-03", lines: [
       "The owner can recheck 📋prime-applications and 🔍prime-application-review by their original Discord channel IDs. Setup verifies each channel’s permissions and pinned application buttons.",

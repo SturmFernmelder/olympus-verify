@@ -2,6 +2,12 @@ import { captureGuildActor219 } from '../src/guild-command-authority219';
 import { readCalendar219, calendarRoster219, raidCapacityText, attendanceCalendar219 } from '../src/guild-calendar219';
 import worker from '../src/index';
 import { raidAssignmentChoices307, decideRaidSignup307 } from '../src/guild-roster-decisions307';
+import { editGuildRaid330 } from '../src/raid-event-edit330';
+import { guildRaidNotice330 } from '../src/raid-notice330';
+import { checkRaidCutover330 } from './raid_cutover330_runtime.mjs';
+import { executeGuildCommand219 } from '../src/guild-commands219';
+import { workshopOrderDraft221 } from '../src/guild-workshop-order221';
+import { ownSignup330, changeOwnSignup330, personalRaidStats330, raidDetails330 } from '../src/raid-event-tools330';
 import { siteMemberLink, siteEntryReturn, siteLoginLocation, siteLoginReturn, siteReturnFromVerifiedState, siteReturnLocation } from '../src/site-return';
 
 export async function raidCalendarReadback(base, check, rawDB, ctx) {
@@ -28,9 +34,24 @@ export async function raidCalendarReadback(base, check, rawDB, ctx) {
     await db.prepare('INSERT INTO community_event_attendance(event_id,discord_id,state,recorded_at) VALUES(?1,?2,?3,?4)').bind(past,subject,state,at).run();
   }
   const actor=await captureGuildActor219(env,{guild_id:guild,member:{user:{id:me}}},at,at);
+  const isolatedVenue={...env,FOREVER_RAID_CHANNEL_ID:'unconfigured',COMMUNITY_FEATURES:'events,attendance,directory,crafting'};
+  const sourceMember=await captureGuildActor219(isolatedVenue,{type:2,guild_id:guild,data:{name:'olympus'},member:{user:{id:me}}},at,at);
+  const sourceHub=await executeGuildCommand219(isolatedVenue,sourceMember,{type:2,data:{name:'olympus'}});
+  const draft=workshopOrderDraft221(isolatedVenue,{recipe:'Fixture item',quantity:1});
+  check('a held Forever raid destination leaves the source Discord hub and Workshop draft available',
+    sourceHub.embeds[0].title.includes('Olympus')&&draft.url.includes('/community/workshop'));
   const events=await readCalendar219(env,actor);
   check('upcoming raid slots count eligible yes responses, assignments and staff bench separately',events.length===1&&events[0].id===upcoming&&events[0].yes===2&&events[0].accepted===1&&events[0].bench===1&&raidCapacityText(events[0]).includes('1 open signup place · 2 unassigned roster places'));
   const roster=await calendarRoster219(env,actor,upcoming);
+  const {signup,characters}=await ownSignup330(env,actor,events[0],1),guid=characters[0].guid;
+  const changed=await changeOwnSignup330(env,actor,events[0],signup.revision,{guid});
+  const stale=await changeOwnSignup330(env,actor,events[0],signup.revision,{mention:true});
+  const alt=await ownSignup330(env,actor,events[0],1),opted=await changeOwnSignup330(env,actor,events[0],alt.signup.revision,{mention:true});
+  const other=await changeOwnSignup330(env,actor,events[0],alt.signup.revision+1,{guid:'Player-87-00000001'});
+  check('Discord signup options bind only an owned verified alternate, guard replay and expose opt-in channel reminders',
+    changed&&!stale&&alt.signup.character_name==='raider 0'&&opted&&!other&&(await ownSignup330(env,actor,events[0],1)).signup.remind_mention===1);
+  const statistics=await personalRaidStats330(env,actor),composition=await raidDetails330(env,actor,events[0]);
+  check('Discord attendance totals are private and raid composition excludes held participants',statistics.length===1&&statistics[0].state==='present'&&composition.roles[0].signed===2);
   check('officer decisions reach the roster and a retiring signup is withheld',roster.length===3&&roster.some(r=>r.decision==='bench')&&roster.some(r=>r.decision==='accepted'));
   const history=await readCalendar219(env,actor,undefined,1,true);
   check('history excludes upcoming and expired events and returns only this member’s attendance',history.length===1&&history[0].id===past&&history[0].own_attendance==='present'&&!JSON.stringify(history).includes('excused'));
@@ -42,6 +63,41 @@ export async function raidCalendarReadback(base, check, rawDB, ctx) {
   check('unlisted directory subpaths stay outside the login return list',siteEntryReturn(new URL('/?to=community/raid-teams/private',destination))===null);
   check('roster deep link survives sign-in and arbitrary subpaths are refused',siteReturnLocation(siteEntryReturn(new URL(ownLink)))==='/#/community/calendar/'+upcoming+'/roster'&&siteEntryReturn(new URL(ownLink+'x'))===null);
   const event=events[0], choose=(who,rev,decision,until=actor.deadline)=>decideRaidSignup307(env,actor,event,until,who,rev,decision);
+  const extra='J'.repeat(22);
+  await db.prepare('INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,capacity,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,?1,?2,60,?2+3600,3,?3,?4,?4,?2+86400)')
+    .bind(extra,at+3600,me,at).run();
+  const original=(await readCalendar219(env,actor,extra))[0],newStart=new Date((at+9600)*1000).toISOString();
+  const edit={title:'Updated guild fixture',starts:newStart,minutes:'90',details:'Bring food'};
+  const guest=await captureGuildActor219(env,{guild_id:guild,member:{user:{id:peer}}},at,at);
+  const preview=await guildRaidNotice330(env,actor,{type:3},original,'announce',actor.deadline);
+  let forbidden=false;try{await guildRaidNotice330(env,guest,{type:3},original,'announce',guest.deadline);}catch{forbidden=true;}
+  check('Discord announcement preview identifies the configured channel, shares the delivery ledger and cannot be opened by a regular signup',
+    preview.embeds[0].fields[0].value==='<#800000000000000764>'&&preview.embeds[0].fields[1].value==='Unpublished'&&forbidden);
+  const notices={...env,EVENT_DISCORD_DELIVERY:'on'};
+  const publisher=await captureGuildActor219(notices,{guild_id:guild,member:{user:{id:me}}},at,at);
+  const manage=(a,i)=>guildRaidNotice330(notices,publisher,i,original,a,publisher.deadline);
+  const confirm=async(action,preview,id)=>{
+    const index=action==='pubsend'?'Confirm channel publication':'Confirm removal from the channel',value=preview.components.flatMap(r=>r.components).find(c=>c.placeholder===index)?.options[0].value;
+    return manage(action,{id,type:3,data:{component_type:3,values:[value]}});
+  };
+  let card=await manage('announce',{type:3}),posted=await confirm('pubsend',card,'800000000000000971');
+  let removed=await confirm('pubremove',posted,'800000000000000972');
+  let lost=false;try{await confirm('pubsend',removed,'800000000000000973');}catch{lost=true;}
+  card=await manage('announce',{type:3});
+  const receipt=await db.prepare('SELECT op_id,state FROM community_event_deliveries WHERE event_id=?1').bind(original.id).first();
+  const reconciled=await manage('pubcheck',{type:5,data:{components:[['op',receipt.op_id],['message','800000000000000970']].map(([custom_id,value])=>({type:1,components:[{type:4,custom_id,value}]}))}});
+  await confirm('pubremove',reconciled,'800000000000000974');
+  const effects=await (await fetch('https://discord.com/__fixture/raid-notice330')).json();
+  check('Discord publication and removal use the shared receipt; a lost response is held and can be reconciled to its original bot message without resending',
+    posted.content==='Current delivery: posted.'&&removed.content==='Current delivery: removed.'&&lost&&receipt.state==='unknown'&&
+    !card.components.flatMap(r=>r.components).some(c=>c.placeholder==='Confirm channel publication')&&reconciled.content==='Current delivery: posted.'&&effects.creates===2&&effects.deletes===2);
+  check('a regular Discord signup cannot edit a guild event',!await editGuildRaid330(env,guest,original,guest.deadline,edit));
+  const saved=await editGuildRaid330(env,actor,original,actor.deadline,edit),updated=(await readCalendar219(env,actor,extra))[0];
+  check('Discord rescheduling keeps the original capacity and stale revisions cannot cancel the new date',
+    saved&&updated.title===edit.title&&updated.duration_min===90&&updated.capacity===original.capacity&&!await editGuildRaid330(env,actor,original,actor.deadline));
+  check('Discord cancellation changes the same event and records exactly one decision',
+    await editGuildRaid330(env,actor,updated,actor.deadline)&&(await readCalendar219(env,actor,extra))[0].status==='cancelled'&&
+    (await db.prepare("SELECT COUNT(*) n FROM audit WHERE action='community.event_cancelled' AND subject=?1").bind(extra).first()).n===1);
   const revision=async who=>db.prepare('SELECT decision,decision_revision,status FROM community_event_signups WHERE event_id=?1 AND discord_id=?2').bind(upcoming,who).first();
   const picks=await raidAssignmentChoices307(env,actor,event,actor.deadline,1);
   check('officer picker includes only this event’s eligible signup rows and decision revisions',picks.length===3&&picks.some(x=>x.discord_id===peer&&x.decision==='bench'&&x.decision_revision===0)&&picks.every(x=>x.discord_id!==retired));
@@ -79,6 +135,7 @@ async function raidLifecycle(base,rawDB,ctx,organizer,attendee,check) {
     return session.split(';')[0];
   }
   const organizerCookie=await cookie('raid-organizer-test-only'), attendeeCookie=await cookie('raid-attendee-test-only');
+  await checkRaidCutover330(env,check,organizer,organizerCookie);
   async function page(session,method,path,body) {
     const headers={Cookie:session,Origin:site,'X-Olympus':'2','Content-Type':'application/json'};
     const response=await api('/api/community/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});

@@ -44,20 +44,28 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   const kind = m[1] as "rsvp" | "remind", eventId = m[2]!, revision = Number(m[3]), status = (m[4] ?? "yes") as RsvpStatus;
   const d = destination(env);
   if (env.EVENT_DISCORD_DELIVERY !== "on" || !communityFeatures(env).has("events") || !d) return reply("Raid sign-ups by button are switched off. Use the calendar on the guild site.");
-  const site = siteMemberLink(d.host, `community/calendar/${eventId}`);
-  if (i.guild_id !== d.guild || (typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
+  const forever=env.FOREVER_RAID_CHANNEL_ID!==undefined;
+  const site = forever ? 'Use /raid hub in Olympus Forever.' : siteMemberLink(d.host, `community/calendar/${eventId}`);
+  if (i.guild_id !== d.guild || (forever ? i.channel_id !== d.channel : typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
   const user = userOf(i);
   if (!user || !SNOWFLAKE.test(user.id)) return reply("Unknown member.");
-  const ownerAtEntry = discordCommandOwner225(env, user.id, i.guild_id ?? "");
+  let original:import('./forever-raid-account').RaidAccount330|null=null;
+  if(forever){
+    try{original=await (await import('./forever-raid-account')).ensureRaidParticipant(env,i);}
+    catch{return reply("Verify your PRIME character in Asmongold before using this raid notice.");}
+  }
+  const ownerGuild=forever?env.GUILD_ID:i.guild_id??"";
+  const ownerAtEntry = discordCommandOwner225(env, user.id, ownerGuild);
   const ownerDeadline = now() + 180;
   // In configured mode the fresh member role (FULL_RELEASE_ROLES membership) is accepted too.
-  if (!ownerAtEntry && (canonical.present
+  if (!forever && !ownerAtEntry && (canonical.present
     ? !canonical.current() || !hasCanonicalMemberAccess233(env, i.member?.roles)
     : env.ROLE_GUILD_MEMBER && !(i.member?.roles ?? []).includes(env.ROLE_GUILD_MEMBER) && !(freshMember && (i.member?.roles ?? []).includes(freshMember)))) return reply(`Raid sign-ups are for verified guild members. Verify a character first, or open the calendar: ${site}`);
   if (rateLimited(`cr:${user.id}`, 30, 60)) return reply("Too many answers in one minute. Wait a moment, then try again.");
   // The capture: the live account and its incarnation, then the privacy generation, before the batch; the fence inside
   // the batch holds them, so anything that changes in between refuses the write instead of adopting a newer fact.
   const account = await env.DB.prepare("SELECT account_incarnation,session_version FROM site_users WHERE discord_id=?1 AND in_server=1 AND denied=0").bind(user.id).first<{ account_incarnation: unknown; session_version: number }>();
+  if (!account && forever) return reply("Your verified account could not be confirmed. Check My status in Asmongold, then reopen /raid in Olympus Forever.");
   if (!account) return reply(`Sign in on the guild site once with Discord; after that the buttons work for you. ${site}`);
   let incarnation: string;
   try { incarnation = privacyAccountIncarnation(account.account_incarnation); } catch { return reply(`Your site account could not be confirmed. Open the calendar: ${site}`); }
@@ -65,10 +73,11 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (subject && subject.state !== "active") return reply(`Your account is being closed, so no sign-up is recorded. ${site}`);
   const generation = subject?.subjectGeneration ?? null;
   if (ownerAtEntry && !Number.isSafeInteger(account.session_version)) return reply(`Your site account could not be confirmed. Open the calendar: ${site}`);
+  if(original && (original.birth!==incarnation || original.generation!==generation || original.version!==account.session_version))return reply('Your verification changed while opening this notice. Reopen /raid in Olympus Forever.');
   const fence = (parameter: number) => {
-    if (ownerAtEntry && !discordCommandOwner225(env, user.id, i.guild_id ?? "")) return `(?${parameter} IS NULL AND 0)`;
+    if (ownerAtEntry && !discordCommandOwner225(env, user.id, ownerGuild)) return `(?${parameter} IS NULL AND 0)`;
     const base = discordMemberFenceSql(parameter, generation, incarnation, ownerAtEntry);
-    return ownerAtEntry ? `(${base} AND EXISTS(SELECT 1 FROM site_users ov226 WHERE ov226.discord_id=?${parameter} AND ov226.session_version=${account.session_version}) AND ${DB_NOW}<${ownerDeadline})` : base;
+    return ownerAtEntry || original ? `(${base} AND EXISTS(SELECT 1 FROM site_users ov226 WHERE ov226.discord_id=?${parameter} AND ov226.session_version=${account.session_version}) AND ${DB_NOW}<${ownerDeadline})` : base;
   };
   const limit = scanLimit(env), nonce = randomToken(), newRef = randomToken(), t = now();
   const probe = env.DB.prepare(`SELECT CASE WHEN ${fence(1)} THEN 1 ELSE json_extract('privacy_discord_request_refused','$') END AS admitted`).bind(user.id);
@@ -97,7 +106,7 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if ((results[0]?.meta?.changes ?? 0) > 0) {
     // stage 2: the organizer's standing decision for this sign-up, if any (a 'no' just cleared it)
     const d = status === "no" ? null : await env.DB.prepare("SELECT decision FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND decision IS NOT NULL").bind(eventId, user.id).first<{ decision: string }>();
-    return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer any time with these buttons or on the site: ${site}`);
+    return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer with these buttons. ${site}`);
   }
   // Refused: the same questions the site asks, from fresh facts, in the site's order; nothing private of anyone else.
   const state = await rsvpRefusalState(env, eventId, user.id, limit);
@@ -106,6 +115,6 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (state.started === 1) return reply("This raid has already started; sign-ups are closed.");
   if (state.revision !== revision) return reply(`This raid changed since these buttons were posted. Use the newest notice or the calendar: ${site}`);
   if (status === "yes" && state.capacity !== null && state.mine_status !== "yes" && state.yes >= state.capacity) return reply(`This raid is full. You can still answer Tentative, or open the calendar: ${site}`);
-  if (state.in_calendar !== 1 && state.calendar_room !== 1) return reply(`The calendar cannot take more members right now. Try again later, or on the site: ${site}`);
+  if (state.in_calendar !== 1 && state.calendar_room !== 1) return reply(`The calendar cannot take more members right now. Try again later. ${site}`);
   return reply(`Your sign-up could not be confirmed (your site account or roster standing changed). Open the calendar: ${site}`);
 }

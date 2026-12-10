@@ -9059,3 +9059,13 @@ Rerun **Set up PRIME application channels** from `/olympus-intros status`. Verif
 In Asmongold, open `/olympus-intros status` as the owner and select **Set up PRIME application channels**. Confirm that the response points to the original applicant and review channels under their emoji names. Compare their IDs and pinned message IDs with the .327 records, then open the character form and the private moderator queue. Use fixtures to check that a matching name on another channel, an ambiguous name, or a changed permission stops setup.
 
 For rollback, redeploy .328 from `367d54d4`. Its owner setup check expects the plain names. Applicants and moderators can continue using the original pinned buttons.
+
+## 10 December 2026 — .330 Olympus Forever Discord operations
+
+Olympus Verify uses Asmongold as the source of verified Discord ranks. In Forever it manages only **OLYMPUS PRIME Member**. A grant requires the verified source rank and the current native PRIME membership proof. Confirm at least one full census in the `forever_prime_access` receipts and record grants, removals, held accounts and independent Guild Officer or administrator access. Inspect the exact role hierarchy, the PRIME guild chat overwrites and the manual Olympus Member role. A scheduled callback alone does not confirm any role change.
+
+From the owner's `/olympus-intros status` in Asmongold, use **Compare server bans** and **Compare complete lists**. Record each direction and the overlap from two matching complete reads. New independent bans are copied with zero message deletion. An unban pauses both directions for that account. The private review shows the source and available original reason. Record any historical batch decision separately. Verify a natural moderation event when one occurs.
+
+Use **Move raid commands to Olympus Forever** from the same owner panel. Check both command registries, then run `/raid hub` in Forever. Inspect the shared calendar, private team calendar, signups, organizer controls and channel destination. Preserve existing Raid-Helper events and their signups. Use [the feature comparison](raid-helper-comparison.md) before making any cutover decision.
+
+For rollback, deploy the previous qualified .329 main commit and review Discord's command inventories. A code rollback alone cannot reverse a ban, restore a removed role, or move an application command. Review individual cases with the original Discord evidence before making a corrective change.

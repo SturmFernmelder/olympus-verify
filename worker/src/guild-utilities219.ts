@@ -1,7 +1,7 @@
 import type { Env } from './env';
 import { DB_NOW, communityFeatures, qualifiesSql } from './community-context';
 import { scanLimit } from './community-directory';
-import { destination } from './community-event-delivery';
+import { sourceDestination } from './community-event-delivery';
 import { guildActorBatch219, currentGuildActor219, type GuildActor219 } from './guild-command-authority219';
 import { privacySubjectWritableSql } from './privacy-serving-authority';
 import { APPLICATION_SPECS_219 } from './application-specs219';
@@ -31,17 +31,17 @@ const ARCHIVED_TALENT_REVISIONS219:readonly string[]=['260cf99b52db'];
 type Any219=Record<string,any>;
 async function assetJson219(env:Env,a:GuildActor219,path:string):Promise<Any219> {
  if(!['/static/guides218.json','/static/governance/organization.json'].includes(path)||!await currentGuildActor219(env,a))throw Error('The guide could not be confirmed.');
- const d=destination(env)!;const response=await env.ASSETS.fetch(new Request('https://'+d.host+path));
- if(response.status!==200||!response.body)throw Error('The current guide is unavailable; open the website.');
+ const d=sourceDestination(env)!;const response=await env.ASSETS.fetch(new Request('https://'+d.host+path));
+ if(response.status!==200||!response.body)throw Error('The current guide is unavailable. Reopen the guide after a moment.');
  const reader=response.body.getReader();let length=0,text='';const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:false});
  try{for(;;){const next=await reader.read();if(next.done)break;length+=next.value.byteLength;if(length>1024*1024){await reader.cancel();throw Error('The guide is too large.');}text+=decoder.decode(next.value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
- if(!await currentGuildActor219(env,a))throw Error('Your account changed; open the website again.');
+ if(!await currentGuildActor219(env,a))throw Error('Your account changed. Reopen the Discord guide.');
  const value=JSON.parse(text);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('The guide data is unavailable.');return value;
 }
-export async function guideLookup219(env:Env,a:GuildActor219,sub:string,v:Record<string,unknown>):Promise<GuildEmbed219> {
- const base='https://'+destination(env)!.host;
+export async function guideLookup219(env:Env,a:GuildActor219,sub:string,v:Record<string,unknown>,paging?:{more:boolean}):Promise<GuildEmbed219> {
+ const base='https://'+sourceDestination(env)!.host;
  if(sub==='talent'){
-  const build=talentBuildAttachment(v.build,destination(env)!.host);
+  const build=talentBuildAttachment(v.build,sourceDestination(env)!.host);
   if(!build?.code||!build.className||!build.level){
    const pasted=typeof v.build==='string'?v.build:'',archived=ARCHIVED_TALENT_REVISIONS219.some(revision=>pasted.includes('ot1.'+revision+'.'));
    throw Error(archived?'That build was made on the 16 October beta data. Open its link on the website, where it is shown read-only, or paste a current code.':'Paste a valid current Olympus talent code or its exact site share URL. Historical or third-party URLs are not fetched.');
@@ -76,7 +76,9 @@ export async function guideLookup219(env:Env,a:GuildActor219,sub:string,v:Record
  if(sub==='consumes'||sub==='buffs'){
   const rows=sub==='buffs'?guide.tools.worldBuffs:guide.tools.consumables;
   const rules=guide.tools.whatChanged.filter((row:Any219)=>sub==='buffs'?['World buffs','Raid auras','Raid-wide buffs'].includes(row.topic):['Consumable rules','New recipes','Alchemy and First Aid'].includes(row.topic));
-  return {title:sub==='buffs'?'World buffs & raid-wide buffs':'Raid consumable checklist',url:base+'/#/guides/tools/buffs',description:discordLines219(rules.map((row:Any219)=>row.text),'\n\n',1700),fields:rows.slice(0,8).map((row:Any219)=>field(row.name+' ['+row.grade+']',row.foreverStatus??row.effect)),footer:{text:evidence+' '+rows.length+' catalogue entries; open the guide for the complete checklist.'}};
+  const page=typeof v.page==='number'&&Number.isInteger(v.page)&&v.page>0?v.page:1;
+  if(paging)paging.more=rows.length>page*8;
+  return {title:sub==='buffs'?'World buffs & raid-wide buffs':'Raid consumable checklist',url:base+'/#/guides/tools/buffs',description:discordLines219(rules.map((row:Any219)=>row.text),'\n\n',1700),fields:rows.slice((page-1)*8,page*8).map((row:Any219)=>field(row.name+' ['+row.grade+']',row.foreverStatus??row.effect)),footer:{text:evidence+' Page '+page+' of '+Math.max(1,Math.ceil(rows.length/8))+'.'+(rows.length>page*8?' More entries on the next page.':'')}};
  }
  throw Error('Choose a guide lookup.');
 }
@@ -93,10 +95,10 @@ export async function workshopLookup219(env:Env,a:GuildActor219,query:unknown,pa
    ORDER BY o.recipe_key,p.ref LIMIT 11 OFFSET ?2`).bind(q,(page-1)*10)]);
  if(Number((rows[0]!.results[0] as {n:number}).n)>limit)throw Error('The directory needs an attended view. Use the website Workshop.');
  const offers=rows[1]!.results as Record<string,unknown>[];
- return {title:'Guild Workshop · page '+page,url:'https://'+destination(env)!.host+'/#/community/workshop',description:'Opted-in, currently roster-confirmed members. Recipes and skill are self-reported; a listing is not proof of recipe ownership, delivery or escrow.',fields:offers.slice(0,10).map(row=>field(String(row.recipe_name)+' · '+String(row.profession),String(row.crafter)+(row.skill===null?'':' · claimed skill '+row.skill))),footer:{text:offers.length>10?'More matches: use the next /workshop page.':offers.length?'End of current matches.':'No current listed matches. Unlisted, departed and retiring accounts are excluded.'}};
+ return {title:'Guild Workshop · page '+page,url:'https://'+sourceDestination(env)!.host+'/#/community/workshop',description:'Opted-in, currently roster-confirmed members. Recipes and skill are self-reported; a listing is not proof of recipe ownership, delivery or escrow.',fields:offers.slice(0,10).map(row=>field(String(row.recipe_name)+' · '+String(row.profession),String(row.crafter)+(row.skill===null?'':' · claimed skill '+row.skill))),footer:{text:offers.length>10?'More matches: use the next /workshop page.':offers.length?'End of current matches.':'No current listed matches. Unlisted, departed and retiring accounts are excluded.'}};
 }
 export async function referenceLookup219(env:Env,a:GuildActor219,name:string):Promise<GuildEmbed219> {
- const base='https://'+destination(env)!.host;
+ const base='https://'+sourceDestination(env)!.host;
  if(name==='launch'){
   // Evergreen Stage 2 (4 Nov 2026): a countdown before the launch; after it the live date and the next milestone, the
   // first raids (date only), until 9 December ends in PST. /olympus Branch capacity & launch shows this same card.

@@ -1,0 +1,132 @@
+import type {Env} from './env';
+import type {Interaction} from './discord';
+import {now} from './db';
+import {DB_NOW,communityFeatures} from './community-context';
+import {parseField} from './community-events';
+import {eventParticipantSql226} from './guild-event-owner226';
+import {createCalendar219,eventId219} from './guild-calendar219';
+import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
+import type {HubAnswer222,HubRow222} from './raid-hub222';
+import {safeDiscordText219} from './guild-utilities219';
+
+const slots={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
+type Slot=keyof typeof slots;
+type NumericSettings={minutes:number;capacity:number|null;roleTargets:{tank:number;healer:number;damage:number}|null};
+type Saved={revision:number;settings:NumericSettings};
+type Button=Extract<HubRow222['components'][number],{type:2}>;
+const isSlot=(s:string):s is Slot=>Object.hasOwn(slots,s);
+const key=(a:GuildActor219,s:Slot)=>'raid-signup-template330:'+a.guild+':'+s;
+function id(a:GuildActor219,action:string,ref='-',rev=0){
+ return ['r222',a.id,a.deadline,'x330',action,ref,rev.toString(36)].join(':');
+}
+const button=(label:string,custom_id:string,style=2):Button=>({type:2,label,style,custom_id});
+const row=(...components:Button[]):HubRow222=>({type:1,components});
+const home=(a:GuildActor219)=>row(button('Organizer tools',id(a,'home')),button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')));
+export const extraRaidButton330=(a:GuildActor219)=>button('Organizer tools',id(a,'home'),1);
+export const isExtraRaid330=(i:Interaction)=>i.data?.custom_id?.split(':')[3]==='x330';
+function parse(i:Interaction,a:GuildActor219){
+ const p=/^r222:(\d{17,20}):(\d{10}):x330:([a-z]{2,16}):([A-Za-z0-9_-]{1,22}):([0-9a-z]{1,7})$/.exec(i.data?.custom_id??'');
+ if(!p||p[1]!==a.id||Number(p[2])<=now()||Number(p[2])>a.deadline)throw Error('Open a fresh organizer panel.');
+ return {action:p[3]!,ref:p[4]!,revision:parseInt(p[5]!,36)};
+}
+type Form={title:string;save:string;fields:[string,string,number,boolean][]};
+const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes for this raid',500,false]];
+const forms:Record<string,Form>={
+ edit:{title:'Save signup template',save:'saved',fields:[['minutes','Duration in minutes (15–720)',3,true],['capacity','Signup cap (1–100) or blank for no cap',3,false],
+ ['tank','Tank slots (0–100)',3,true],['healer','Healer slots (0–100)',3,true],['damage','Damage slots (0–100)',3,true]]},
+ use:{title:'Schedule from template',save:'created',fields:schedule},
+ lookup:{title:'Copy a raid setup',save:'preview',fields:[['event','Guild event ID from /raid list or history',22,true]]},
+ useevent:{title:'Schedule from raid setup',save:'copied',fields:schedule},
+};
+export function extraRaidModal330(i:Interaction,a:GuildActor219){
+ if(i.type!==3)return null;
+ const p=parse(i,a),form=forms[p.action];if(!form)return null;
+ return {type:9,data:{title:form.title,custom_id:id(a,form.save,p.ref,p.revision),components:form.fields.map(([custom_id,label,max_length,required])=>
+   ({type:1,components:[{type:4,custom_id,label,max_length,required,style:max_length>100?2:1}]}))}};
+}
+function values(i:Interaction,form:Form){
+ const out:Record<string,string>={},rows=i.data?.components;
+ if(i.type!==5||rows?.length!==form.fields.length)throw Error('Complete the current form.');
+ for(const r of rows){
+   const input=r.components?.[0],f=form.fields.find(v=>v[0]===input?.custom_id);
+   if(!f||r.type!==1||r.components?.length!==1||input?.type!==4||typeof input.value!=='string'||input.value.length>f[2]||Object.hasOwn(out,f[0]))throw Error('Complete the current form.');
+   out[f[0]]=input.value.trim();if(f[3]&&!out[f[0]])throw Error('Complete every required field.');
+ }
+ return out;
+}
+function checked(settings:NumericSettings):NumericSettings{
+ const minutes=parseField('durationMin',settings.minutes,now()) as number,capacity=parseField('capacity',settings.capacity,now()) as number|null,
+ roleTargets=parseField('roleTargets',settings.roleTargets,now()) as NumericSettings['roleTargets'];
+ if(capacity!==null&&roleTargets&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots exceed the signup cap.');
+ return {minutes,capacity,roleTargets};
+}
+function summary(s:NumericSettings){
+ return s.minutes+' minutes · '+(s.capacity===null?'No signup cap':s.capacity+' places')+
+   (s.roleTargets?' · '+s.roleTargets.tank+' tanks, '+s.roleTargets.healer+' healers, '+s.roleTargets.damage+' damage':' · No role targets');
+}
+async function readSlot(env:Env,a:GuildActor219,slot:Slot){
+ const rows=await guildActorBatch219(env,a,[env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(a,slot))]);
+ const raw=(rows[0]!.results[0] as {value?:unknown}|undefined)?.value;
+ if(raw===undefined)return {raw:null,revision:0,settings:null};
+ if(typeof raw!=='string')throw Error('The saved template is unavailable.');
+ const v=JSON.parse(raw) as Saved;
+ if(!Number.isSafeInteger(v.revision)||v.revision<1||v.revision>=1e9)throw Error('The saved template is unavailable.');
+ return {raw,revision:v.revision,settings:checked(v.settings)};
+}
+function integers(f:Record<string,string>){
+ const n=(k:string)=>{const v=f[k];if(typeof v!=='string'||!/^\d{1,3}$/.test(v))throw Error('Use whole numbers for duration, capacity and role slots.');return Number(v);};
+ return checked({minutes:n('minutes'),capacity:f.capacity?n('capacity'):null,roleTargets:{tank:n('tank'),healer:n('healer'),damage:n('damage')}});
+}
+async function eventSettings(env:Env,a:GuildActor219,event:string){
+ const rows=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT revision,title,duration_min AS minutes,capacity,role_targets FROM community_events
+   WHERE id=? AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW}`).bind(eventId219(event))]);
+ const v=rows[0]!.results[0] as {minutes:number;capacity:number|null;role_targets:string|null;revision:number;title:string}|undefined;
+ if(!v)throw Error('Choose a retained guild event from /raid list or raid history.');
+ const s=checked({minutes:v.minutes,capacity:v.capacity,roleTargets:v.role_targets?JSON.parse(v.role_targets):null});
+ return {settings:s,revision:v.revision,title:v.title};
+}
+export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ const p=parse(i,a);
+ if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('A current guild event organizer is required.');
+ if(p.action==='home'&&i.type===3)return {content:'Choose a guild signup template, copy the settings of an existing raid, or open the attendance totals.',
+  components:[row(...(Object.keys(slots) as Slot[]).map(s=>button(slots[s],id(a,'slot',s)))),
+  row(button('Copy raid setup…',id(a,'lookup')),...(communityFeatures(env).has('attendance')?[button('Attendance totals',id(a,'stats'))]:[])),
+  row(button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')))]};
+ if(p.action==='stats'&&i.type===3){
+   if(!communityFeatures(env).has('attendance'))throw Error('Guild attendance is switched off.');
+   const scope=`e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at<=${DB_NOW} AND e.retain_until>${DB_NOW}`;
+   const data=await guildActorBatch219(env,a,[env.DB.prepare('SELECT COUNT(*) n FROM community_events e WHERE '+scope),
+    env.DB.prepare(`SELECT t.state,COUNT(*) n FROM community_event_attendance t JOIN community_events e ON e.id=t.event_id WHERE
+      ${scope} AND ${eventParticipantSql226(env,'t.discord_id')} GROUP BY t.state ORDER BY t.state`)]);
+   const total=(data[0]!.results[0] as {n:number}).n,recorded=(data[1]!.results as {state:string;n:number}[]).map(r=>r.state+' · '+r.n);
+   return {content:'**Guild attendance totals**\n'+total+' retained guild events have started.\n'+(recorded.join('\n')||'No qualifying attendance records.')+
+     '\nCounts cover recorded attendance only. Members without an entry are unrecorded.',components:[home(a)]};
+ }
+ if(p.action==='preview'||p.action==='copied'){
+   const preview=p.action==='preview',f=values(i,forms[preview?'lookup':'useevent']!),source=preview?f.event!:p.ref;
+   const v=await eventSettings(env,a,source);
+   if(preview)return {content:'**Copy raid setup**\n'+safeDiscordText219(v.title,80)+'\n'+summary(v.settings)+
+     '\nThe new raid starts with empty signups and attendance.',components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
+   if(v.revision!==p.revision)throw Error('The source event changed. Preview its setup again.');
+   const event=await createCalendar219(env,a,{...f,...v.settings},{interaction:i.id,source:{event:source,revision:v.revision}});
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
+ }
+ if(!isSlot(p.ref))throw Error('Choose one of the three guild template slots.');
+ const saved=await readSlot(env,a,p.ref);
+ let note='';
+ if(p.action==='saved'){
+   const settings=integers(values(i,forms.edit!));
+   if(saved.revision!==p.revision)throw Error('Another organizer changed this template. Open it again.');
+   const next=JSON.stringify({revision:saved.revision+1,settings});
+   const stmt=saved.raw===null?env.DB.prepare('INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(key(a,p.ref),next):
+     env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?').bind(next,key(a,p.ref),saved.raw);
+   const out=await guildActorBatch219(env,a,[stmt]);if(out[0]?.meta.changes!==1)throw Error('Another organizer changed this template. Open it again.');
+   saved.settings=settings;saved.revision++;note='Saved. ';
+ }else if(p.action==='created'){
+   if(!saved.settings||!saved.raw||saved.revision!==p.revision)throw Error('The template changed. Open it again.');
+   const f=values(i,forms.use!),event=await createCalendar219(env,a,{...f,...saved.settings},{interaction:i.id,source:{slot:p.ref,value:saved.raw}});
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
+ }else if(p.action!=='slot'||i.type!==3)throw Error('Open the current organizer tools.');
+ return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings):'This slot is empty.'),
+   components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};
+}

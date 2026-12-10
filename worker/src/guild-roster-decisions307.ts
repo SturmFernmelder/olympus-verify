@@ -30,6 +30,7 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   const war=await eventWarHeadForAccount(env,a.id);
   return war?.condition(firstWarParam) ?? null;
 }
+export {manager as raidOrganizerFence307};
 
 export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEvent219,displayRoles:Roles):Promise<boolean> {
   return !!await manager(env,a,event,9,displayRoles);

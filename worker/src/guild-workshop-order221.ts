@@ -2,7 +2,7 @@
  * The signed command's existing current-account fence still wraps its reply. */
 import type { Env } from './env';
 import { communityFeatures } from './community-context';
-import { destination } from './community-event-delivery';
+import { sourceDestination } from './community-event-delivery';
 import { safeDiscordText219, type GuildEmbed219 } from './guild-utilities219';
 
 export function workshopOrderDraft221(env:Env,v:Record<string,unknown>):GuildEmbed219 {
@@ -16,7 +16,7 @@ export function workshopOrderDraft221(env:Env,v:Record<string,unknown>):GuildEmb
  };
  const recipe=clean(v.recipe,60,true),when=clean(v.when,80),materials=clean(v.materials,160);
  if(!Number.isSafeInteger(v.quantity)||Number(v.quantity)<1||Number(v.quantity)>1000)throw Error('Choose a whole quantity from 1 to 1,000.');
- return {title:'Commission request · draft',url:'https://'+destination(env)!.host+'/#/community/workshop',
+ return {title:'Commission request · draft',url:'https://'+sourceDestination(env)!.host+'/#/community/workshop',
   description:'Your request has not been sent. Choose an opted-in crafter in the Workshop, review this draft and agree availability, materials and any permitted in-game-gold fee before sending it yourself.',
   fields:[{name:'Recipe / item',value:recipe},{name:'Quantity',value:String(v.quantity)},
    {name:'Proposed timing',value:when||'To agree with the crafter'},

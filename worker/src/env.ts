@@ -1,6 +1,10 @@
 /** Bindings, vars and secrets. Vars live in wrangler.toml; secrets are set with `wrangler secret put`. */
 import {captureCanonicalRankConfig233} from './canonical-ranks233';
 export interface Env {
+  FOREVER_PRIME_ROLE_ID?: string;
+  FOREVER_GUILD_CHAT_ID?: string;
+  FOREVER_RAID_CHANNEL_ID?: string; // guild-scoped cutover; an invalid value holds publication
+  FEDERATED_BANS_ENABLED?: string; // explicitly armed after the first complete moderation review
   BETA_RESET_REMOVALS_ENABLED?: string; // default OFF bulk removals; the old beta source epoch still closes target grants at the fixed cutoff
   BETA_RESET_SOURCE_EPOCH?: string; // absent by default; restriction-only preparation for an immutable new source epoch
   MEMBERSHIP_ROLE_SETTLEMENT_ENABLED?: string; // exact true only; independently enables central membership custody

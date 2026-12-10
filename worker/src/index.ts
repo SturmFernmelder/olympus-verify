@@ -7,6 +7,7 @@ async function postIntake242(...args:Parameters<typeof import('./intake242').pos
 async function intakeCreatedRoleRequest280(response:Response){return (await import('./intake242')).intakeCreatedRoleRequest280(response);}
 async function purgeReceipt242(...args:Parameters<typeof import('./intake242').purgeReceipt242>){return (await import('./intake242')).purgeReceipt242(...args);}
 import './treasury-data242';
+import { interactionVenueAllowed } from './forever-discord';
 import { isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
 /**
  * olympus-verify Worker — routes
@@ -416,6 +417,14 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
  await ensureSchema(env);check();if(!lane.current())throw new PrivacyWriteAdmissionHeld('canonical_rank_minute_lane_changed');
  deferOriginalServing(ctx,'runCanonicalRankPass',async()=>{check();
   const count={used:0},counted=countStatements(env,count);
+  // Isolate the two Discord jobs from the canonical rank pass and its roster freshness window.
+  const signals:Promise<void>[]=[];
+  if(env.FOREVER_PRIME_ROLE_ID)signals.push(kickRoleWork242(env,'forever-access'));
+  if(env.FEDERATED_BANS_ENABLED==='true')signals.push(kickRoleWork242(env,'forever-bans'));
+  for(const result of await Promise.allSettled(signals)) {
+    if(result.status==='rejected')console.error('forever_work_signal_failed',errorRef(result.reason));
+  }
+  check();
   // Scheduling hint only: never stamp an attempt against expired Native evidence.
   const latest=await counted.DB.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS at,exported_at,complete,trusted FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots)").first<{at:number;exported_at:number;complete:number;trusted:number}>();check();
   if(!latest||!Number.isSafeInteger(latest.at)||latest.at<1||!Number.isSafeInteger(latest.exported_at)||latest.exported_at<1||latest.exported_at>latest.at||latest.at-latest.exported_at>=600||latest.complete!==1||latest.trusted!==1)return;
@@ -631,8 +640,7 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     if (typeof env.DISCORD_APP_ID !== 'string' || !/^[0-9]{17,20}$/.test(env.DISCORD_APP_ID))
       return json({error:'interaction_application_unconfigured'},503);
     if (i.application_id !== env.DISCORD_APP_ID) return new Response("wrong application", { status: 400 });
-    const interactionGuild = env.SITE_GUILD_ID || env.GUILD_ID;
-    if (i.type !== 1 && (!interactionGuild || i.guild_id !== interactionGuild)) return new Response(null, { status: 204 });
+    if (!interactionVenueAllowed(env,i)) return new Response(null, { status: 204 });
     if (!schemaReady && i.type !== 1) return reply("The bot is updating its database \u2014 please try again in a minute.");
     const privacyActor=i.member?.user??i.user;
     const privacyCapture=privacyActor&&/^\d{17,20}$/.test(privacyActor.id)?await readPrivacySubject(env,privacyActor.id):undefined;
@@ -640,11 +648,14 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     const run = async (): Promise<Response> => {
       // Build .41: every command, button and form carries the member's current Discord names; keep a linked member's
       // copy fresh for the roster window (one read, and a write at most daily). Not on autocomplete: that fires per key.
-      if(ctx&&namesOrigin&&privacyActor&&privacyCapture!==undefined&&(i.type===2||i.type===3||i.type===5)){
+      if(i.guild_id===env.GUILD_ID&&ctx&&namesOrigin&&privacyActor&&privacyCapture!==undefined&&(i.type===2||i.type===3||i.type===5)){
         try{deferOriginalServing(ctx,'interaction_names',()=>registerHandlerInteractionNames(namesOrigin,privacyActor,privacyCapture,body).catch(()=>{}));}catch{}
       }
       // Lookups in Asmongold's server, routed ahead of the "only serves Olympus" guard like the intros (lookup.ts).
       if (i.type===2 && i.data?.name===PROFILE_COMMAND) return handleMemberProfile(env,i,Number(request.headers.get('X-Signature-Timestamp')),ctx?work=>deferOriginalServing(ctx,'interaction_member_profile',work):undefined);
+      if(i.type===3 && i.data?.custom_id?.startsWith('raid:') && env.FOREVER_RAID_CHANNEL_ID!==undefined){
+        return (await import('./community-event-buttons')).handleRaidComponent(env,i);
+      }
       if (isPrimeInteraction(i)) return handlePrimeInteraction(env, i, ctx ? work => deferOriginalServing(ctx, "prime_application", work) : undefined);
       if (isAsmongoldLookup(env, i)) return await handleLookup(env, i);
       // Build .39: the channel intros live in INTROS_GUILD_ID (Asmongold's server) while verification still serves
@@ -854,7 +865,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-03.329 PRIME application channel names";
+const BUILD = "2026-12-10.330 Olympus Forever Discord operations";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

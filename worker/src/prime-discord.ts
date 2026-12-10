@@ -106,6 +106,14 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
     return reply("Use the PRIME application buttons in the Asmongold server.");
   }
   const action = i.data!.custom_id!.slice("primeapp:".length);
+  if(i.type===3 && (action==='setup-raids'||action.startsWith('bans:'))){
+    if(!defer || action==='setup-raids'&&!discordCommandOwner225(env,id,i.guild_id))return reply("Only the configured owner can move the raid commands.");
+    const guild=i.guild_id;
+    return deferred(env,i,defer,async()=>{
+      if(action==='setup-raids')return reply((await (await import('./forever-raid-registration')).registerForeverRaidCommands(env,id,guild)).message);
+      return (await import('./federated-bans')).moderationPanel(env,id,action.slice(5),i.data?.values);
+    });
+  }
   if (i.type === 3 && action === "setup") {
     if (!discordCommandOwner225(env, id, i.guild_id) || !defer) return reply("Only the configured Olympus owner can set up the application channels.");
     return deferred(env, i, defer, async () => {

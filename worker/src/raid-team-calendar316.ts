@@ -1,8 +1,9 @@
 /** Private team occurrences share the event clock, RSVP and attendance ledgers.
  * The public calendar envelope deliberately carries no team title, rules, group or notes. */
+import { teamRead, teamWrite, teamRefusal, type RaidTeamContext } from './raid-team-authority330';
 import type { Env } from './env';
 import { now } from './db';
-import { admitted, admittedRead, DB_NOW, fenceSql, FENCE_REFUSED, randomToken, refusal, type CommunityContext } from './community-context';
+import { DB_NOW, fenceSql, FENCE_REFUSED, randomToken } from './community-context';
 import { apiJson } from './site-core';
 import { calendarRoom, EVENT_LIMITS, EVENT_RETENTION_S, rsvpStatements, type RsvpStatus } from './community-events';
 import { scanLimit } from './community-directory';
@@ -65,7 +66,7 @@ function dates(b:Body,zone:string,count:number) {
   if(values[0]!<=at||values[values.length-1]!>at+EVENT_LIMITS.horizonDays*DAY) throw new CalendarInput('Schedule a future raid within one year.');
   return values;
 }
-function writeGate(ctx:CommunityContext) {
+function writeGate(ctx:RaidTeamContext) {
   const s=ctx.subject!;
   return {sql:fenceSql('confirmedGuildData',1,2,3,s.privacyGeneration,s.accountIncarnation),args:[s.discordId,s.sessionVersion,s.expiresAt] as [string,number,number]};
 }
@@ -85,7 +86,7 @@ async function digest(s:string) {
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
-async function schedule(env:Env,ctx:CommunityContext,team:string,b:Body) {
+async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
   const op=eventId(b.opId),rev=integer(b.teamRevision,1,2147483647,'the charter revision');
   const group=subgroupMask(b.groups),capacity=integer(b.capacity,1,100,'the raid capacity');
   const count=integer(b.occurrences??1,1,8,'the number of weekly occurrences');
@@ -116,9 +117,9 @@ async function schedule(env:Env,ctx:CommunityContext,team:string,b:Body) {
         WHERE s.team_id=?2 AND ${includesGroup('?3','s.group_number')} AND ${member('s.team_id','s.discord_id')}
         AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?4)`).bind(id,team,group,nonce));
   }
-  const out=await admitted(env,ctx,sql);
+  const out=await teamWrite(env,ctx,sql);
   if(out!==FENCE_REFUSED) return apiJson({eventIds:ids},201);
-  const replay=await admittedRead(env,ctx,'confirmedGuildData',[db.prepare(`SELECT COUNT(*) n FROM raid_team_events316 x WHERE x.team_id=?1 AND x.series_id=?2
+  const replay=await teamRead(env,ctx,'confirmedGuildData',[db.prepare(`SELECT COUNT(*) n FROM raid_team_events316 x WHERE x.team_id=?1 AND x.series_id=?2
     AND EXISTS(SELECT 1 FROM community_events ce WHERE ce.id=x.event_id AND ce.retain_until>${DB_NOW})
     AND x.request_hash=?3 AND ${manager('x.team_id','?4')}`).bind(team,op,hash,ctx.subject!.discordId)]);
   if(replay!==FENCE_REFUSED && (replay[0]?.results[0] as {n:number}|undefined)?.n===count)return apiJson({eventIds:ids});
@@ -149,12 +150,12 @@ export function addonCalendarImport316(guid:string,at:number,events:readonly Eve
   });
   return [`OLR1|${guid}|${at}|${lines.length}`,...lines].join('\n');
 }
-async function mine(request:Request,env:Env,ctx:CommunityContext) {
+async function mine(request:Request,env:Env,ctx:RaidTeamContext) {
   const at=now(),db=env.DB,me=ctx.subject!.discordId,guid=new URL(request.url).searchParams.get('guid');
   if(guid&&!GUID.test(guid)) return missing();
   const chars=`SELECT k.guid,k.name FROM characters k WHERE k.discord_id=?1 AND k.status='member' AND k.guid IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM characters kd WHERE kd.guid=k.guid AND kd.name_key<>k.name_key) ORDER BY k.name_key`;
-  const rows=await admittedRead(env,ctx,'confirmedGuildData',[
+  const rows=await teamRead(env,ctx,'confirmedGuildData',[
     db.prepare(chars).bind(me),
     db.prepare(`SELECT ${eventColumns},${answerColumns},s.character_guid guid FROM raid_team_seats316 s
       JOIN raid_team_invites316 i ON i.seat_id=s.id AND i.character_guid=s.character_guid
@@ -165,7 +166,7 @@ async function mine(request:Request,env:Env,ctx:CommunityContext) {
       AND ${member('s.team_id','?1')} AND ${includesGroup('x.group_mask','s.group_number')} AND t.status<>'inactive'
       AND (r.status IS NULL OR r.status<>'no' OR r.rsvp_starts_at<>e.starts_at) AND e.status='scheduled' AND e.starts_at>?3 AND e.starts_at<=?3+604800 AND e.retain_until>${DB_NOW}
       ORDER BY e.starts_at,e.id LIMIT 25`).bind(me,guid,at)]);
-  if(rows===FENCE_REFUSED)return refusal(env,request,'confirmedGuildData');
+  if(rows===FENCE_REFUSED)return teamRefusal(env,request,'confirmedGuildData',ctx);
   const characters=rows[0]!.results as unknown as {guid:string;name:string}[];
   const selectedGuid=guid??characters[0]?.guid??null;
   if(guid&&!characters.some(k=>k.guid===guid))return missing();
@@ -173,7 +174,7 @@ async function mine(request:Request,env:Env,ctx:CommunityContext) {
   if(events.length>24)return apiJson({error:'schedule_overflow',message:'More than 24 raids in the next seven days. Use the team calendars until the whole week fits.'},409);
   return apiJson({characters,selectedGuid,raid:events[0]??null,events,addonImport:selectedGuid?addonCalendarImport316(selectedGuid,at,events):''});
 }
-async function list(request:Request,env:Env,ctx:CommunityContext,team:string){
+async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
   const db=env.DB,me=ctx.subject!.discordId,query=new URL(request.url).searchParams,selected=query.get('eventId'),after=query.get('after');
   if(selected&&!ID.test(selected))return missing();
   const cursor=after?/^(\d{1,12})\.([A-Za-z0-9_-]{22})$/.exec(after):null;
@@ -197,15 +198,15 @@ async function list(request:Request,env:Env,ctx:CommunityContext,team:string){
     ${attendanceJoin}
     WHERE x.team_id=?1 AND x.event_id=?3 AND e.retain_until>${DB_NOW} AND ${member('s.team_id','s.discord_id')}
     AND (${allow} OR s.discord_id=?2) ORDER BY i.group_number,k.name_key LIMIT 201`).bind(team,me,selected));
-  const out=await admittedRead(env,ctx,'confirmedGuildData',sql);
-  if(out===FENCE_REFUSED)return refusal(env,request,'confirmedGuildData');
+  const out=await teamRead(env,ctx,'confirmedGuildData',sql);
+  if(out===FENCE_REFUSED)return teamRefusal(env,request,'confirmedGuildData',ctx);
   const events=(out[0]!.results as unknown as EventDTO[]).map(e=>({...e,groupLabel:groupLabel(e.groupMask)}));
   if(selected&&!events.length)return missing();
   if((out[1]?.results.length??0)>200)return apiJson({error:'roster_too_large'},409);
   const page=events.slice(0,50),last=page[page.length-1];
   return apiJson({events:page,roster:out[1]?.results??[],attendanceEnabled,next:events.length>50&&last?last.startsAt+'.'+last.eventId:null});
 }
-async function change(env:Env,ctx:CommunityContext,team:string,b:Body){
+async function change(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   const id=eventId(b.eventId),rev=integer(b.revision,1,2147483647,'the event revision'),g=writeGate(ctx),nonce=randomToken();
   const v=b.action==='edit'?common(b):null,start=v?dates(b,v.timezone,1)[0]!:0,end=start+(v?.duration??0)*60;
   const set=v?'starts_at=?8,duration_min=?9,ends_at=?10,retain_until=?11':"status='cancelled',retain_until=MIN(retain_until,"+DB_NOW+"+2592000)";
@@ -215,11 +216,11 @@ async function change(env:Env,ctx:CommunityContext,team:string,b:Body){
     AND EXISTS(SELECT 1 FROM raid_team_events316 x WHERE x.event_id=?5 AND x.team_id=?4 AND ${manager('x.team_id','?1')})`);
   const rest=v?[env.DB.prepare(`UPDATE raid_team_events316 SET title=?2,timezone=?3,assembly_minutes=?4,preparation=?5
     WHERE event_id=?1 AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?6)`).bind(id,v.title,v.timezone,v.assembly,v.preparation,nonce)]:[];
-  const out=await admitted(env,ctx,[first.bind(...g.args,team,id,rev,nonce,...(v?[start,v.duration,end,end+EVENT_RETENTION_S]:[])),...rest]);
+  const out=await teamWrite(env,ctx,[first.bind(...g.args,team,id,rev,nonce,...(v?[start,v.duration,end,end+EVENT_RETENTION_S]:[])),...rest]);
   return out===FENCE_REFUSED?held():apiJson({eventId:id,revision:rev+1});
 }
 const RESPONSES:Readonly<Record<string,RsvpStatus>>={confirmed:'yes',tentative:'tentative',unavailable:'no',late:'yes',substitute:'tentative'};
-async function rsvp(env:Env,ctx:CommunityContext,team:string,b:Body){
+async function rsvp(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   const id=eventId(b.eventId),revision=integer(b.revision,1,2147483647,'the event revision'),s=ctx.subject!,nonce=randomToken();
   if(typeof b.answer!=='string'||!Object.hasOwn(RESPONSES,b.answer))throw new CalendarInput('Choose a current response.');
   const standing=fenceSql('confirmedGuildData',2,3,14,s.privacyGeneration,s.accountIncarnation);
@@ -231,9 +232,9 @@ async function rsvp(env:Env,ctx:CommunityContext,team:string,b:Body){
     (SELECT id FROM raid_team_seats316 WHERE team_id=?5 AND discord_id=?2)
     AND EXISTS(SELECT 1 FROM community_event_signups r WHERE r.event_id=?1 AND r.discord_id=?2 AND r.write_nonce=?4)`)
     .bind(id,s.discordId,b.answer,nonce,team));
-  return (await admitted(env,ctx,writes))===FENCE_REFUSED?held():apiJson({eventId:id,answer:b.answer});
+  return (await teamWrite(env,ctx,writes))===FENCE_REFUSED?held():apiJson({eventId:id,answer:b.answer});
 }
-async function attendance(env:Env,ctx:CommunityContext,team:string,b:Body){
+async function attendance(env:Env,ctx:RaidTeamContext,team:string,b:Body){
   if(!ctx.features.has('attendance'))return missing();
   const id=eventId(b.eventId),rev=integer(b.revision,1,2147483647,'the event revision'),
     rowRev=integer(b.attendanceRevision,0,2147483647,'the recorded attendance revision'),g=writeGate(ctx),nonce=randomToken();
@@ -241,7 +242,7 @@ async function attendance(env:Env,ctx:CommunityContext,team:string,b:Body){
   if(typeof seat!=='string'||seat.length>64||typeof state!=='string'||!['present','absent','excused','unknown'].includes(state))throw new CalendarInput('Select an invited player and the observed attendance.');
   const eligible=`SELECT s.discord_id FROM raid_team_events316 x ${personalJoin} WHERE x.event_id=?5 AND x.team_id=?4 AND s.id=?7
     AND ${member('s.team_id','s.discord_id')} AND ${manager('x.team_id','?1')}`;
-  const out=await admitted(env,ctx,[env.DB.prepare(`UPDATE community_events SET attendance_nonce=?8,attendance_generation=attendance_generation+1
+  const out=await teamWrite(env,ctx,[env.DB.prepare(`UPDATE community_events SET attendance_nonce=?8,attendance_generation=attendance_generation+1
     WHERE id=?5 AND revision=?6 AND starts_at<=${DB_NOW} AND retain_until>${DB_NOW} AND status='scheduled'
       AND ${attendanceUnlocked219('community_events.id')} AND ${g.sql} AND EXISTS(${eligible})
       AND COALESCE((SELECT revision FROM community_event_attendance WHERE event_id=?5 AND discord_id=(${eligible})),0)=?9
@@ -253,9 +254,9 @@ async function attendance(env:Env,ctx:CommunityContext,team:string,b:Body){
     .bind(id,seat,state,ctx.subject!.discordId,nonce)]);
   return out===FENCE_REFUSED?held():apiJson({eventId:id,state,attendanceRevision:rowRev+1});
 }
-export async function handleRaidTeamCalendar316(request:Request,env:Env,ctx:CommunityContext):Promise<Response>{
+export async function handleRaidTeamCalendar316(request:Request,env:Env,ctx:RaidTeamContext):Promise<Response>{
   if(!ctx.features.has('events'))return missing();
-  if(!ctx.subject||!ctx.capabilities.confirmedGuildData)return refusal(env,request,'confirmedGuildData');
+  if(!ctx.subject||!ctx.capabilities.confirmedGuildData)return teamRefusal(env,request,'confirmedGuildData',ctx);
   const path=new URL(request.url).pathname.slice(BASE.length);
   try{
     if(path==='my-next-raid')return request.method==='GET'?await mine(request,env,ctx):apiJson({error:'method_not_allowed'},405);
@@ -265,7 +266,7 @@ export async function handleRaidTeamCalendar316(request:Request,env:Env,ctx:Comm
     return apiJson({error:'method_not_allowed'},405);
   }catch(err){if(err instanceof CalendarInput)return apiJson({error:'invalid_schedule',message:err.message},400);throw err;}
 }
-export async function writeRaidTeamCalendar316(env:Env,ctx:CommunityContext,team:string,b:Body):Promise<Response>{
+export async function writeRaidTeamCalendar316(env:Env,ctx:RaidTeamContext,team:string,b:Body):Promise<Response>{
   try{
     switch(b.action){
       case 'schedule':return await schedule(env,ctx,team,b);

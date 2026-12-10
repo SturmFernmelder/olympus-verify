@@ -62,6 +62,10 @@ database_name = "olympus-verify"
 database_id = "7e2cf8fd-a9e3-48f6-975a-890f1360e5d0"
 
 [vars]
+FEDERATED_BANS_ENABLED = "true"
+FOREVER_PRIME_ROLE_ID = "1579487172858486814"
+FOREVER_GUILD_CHAT_ID = "1578862260355596352"
+FOREVER_RAID_CHANNEL_ID = "1578863624179548270"
 GUILD_ID = "236932545793490944"       # Asmongold's server: since the cutover the bot and the site share it (the Olympus server 1549537348516188200 before)
 DISCORD_APP_ID = "1550176895671341076"  # Olympus Verify application (public value; bot role 1550178134878584934)
 ROLE_GUILD_MEMBER = "1552077551839617104" # .233 Olympus Member; every canonical rank supplies common access directly
