@@ -68,7 +68,8 @@ function installCurrentEntryEpoch(db, options = {}) {
   // Exercise today's serving code on the exact, already-qualified predecessor fixture.
   const {RAID_SCHEMA_DATA316:raid} = require('../../src/raid-schema-data316.ts');
   const {RAID_SCHEMA_DATA333:signup} = require('../../src/raid-signup-schema-data333.ts');
-  for (const object of [...raid.tables,...raid.indexes,...raid.triggers,...signup.tables,...signup.triggers]) db.exec(object.sql);
+  const {RAID_SCHEMA_DATA338:answers} = require('../../src/raid-signup-schema-data338.ts');
+  for (const object of [...raid.tables,...raid.indexes,...raid.triggers,...signup.tables,...signup.triggers,...answers.tables,...answers.triggers]) db.exec(object.sql);
   return Object.freeze({layout,epoch,installed,metadata:ENTRY_METADATA});
 }
 // Test adapter metadata only, never a production SQL admission/parser. Identify

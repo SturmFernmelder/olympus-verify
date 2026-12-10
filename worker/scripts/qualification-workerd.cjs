@@ -37,6 +37,8 @@ async function run(){
         if(request.headers.get('Authorization')==='Bot synthetic-signup-deadline'){
           assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
           if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});
+          if(p==='/guilds/1578862258392408185/emojis/800000000000000991')return Response.json({id:'800000000000000991',name:'shield',roles:[],animated:false,available:true});
+          if(p==='/guilds/1578862258392408185/emojis/800000000000000992')return Response.json({id:'800000000000000992',name:'reserved',roles:['800000000000000003'],available:true});
           const member=/^\/guilds\/(236932545793490944|1578862258392408185)\/members\/(80000000000000076[12])$/.exec(p);
           assert(member,'exact fixture guild and signup participant');
           return Response.json({user:{id:member[2],username:'fixture',bot:false},pending:false,roles:['1552077551839617104']});

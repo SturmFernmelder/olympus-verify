@@ -12,10 +12,12 @@ import {cutoffSql332,deadlineRows332} from './raid-signup-deadline332';
 import {checkedSeatPolicy335,saveSeatSnapshot335} from './raid-seat-policy335';
 import {parseTargets333} from './raid-signup-details333';
 
+import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+
 const prefix='raid-series336:', tag='seriesTemplate336', alias='seriesMember336';
 const uid=/^[A-Za-z0-9_-]{22}$/,day=86400, ahead=21*day;
 const shape=(h:string,mode:string)=>`CASE WHEN json_valid(${h}.fields) THEN json_extract(${h}.fields,'$[0]') END='${mode}'`;
-type Source={title:string;details:string;duration:number;capacity:number|null;targets:string|null;cutoff:number;seat:string|null;composition:string|null};
+type Source={title:string;details:string;duration:number;capacity:number|null;targets:string|null;cutoff:number;seat:string|null;composition:string|null;form?:string|null};
 type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;due:number;check:number;status:'active'|'held'};
 type Raw={key:string;value:string;at:number};
 type Origin={actor:string;signature:string;profile:string;birth:string;generation:string|null};
@@ -94,13 +96,14 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  const r=rule(op.zone,op.wall,op.weeks),at=now();
  const key=raw?.key??(prefix+randomToken()),id=key.slice(prefix.length),anchor=s?.anchor??event;
  const source=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title,e.details,e.duration_min duration,e.capacity,e.role_targets targets,
-    CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
+    ${formSql338('e.id')} form,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','seatPolicy335')}) seat,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','compositionTargets333')}) composition
     FROM community_events e WHERE e.id=?1 AND e.created_by=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`).bind(anchor,a.id)]);
  const seed=source[0]?.results[0] as (Source&{starts:number;retainUntil:number})|undefined;
  if(!seed||!Number.isSafeInteger(seed.cutoff)||seed.cutoff<0||seed.cutoff>43200)throw Error('Open an event with a current signup policy.');
  if(!raw){
+   if(seed.form)readForm338(JSON.parse(seed.form));
    if(seed.seat!==null)checkedSeatPolicy335(JSON.parse(seed.seat));
    if(seed.composition!==null)parseTargets333(seed.composition,seed.capacity);
  }
@@ -190,6 +193,7 @@ export async function advanceSeries336(env:Env){
    env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,unixepoch(),json_array(?2,?3) WHERE changes()=1`).bind(newId,alias,id),
    ...deadlineRows332(env,newId,nonce,profile.cutoff),
  ];
+ if(profile.form)rows.push(formSnapshot338(env,newId,nonce,readForm338(JSON.parse(profile.form))));
  if(profile.seat)rows.push(saveSeatSnapshot335(env,newId,nonce,checkedSeatPolicy335(JSON.parse(profile.seat))));
  if(profile.composition){
    const seats=parseTargets333(profile.composition,profile.capacity).reduce((n,t)=>n+t.seats,0);

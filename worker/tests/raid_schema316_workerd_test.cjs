@@ -3,37 +3,58 @@ const assert=require('node:assert/strict');
 const {buildSync}=require('esbuild');
 const path=require('node:path');
 const {Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
-const {migration,migration333,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {migration,migration333,migration338,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
 const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
+const {RAID_SCHEMA_DATA338:answers}=require('../src/raid-signup-schema-data338.ts');
 const epoch='1'.repeat(32);
 const members=['900000000000000001','900000000000000002'];
 const legacySignup="INSERT INTO community_event_signups(event_id,discord_id,status,character_name,character_key,rsvp_starts_at,updated_at) VALUES('fixture-raid',?1,'yes','First Hero','first hero',1234,1200)";
 async function run() {
   const script=buildSync({stdin:{contents:`
+    import './src/index.ts';
     import {assertAdmissionCurrentSchema,createPrivacyWriteAdmissionDatabase} from './src/privacy-write-admission.ts';
     import {readOriginalCompleteSchema} from './src/privacy-schema-source-plan.ts';
     import './src/community-events.ts';
-    import {communityScopedEraseStatements} from './src/community-data-registry.ts';
+    import {privacyFamilyHistoryDefinition} from './src/privacy-access-family-history.ts';
+    import {communityScopedExportPlan,communityScopedEraseStatements} from './src/community-data-registry.ts';
     import {advanceSeries336,seriesDue336} from './src/raid-series336.ts';
     import {ASMONGOLD_ID,VERIFY_APP_ID,FOREVER_RAID_CHANNEL} from './src/forever-discord.ts';
     export default {async fetch(request,env) {
+      if(new URL(request.url).pathname==='/answer-plans'){
+        const subject='900000000000000001',capture={DB:{prepare(sql){return {bind(...args){return {sql,args};}};}}};
+        const ordinary=communityScopedExportPlan(capture,subject,['events']).statements.find(q=>q.sql.includes('raid_signup_answers338'));
+        const signed=privacyFamilyHistoryDefinition('community.events.signups').statements(capture,subject,null,25);
+        const erasure=communityScopedEraseStatements(capture,subject,['events']).find(q=>q.sql.includes('DELETE FROM community_event_signups'));
+        const explain=async q=>(await env.DB.prepare('EXPLAIN QUERY PLAN '+q.sql).bind(...q.args).all()).results.map(row=>row.detail);
+        return Response.json({ordinary:await explain(ordinary),signed:await Promise.all(signed.map(explain)),erasure:await explain(erasure)});
+      }
       if(new URL(request.url).pathname==='/signup-details'){
         const writer=createPrivacyWriteAdmissionDatabase(env.DB,'writer','recorded-live-pre-seal-20261017','${epoch}');
         const lifecycle=createPrivacyWriteAdmissionDatabase(env.DB,'lifecycle','recorded-live-pre-seal-20261017','${epoch}');
         const [member,other]=${JSON.stringify(members)};
         const detail=id=>writer.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,note,revision) VALUES('fixture-raid',?1,'mage','frost','fixture note',1)").bind(id);
+        const answers=id=>writer.prepare("INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision) VALUES('fixture-raid',?1,1234,json_array(json_array('Available?',?2)),1)").bind(id,id===member?'OwnFixtureAnswer338':'ForeignFixtureAnswer338');
+        const checkAnswers=async(own,stage)=>{
+          const rows=(await writer.prepare('SELECT discord_id,answers_json FROM raid_signup_answers338 ORDER BY discord_id').all()).results;
+          if(rows.length!==(own?2:1)||rows.some(r=>r.discord_id!==other&&r.discord_id!==member)||
+             !rows.some(r=>r.discord_id===other&&JSON.parse(r.answers_json)[0][1]==='ForeignFixtureAnswer338')||
+             rows.some(r=>r.discord_id===member)!==own)throw Error('Wrong signup answer ownership after '+stage);
+        };
         const remaining=async()=> (await writer.prepare('SELECT discord_id FROM raid_signup_details333 ORDER BY discord_id').all()).results.map(r=>r.discord_id);
-        await writer.batch([detail(member),detail(other)]);
+        await writer.batch([detail(member),detail(other),answers(member),answers(other)]);
         const added=await remaining();
         await writer.prepare("UPDATE community_event_signups SET status='tentative' WHERE discord_id=?1").bind(member).run();
         const stillAttending=await remaining();
+        await checkAnswers(true,'tentative RSVP');
         await writer.prepare("UPDATE community_event_signups SET character_name='Other Hero',character_key='other hero' WHERE discord_id=?1").bind(member).run();
         const switched=await remaining();
-        await detail(member).run();
+        await checkAnswers(false,'character change');
+        await writer.batch([detail(member),answers(member)]);
         await writer.prepare("UPDATE community_event_signups SET status='no' WHERE discord_id=?1").bind(member).run();
         const withdrew=await remaining();
+        await checkAnswers(false,'withdrawal');
         await writer.prepare("UPDATE community_event_signups SET status='yes' WHERE discord_id=?1").bind(member).run();
-        await detail(member).run();
+        await writer.batch([detail(member),answers(member)]);
         const holds=['autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335'];
         for(const h of holds)await writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1234,json_array(?2,1,'bench'))").bind(member,h).run();
         const parent='fixture-series'.padEnd(22,'z'),foreign='foreign-series'.padEnd(22,'z'),series='series'.padEnd(22,'z'),key='raid-series336:'+series;
@@ -56,6 +77,7 @@ async function run() {
         const cleared=(await writer.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id='fixture-raid' AND at=1234 AND actor IS NULL AND fields='[]'").first()).n;
         const rolls=(await writer.prepare("SELECT actor,fields FROM community_event_changes WHERE event_id='fixture-raid' AND at=1235 ORDER BY actor").all()).results;
         const ownRollRemoved=rolls.length===2&&rolls[0].actor===null&&rolls[0].fields==='[]'&&rolls[1].actor===other&&JSON.parse(rolls[1].fields)[3]==='ForeignFixtureReceiptA';
+        await checkAnswers(false,'registered account erasure');
         return Response.json({added,stillAttending,switched,withdrew,cleared,ownRollRemoved,seriesClean,afterErasure:await remaining(),
           parents:(await writer.prepare('SELECT discord_id FROM community_event_signups ORDER BY discord_id').all()).results.map(r=>r.discord_id)});
       }
@@ -104,8 +126,29 @@ async function run() {
     await db.prepare('DROP TABLE unexpected333').run();
     const migrated=await native(next);
     assert.equal(migrated.at(-1)?.results?.[0]?.checked,1);
+    const predecessor=await readProof();assert.equal(predecessor.serving,false);
+    const answerPlan=migration338(epoch);
+    await assert.rejects(native(answerPlan.filter(sql=>!sql.startsWith('CREATE TRIGGER raid_signup_answers338_move'))),/malformed JSON/i);
+    assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='raid_signup_answers338'").first('n'),0);
+    await db.prepare('CREATE TABLE unknown338(x)').run();
+    await assert.rejects(native(answerPlan),/malformed JSON/i);
+    await db.prepare('DROP TABLE unknown338').run();
+    const answerResult=await native(answerPlan);
+    assert.equal(answerResult.at(-1)?.results?.[0]?.checked,1);
+    await assert.rejects(native(answerPlan),/malformed JSON/i);
     const after=await readProof();assert.equal(after.serving,true);assert.equal(after.original,1);
-    assert.equal(after.objects,baseline.objects.length+delta.objects.length+signup.objects.length);
+    assert.equal(after.objects,baseline.objects.length+delta.objects.length+signup.objects.length+answers.objects.length);
+    const planResponse=await mf.dispatchFetch('http://localhost/answer-plans');
+    assert.equal(planResponse.status,200,await planResponse.clone().text());
+    const accessPlans=await planResponse.json(),subjectsOnly=p=>p.some(x=>x.includes('community_event_signups_member'))&&
+      p.some(x=>x.includes('SEARCH a USING PRIMARY KEY')&&x.includes('event_id=?')&&x.includes('discord_id=?'))&&
+      !p.some(x=>/^SCAN (a|raid_signup_answers338)(?: |$)/i.test(x));
+    assert(subjectsOnly(accessPlans.ordinary),JSON.stringify(accessPlans.ordinary));
+    assert(accessPlans.signed.some(subjectsOnly),JSON.stringify(accessPlans.signed));
+    assert(accessPlans.signed.every(p=>!p.some(x=>/^SCAN (a|raid_signup_answers338)(?: |$)/i.test(x))),JSON.stringify(accessPlans.signed));
+    assert(accessPlans.erasure.some(x=>x.includes('community_event_signups_member')),JSON.stringify(accessPlans.erasure));
+    assert(accessPlans.erasure.some(x=>x.includes('SEARCH raid_signup_answers338 USING PRIMARY KEY')&&x.includes('event_id=?')&&x.includes('discord_id=?')),JSON.stringify(accessPlans.erasure));
+    console.log('Actual own-copy and identify-only statements search the member signup index and answer primary key. Registered erasure uses the same member index and cascades by both answer key columns.');
     assert.equal(await db.prepare('SELECT count(*) n FROM community_event_signups').first('n'),2);
     assert.equal(await db.prepare('SELECT count(*) n FROM raid_signup_details333').first('n'),0);
     await assert.rejects(db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,revision) VALUES('fixture-raid',?1,1)").bind(members[0]).run(),/privacy_write_admission_required/);

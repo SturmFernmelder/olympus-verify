@@ -58,7 +58,17 @@ function migration333(epoch) {
   return [neutral,...checkObjects(previous,'raid333_predecessor'),...next.tables.map(t=>t.sql),...next.triggers.map(t=>t.sql),
     ...checkObjects([...previous,...next.objects],'raid333_successor'),neutral];
 }
-function render(epoch,signupDetails=false) {return (signupDetails?migration333(epoch):migration(epoch)).map(sql=>sql+';').join('\n')+'\n';}
+function migration338(epoch) {
+  const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
+  const {RAID_SCHEMA_DATA338:answers}=require('../src/raid-signup-schema-data338.ts');
+  const previous=[...baseline.objects,...delta.objects,...signup.objects],neutral=preflight(epoch);
+  return [neutral,...checkObjects(previous,'raid338_predecessor'),...answers.tables.map(t=>t.sql),...answers.triggers.map(t=>t.sql),
+    ...checkObjects([...previous,...answers.objects],'raid338_successor'),neutral];
+}
+function render(epoch,kind=false) {
+  const statements=kind==='answers'?migration338(epoch):kind===true?migration333(epoch):migration(epoch);
+  return statements.map(sql=>sql+';').join('\n')+'\n';
+}
 function readEpoch(file) {
   const db=new DatabaseSync(file,{readOnly:true});
   try {const row=db.prepare('SELECT epoch FROM privacy_write_admission WHERE singleton=1').get();return row?.epoch;}
@@ -68,8 +78,10 @@ if(require.main===module) {
   const args=process.argv.slice(2),flag=(name)=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
   const out=flag('--output'),epochFile=flag('--epoch-file'),backup=flag('--from-db');
   if(!out||(!epochFile===!backup))throw Error('Usage: node scripts/raid-schema-migration316.cjs (--from-db RESTORED.sqlite | --epoch-file PRIVATE-FILE) --output PRIVATE.sql');
-  const sql=render(backup?readEpoch(backup):fs.readFileSync(epochFile,'utf8').trim(),args.includes('--signup-details'));
+  if(args.includes('--signup-answers')&&args.includes('--signup-details'))throw Error('Select one successor migration.');
+  const kind=args.includes('--signup-answers')?'answers':args.includes('--signup-details');
+  const sql=render(backup?readEpoch(backup):fs.readFileSync(epochFile,'utf8').trim(),kind);
   fs.writeFileSync(path.resolve(out),sql,{flag:'wx',mode:0o600});
   console.log('Wrote one transaction input with predecessor and successor proofs. No provider was contacted.');
 }
-module.exports={migration,migration333,render,baseline,delta};
+module.exports={migration,migration333,migration338,render,baseline,delta};
