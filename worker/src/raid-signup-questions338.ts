@@ -6,22 +6,22 @@ import {communityFeatures} from './community-context';
 import {now} from './db';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
-import {eventForm338,ownAnswers338,writeAnswers338,organizerAnswers338,answersForForm338} from './raid-signup-answers338';
+import {eventForm338,ownAnswers338,writeAnswers338,organizerAnswers338,answersForForm338,privateFormEvent338} from './raid-signup-answers338';
 import type {Answer338,Form338} from './raid-signup-form-data338';
 import {safeDiscordText219} from './guild-utilities219';
 
 const row=(...components:HubRow222['components']):HubRow222=>({type:1,components});
 const button=(label:string,custom_id:string)=>({type:2 as const,style:2,label,custom_id});
-type EventRef=Pick<CalendarEvent219,'id'|'revision'>;
+type EventRef=Pick<CalendarEvent219,'id'|'revision'>&{team?:true};
 function cid(a:GuildActor219,e:EventRef,act:string,sr=0,ar=0,page=1,until=a.deadline){
- return ['r222',a.id,until,'f338',act,e.id,e.revision.toString(36),sr.toString(36),ar.toString(36),page].join(':');
+ return ['r222',a.id,until,e.team?'ft338':'f338',act,e.id,e.revision.toString(36),sr.toString(36),ar.toString(36),page].join(':');
 }
 export const questionButton338=(a:GuildActor219,e:EventRef,organizer=false)=>button(organizer?'Private signup responses':'Optional signup questions',cid(a,e,organizer?'staff':'me'));
-export const isQuestion338=(i:Interaction)=>i.data?.custom_id?.split(':')[3]==='f338';
+export const isQuestion338=(i:Interaction)=>['f338','ft338'].includes(i.data?.custom_id?.split(':')[3]??'');
 function control(env:Env,i:Interaction,a:GuildActor219){
- const m=/^r222:(\d{17,20}):(\d{10}):f338:(me|staff|edit|save|clear):([A-Za-z0-9_-]{22}):([0-9a-z]{1,7}):([0-9a-z]{1,7}):([0-9a-z]{1,7}):([1-9]\d{0,1})$/.exec(i.data?.custom_id??'');
+ const m=/^r222:(\d{17,20}):(\d{10}):f(?:t)?338:(me|staff|edit|save|clear):([A-Za-z0-9_-]{22}):([0-9a-z]{1,7}):([0-9a-z]{1,7}):([0-9a-z]{1,7}):([1-9]\d{0,1})$/.exec(i.data?.custom_id??'');
  if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||!validForeverInstall(env)||!communityFeatures(env).has('events'))throw Error('Open the current event in Olympus Forever.');
- return {act:m[3]!,id:m[4]!,until:Number(m[2]),rev:parseInt(m[5]!,36),sr:parseInt(m[6]!,36),ar:parseInt(m[7]!,36),page:Number(m[8])};
+ return {team:i.data!.custom_id!.split(':')[3]==='ft338',act:m[3]!,id:m[4]!,until:Number(m[2]),rev:parseInt(m[5]!,36),sr:parseInt(m[6]!,36),ar:parseInt(m[7]!,36),page:Number(m[8])};
 }
 export function questionModalBody338(title:string,custom_id:string,form:Form338,answers:Answer338[]){
  return {type:9,data:{title,custom_id,components:form.questions.map((label,n)=>({type:1,components:[{type:4,style:1,required:false,max_length:160,custom_id:'q'+n,label,
@@ -37,7 +37,7 @@ export function submitted338(i:Interaction,form:Form338):Answer338[]{
  });
 }
 async function context(env:Env,a:GuildActor219,i:Interaction){
- const c=control(env,i,a),e=(await readCalendar219(env,a,c.id))[0];
+ const c=control(env,i,a),e=c.team?await privateFormEvent338(env,a,c.id):(await readCalendar219(env,a,c.id))[0];
  if(!e||e.revision!==c.rev||e.status!=='scheduled')throw Error('This event changed. Open the latest raid.');
  const form=eventForm338(e);if(!form?.questions.length)throw Error('This event has no signup questions.');
  return {c,e,form};
@@ -50,7 +50,7 @@ export async function questionModal338(env:Env,i:Interaction,a:GuildActor219){
 }
 export async function questionHub338(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  const {c,e,form}=await context(env,a,i);
- const back=button('Event details',['r222',a.id,c.until,'roster',e.id,e.revision,1].join(':'));
+ const back=button('Event details',['r222',a.id,c.until,...(c.team?['t330','event',e.id,e.revision.toString(36),1]:['roster',e.id,e.revision,1])].join(':'));
  const render=(ans:Answer338[])=>ans.map(v=>'**'+safeDiscordText219(v.question,45)+'**\n'+safeDiscordText219(v.answer,160)).join('\n')||'No answers shared.';
  if(c.act==='staff'){
    const people=await organizerAnswers338(env,a,e,c.until,c.page);

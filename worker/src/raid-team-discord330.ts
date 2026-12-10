@@ -8,6 +8,8 @@ import { plainDiscordLabel280, safeDiscordText219 } from './guild-utilities219';
 import type { HubAnswer222, HubRow222 } from './raid-hub222';
 import {raidExportButton331} from './raid-exports331';
 import {teamSeriesView338,setTeamSeries338} from './raid-team-series338';
+import {currentEmoji338,parseForm338,readForm338} from './raid-signup-form-data338';
+import {questionButton338} from './raid-signup-questions338';
 import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { discordRaidContext, teamRead } from './raid-team-authority330';
 import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, RAID_TEAM_ID316 } from './raid-teams316';
@@ -67,6 +69,9 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
   ruledraid:{title:'Schedule with automatic seats',save:'saveruled',fields:[
     ['title','Raid title',80],['start','Charter local time (YYYY-MM-DDTHH:mm)',16],['timing','Minutes; weeks; groups; seats; assembly',100],
     ['slot','Team template: progression, farm or pickup',16],['rules','Seat limits, capacity only, or reuse',900]]},
+  formraid:{title:'Schedule with signup questions',save:'saveformraid',fields:[
+    ['title','Raid title',80],['start','Charter local time (YYYY-MM-DDTHH:mm)',16],['timing','Minutes; weeks; groups; seats; assembly',100],
+    ['questions','Optional questions, one per line (max 3)',138,true],['icons','RSVP icons, e.g. confirmed=✅ (one per line)',360,true]]},
   classrsvp:{title:'Confirm your team raid seat',save:'saveclass',fields:[
     ['class','Character class',15],['spec','Specialization, when a cap requires it',24,true],['flex','Flexible seat: tank, healer or damage',7,true]]},
   deadline:{title:'Set team raid signup deadline',save:'setcutoff',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5]]},
@@ -104,7 +109,7 @@ interface Seat {id:string;character:string;state:string;role:string;revision:num
 interface Profile {character:string;role:string;playerClass:string;spec:string;availability:string;notes:string;guid?:string;listed?:number;revision?:number}
 interface Directory { teams:Team[];players:Profile[];profile:Profile|null;characters:{name:string;guid:string}[];nextTeams:number|null;nextPlayers:number|null }
 interface Detail {team:Team;canManage:boolean;canViewRoster:boolean;isLeader:boolean;mine:Seat|null;characters:{name:string;guid:string}[];members:Seat[];applications:Seat[]}
-interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number;seatPolicy:string|null}
+interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number;seatPolicy:string|null;signupForm:string|null}
 interface Calendar {events:Occurrence[];next:string|null;attendanceEnabled:boolean;roster:{seatId:string;name:string;role:string;groupNumber:number;answer:string|null;attendance?:string|null;attendanceRevision?:number;signupRevision:number|null;decisionRevision:number|null;requestedSeat:number}[]}
 async function data<T>(response:Response):Promise<T> {
   const body=await response.json() as T&{message?:string};
@@ -207,7 +212,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
   }
   const decisions:Record<string,string>={primary:'offered_primary',reserve:'offered_reserve',waitlist:'waitlisted',decline:'declined'};
   const teamVerb=/^(assign|do|ok)(primary|reserve|waitlist|decline|group[0-8]|deputy|revoke|transfer|remove)$/;
-  if(['team','calendar','members','saveapply','saveschedule','saveruled','saveteamedit','savedetails','apps','manage','accept','withdraw','overconfirm','leave','forget','confirmleave','confirmforget'].includes(action)||
+  if(['team','calendar','members','saveapply','saveschedule','saveruled','saveformraid','saveteamedit','savedetails','apps','manage','accept','withdraw','overconfirm','leave','forget','confirmleave','confirmforget'].includes(action)||
     teamVerb.test(action)){
     if(!RAID_TEAM_ID316.test(id))throw Error('Choose a current raid team.');
     let d=await getTeam(id);
@@ -299,19 +304,20 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       await data(await writeRaidTeam316(locate(id),env,ctx,id,{action:'apply',guid:chars[0]!.guid,role:f.role!.toLowerCase(),note:f.note,revision:c.rev}));
       outcome='Your application was submitted.';
     }
-    if(action==='saveschedule'||action==='saveruled'){
+    if(action==='saveschedule'||action==='saveruled'||action==='saveformraid'){
       const f=fields(i,action),op=i.id;
       if(typeof op!=='string'||!/^\d{17,20}$/.test(op))throw Error('Open a fresh scheduling form.');
-      const ruled=action==='saveruled';
-      if(ruled&&a.guild!==OLYMPUS_FOREVER_ID)throw Error('Open the Olympus Forever team calendar.');
-      const options=(ruled?f.timing!:(f.repeat||'1')).split(';').map(v=>v.trim());
-      const duration=ruled?options.shift():f.duration;
+      const ruled=action==='saveruled',withForm=action==='saveformraid';
+      if((ruled||withForm)&&(a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild))throw Error('Open the Olympus Forever team calendar.');
+      const options=(ruled||withForm?f.timing!:(f.repeat||'1')).split(';').map(v=>v.trim());
+      const duration=ruled||withForm?options.shift():f.duration;
       if(options.length>4)throw Error('Use weeks; groups; capacity; assembly minutes.');
       const [weeks='1',group='all',capacity=String(d.team.capacity),assembly='0']=options;
       const groups=group.toLowerCase()==='all'?[]:group.split(',').map(n=>numberField(n.trim()));
       await data(await writeRaidTeamCalendar316(env,ctx,id,{action:'schedule',opId:op.padStart(22,'i'),teamRevision:c.rev,title:f.title,
         localStart:f.start,timezone:d.team.timezone,durationMin:numberField(duration),occurrences:numberField(weeks),groups,capacity:numberField(capacity),
-        assemblyMinutes:numberField(assembly),preparation:f.prep??'',...(ruled?{seatSlot:f.slot!.toLowerCase(),seatRules:f.rules}: {})}));
+        assemblyMinutes:numberField(assembly),preparation:f.prep??'',...(ruled?{seatSlot:f.slot!.toLowerCase(),seatRules:f.rules}: {}),
+        ...(withForm?{signupForm:parseForm338(f.questions!,f.icons!,'team')}:{})}));
       outcome='Scheduled. Open the team calendar to see each occurrence.';
     }
     if(outcome)d=await getTeam(id);
@@ -330,7 +336,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       if(page.length)components.push(select('Choose a private occurrence','eventchoice',page.map(e=>({label:label(e.title),value:e.eventId,
         description:label(new Date(e.startsAt*1000).toISOString().slice(0,16)+' UTC · '+e.groupLabel+' · '+e.status)}))));
       controls(c.page*25<events.length||!!first.next&&c.page===2,'calendar',id);
-      if(d.canManage)components.push(row(button('Schedule team raids…','schedule',id,t.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule with seat limits…','ruledraid',id,t.revision)]:[])));
+      if(d.canManage)components.push(row(button('Schedule team raids…','schedule',id,t.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule with seat limits…','ruledraid',id,t.revision),button('Schedule with signup form…','formraid',id,t.revision)]:[])));
       components.push(row(button('Team charter','team',id)));
       return {embeds:[{title:txt(t.name,75)+' · team raids',description:page.length?'Choose an occurrence for preparation, invitations and RSVP.':'You have no visible occurrences on this page.'}],components};
     }
@@ -452,9 +458,15 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     components.push(row(button('Raid details','event',id)));
     return {content:outcome||undefined,embeds:[{title:txt(e.title,80)+' · invitations',description:page.map(p=>txt(p.name,70)+' · '+txt(p.role,16)+' · '+txt(p.answer??'No response',30)+(p.attendance?' · '+txt(p.attendance,20):'')).join('\n')||'No visible invitations.'}],components};
   }
-  if(e.canRespond)components.push(select('Your team raid RSVP','response',(e.signupClosesAt<=now()?['unavailable']:['confirmed','tentative','unavailable','late','substitute']).map(s=>({label:s,value:s+':'+e.rsvpRevision})),id,e.revision));
+  const form=e.signupForm&&a.guild===OLYMPUS_FOREVER_ID?readForm338(JSON.parse(e.signupForm),'team'):null;
+  if(e.canRespond){
+    const icons=form?await currentEmoji338(env,form):{};
+    components.push(select('Your team raid RSVP','response',(e.signupClosesAt<=now()?['unavailable']:['confirmed','tentative','unavailable','late','substitute']).map(s=>({label:s,value:s+':'+e.rsvpRevision,...(icons[s]?{emoji:icons[s]}:{})})),id,e.revision));
+  }
   if(e.canRespond&&e.seatPolicy&&e.signupClosesAt>now()&&a.guild===OLYMPUS_FOREVER_ID)components.push(row(button('Confirm with class/spec…','classrsvp',id,e.revision,e.rsvpRevision+1)));
-  components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team),...(e.canManage?[raidExportButton331(a,'team',id)]:[])));
+  const questionnaire={id,revision:e.revision,team:true as const};
+  components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team),...(e.canManage?[raidExportButton331(a,'team',id)]:[]),
+    ...(form?.questions.length&&e.status==='scheduled'?[...(e.canRespond||e.answer?[questionButton338(a,questionnaire)]:[]),...(e.canManage?[questionButton338(a,questionnaire,true)]:[])]:[])));
   if(e.canManage){
     const upcoming=e.status==='scheduled'&&e.startsAt>now();
     const actions=upcoming?[button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision)]:[];

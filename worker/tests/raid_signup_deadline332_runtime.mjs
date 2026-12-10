@@ -3,6 +3,7 @@ import {checkQuestions338} from './raid_signup_questions338_runtime.mjs';
 import {checkSeries336} from './raid_series336_runtime.mjs';
 import {checkSignupDetails333} from './raid_signup_details333_runtime.mjs';
 import {checkTeamSeats335} from './raid_team_seats335_runtime.mjs';
+import {checkTeamQuestions338} from './raid_team_questions338_runtime.mjs';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {handleRaidComponent} from '../src/community-event-buttons';
@@ -100,6 +101,7 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  await db.batch([db.prepare('DELETE FROM community_event_signups WHERE event_id IN(?,?)').bind(id,occurrence),
    db.prepare('DELETE FROM community_event_changes WHERE event_id IN(?,?)').bind(id,occurrence),db.prepare('DELETE FROM community_events WHERE id IN(?,?)').bind(id,occurrence)]);
  await checkTeamSeats335(env,check,api,officerCookie,regularCookie,o,r,team,teamForm);
+ await checkTeamQuestions338(env,check,o,r,team,teamForm.localStart);
  await checkSeries336(env,check,o,r);
  await checkQuestions338(env,check,o,r);
  for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();

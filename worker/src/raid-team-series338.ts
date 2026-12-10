@@ -12,13 +12,14 @@ import {nextSeries336,seriesRule336} from './raid-series336';
 import {cutoffSql332,deadlineRows332} from './raid-signup-deadline332';
 import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 import {sign} from './site-core';
+import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 
 const prefix='team-series338:',alias='teamSeriesMember338',template='teamSeriesTemplate338';
 const idShape=/^[A-Za-z0-9_-]{22}$/,day=86400,ahead=21*day;
 type Raw={key:string;value:string;at:number};
 type Rule={zone:string;wall:string;weeks:number};
 type State=Rule&{anchor:string;rev:number;due:number;check:number;held:boolean};
-type Profile={title:string;duration:number;group:number;assembly:number;prep:string;cap:number;lead:number;seats:string|null};
+type Profile={title:string;duration:number;group:number;assembly:number;prep:string;cap:number;lead:number;seats:string|null;form?:string|null};
 const mark=(h:string,tag:string)=>`CASE WHEN json_valid(${h}.fields) THEN json_extract(${h}.fields,'$[0]') END='${tag}'`;
 const venue=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const teamEvent="e.op_id='team316:'||e.id AND x.event_id=e.id AND x.team_id=t.id AND e.retain_until>unixepoch()";
@@ -38,7 +39,7 @@ export async function teamSeriesView338(env:Env,a:GuildActor219,event:string){
    e.retain_until retainUntil,t.id team,x.timezone zone,x.title,e.duration_min duration,x.group_mask grp,x.assembly_minutes assembly,
    (SELECT MAX(ce.starts_at) FROM raid_team_events316 sx JOIN community_events ce ON ce.id=sx.event_id WHERE sx.team_id=t.id AND
       sx.series_id=x.series_id AND ce.status='scheduled') batchLast,
-   x.preparation prep,e.capacity cap,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) lead,${seatPolicySql335('e.id')} seats
+   x.preparation prep,e.capacity cap,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) lead,${seatPolicySql335('e.id')} seats,${formSql338('e.id')} form
    FROM community_events e,raid_team_events316 x,raid_teams316 t WHERE e.id=?1 AND ${teamEvent} AND t.status<>'inactive'
    AND ${raidTeamManagerSql316('t.id','?2')}`).bind(event,a.id),env.DB.prepare(`SELECT s.key,s.value,s.updated_at at,anchor.starts_at anchorStarts
    FROM site_settings s JOIN community_event_changes h ON s.key=?2||json_extract(h.fields,'$[1]')
@@ -69,7 +70,8 @@ export async function setTeamSeries338(env:Env,a:GuildActor219,event:string,even
  if((!raw&&(e.status!=='scheduled'||e.starts<=at))||first.first<=Math.max(at,e.starts,e.batchLast,raw?.anchorStarts??0)||first.first>at+365*day||(!raw&&first.first-ahead+day>=e.retainUntil))
    throw Error('Choose a future local date after this raid and within its retained scheduling window.');
  const state:State={anchor:s?.anchor??event,zone:first.zone,wall:first.wall,weeks:first.weeks,rev:seriesRev+1,due:first.first-ahead,check:at,held:false};
- const profile:Profile={title:e.title,duration:e.duration,group:e.grp,assembly:e.assembly,prep:e.prep,cap:e.cap,lead:e.lead,seats:e.seats};
+ const profile:Profile={title:e.title,duration:e.duration,group:e.grp,assembly:e.assembly,prep:e.prep,cap:e.cap,lead:e.lead,seats:e.seats,
+   ...(e.form?{form:JSON.stringify(readForm338(JSON.parse(e.form),'team'))}:{})};
  if(profile.seats)checkedSeatPolicy335(JSON.parse(profile.seats));
  const json=JSON.stringify(profile),signature=await seal(env,key,e.team,a.id,a.birth,a.generation,json);
  const where=`${actorGate} AND ${manager} AND EXISTS(SELECT 1 FROM community_events WHERE id=?4 AND created_by=?2 ${raw?'':"AND status='scheduled' AND starts_at>unixepoch()"})`;
@@ -146,6 +148,7 @@ export async function advanceTeamSeries338(env:Env,raw:Raw):Promise<string>{
    env.DB.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,unixepoch(),json_array(?2,?3) WHERE changes()=1").bind(event,alias,id),
    ...deadlineRows332(env,event,nonce,f.lead)];
  if(f.seats)sql.push(saveSeatSnapshot335(env,event,nonce,checkedSeatPolicy335(JSON.parse(f.seats))));
+ if(f.form)sql.push(formSnapshot338(env,event,nonce,readForm338(JSON.parse(f.form),'team'),'team'));
  const r=await env.DB.batch(sql);
  return r[0]?.meta.changes?'created':hold();
 }
