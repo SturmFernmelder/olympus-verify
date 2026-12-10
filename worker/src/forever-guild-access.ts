@@ -1,13 +1,16 @@
 import { captureCanonicalRankConfig233, CANONICAL_GUILD233 } from './canonical-ranks233';
 import { DiscordError, rest } from './discord';
+import {linksNotBefore} from './db';
 import type { Env } from './env';
 import { SCHEDULED_CAPS } from './scheduled-budget';
 import { heldBlockingRole } from './roles';
 import {VERIFY_APP_ID, validForeverInstall} from './forever-discord';
 import {
-  assertRoutineMembership232, captureRoutineMembership232, closeRoutineMembership232,
+  assertRoutineMembership232, captureRoutineMembershipAudit285, closeRoutineMembership232,
   routineMembership232Facts, routineMembership232Predicate,
 } from './routine-membership-authority232';
+import {addCounts333,completePass333,completeRange333,deferRange333,freshCounts333,insideRange333,pending333,
+  readProgress333,retryCursor333,saveRetryCursor333,expireCursor333,type CensusProgress333,type CensusReceipt333} from './forever-role-census333';
 
 export const FOREVER_GUILD_ID = '1578862258392408185';
 const PRIME_ROLE_ID = '1579487172858486814';
@@ -27,7 +30,7 @@ type Overwrite = {id:string;type:number;allow:string;deny:string};
 type Venue = {role:string;channel:string;verified:Set<string>;current:()=>boolean};
 type RoleAccess = {owner:string; admins:Set<string>; roles:Set<string>};
 type ChatAccess = RoleAccess & {entries:Overwrite[]|null};
-type Lease = {token:string;until:number;after:string};
+type Lease = {token:string;until:number;after:string;progress:CensusProgress333};
 type Stage = 'configuration'|'lease'|'guild'|'roles'|'prime_role'|'bot_hierarchy'|'guild_channels'|'private_channel'|
   'channel_overwrites'|'members_page'|'member_page_order'|'candidate_index'|'source_member'|'destination_member'|'membership_proof'|'member_recheck'|'role_write'|'lease_save';
 type Diagnostic = {stage:Stage; httpStatus?:number; discordCode?:number};
@@ -55,8 +58,9 @@ function blocksPage(fault:Diagnostic):boolean {
     ['guild','roles','prime_role','bot_hierarchy','configuration'].includes(fault.stage);
 }
 type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic};
-type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;granted:number;removed:number;held:number;
-  independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility};
+type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;current:number;granted:number;removed:number;held:number;
+  independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility;
+  lane:'census'|'retry';pendingRetryRanges:number;retryWaitingFor?:'cursor_key'|'fresh_roster';lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333};
 
 function validMember(row: unknown): row is Member {
   if (!row || typeof row !== 'object') return false;
@@ -175,14 +179,19 @@ async function claim(env: Env): Promise<Lease|null> {
     VALUES(?1,json_object('after','0','token',?2,'until',unixepoch()+${LEASE_SECONDS}),unixepoch())
     ON CONFLICT(key) DO UPDATE SET value=json_set(site_settings.value,'$.token',?2,'$.until',unixepoch()+${LEASE_SECONDS}),updated_at=unixepoch()
     WHERE json_extract(site_settings.value,'$.until')<=unixepoch()
-    RETURNING json_extract(value,'$.after') AS after,json_extract(value,'$.until') AS until`).bind(CURSOR_KEY,token).first<{after:string;until:number}>();
+    RETURNING json_extract(value,'$.after') AS after,json_extract(value,'$.until') AS until,json_extract(value,'$.progress') AS progress`)
+    .bind(CURSOR_KEY,token).first<{after:string;until:number;progress:string|null}>();
   if (!r) return null;
   if (r.after !== '0' && !snowflake(r.after) || !Number.isSafeInteger(r.until)) return held();
-  return {...r,token};
+  // A preceding build captured no cumulative counts. Start complete coverage
+  // at zero rather than calling the remainder of its cursor a full pass.
+  const time=Math.floor(Date.now()/1000),progress=readProgress333(r.progress,time);
+  expireCursor333(progress,time);
+  return {after:r.progress?r.after:'0',until:r.until,token,progress};
 }
 const LEASE_CURRENT = `EXISTS(SELECT 1 FROM site_settings WHERE key='${CURSOR_KEY}' AND json_extract(value,'$.token')=?1 AND json_extract(value,'$.until')>unixepoch())`;
 
-async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:ChatAccess, out:Result): Promise<'granted'|'removed'|'held'|'current'> {
+async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:ChatAccess, out:Result): Promise<'granted'|'removed'|'held'|'current'|'deferred'> {
   const target = await member(env,FOREVER_GUILD_ID,id);
   if (!target || target.user.bot) return 'current';
   const has = target.roles.includes(v.role);
@@ -192,11 +201,15 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
     if (reason) out[reason]++;
   };
   if (!firstStanding && !has) {reportOtherView(target,chat);return 'current';}
-  const native = firstStanding ? await captureRoutineMembership232(env,id) : null;
+  const evidence=firstStanding?await captureRoutineMembershipAudit285(env,id):null;
+  const native=evidence?.cap??null;
   try {
     // Expired/incomplete exports, an unmatched GUID and a first missing roster
     // observation are all unknown. Only the issuer can confirm a guild departure.
-    if (firstStanding && !native) return stop('membership_proof');
+    if (firstStanding && !native) {
+      if(evidence?.holdReason==='source_stale'||evidence?.holdReason==='source_missing'||evidence?.holdReason==='source_incomplete')return 'deferred';
+      return stop('membership_proof');
+    }
     const cause = native && routineMembership232Facts(native).cause;
     if (cause === 'rename_hold') return stop('membership_proof');
     const desired = firstStanding && cause === 'eligible' && !target.pending;
@@ -230,7 +243,8 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
 }
 
 export async function syncForeverGuildAccess(env: Env): Promise<Result> {
-  const out: Result = {state:'off',scanned:0,checksAttempted:0,granted:0,removed:0,held:0,independentAccess:0,officerAccess:0,administratorAccess:0,passComplete:false};
+  const out: Result = {state:'off',scanned:0,checksAttempted:0,current:0,granted:0,removed:0,held:0,independentAccess:0,officerAccess:0,administratorAccess:0,passComplete:false,
+    lane:'census',pendingRetryRanges:0};
   const role=env.FOREVER_PRIME_ROLE_ID, channel=env.FOREVER_GUILD_CHAT_ID;
   if (!role && !channel) return out;
   out.state='held';
@@ -239,21 +253,38 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       role!==PRIME_ROLE_ID || channel!==GUILD_CHAT_ID) {out.diagnostic={stage:'configuration'};return out;}
   const venue = {role,channel,verified:new Set(canonical.policy.ranks.map(r=>r.roleId)),current:canonical.current};
   let lease:Lease|null=null;
+  const counts=freshCounts333();
+  const time=()=>Math.floor(Date.now()/1000);
+  let retryAfter:string|null=null,retryComplete=false;
   try {
     lease=await observe('lease',claim(env));
     if (!lease) {out.state='busy';return out;}
     const roleAccess=await validateRole(env,venue);
     const {chat,visibility}=await inspectChat(env,venue,roleAccess);
     out.visibility=visibility;
-    const page=await observe('members_page',rest<unknown>(env,'GET',`/guilds/${FOREVER_GUILD_ID}/members?limit=${PAGE}&after=${lease.after}`,undefined,1));
+    const progress=lease.progress;
+    if(pending333(progress)&&!env.COOKIE_SECRET)out.retryWaitingFor='cursor_key';
+    if(progress.retryTurn&&pending333(progress)&&env.COOKIE_SECRET){
+      // Only a scheduling hint; every candidate still needs the original native
+      // and Discord admission immediately before any effect.
+      const fresh=await observe('membership_proof',env.DB.prepare('SELECT 1 AS available FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND complete=1 AND trusted=1 AND exported_at>unixepoch()-600 AND exported_at>=?1 AND exported_at<=unixepoch()').bind(linksNotBefore(env)).first());
+      if(fresh)retryAfter=await retryCursor333(progress,env.COOKIE_SECRET,time());
+      else out.retryWaitingFor='fresh_roster';
+    }
+    out.lane=retryAfter===null?'census':'retry';
+    progress.retryTurn=out.lane==='census';
+    const start=retryAfter??lease.after;
+    const page=await observe('members_page',rest<unknown>(env,'GET',`/guilds/${FOREVER_GUILD_ID}/members?limit=${PAGE}&after=${start}`,undefined,1));
     if (!Array.isArray(page) || page.length>PAGE) return stop('members_page');
-    let last=BigInt(lease.after);
+    let last=BigInt(start);
     for (const m of page) {
       if (!validMember(m) || BigInt(m.user.id)<=last) return stop('member_page_order');
       last=BigInt(m.user.id);
     }
-    const candidates=await discoverCandidates(env,page,role);
-    for (const m of page) {
+    const slice=out.lane==='retry'?page.filter(m=>insideRange333(progress,m.user.id)):page;
+    const candidates=await discoverCandidates(env,slice,role);
+    let consumed=0;
+    for (const m of slice) {
       if (!canonical.current()) return stop('configuration');
       if (!m.user.bot && (m.roles.includes(role) || candidates.has(m.user.id))) {
         // Stop on this candidate, even halfway through a Discord page. Only
@@ -264,24 +295,37 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
         // from a timeout or resend the write within this pass.
         try {
           const result=await reconcile(env,venue,lease,m.user.id,chat,out);
-          if (result!=='current') out[result]++;
-          if(result==='held')out.diagnostic??={stage:'member_recheck'};
+          if(result==='deferred'){
+            out.held++;out.diagnostic??={stage:'membership_proof'};
+            // The retry resumes immediately before the first unfinished account
+            // when an otherwise fresh snapshot expires in this request.
+            if(out.lane==='retry')break;
+            deferRange333(progress,m.user.id,time());counts.deferred++;counts.held++;
+          }else{
+            out[result]++;counts[result]++;
+            if(result==='held')out.diagnostic??={stage:'member_recheck'};
+          }
         } catch (error) {
           // Global venue drift, throttling and revoked credentials stop before
           // this account. An individual proof hold can resume on a later pass.
           const fault=diagnostic('membership_proof',error);
           if (blocksPage(fault)) throw new CensusHold(fault);
           out.diagnostic??=fault;
-          out.held++;
+          out.held++;counts.held++;
         }
       } else if (!m.user.bot) {
         const reason=otherView(chat,m,role);
         if (reason) out[reason]++;
       }
-      out.scanned++;
-      lease.after=m.user.id;
+      counts.metadata++;consumed++;out.scanned++;
+      if(m.user.bot)counts.bots++;
+      else if(m.roles.includes(role)||candidates.has(m.user.id))counts.candidates++;
+      else counts.otherMembers++;
+      if(out.lane==='census')lease.after=m.user.id;
+      else retryAfter=m.user.id;
     }
-    out.passComplete=page.length===0;
+    retryComplete=out.lane==='retry'&&consumed===slice.length&&(page.length===0||slice.length<page.length);
+    out.passComplete=out.lane==='census'&&page.length===0;
     if(out.passComplete) lease.after='0';
     out.state='ok';
   } catch (error) {
@@ -289,10 +333,24 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
     out.diagnostic=diagnostic('member_recheck',error);
   } finally {
     if (lease) {
-      const saved=await env.DB.prepare(`UPDATE site_settings SET value=json_object('after',?2,'until',0,'last',json(?4)),updated_at=unixepoch()
+      const progress=lease.progress;
+      addCounts333(out.lane==='retry'?progress.retried:progress.pass,counts);
+      let ready=true;
+      if(out.lane==='retry'){
+        if(retryComplete)completeRange333(progress,time());
+        else if(counts.metadata>0&&retryAfter!==null){
+          try{await saveRetryCursor333(progress,env.COOKIE_SECRET!,retryAfter,time());}
+          catch{out.state='held';out.diagnostic={stage:'lease_save'};ready=false;}
+        }
+      }
+      if(out.passComplete)completePass333(progress,time());
+      out.pendingRetryRanges=pending333(progress);
+      if(progress.completed)out.lastCompletedPass=progress.completed;
+      if(progress.retryReceipt)out.lastCompletedRetry=progress.retryReceipt;
+      const saved=ready&&await env.DB.prepare(`UPDATE site_settings SET value=json_object('after',?2,'until',0,'last',json(?4),'progress',json(?5)),updated_at=unixepoch()
         WHERE key=?3 AND json_extract(value,'$.token')=?1 AND json_extract(value,'$.until')>unixepoch() RETURNING key`)
-        .bind(lease.token,lease.after,CURSOR_KEY,JSON.stringify(out)).first().catch(()=>null);
-      if (!saved) {out.state='held';out.passComplete=false;out.diagnostic={stage:'lease_save'};}
+        .bind(lease.token,lease.after,CURSOR_KEY,JSON.stringify(out),JSON.stringify(progress)).first().catch(()=>null);
+      if (!saved) {out.state='held';out.passComplete=false;out.diagnostic={stage:'lease_save'};delete out.lastCompletedPass;delete out.lastCompletedRetry;}
     }
   }
   return out;

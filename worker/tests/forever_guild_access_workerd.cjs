@@ -24,6 +24,7 @@ async function main() {
     import {createPrivacyWriteAdmissionDatabase} from './src/privacy-write-admission';
     import {CANONICAL_RANKS233, CANONICAL_PROFILE233} from './src/canonical-ranks233';
     import {syncForeverGuildAccess} from './src/forever-guild-access';
+    import {freshProgress333,deferRange333,pending333,retryCursor333,completeRange333,expireCursor333,saveRetryCursor333} from './src/forever-role-census333';
     const init=fixture295(seed);
     export default {async fetch(req,b){
       if(new URL(req.url).pathname==='/init')return init.fetch(new Request('https://fixture.test/serving-v1-valid-guid',{method:'POST'}),b);
@@ -32,6 +33,19 @@ async function main() {
         NATIVE_RANK_SYNC232:'off',CANONICAL_RANKS233:JSON.stringify({version:1,enabled:true,profile:CANONICAL_PROFILE233,guildId:'${source}',ranks:CANONICAL_RANKS233.map(r=>({...r,permissions:'0'}))}),
         SITE_GUILD_ID:'${source}',DISCORD_APP_ID:'1550176895671341076',FOREVER_PRIME_ROLE_ID:'${role}',FOREVER_GUILD_CHAT_ID:'${chat}'};
       if(new URL(req.url).pathname==='/fixture'){const {sql,args}=await req.json();return Response.json(await e.DB.prepare(sql).bind(...args).run());}
+      if(new URL(req.url).pathname==='/retry')e.COOKIE_SECRET='local private cursor fixture';
+      if(new URL(req.url).pathname==='/range-saturation'){
+        const state=freshProgress333(10),key='local saturation fixture';
+        for(let i=0;i<1024;i++)deferRange333(state,String((BigInt(i)<<54n)+1n),10);
+        const full=pending333(state),size=state.ranges.length;
+        await retryCursor333(state,key,10);await saveRetryCursor333(state,key,'123456781',10);
+        const encrypted=state.active.cursor,first=state.active.range;
+        expireCursor333(state,86411);
+        const erased=state.active===null;
+        const order=[];
+        for(let i=0;i<1024;i++){await retryCursor333(state,key,86412);order.push(state.active.range);completeRange333(state,86412);}
+        return Response.json({full,size,first,erased,encrypted,order,remaining:pending333(state)});
+      }
       if(new URL(req.url).pathname==='/off'){delete e.FOREVER_PRIME_ROLE_ID;delete e.FOREVER_GUILD_CHAT_ID;}
       return Response.json(await syncForeverGuildAccess(e));
     }};`},platform:'browser',target:'es2022',bundle:true,format:'esm',write:false,external:['node:async_hooks']}).outputFiles[0].text;
@@ -39,8 +53,8 @@ async function main() {
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
-  const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set();
-  const member=(id,roles)=>({user:{id,bot:false},roles:[...roles],pending:false});
+  const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set();
+  const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
   const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-access-test',script:bundle,modules:true,rootPath:dir,d1Databases:['DB'],
     compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,
     log:new Log(LogLevel.NONE),logRequests:false,telemetry:{enabled:false},unsafeRegisterWorker:false,unsafeLocalExplorer:false,unsafeObservability:false,
@@ -179,6 +193,49 @@ async function main() {
     assert.deepEqual(sourceReads,new Set([subject,...departedIds]),'ordinary unlinked rows never consume proof/Discord lookup slots');
     assert.equal((await state()).after,'0');assert.equal((await once()).scanned,250);assert.equal(pages.at(-1),'0');
     assert.equal(calls.some(c=>c.includes('/channels/')||c.includes('/messages')),false,'guild metadata only');
+    const saturate=await once('/range-saturation');
+    assert.equal(saturate.full,1024);assert.equal(saturate.size,256);assert.equal(saturate.first,0);assert(saturate.erased);
+    assert(!saturate.encrypted.includes('123456781'));assert.deepEqual(saturate.order,Array.from({length:1024},(_,i)=>(i+1)%1024));assert.equal(saturate.remaining,0);
+    targetRoles.clear();departedIds.clear();
+    const farther=String(BigInt(subject)+(1n<<54n)),bot=at(20);
+    targetRoles.set(bot,new Set([role]));botIds.add(bot);targetRoles.set(subject,new Set());
+    for(const i of [-4,-3,-2,-1,1,2])targetRoles.set(at(i),new Set([role]));
+    targetRoles.set(farther,new Set([role]));targetRoles.set(at(25),new Set());
+    targetRoles.set(at(18),new Set([role,other]));departedIds.add(at(18));
+    await fixtureWrite("DELETE FROM site_settings WHERE key='forever:prime-access:v1'");
+    await fixtureWrite(expire);
+    const beforeDeferred=writes.length;
+    const firstStale=await once('/retry');assert.equal(firstStale.pendingRetryRanges,1);assert.equal(firstStale.held,4);
+    assert.equal(firstStale.scanned,4);assert.equal(firstStale.lane,'census');
+    const concurrent=await Promise.all([once('/retry'),once('/retry')]);assert.equal(concurrent.filter(r=>r.state==='busy').length,1);
+    let finishStale=await once('/retry');
+    if(!finishStale.passComplete)finishStale=await once('/retry');
+    assert.equal(finishStale.passComplete,true);assert.equal(finishStale.pendingRetryRanges,2);assert.equal(writes.length,beforeDeferred+1);
+    assert.deepEqual([...targetRoles.get(at(18))],[other],'confirmed source departure still revokes while roster freshness is unavailable');
+    assert.deepEqual(finishStale.lastCompletedPass.counts,{metadata:11,bots:1,otherMembers:1,candidates:9,current:0,granted:0,removed:1,held:8,deferred:8});
+    assert.equal(finishStale.retryWaitingFor,'fresh_roster');
+    await fixtureWrite(fresh);
+    const firstRetry=await once('/retry');assert.equal(firstRetry.lane,'retry');assert.equal(firstRetry.checksAttempted,4);
+    assert.equal(firstRetry.granted,0);assert.equal(firstRetry.held,4);
+    const partial=(await state()).progress;
+    assert(partial.active.cursor);assert(!JSON.stringify(partial).includes(subject));assert(!JSON.stringify(partial).includes(at(-1)));
+    await fixtureWrite(expire);
+    const paused=await once('/retry');assert.equal(paused.lane,'census');assert.equal((await state()).progress.active.cursor,partial.active.cursor);
+    assert.equal(writes.length,beforeDeferred+1);
+    await fixtureWrite(fresh);
+    const response=await once('/retry');assert.equal(response.lane,'retry');assert.equal(pages.at(-1),at(-1),'fresh evidence resumes the first unfinished range');
+    assert.equal(response.granted,1,'the genuinely verified member beyond the first window is granted on the second fresh retry');
+    // Even if an intervening stale primary pass re-marks the first range, the
+    // round-robin continues to the older second range before revisiting it.
+    let retrySummary=null;
+    for(let i=0;i<20&&!retrySummary;i++){const r=await once('/retry');assert(r.checksAttempted<=4);retrySummary=r.lastCompletedRetry;}
+    assert(retrySummary);assert.equal(retrySummary.scope,'retry-ranges');assert.equal(retrySummary.counts.granted,1);assert(retrySummary.counts.held>=7);
+    assert.equal(targetRoles.get(subject).has(role),true);assert(targetRoles.get(bot).has(role));
+    assert.equal(writes.length,beforeDeferred+2);assert.equal(changedIds.at(-1),subject);
+    await fixtureWrite("UPDATE site_settings SET value=json_set(value,'$.progress.completed.unexpected',?) WHERE key='forever:prime-access:v1'",privateMarker);
+    const corrupt=await once('/retry');assert.equal(corrupt.state,'held');assert.equal(corrupt.diagnostic.stage,'lease');
+    assert(!JSON.stringify(corrupt).includes(privateMarker));assert.equal(writes.length,beforeDeferred+2);
+    console.log('PASS automatic stale-evidence retry, budget and lease, complete pass counters, encrypted retry continuation, two freshness windows, 1,024-range saturation and expiry fairness. No bot, unrelated role or uncertain member was modified.');
     console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, confirmed departure, hidden-room role writes, fresh hierarchy, redacted diagnostics, lost ACK, 1,000-member sparse Discord census, every existing holder visited and 429 continuation');
   }finally{await mf.dispose();}
 }
