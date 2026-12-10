@@ -122,6 +122,19 @@ export async function verifyFinal334(env:Env,s:Snapshot334):Promise<FinalResult>
   return result();
  }catch{return {state:'held'};}
 }
+/** Only a changed final pair can be discarded. The approved snapshot and original comparison stay intact. */
+export async function resetFinal334(env:Env,s:Snapshot334):Promise<boolean>{
+ try{
+  if(!valid(s))return false;
+  const k=await cipher(env),head=await read(env,s,k),key=root(s)+'final';
+  if(head.m?.state!=='ready'||!head.raw)return false;
+  const previous=await load(env,key);
+  if(!previous||(await decode<CapturePass334>(k,s,key,previous)).phase!=='changed')return false;
+  const row=await env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2 AND EXISTS(SELECT 1 FROM site_settings h WHERE h.key=?3 AND h.value=?4) RETURNING key')
+   .bind(key,previous,manifest(s),head.raw).first<{key:string}>();
+  return row?.key===key;
+ }catch{return false;}
+}
 /** Call after the authorized job finishes or is cancelled. A tombstone also defeats a racing capture. */
 export async function purgeSnapshot334(env:Env,s:Snapshot334):Promise<boolean>{
  try{

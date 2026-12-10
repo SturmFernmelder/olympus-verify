@@ -5,7 +5,7 @@ const A='236932545793490944',F='1578862258392408185',actor='900000000000000061',
 const app='1550176895671341076',id=n=>String(890000000000000000n+BigInt(n));
 const script=buildSync({stdin:{resolveDir:path.resolve(__dirname,'../src'),contents:`
 import {inventoryPanel} from './federated-ban-inventory';
-import {readMatched334,captureNext334,readSnapshotRow334,purgeSnapshot334,verifyFinal334} from './federated-ban-snapshot334';
+import {readMatched334,captureNext334,readSnapshotRow334,purgeSnapshot334,verifyFinal334,resetFinal334} from './federated-ban-snapshot334';
 export default {async fetch(req,env){const v=await req.json(),s=v.snapshot;const clock=Date.now;
 try{if(v.rotate)env={...env,COOKIE_SECRET:'changed-fixture'};
 if(v.future)Date.now=()=>clock()+v.future*1000;
@@ -15,6 +15,7 @@ if(v.op==='advance')return Response.json(await captureNext334(env,s));
 if(v.op==='row')return Response.json(await readSnapshotRow334(env,s,v.index));
 if(v.op==='purge')return Response.json(await purgeSnapshot334(env,s));
 if(v.op==='final')return Response.json(await verifyFinal334(env,s));
+if(v.op==='reset')return Response.json(await resetFinal334(env,s));
 throw Error('unknown test operation');}finally{Date.now=clock;}}};`},bundle:true,platform:'browser',format:'esm',target:'es2022',write:false,external:['node:async_hooks']}).outputFiles[0].text;
 let lists={[A]:[],[F]:[]},rate=false,malformed=false,onRead=null,limit=71,fetches=0;
 const mf=new Miniflare(convertV4MiniflareOptions({name:'snapshot334',script,modules:true,d1Databases:['DB'],cf:false,compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],
@@ -84,6 +85,11 @@ async function walk(op,snapshot){
  // Lists are asymmetric: drive enough pages for a full first pass and change the next pass only.
  for(let i=0;i<2;i++)assert.equal((await call('final',{snapshot:third.snapshot})).state,'capturing');
  lists[A]=[id(2),id(10)];assert.equal((await walk('final',third.snapshot)).state,'changed');
+ const originalThird=await raw(),difference=await call('row',{snapshot:third.snapshot,index:0});
+ assert.equal(await call('reset',{snapshot:s}),false);assert.equal(await call('reset',{snapshot:third.snapshot,rotate:true}),false);
+ assert.deepEqual((await Promise.all([call('reset',{snapshot:third.snapshot}),call('reset',{snapshot:third.snapshot})])).sort(),[false,true]);
+ assert.equal(await raw(),originalThird);assert.deepEqual(await call('row',{snapshot:third.snapshot,index:0}),difference);
+ assert.equal((await walk('final',third.snapshot)).state,'ready');assert.equal(await call('reset',{snapshot:third.snapshot}),false);
  const fourth=await compare(third.reply);
  assert(await call('purge',{snapshot:fourth.snapshot}));
  await db.prepare('INSERT INTO site_settings VALUES(?1,?2,unixepoch())').bind('federation334:ban-snapshot:'+fourth.snapshot.job+':block:9','unreadable synthetic remnant').run();
