@@ -8,6 +8,7 @@ const { build } = require('esbuild');
 const { Miniflare, Log, LogLevel, convertV4MiniflareOptions } = require('miniflare');
 const args = process.argv.slice(2), option = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const groups = {
+  raidAnswers: ['answers338-current','answers338-stale','answers338-malformed'],
   malformed: ['nul-sourceid', 'nul-v2-sourceid', 'bad-ts-text', 'verified'],
   ownership: ['short-hex', 'duplicate', 'duplicate-own', 'empty-binding'],
   edges: ['valid-min', 'valid-max', 'left', 'unbound'],
@@ -97,6 +98,20 @@ let mf;
       if(eventHistory)form.collection='eventChanges';
       const identified = await call('POST', '/privacy/access/export', { cookie, form }), identifiedRaw = await identified.text();
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
+      if(group==='raidAnswers'){
+        const valid=kind!=='answers338-malformed';
+        const expectedStatus=valid?200:503;
+        check('both OAuth account paths validate stored answers '+kind+' ('+normal.status+'/'+identified.status+')',normal.status===expectedStatus&&identified.status===expectedStatus);
+        check('foreign answers stay private '+kind,[normalRaw,identifiedRaw].every(raw=>!raw.includes('ForeignFixtureAnswer338')&&!raw.includes('Private other question')));
+        if(valid){
+          const expected=kind==='answers338-stale'?[]:[{question:'Available time?',answer:'OwnFixtureAnswer338'}];
+          const rows=[normalRaw,identifiedRaw].map(raw=>JSON.parse(raw).community.events.signups);
+          check('both copies select the member and occurrence '+kind,rows.every(list=>list.length===1&&JSON.stringify(list[0].signupAnswers)===JSON.stringify(expected)));
+        }else{
+          check('malformed private answers stay withheld', [normalRaw,identifiedRaw].every(raw=>!raw.includes('OwnFixtureAnswer338')&&!raw.includes('PrivateDuplicateAnswer338')));
+        }
+        continue;
+      }
       if(group==='raidRoll'){
         const valid=kind!=='roll337-malformed';
         check('own roll export status '+kind,normal.status===(valid?200:409)&&identified.status===(valid?200:503));

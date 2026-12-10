@@ -4,6 +4,7 @@ import { FormError } from './policy-form-core';
 import { escapeText as e } from './policy-render';
 import { secondsToIso } from './community-time';
 import {APPLICATION_SPECS_219} from './application-specs219';
+import {readAnswers338} from './raid-signup-form-data338';
 
 
 /** Closed own-copy projections share original stored metadata across the two admission lanes. */
@@ -83,7 +84,11 @@ export function projectOwnEventCopy(kind:'signups'|'created'|'attendance',r:Reco
   if(!Object.hasOwn(r,'signup_class'))return {};
   const cls=ownCopyEnum(r.signup_class,Object.keys(APPLICATION_SPECS_219),true);
   const spec=ownCopyEnum(r.signup_spec,typeof cls==='string'?APPLICATION_SPECS_219[cls]!.map(x=>x.key):[],true);
-  return {signupClass:cls,signupSpec:spec,organizerNote:ownCopyText(r.organizer_note,180,true)};
+  const projected={signupClass:cls,signupSpec:spec,organizerNote:ownCopyText(r.organizer_note,180,true)};
+  if(!Object.hasOwn(r,'signup_answers'))return projected;
+  const answers=r.signup_answers===null?[]:typeof r.signup_answers==='string'?readAnswers338(r.signup_answers):null;
+  if(!answers)return ownCopyRefuse();
+  return {...projected,signupAnswers:answers};
  };
  const id=ownCopyText(kind==='created'?r.id:r.event_id,22);if(!/^[A-Za-z0-9_-]{22}$/.test(id as string))return ownCopyRefuse();
  if(kind==='signups'){const remind=ownCopyInt(r.remind_mention,0,1);if(remind===null||(r.decision===null)!==(r.decided_at===null))return ownCopyRefuse();return {...details(),eventId:id,title:ownCopyText(r.title,80,true),startsAt:ownCopyDate(r.starts_at,true),status:ownCopyEnum(r.status,['yes','tentative','no']),...(Object.hasOwn(r,'preference219')?{preference:ownCopyEnum(r.preference219,['tank','healer','melee','ranged','tentative','bench','absent'],true)}:{}),character:ownCopyText(r.character_name,40,true),raidRole:ownCopyEnum(r.raid_role,['tank','healer','damage'],true),rsvpStartsAt:ownCopyDate(r.rsvp_starts_at),updatedAt:ownCopyDate(r.updated_at),remindMention:remind===1,decision:ownCopyEnum(r.decision,['accepted','bench','declined'],true),decidedAt:ownCopyDate(r.decided_at,true)};}
@@ -281,6 +286,14 @@ const rows:StoreCoverage[]=[
   ],
   "description": "Current stored actor-associated reminder state/start/row dates, last scheduler consideration and removal-pending flag. Zero consideration stays null; this is not a send-attempt or lifetime consent history. Credentials/pointers omitted. A sent reminder keeps the ids of the members it mentioned; an erasure replaces that member's id with a placeholder and marks the reminder for removal; the list is not copied here (your own reminder-mention choice is in your sign-up copy).",
   "handling": "Selected fields only. Omitted content and staff-related records need attended review; an empty or filtered section is not proof that nothing is retained."
+ },
+ {
+  "store": "raid_signup_answers338",
+  "label": "Raid signup questions and answers",
+  "coverage": "selected",
+  "collections": ["community.events.signups"],
+  "description": "Each question you answered and the answer you submitted appear with your own signup for that occurrence.",
+  "handling": "Withdrawing or changing characters, moving or cancelling the event, and account erasure clear these answers. Event expiry removes the signup and its answers."
  },
  {
   "store": "raid_signup_details333",

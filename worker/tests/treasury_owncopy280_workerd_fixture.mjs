@@ -5,6 +5,7 @@ import {ADMISSION_COOKIE_PRE_SEAL_SOURCES_JSON} from '../src/privacy-write-admis
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
 import {RAID_SCHEMA_DATA316} from '../src/raid-schema-data316.ts';
 import {RAID_SCHEMA_DATA333} from '../src/raid-signup-schema-data333.ts';
+import {RAID_SCHEMA_DATA338} from '../src/raid-signup-schema-data338.ts';
 import {metadataFields219} from '../src/guild-calendar-metadata219.ts';
 
 const EPOCH='a'.repeat(32),ID='300000000000000003',OTHER='300000000000000004',BOT='300000000000000099',GUILD='236932545793490944';
@@ -16,7 +17,7 @@ const packets=body=>{const p=JSON.parse(body);return Array.isArray(p)?p:[p];};
 
 async function setup(db,caseId){
  const profile=JSON.parse(ADMISSION_COOKIE_PRE_SEAL_SOURCES_JSON).recordedLive.profile;
- const objects=[...profile.tables,...profile.indexes,...RAID_SCHEMA_DATA316.tables,...RAID_SCHEMA_DATA316.indexes,...RAID_SCHEMA_DATA333.tables].map(o=>db.prepare(o.sql));objects.push(db.prepare(profile.slotSQL));
+ const objects=[...profile.tables,...profile.indexes,...RAID_SCHEMA_DATA316.tables,...RAID_SCHEMA_DATA316.indexes,...RAID_SCHEMA_DATA333.tables,...RAID_SCHEMA_DATA338.tables].map(o=>db.prepare(o.sql));objects.push(db.prepare(profile.slotSQL));
  while(objects.length)await db.batch(objects.splice(0,40));
  const now=(await db.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS n").first()).n;
  await db.batch([
@@ -81,7 +82,15 @@ async function setup(db,caseId){
     put('series-generated',ID,'created',[]),put('series-generated',null,'updated',['seriesTemplate336','x'.repeat(43),{details:'Private series template '.repeat(20)}]),
     put('series-source',null,'updated',['seriesMember336','internal-series-pointer']),put('foreign-series',OTHER,'updated',['seriesEnrollment336','schedule'])]);
  }
- const triggers=[...profile.triggers,...RAID_SCHEMA_DATA316.triggers,...RAID_SCHEMA_DATA333.triggers].map(o=>db.prepare(o.sql));while(triggers.length)await db.batch(triggers.splice(0,40));
+ if(caseId.startsWith('answers338-')){
+   const event='questions338'.padEnd(22,'_'),start=now+7200;
+   const signup=who=>db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at)VALUES(?,?,'yes',?,?)").bind(event,who,start,now);
+   const answer=(who,when,answers)=>db.prepare('INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision) VALUES(?,?,?,?,1)').bind(event,who,when,JSON.stringify(answers));
+   await db.batch([db.prepare("INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_at,updated_at,retain_until)VALUES(?,?,?, ?,60,?,?,?,?)").bind(event,'fixture-answers338','Test raid',start,start+3600,now,now,start+86400),
+      signup(ID),signup(OTHER),answer(OTHER,start,[['Private other question','ForeignFixtureAnswer338']]),
+      answer(ID,caseId==='answers338-stale'?start-3600:start,caseId==='answers338-malformed'?[['Repeated','OwnFixtureAnswer338'],['repeated','PrivateDuplicateAnswer338']]:[['Available time?','OwnFixtureAnswer338']])]);
+ }
+ const triggers=[...profile.triggers,...RAID_SCHEMA_DATA316.triggers,...RAID_SCHEMA_DATA333.triggers,...RAID_SCHEMA_DATA338.triggers].map(o=>db.prepare(o.sql));while(triggers.length)await db.batch(triggers.splice(0,40));
  const wires=[],fetcher=Object.getOwnPropertyDescriptor(db,'fetcher')?.value;if(!fetcher)throw Error('original_D1_fetcher_unavailable');const send=method(fetcher,'fetch');
  // Observe original wire bytes only. Delegate the same receiver/input/init and
  // return the exact original Response; no SQL, bind, ACK, method or clock edits.
