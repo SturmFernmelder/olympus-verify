@@ -1250,7 +1250,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335') THEN '[]' ELSE fields END WHERE actor=?1`).bind(id),
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','seriesTemplate336') THEN '[]' ELSE fields END WHERE actor=?1`).bind(id),
   ],
   (env, id) => ({
     // .74: a plan, run in the copy's one admitted batch

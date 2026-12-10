@@ -419,6 +419,7 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
   const count={used:0},counted=countStatements(env,count);
   // Isolate the two Discord jobs from the canonical rank pass and its roster freshness window.
   const signals:Promise<void>[]=[];
+  if(env.FOREVER_RAID_CHANNEL_ID&&communityFeatures(env).has('events')&&Math.floor(now()/60)%5===0)signals.push(kickRoleWork242(env,'raid-series'));
   if(env.FOREVER_PRIME_ROLE_ID)signals.push(kickRoleWork242(env,'forever-access'));
   if(env.FEDERATED_BANS_ENABLED==='true')signals.push(kickRoleWork242(env,'forever-bans'));
   for(const result of await Promise.allSettled(signals)) {

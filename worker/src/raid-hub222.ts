@@ -21,6 +21,7 @@ import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
 import {signupButton333,isSignupDetail333,signupModal333,signupUi333} from './raid-signup-ui333';
+import {seriesButton336,seriesIndex336,isSeries336,seriesModal336,seriesHub336} from './raid-series-ui336';
 import { editGuildRaid330,setGuildSignupDeadline332 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
@@ -56,6 +57,7 @@ function modalFields(i:Interaction,keys:readonly string[]){
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219):unknown|null {
  if(i.type!==3)return null;
+ if(isSeries336(i))return seriesModal336(i,a);
  if(isSignupDetail333(i))return signupModal333(i,a);
  if(isAvailability331(i))return availabilityModal331(i,a);
  if(isRaidExport331(i))return null;
@@ -85,6 +87,7 @@ export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction)
  return {type:8,data:{choices:events.filter(e=>(e.title+' '+e.id).toLowerCase().includes(term)).slice(0,5).map(e=>({name:plainDiscordLabel280(e.title,75)+' · '+new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z',value:e.id}))}};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isSeries336(i))return seriesHub336(env,a,i);
  if(isSignupDetail333(i))return signupUi333(env,a,i);
  if(isAvailability331(i))return availability331(env,a,i);
  if(isRaidExport331(i))return raidExport331(env,a,i);
@@ -234,6 +237,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const officer:Button222[]=[];
   if(mayAssign)officer.push(button('Assignments & waitlist',cid(a,'assign',event)));
   if(staff)officer.push(button('One reminder…',cid(a,'remind',event)),button('Record attendance',cid(a,'attend',event)),button('Lock attendance…',cid(a,'lock',event)));
+  if(staff&&mayAssign&&a.guild===OLYMPUS_FOREVER_ID)officer.push(seriesButton336(a,event.id,event.revision));
   if(officer.length)components.push(row(...officer));
   if(mayAssign)components.push(row(button('Edit event…',cid(a,'edit',event)),button('Cancel event…',cid(a,'cancel',event)),button('Announcement',cid(a,'announce',event)),...(a.guild===OLYMPUS_FOREVER_ID?[button('Signup deadline…',cid(a,'deadline',event)),raidExportButton331(a,'guild',event.id)]:[])));
   else {
@@ -252,7 +256,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
   if(a.guild===OLYMPUS_FOREVER_ID){
    const forum=foreverRaidForumLink332(a.guild,i.guild_id);
-   components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar'),
+   components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar'),...(staff?[seriesIndex336(a)]:[]),
      ...(forum?[{type:2 as const,style:5,label:'Existing Raid-Helper signups',url:forum}]:[])));
   }
  }
