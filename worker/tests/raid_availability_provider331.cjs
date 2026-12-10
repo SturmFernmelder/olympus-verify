@@ -8,7 +8,7 @@ module.exports=()=>{
   if(r.headers.get('Authorization')!=='Bot local-poll-fixture')return null;
   if(path==='/__fixture/availability'){
    const action=r.headers.get('action');
-   if(['normal','lost','spoof','noresults','mismatch'].includes(action))mode=action;
+   if(['normal','lost','spoof','noresults','mismatch','novotes'].includes(action))mode=action;
    else if(action==='final')final=true;
    else if(action==='vote'||action==='withdraw'){
     if(!final){const voter=r.headers.get('fixture-voter');
@@ -34,7 +34,7 @@ module.exports=()=>{
   if(mode==='spoof')copy.author.id='800000000000019999';
   if(mode==='mismatch')copy.poll.answers[0].poll_media.text='unrelated raid';
   if(mode==='noresults')delete copy.poll.results;
-  else copy.poll.results={is_finalized:final,answer_counts:copy.poll.answers.map(answer=>({id:answer.answer_id,count:[...votes.values()].filter(selected=>selected.includes(answer.answer_id)).length}))};
+  else copy.poll.results={is_finalized:final,answer_counts:copy.poll.answers.map(answer=>({id:answer.answer_id,count:mode==='novotes'?0:[...votes.values()].filter(selected=>selected.includes(answer.answer_id)).length}))};
   return Response.json(copy);
  };
 };

@@ -58,11 +58,45 @@ export async function checkAvailability331(base,check,organizer,regular){
  await fixture('normal');const recovered=await recovery();
  check('lost poll response is held without resending; exact reference, bot author, channel and original choices are required to recover it',
     unknown.content.includes('uncertain')&&differentAuthor&&wrongAnswers&&recovered.content.includes(receipt.last)&&await rejected(()=>run(a,form(a,farmSubmit,f)))&&(await fixture('stats')).sequence===2);
+ await fixture('vote','third',[9]);
  await fixture('final');const closed=await track(a,'Progression');
  check('only final provider results release a planning slot, stale submission cannot publish a replacement',
    closed.content.includes('Final totals')&&!!button(closed,'Propose dates…')&&await rejected(()=>attempt())&&(await fixture('stats')).sequence===2);
+ const picker=view=>(view.components??[]).flatMap(r=>r.components).find(c=>c.placeholder==='Draft a raid from a winning date');
+ const select=(user,c,ts)=>run(user,interaction(3,user.id,{component_type:3,custom_id:c,values:[ts]}));
+ const menu=picker(closed),future=menu.options.map(v=>v.value);
+ const unrelated=String(Number(future[0])+600);
+ check('only organizers see private drafts for future winning dates, including every tied choice',!picker(totals)&&!picker(await track(b,'Progression'))&&
+   future.length===2&&menu.options.every(x=>x.description.includes('Tied'))&&await rejected(()=>select(b,menu.custom_id.replace(a.id,b.id),future[0]))&&
+   await rejected(()=>select(a,menu.custom_id,unrelated)));
+ const previews=await Promise.all(future.map(ts=>select(a,menu.custom_id,ts)));
+ check('choosing a tied date previews it in local Discord time and UTC without scheduling or copying votes',previews.every((v,i)=>v.content.includes('<t:'+future[i]+':F>')&&v.content.includes('UTC')&&v.content.includes('tied'))&&
+   (await base.DB.prepare("SELECT COUNT(*) n FROM community_events WHERE title='Final poll raid'").first()).n===0);
+ const forms=previews.map(v=>modal(a,button(v,'Schedule selected date…')));
+ const submitDate=(idx,consent='SCHEDULE')=>run(a,{...form(a,forms[idx],{title:'Final poll raid',minutes:'120',consent}),id:'80000000000003360'+idx});
+ await fixture('noresults');const unavailable=await rejected(()=>submitDate(0));await fixture('novotes');
+ const empty=await track(a,'Progression'),zeroHeld=await rejected(()=>submitDate(1));
+ await fixture('normal');
+ check('missing/zero final votes and missing confirmation cannot schedule a raid',unavailable&&zeroHeld&&!picker(empty)&&empty.content.includes('Nobody voted')&&await rejected(()=>submitDate(0,'NO')));
+ const choices=await Promise.allSettled([submitDate(0),submitDate(1)]);
+ const scheduled=await base.DB.prepare("SELECT id,starts_at FROM community_events WHERE title='Final poll raid'").all();
+ const event=scheduled.results[0],status=await track(a,'Progression'),stale=await submitDate(0);
+ check('two conflicting organizer confirmations schedule one event and create no signup, message or reminder; custody survives another interaction',
+   choices.some(found=>found.status==='fulfilled')&&scheduled.results.length===1&&future.includes(String(event.starts_at))&&status.content.includes(event.id)&&
+   !picker(status)&&stale.content.includes(event.id)&&(await fixture('stats')).sequence===2&&
+   (await base.DB.prepare('SELECT COUNT(*) n FROM community_event_signups WHERE event_id=?').bind(event.id).first()).n===0);
  const rows=await base.DB.prepare("SELECT key,value,updated_by FROM site_settings WHERE key LIKE 'raid-availability331:%'").all();
  check('poll custody contains only the bounded tracks and no voter, organizer or response histories',
    rows.results.length===2&&rows.results.every(r=>!r.updated_by&&!r.value.includes(regular)&&!r.value.includes(organizer)&&!r.value.includes('count')&&!r.value.includes('voter')));
+ const previous=await track(a,'Farm'),oldMenu=picker(previous);
+ const draft=await select(a,oldMenu.custom_id,oldMenu.options[0].value);
+ const oldConfirm=modal(a,button(draft,'Schedule selected date…'));
+ const confirm=()=>run(a,form(a,oldConfirm,{title:'Held outdated date',minutes:'120',consent:'SCHEDULE'}));
+ const priorAdmins=cfg.SITE_ADMINS;cfg.SITE_ADMINS='';
+ let lostStaff;try{lostStaff=await rejected(confirm);}finally{cfg.SITE_ADMINS=priorAdmins;}
+ const newPoll=modal(a,button(previous,'Propose dates…'));
+ await run(a,form(a,newPoll,f));
+ check('expired organizer authority or a newer poll on the same track invalidates the unconfirmed private draft',
+   lostStaff&&await rejected(confirm)&&(await base.DB.prepare("SELECT COUNT(*) n FROM community_events WHERE title='Held outdated date'").first()).n===0);
  for(const r of old.results)await base.DB.prepare('UPDATE characters SET verified_at=?2 WHERE guid=?1').bind(r.guid,r.verified_at).run();
 }
