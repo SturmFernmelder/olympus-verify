@@ -56,8 +56,9 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
    second.content.includes('Round 2 · open')&&find(secondView,'Roll d100')&&!secondView.content.includes(observed.receipt)&&
    (await native(member,draw.custom_id)).content.includes(observed.receipt)&&(await mine(member)).results.length===1);
  const startsAt=await env.DB.prepare('SELECT starts_at FROM community_events WHERE id=?').bind(id).first('starts_at');
+ const move=(start,rev)=>env.DB.prepare('UPDATE community_events SET starts_at=?1,ends_at=?1+60*duration_min,revision=?2 WHERE id=?3').bind(start,rev,id).run();
  try{
-   await env.DB.prepare('UPDATE community_events SET starts_at=?,revision=? WHERE id=?').bind(startsAt+3600,revision+1,id).run();
+   await move(startsAt+3600,revision+1);
    const moved=await rolls(organizer,revision+1),memberView=await rolls(member,revision+1);
    const nextRound=await click(organizer,moved,'Open round 1');
    const movedResults=await click(organizer,nextRound,'Read round results');
@@ -66,7 +67,7 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
      !find(await rolls(member,revision+1),'Roll d100')&&movedResults.content.includes('No participant results')&&!movedResults.content.includes(observed.receipt)&&
      ownRaidRoll337((await mine(member)).results[0]?.fields)?.startsAt===startsAt);
  }finally{
-   await env.DB.prepare('UPDATE community_events SET starts_at=?,revision=? WHERE id=?').bind(startsAt,revision,id).run();
+   await move(startsAt,revision);
  }
  const oldState=env.ASSETS,paths=[];
  try{
