@@ -35,7 +35,7 @@ async function run() {
         const detail=id=>writer.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,note,revision) VALUES('fixture-raid',?1,'mage','frost','fixture note',1)").bind(id);
         const answers=id=>writer.prepare("INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision) VALUES('fixture-raid',?1,1234,json_array(json_array('Available?',?2)),1)").bind(id,id===member?'OwnFixtureAnswer338':'ForeignFixtureAnswer338');
         const checkAnswers=async(own,stage)=>{
-          const rows=(await writer.prepare('SELECT discord_id,answers_json FROM raid_signup_answers338 ORDER BY discord_id').all()).results;
+          const rows=(await writer.prepare("SELECT discord_id,answers_json FROM raid_signup_answers338 WHERE event_id='fixture-raid' ORDER BY discord_id").all()).results;
           if(rows.length!==(own?2:1)||rows.some(r=>r.discord_id!==other&&r.discord_id!==member)||
              !rows.some(r=>r.discord_id===other&&JSON.parse(r.answers_json)[0][1]==='ForeignFixtureAnswer338')||
              rows.some(r=>r.discord_id===member)!==own)throw Error('Wrong signup answer ownership after '+stage);
@@ -76,6 +76,15 @@ async function run() {
         const roll=who=>writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1235,json_array('participantRoll337',1,193,?2,1235))")
           .bind(who,who===member?'MyFixtureReceipt_____A':'ForeignFixtureReceiptA');
         await writer.batch([roll(member),roll(other)]);
+        for(const id of [member,other]){
+          await writer.batch([
+            writer.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at) SELECT id,?2,'yes',starts_at,unixepoch() FROM community_events WHERE id=?1").bind(privateEvent,id),
+            writer.prepare("INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision) SELECT id,?2,starts_at,json_array(json_array('Ready?',?3)),1 FROM community_events WHERE id=?1").bind(privateEvent,id,id===member?'TeamOwnerFixture338':'TeamOtherFixture338')
+          ]);
+        }
+        const teamAnswers=async()=> (await writer.prepare('SELECT discord_id,answers_json FROM raid_signup_answers338 WHERE event_id=?1 ORDER BY discord_id').bind(privateEvent).all()).results;
+        const beforeTeam=await teamAnswers();
+        if(beforeTeam.length!==2||beforeTeam[0].discord_id!==member||JSON.parse(beforeTeam[0].answers_json)[0][1]!=='TeamOwnerFixture338')throw Error('Private team erasure setup failed');
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));
         const seriesStopped=await advanceSeries336(seriesVenue);
         const privateStopped=await advanceSeries336(seriesVenue);
@@ -89,8 +98,10 @@ async function run() {
         const rolls=(await writer.prepare("SELECT actor,fields FROM community_event_changes WHERE event_id='fixture-raid' AND at=1235 ORDER BY actor").all()).results;
         const ownRollRemoved=rolls.length===2&&rolls[0].actor===null&&rolls[0].fields==='[]'&&rolls[1].actor===other&&JSON.parse(rolls[1].fields)[3]==='ForeignFixtureReceiptA';
         await checkAnswers(false,'registered account erasure');
+        const afterTeam=await teamAnswers();
+        if(afterTeam.length!==1||afterTeam[0].discord_id!==other||JSON.parse(afterTeam[0].answers_json)[0][1]!=='TeamOtherFixture338')throw Error('Private team erasure failed to isolate the subject');
         return Response.json({added,stillAttending,switched,withdrew,cleared,ownRollRemoved,seriesClean,afterErasure:await remaining(),
-          parents:(await writer.prepare('SELECT discord_id FROM community_event_signups ORDER BY discord_id').all()).results.map(r=>r.discord_id)});
+          parents:(await writer.prepare("SELECT discord_id FROM community_event_signups WHERE event_id='fixture-raid' ORDER BY discord_id").all()).results.map(r=>r.discord_id)});
       }
       const source=await readOriginalCompleteSchema(env.DB);
       let serving=false;
