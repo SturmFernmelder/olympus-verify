@@ -234,6 +234,10 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
 }
 
 const button=(label:string,action:string,style=2)=>({type:2,style,label,custom_id:'primeapp:bans:historical:'+action});
+function authorityGuidance337(d?:HistoricalAuthority337){
+  const where=d?(d.server==='asmongold'?'the Asmongold server audit log':'the Olympus Forever server audit log'):'both servers’ audit logs';
+  return 'Review '+where+' for a role change or quarantine before resuming.';
+}
 function summary(r:HistoricalStatus334){
   return ['Historical ban comparison · '+r.phase,'Receipt '+r.receipt+' · '+r.next+' of '+r.total+' differences processed.',
     'Confirmed '+r.counts.confirmed+' · already present '+r.counts.already+' · source changed '+r.counts.sourceChanged+
@@ -242,6 +246,7 @@ function summary(r:HistoricalStatus334){
     ...(r.cleanupPending?['Private cohort cleanup is pending.']:[]),
     ...(r.pacing?['Last Discord rate limit · '+r.pacing.stage+' / '+r.pacing.family+' · '+r.pacing.retries+' read retries · '+(r.pacing.recovered?'read recovered':'deferred')+'.']:[]),
     ...(r.authority?['Last access observation · '+describeAuthority337(r.authority)+'.']:[]),
+    ...(r.phase==='paused'&&r.reason==='authority'?[authorityGuidance337(r.authority)]:[]),
     ...(r.reason?['Hold or review: '+r.reason+'.']:[]),...(r.waitUntil>now()?['Next eligible check <t:'+r.waitUntil+':R>.']:[]),
     ...(r.final?['Final stable comparison: Asmongold only '+r.final.a+', Forever only '+r.final.f+', both '+r.final.both+'.']:[])].join('\n');
 }
@@ -282,7 +287,7 @@ async function probePaused337(env:Env,actor:string,receipt:string){
   const owner=()=>enabled(env)&&discordCommandOwner225(env,actor,ASMONGOLD_ID);
   if(!owner())return reply('Only the configured owner can check this paused comparison.');
   const reads=new HistoricalReads336(now()+22,owner);
-  const missing=()=>reply('Current access could not be confirmed.'+(reads.authority?' '+describeAuthority337(reads.authority)+'.':''));
+  const missing=()=>reply('Current access could not be confirmed.'+(reads.authority?' '+describeAuthority337(reads.authority)+'.':'')+' '+authorityGuidance337(reads.authority));
   try{
     if(!await hasFederatedBanAccess(env,actor,reads.at('owner')))return missing();
     const s=await load(env);
