@@ -24,6 +24,19 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
    if(form.type!==9||form.data.components.length!==1)throw Error('Deadline modal missing');
    return native(a,5,{custom_id:form.data.custom_id,components:[{type:1,components:[{type:4,custom_id:'minutes',value:minutes}]}]});
  };
+ const upcoming=await db.prepare("SELECT id FROM community_events WHERE status='scheduled' AND op_id NOT LIKE 'team316:%' AND starts_at>?").bind(at).all();
+ for(const e of upcoming.results)await db.prepare("UPDATE community_events SET status='cancelled' WHERE id=?").bind(e.id).run();
+ const fullHub={type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}};
+ const empty=await raidHub222(env,o,fullHub);assertGuildAnswer219(empty);
+ const list=await executeGuildCommand219(env,o,{...fullHub,data:{name:'event',options:[{type:1,name:'list'}]}});assertGuildAnswer219(list);
+ const original=await captureGuildActor219(base,{guild_id:base.GUILD_ID,member:{user:{id:officer}}},at,at);
+ const source=await raidHub222(base,original,{...fullHub,guild_id:base.GUILD_ID});assertGuildAnswer219(source);
+ const forum='https://discord.com/channels/1578862258392408185/1578862259348832438';
+ const hasForum=view=>components(view).some(b=>b.type===2&&b.style===5&&b.url===forum&&!b.custom_id);
+ check('empty Forever raid hub and list distinguish Olympus events and open the existing native forum alongside polls and exports; the source guild gets no forum link',
+   empty.embeds[0].description.includes('No upcoming Olympus events')&&list.content.includes('No upcoming Olympus events')&&hasForum(empty)&&hasForum(list)&&
+   components(empty).some(b=>b.label==='Availability polls')&&components(empty).some(b=>b.label==='My calendar (.ics)')&&!JSON.stringify(source).includes(forum));
+ for(const e of upcoming.results)await db.prepare("UPDATE community_events SET status='scheduled' WHERE id=?").bind(e.id).run();
  await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
  VALUES(?1,?1,'Deadline fixture',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,at+3600,officer,at).run();
  const web=(body)=>api(regularCookie,'/events/rsvp',{eventId:id,...body},'PUT');

@@ -2,6 +2,7 @@
  * explicitly armed one-shot reminder uses the configured public raid channel;
  * local/live registration checks never create a raid or send a test notice. */
 import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-discord';
+import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
 import { isRaidHub222, raidHub222, raidModal222, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
@@ -74,7 +75,9 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  }
  if(sub==='list'){
   const events=await readCalendar219(env,a,undefined,page219(v.page));
-  return {content:events.length?(events.length>5?'More events: request the next page. ':'')+'Buttons below apply to the FIRST event shown. Open /raid roster with any other event ID for its own buttons.':'No upcoming events are currently scheduled.',embeds:events.slice(0,5).map(e=>eventEmbed219(e,host)),components:events[0]?rsvpComponents219(events[0],host,a):[]};
+  const forum=foreverRaidForumLink332(a.guild,i.guild_id),rows=events[0]?rsvpComponents219(events[0],host,a):[];
+  if(forum)rows.push({type:1,components:[{type:2,style:5,label:'Existing Raid-Helper signups',url:forum}]});
+  return {content:events.length?(events.length>5?'More events: request the next page. ':'')+'Buttons below apply to the FIRST event shown. Open /raid roster with any other event ID for its own buttons.':'No upcoming Olympus events are currently scheduled.',embeds:events.slice(0,5).map(e=>eventEmbed219(e,host)),components:rows};
  }
  const id=eventId219(v.id),event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('This calendar event is unavailable.');
  if(sub==='roster'){

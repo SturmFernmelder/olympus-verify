@@ -5,7 +5,7 @@ import type { Env } from './env';
 import type { Interaction } from './discord';
 import { focusedOption, option, subcommand } from './discord';
 import { now } from './db';
-import { OLYMPUS_FOREVER_ID } from './forever-discord';
+import { OLYMPUS_FOREVER_ID,foreverRaidForumLink332 } from './forever-discord';
 import { guildRaidNotice330 } from './raid-notice330';
 import { ownSignup330, changeOwnSignup330, personalRaidStats330, raidDetails330 } from './raid-event-tools330';
 import { destination } from './community-event-delivery';
@@ -191,7 +191,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  const embeds:GuildEmbed219[]=[{title:event?safeDiscordText219(event.title,80):history?'Raid attendance & history':'Olympus raid & event hub',url:calendarLink,
   description:event?'<t:'+event.starts_at+':F> · '+event.duration_min+' minutes'+(event.status==='cancelled'?' · Cancelled':'')+'\n'+raidCapacityText(event)+(event.signup_cutoff!==event.starts_at?'\nSignups close <t:'+event.signup_cutoff+':F>.':'')+'\n'+safeDiscordText219(event.details,500)+'\nEvent ID: '+event.id+(event.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(event.own_attendance,20):'')
    :history?(events.length?'Choose a past event to see its roster and your recorded attendance.':'No past events remain in the calendar history.')
-   :events.length?'Choose an event below to view its roster or set your signup preference.':'No upcoming events are currently scheduled.',
+   :events.length?'Choose an event below to view its roster or set your signup preference.':'No upcoming Olympus events are currently scheduled.',
   footer:{text:'Private controls expire after three minutes. Roles, event revisions and eligibility are checked again on every action.'}}];
  const components:HubRow222[]=[];
  if(event){
@@ -245,7 +245,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(staff)nav.push(button('Schedule an event…',cid(a,'create'),1));components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
-  if(a.guild===OLYMPUS_FOREVER_ID)components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar')));
+  if(a.guild===OLYMPUS_FOREVER_ID){
+   const forum=foreverRaidForumLink332(a.guild,i.guild_id);
+   components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar'),
+     ...(forum?[{type:2 as const,style:5,label:'Existing Raid-Helper signups',url:forum}]:[])));
+  }
  }
  if(p.action==='choose'){const id=eventId219(selected(i));return raidHub222(env,a,{...i,type:2,data:{name:'raid',options:[{type:3,name:'find',value:id}]}});}
  return {content:note||undefined,embeds,components};

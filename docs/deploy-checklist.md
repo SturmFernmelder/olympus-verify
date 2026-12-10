@@ -9080,6 +9080,8 @@ For rollback, deploy Build .330 from `2e48bb62`. Discord retains posted poll mes
 
 ## 10 December 2026 — .332 Raid signup deadlines
 
+The Forever raid hub and event list link directly to the existing **#raid-signups** forum for older Raid-Helper signups. Its posts and RSVPs stay in their original channel.
+
 In an upcoming guild event or private team occurrence, use **Signup deadline** to enter the number of minutes before the start. Zero keeps signups open until the start. The lead time follows a reschedule and applies only to that occurrence. After the deadline a member can withdraw until the raid starts. Guild organizers can still offer an open place to a signup from **Assignments & waitlist → Only officer waitlist**.
 
 Qualification exercises the signed Discord controls and the website RSVP against the same D1 event. Check a fresh event or an explicitly approved fixture when accepting this on the live service. This uses the existing retained event ledger and requires no schema migration or Discord command registration.
