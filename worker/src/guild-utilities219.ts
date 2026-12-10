@@ -57,6 +57,18 @@ export async function guideLookup219(env:Env,a:GuildActor219,sub:string,v:Record
  // REV-UNI-3 (12 Nov 2026): the same six grades as university/index.json and guides218.json. Grade A is the talent
  // calculator's 10 November 2026 export with server hotfixes, which replaced the beta snapshot, so no beta caveat remains.
  const evidence='Grades: A talent data, 10 November 2026 export · B official Blizzard source · C published Forever guide or community · D derived from Classic · E Classic reference · U unavailable.';
+ if(sub==='preparation-item'){
+  const query=typeof v.query==='string'?v.query.trim().toLowerCase():'';
+  if(query.length<2||query.length>60||!Array.isArray(guide.tools.consumables)||guide.tools.consumables.length>150)
+    throw Error('Enter 2–60 characters of an item name.');
+  const words=query.split(/\s+/),items=guide.tools.consumables as Any219[];
+  const found=items.filter(x=>typeof x?.name==='string'&&words.every(w=>x.name.toLowerCase().includes(w)));
+  const grades:Record<string,string>={A:'client data',B:'Blizzard source',C:'published Forever guide',D:'inferred from Classic',E:'Classic reference',U:'unconfirmed'};
+  return {title:'Preparation item lookup',description:found.length?found.length+' matching entries in the '+items.length+'-entry Olympus preparation guide.':
+   'No matching name in the '+items.length+'-entry Olympus preparation guide. Try a shorter part of the name.',
+   fields:found.slice(0,6).map(x=>field(x.name,String(x.effect??'Effect unavailable.')+' · '+(grades[x.grade]??'unconfirmed'))),
+   ...(found.length>6?{footer:{text:'Showing six results. Add another word to narrow the search.'}}:{})};
+ }
  if(sub==='class'){
   const cls=guide.classes.find((row:Any219)=>row.id===v.class),specQuery=typeof v.spec==='string'?v.spec.trim().toLowerCase():'';
   if(!cls||!Array.isArray(cls.specs))throw Error('Choose one of the nine classes.');

@@ -54,6 +54,12 @@ async function setup(db,caseId){
  if(caseId==='valid-sourceid-min')rows[0]=['x',legacy('x')];
  if(caseId==='valid-sourceid-max')rows[0]=['a'.repeat(128),legacy('a'.repeat(128))];
  for(const [id,row]of rows)await db.prepare("INSERT INTO audit(ts,actor,action,subject,details)VALUES(?1,'watcher','treasury.receipt242',?2,?3)").bind(id==='bad-clock'?(caseId==='bad-ts-text'?PRIVATE:caseId==='ts-zero'?0:caseId==='ts-float'?1.25:caseId==='unsafe-ts'?9007199254740992:9007199254740991):caseId==='valid-clock-edge'&&id==='current'?9007199254740991:now,'intake242:'+id,typeof row==='string'?row:JSON.stringify(row)).run();
+ if(caseId.startsWith('roll337-')){
+  const put=(actor,r,draw,ref)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',?,?)")
+    .bind('privateRoll337________',actor,now,JSON.stringify(['participantRoll337',r,draw,ref]));
+  await db.batch([put(ID,1,193,'MyFixtureReceipt_____A'),put(OTHER,1,229,'ForeignFixtureReceiptA')]);
+  if(caseId==='roll337-malformed')await put(ID,2,4294967200,'MyFixtureReceipt_____B').run();
+ }
  if(caseId.startsWith('seat335-')){
   const malformed=[['autoSeat335',-1],['autoSeat335','0'],['autoSeat335',1,'extra'],
     ['guildSeatHold335',0,now,'accepted',now],['guildSeatHold335',0,0,'bench',null],['guildSeatHold335',0,now,'bench','0'],
