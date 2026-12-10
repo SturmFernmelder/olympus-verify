@@ -3,7 +3,7 @@ import type {Env} from './env';
 import {now} from './db';
 import {ASMONGOLD_ID,validForeverInstall} from './forever-discord';
 import {discordCommandOwner225,DISCORD_BOT_OWNER_225} from './discord-command-owner225';
-import {copyHistoricalCase334,hasFederatedBanAccess,retryDelay334,type HistoricalOutcome334} from './federated-bans';
+import {copyHistoricalCase334,hasFederatedBanAccess,HistoricalAuthority334,retryDelay334,type HistoricalOutcome334} from './federated-bans';
 import {readMatched334,captureNext334,readSnapshotRow334,verifyFinal334,resetFinal334,purgeSnapshot334,type Snapshot334} from './federated-ban-snapshot334';
 import {clearRetainedAppeals334,retainedAppealsPage334,validAppealPage334,type AppealPage334} from './federated-ban-appeals334';
 
@@ -162,7 +162,7 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
     }
   }catch(error){
     if(error instanceof DiscordError&&error.status===429)j.waitUntil=discordRetryDeadline334(error)??retryDelay334(error.body);
-    else if(error instanceof DiscordError&&(error.status===401||error.status===403))pause('authority');
+    else if(error instanceof HistoricalAuthority334||error instanceof DiscordError&&(error.status===401||error.status===403))pause('authority');
     else j.waitUntil=now()+60;
   }
   j.lease=null;j.until=0;

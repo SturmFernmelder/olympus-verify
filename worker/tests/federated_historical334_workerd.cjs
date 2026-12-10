@@ -82,7 +82,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'historical-ban-fixture',
    if(!resource){assert.equal(req.method,'GET');return Response.json({id:g,owner_id:owner,roles:[{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]});}
    if(resource==='roles'){assert.equal(req.method,'GET');return Response.json([{id:g,position:0,permissions:'0'},{id:role,position:5,permissions:'4'}]);}
    if(resource==='members'){
-     assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:[role]});
+     assert.equal(req.method,'GET');if([owner,moderator,app].includes(subject))return Response.json({user:{id:subject},roles:subject===app&&mode.botWithoutBan===g?[]:[role]});
      return targetRoles[subject]?Response.json({user:{id:subject},roles:targetRoles[subject]}):Response.json({code:10007},{status:404});
    }
    if(resource==='audit-logs'){
@@ -288,6 +288,14 @@ async function rateLimit(){
  assert.equal(state.next,0);assert.equal(state.counts.confirmed,0);assert.equal(puts.length,1);assert(!bans[F].has(subject));
  mode.limited=null;await Promise.all([call('tick'),call('tick')]);assert.equal(puts.length,1,'backoff was bypassed');
 }
+async function botAuthority(){
+ await setup();const peer=id(81);sourceBan(A,peer,prefix+'peer',false);targetRoles[peer]=[role];
+ const {receipt}=await capture();await start(receipt);
+ mode.botWithoutBan=F;await call('tick');
+ assert.equal((await call('status')).phase,'paused');assert.equal((await call('status')).next,0);
+ delete mode.botWithoutBan;await call('historicalUI',{action:'resume:'+receipt});
+ const settled=await untilPhase(['review']);assert.equal(settled.counts.protected,1);assert.equal(puts.length,0);
+}
 async function ambiguousRead(){
  for(const failure of ['read403','ambiguous404']){
    await setup();const subject=id(82);sourceBan(A,subject,prefix+'read',false);
@@ -311,7 +319,7 @@ async function scale(){
 }
 async function main(){
  try{
-   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,ambiguousRead,scale]){
+   for(const test of [green,sameCountsDrift,caseOutcomes,completeReadback,leaseExpiresAfterAdmission,retainedAppealAndCleanup,staleSourceProtectedAndPaused,rateLimit,botAuthority,ambiguousRead,scale]){
      await test();process.stdout.write(test.name+' passed\n');
    }
  }finally{await mf.dispose();}

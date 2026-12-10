@@ -26,6 +26,7 @@ function quotedReason(s:unknown,max:number){
  return value.slice(0,max-1).replace(/[\uD800-\uDBFF]$/,'')+'…';
 }
 class Held extends Error {}
+export class HistoricalAuthority334 extends Error {}
 const held=():never=>{throw new Held('Discord could not establish both servers’ current moderation state. No automatic retry was authorized for an uncertain ban.');};
 async function get<T>(env:Env,path:string):Promise<T>{return rest<T>(env,'GET',path,undefined,1);}
 async function readBan(env:Env,g:Guild,id:string):Promise<Ban|null>{
@@ -90,25 +91,27 @@ async function memberRoles(env:Env,guild:Guild,id:string,moderator=false):Promis
 /** Attended moderation uses the moderator's own destination hierarchy. An
  * administrator also needs to outrank the member. Only a guild owner bypasses
  * the role comparison. Older role IDs rank higher on the same raw position. */
-async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string):Promise<boolean>{
- if(actor===subject)return false;
- const [g,moderator,target]=await Promise.all([
+async function mayBanHere(env:Env,guild:Guild,actor:string,subject:string,includeBot=false):Promise<boolean>{
+ if(actor===subject||includeBot&&subject===VERIFY_APP_ID)return false;
+ const [g,moderator,target,bot]=await Promise.all([
    get<{id:string;owner_id:string;roles:RankedRole[]}>(env,'/guilds/'+guild),
-   memberRoles(env,guild,actor,true),memberRoles(env,guild,subject)]);
+   memberRoles(env,guild,actor,true),memberRoles(env,guild,subject),includeBot?memberRoles(env,guild,VERIFY_APP_ID,true):null]);
  if(!g||g.id!==guild||!validId(g.owner_id)||moderator===null||g.owner_id===subject)return false;
- if(g.owner_id===actor)return true;
+ if(g.owner_id===actor&&!includeBot)return true;
  if(!Array.isArray(g.roles)||g.roles.length>250||!g.roles.every(r=>r&&validId(r.id)&&Number.isSafeInteger(r.position)&&r.position>=0&&
    typeof r.permissions==='string'&&/^(0|[1-9]\d{0,19})$/.test(r.permissions)))return false;
  const roles=new Map(g.roles.map(r=>[r.id,r]));
- if(roles.size!==g.roles.length||roles.get(guild)?.position!==0||[...moderator,...(target??[])].some(id=>!roles.has(id)))return false;
- if(![guild,...moderator].some(id=>(BigInt(roles.get(id)!.permissions)&12n)!==0n))return false;
+ if(roles.size!==g.roles.length||roles.get(guild)?.position!==0||[...moderator,...(target??[]),...(bot??[])].some(id=>!roles.has(id)))return false;
+ const permits=(ids:string[])=>[guild,...ids].some(id=>(BigInt(roles.get(id)!.permissions)&12n)!==0n);
+ if(includeBot&&(!bot||!permits(bot)))throw new HistoricalAuthority334();
+ if(g.owner_id!==actor&&!permits(moderator))return false;
  if(target===null)return true;
  const higher=(a:RankedRole,b:RankedRole)=>{
    if(a.id===b.id||a.id===guild)return false;
    return b.id===guild||a.position>b.position||(a.position===b.position&&numeric(a.id,b.id)<0);
  };
  const top=(ids:string[])=>ids.reduce((highest,id)=>higher(roles.get(id)!,highest)?roles.get(id)!:highest,roles.get(guild)!);
- return higher(top(moderator),top(target));
+ return (g.owner_id===actor||higher(top(moderator),top(target)))&&(!includeBot||!!bot&&higher(top(bot),top(target)));
 }
 // The staff notification carries no account, reason, or moderator identity. A
 // signed interaction resolves the audit reference only after checking Ban Members
@@ -236,14 +239,14 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  if(!first||first.reason?.startsWith('Olympus cross-ban from '))return {outcome:'sourceChanged'};
  if(await readBan(env,target,id))return {outcome:'already'};
  if(await openAppeals334(env))return {waitUntil:now()+15};
- if(!await mayBanHere(env,target,operator,id))return {outcome:'protected'};
+ if(!await mayBanHere(env,target,operator,id,true))return {outcome:'protected'};
  const details:State={mode:'attempted',origin:from,event,evidence:'reviewed',copyOrigin:from,copyEvent:event,historical:receipt};
  const claim=await record(env,key,null,details);
  const release=()=>env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,claim).run();
  let dispatched=false,expiredBeforeDispatch=false;
  try{
    const [original,existing,authorized,outranks,appeals]=await Promise.all([
-     readBan(env,from,id),readBan(env,target,id),hasFederatedBanAccess(env,operator),mayBanHere(env,target,operator,id),openAppeals334(env)
+     readBan(env,from,id),readBan(env,target,id),hasFederatedBanAccess(env,operator),mayBanHere(env,target,operator,id,true),openAppeals334(env)
    ]);
    let stopped:HistoricalDecision334|undefined;
    if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
