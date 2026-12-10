@@ -81,6 +81,23 @@ async function readSlot(env:Env,a:GuildActor219,slot:Slot){
  if(!Number.isSafeInteger(v.revision)||v.revision<1||v.revision>=1e9)throw Error('The saved template is unavailable.');
  return {raw,revision:v.revision,settings:checked(v.settings)};
 }
+/** Fill the existing values so editing an icon cannot inadvertently clear the questions. */
+export async function presetQuestionModal338(env:Env,i:Interaction,a:GuildActor219){
+ if(i.type!==3||i.data?.component_type!==2||!isExtraRaid330(i)||i.data.custom_id?.split(':')[4]!=='questionnaire')return null;
+ const p=parse(i,a);
+ if(!isSlot(p.ref)||!validForeverInstall(env)||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||
+    !communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Open a current Forever organizer template.');
+ const slot=await readSlot(env,a,p.ref);
+ if(!slot.settings||p.revision!==slot.revision)throw Error('The template changed. Open it again.');
+ const modal=extraRaidModal330(i,a);
+ if(!modal)throw Error('Open the current signup template.');
+ const form=slot.settings.signupForm;
+ if(form){
+   const current=[form.questions.join('\n'),Object.entries(form.emoji).map(([key,icon])=>key+'='+icon).join('\n')];
+   for(const [n,group] of modal.data.components.entries())Object.assign(group.components[0]!,current[n]?{value:current[n]}:{});
+ }
+ return modal;
+}
 function integers(f:Record<string,string>){
  const n=(k:string)=>{const v=f[k];if(typeof v!=='string'||!/^\d{1,3}$/.test(v))throw Error('Use whole numbers for duration, capacity and role slots.');return Number(v);};
  return checked({minutes:n('minutes'),capacity:f.capacity?n('capacity'):null,roleTargets:{tank:n('tank'),healer:n('healer'),damage:n('damage')}});

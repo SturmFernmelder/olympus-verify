@@ -1,4 +1,4 @@
-import {extraRaidButton330} from '../src/raid-extra330';
+import {extraRaidButton330,presetQuestionModal338} from '../src/raid-extra330';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {questionModal338,questionButton338} from '../src/raid-signup-questions338';
 import {assertGuildAnswer219} from '../src/guild-commands219';
@@ -24,6 +24,8 @@ export async function checkQuestions338(env,check,organizer,member){
   await refused(()=>submit(organizer,configure,{questions:'Need?\nneed?',emoji:''}))&&
   await refused(()=>submit(organizer,configure,{questions,emoji:'tank=💚💜'}))&&readAnswers338('[["a","yes"],["A","no"]]')===null&&await refused(()=>parseForm338('Q','unavailable=💚')));
  const saved=await submit(organizer,configure,{questions,emoji:'healer=💚\ntank=<:shield:800000000000000991>'});
+ const preset=await presetQuestionModal338(env,page(organizer,btn(saved,'Questions & emoji…')),organizer);
+ check('opening a saved organizer form fills its actual values and rejects an attendee',preset.data.components[0].components[0].value===questions&&preset.data.components[1].components[0].value.includes('shield')&&await refused(()=>presetQuestionModal338(env,page(member,btn(saved,'Questions & emoji…').replace(organizer.id,member.id)),member)));
  const scheduled=await submit(organizer,edit(organizer,btn(saved,'Schedule from template…')),{title:'Questions integration fixture',starts:new Date((at+4800)*1000).toISOString().replace('.000Z','Z'),details:''});
  const id=scheduled.content.split(' · ').at(-1),e=(await readCalendar219(env,member,id))[0];
  const menu=(a,act)=>['r222',a.id,a.deadline,act,id,e.revision,1].join(':');

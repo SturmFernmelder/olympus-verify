@@ -5,6 +5,7 @@ import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
+import {presetQuestionModal338} from './raid-extra330';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
 import { isRaidHub222, raidHub222, raidModal222, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
 import { API, credentialFetch, json, reply, subcommand, type Interaction } from './discord';
@@ -124,7 +125,7 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
  let a:GuildActor219;
  try{a=await captureGuildActor219(env,i,now(),signedAt);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply(isRaidInteraction(i)&&foreverRaidMode(env)?'This raid needs a current PRIME character link and verified Asmongold rank. Check My status in the Asmongold verification channel, then reopen /raid here.':'Verify a character and sign in on the Olympus website first. This command needs a current, eligible site account in this server.');}
  if(rateLimited('gc219:'+a.id,30,60))return i.type===4?json({type:8,data:{choices:[]}}):reply('Too many guild commands in one minute. Wait a moment before trying again.');
- try{if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));const modal=isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?raidModal222(i,a):null;if(modal)return json(modal);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply('This private control expired or changed. Open /olympus or the raid hub again.');}
+ try{if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));const modal=isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?(await presetQuestionModal338(env,i,a))??raidModal222(i,a):null;if(modal)return json(modal);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply('This private control expired or changed. Open /olympus or the raid hub again.');}
  const update=privateUpdate(a.id),path=`${API}/webhooks/${env.DISCORD_APP_ID}/${i.token}/messages/@original`;
  defer(async()=>{
   let answer:Answer219;

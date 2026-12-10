@@ -159,7 +159,7 @@ async function run() {
     await assert.rejects(db.prepare("DELETE FROM raid_signup_details333 WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(native(next),/malformed JSON/i);
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
-    console.log('Native Workerd/D1 .316 to .333 rehearsal passed: legacy signups survived, all five additions are exact, failed pre/postconditions rolled back, unadmitted writes refused, and character change, withdrawal and account erasure removed only the intended details.');
+    console.log('Native Workerd/D1 migration passed from .316 through .333 and .338. Both exact successors preserved existing signups. Failed checks rolled back, unadmitted writes were refused and private data was removed only for the intended accounts.');
   } finally {await mf.dispose();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

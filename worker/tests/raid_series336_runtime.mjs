@@ -26,7 +26,7 @@ export async function checkSeries336(env,check,owner,member){
    VALUES(?1,?1,'Weekly fixture','Guild-visible preparation',?2,90,?2+5400,12,?3,?4,?4,?2+2592000)`).bind(id,at+day,owner.id,at).run();
  const intake=fields=>db.prepare("INSERT INTO community_event_changes(event_id,action,at,fields) VALUES(?1,'updated',unixepoch(),?2)").bind(id,JSON.stringify(fields));
  const policy={slot:'farm',version:1,limits:[{kind:'role',key:'healer',max:2}]};
- await db.batch([intake(['signupDeadline332',60]),intake(['seatPolicy335',policy]),intake(['compositionTargets333','priest/holy=2',2])]);
+ await db.batch([intake(['raidSignupForm338',{questions:['Example raid question?'],emoji:{healer:'💚'}}]),intake(['signupDeadline332',60]),intake(['seatPolicy335',policy]),intake(['compositionTargets333','priest/holy=2',2])]);
  const entry=controls(await event(owner)).find(b=>b.label==='Recurring series'),publicCard=await event(member);
  const page=await click(owner,entry.custom_id),start=controls(page).find(b=>b.label==='Start recurring series…');
  let outsider=false;try{await click(member,entry.custom_id.replace(owner.id,member.id));}catch{outsider=true;}
@@ -49,6 +49,7 @@ export async function checkSeries336(env,check,owner,member){
    !(await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(oldId).first())&&
    !(await db.prepare('SELECT 1 FROM community_event_reminders WHERE event_id=?').bind(oldId).first()));
  const profiles=(await db.prepare('SELECT fields FROM community_event_changes WHERE event_id=?').bind(oldId).all()).results.map(row=>JSON.parse(row.fields));
+ check('recurring guild occurrence snapshots its optional questions and RSVP icons without copying private responses',profiles.some(v=>v[0]==='raidSignupForm338'&&v[1]?.questions?.[0]==='Example raid question?'&&v[1]?.emoji?.healer==='💚')&&!(await db.prepare('SELECT 1 FROM raid_signup_answers338 WHERE event_id=?').bind(oldId).first()));
  check('future occurrence kept class targets, role limits and signup lead, and holds no actor-linked private template',profiles.some(v=>v[0]==='signupDeadline332'&&v[1]===60)&&
     profiles.some(v=>v[0]==='compositionTargets333'&&v[1]==='priest/holy=2'&&v[2]===2)&&profiles.some(v=>v[0]==='seatPolicy335'&&v[1]?.limits?.[0]?.max===2)&&
     !(await db.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND actor IS NOT NULL AND json_extract(fields,'$[0]')='seriesTemplate336'").bind(oldId).first()));
