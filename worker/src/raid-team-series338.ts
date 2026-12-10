@@ -41,13 +41,13 @@ export async function teamSeriesView338(env:Env,a:GuildActor219,event:string){
       sx.series_id=x.series_id AND ce.status='scheduled') batchLast,
    x.preparation prep,e.capacity cap,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) lead,${seatPolicySql335('e.id')} seats,${formSql338('e.id')} form
    FROM community_events e,raid_team_events316 x,raid_teams316 t WHERE e.id=?1 AND ${teamEvent} AND t.status<>'inactive'
-   AND ${raidTeamManagerSql316('t.id','?2')}`).bind(event,a.id),env.DB.prepare(`SELECT s.key,s.value,s.updated_at at,anchor.starts_at anchorStarts
+   AND ${raidTeamManagerSql316('t.id','?2')}`).bind(event,a.id),env.DB.prepare(`SELECT s.key,s.value,s.updated_at at,anchor.starts_at anchorStarts,anchor.retain_until anchorRetainUntil
    FROM site_settings s JOIN community_event_changes h ON s.key=?2||json_extract(h.fields,'$[1]')
    JOIN community_events anchor ON anchor.id=json_extract(s.value,'$.anchor')
    WHERE h.event_id=?1 AND h.actor IS NULL AND ${mark('h',alias)} LIMIT 1`).bind(event,prefix)]);
  const e=result[0]?.results[0] as (Omit<Profile,'group'>&{revision:number;starts:number;batchLast:number;status:string;own:number;retainUntil:number;team:string;zone:string;grp:number})|undefined;
  if(!e)throw Error('Open an occurrence on a current team you manage.');
- const raw=result[1]?.results[0] as (Raw&{anchorStarts:number})|undefined,s=raw?readState(raw):null;
+ const raw=result[1]?.results[0] as (Raw&{anchorStarts:number;anchorRetainUntil:number})|undefined,s=raw?readState(raw):null;
  return {e,raw,s};
 }
 export async function setTeamSeries338(env:Env,a:GuildActor219,event:string,eventRev:number,seriesRev:number,rule:Rule|null){
@@ -67,14 +67,16 @@ export async function setTeamSeries338(env:Env,a:GuildActor219,event:string,even
  }
  if(!e.own)throw Error('Only the manager who created this raid can authorize its new dates.');
  const first=seriesRule336(rule.zone,rule.wall,rule.weeks),at=now(),key=raw?.key??prefix+randomToken(),id=key.slice(prefix.length);
- if((!raw&&(e.status!=='scheduled'||e.starts<=at))||first.first<=Math.max(at,e.starts,e.batchLast,raw?.anchorStarts??0)||first.first>at+365*day||(!raw&&first.first-ahead+day>=e.retainUntil))
+ if((!raw&&(e.status!=='scheduled'||e.starts<=at))||first.first<=Math.max(at,e.starts,e.batchLast,raw?.anchorStarts??0)||first.first>at+365*day||first.first-ahead+day>=(raw?.anchorRetainUntil??e.retainUntil))
    throw Error('Choose a future local date after this raid and within its retained scheduling window.');
  const state:State={anchor:s?.anchor??event,zone:first.zone,wall:first.wall,weeks:first.weeks,rev:seriesRev+1,due:first.first-ahead,check:at,held:false};
  const profile:Profile={title:e.title,duration:e.duration,group:e.grp,assembly:e.assembly,prep:e.prep,cap:e.cap,lead:e.lead,seats:e.seats,
    ...(e.form?{form:JSON.stringify(readForm338(JSON.parse(e.form),'team'))}:{})};
  if(profile.seats)checkedSeatPolicy335(JSON.parse(profile.seats));
  const json=JSON.stringify(profile),signature=await seal(env,key,e.team,a.id,a.birth,a.generation,json);
- const where=`${actorGate} AND ${manager} AND EXISTS(SELECT 1 FROM community_events WHERE id=?4 AND created_by=?2 ${raw?'':"AND status='scheduled' AND starts_at>unixepoch()"})`;
+ const where=`${actorGate} AND ${manager} AND EXISTS(SELECT 1 FROM community_events anchor JOIN raid_team_events316 x ON x.event_id=anchor.id AND x.team_id=?6
+   WHERE anchor.id=json_extract(?3,'$.anchor') AND anchor.created_by=?2 AND anchor.op_id='team316:'||anchor.id
+   AND anchor.retain_until>MAX(unixepoch(),json_extract(?3,'$.due')+${day}) AND anchor.starts_at<json_extract(?3,'$.due')+${ahead}) AND EXISTS(SELECT 1 FROM community_events WHERE id=?4 AND created_by=?2 ${raw?'':"AND status='scheduled' AND starts_at>unixepoch()"})`;
  const start=raw?env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?7 AND ${where}`)
     .bind(key,a.id,JSON.stringify(state),event,eventRev,e.team,raw.value):
    env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at) SELECT ?1,?3,unixepoch() WHERE ${where}

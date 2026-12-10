@@ -77,11 +77,23 @@ export async function checkTeamSeries338(env,check,manager,invitee,event){
  await db.batch([db.prepare('UPDATE raid_team_seats316 SET group_number=1 WHERE team_id=? AND discord_id=?').bind(team,invitee.id),
    db.prepare('UPDATE raid_team_seats316 SET group_number=2 WHERE team_id=? AND discord_id=?').bind(team,manager.id)]);
  const restored=await click(manager,button(await card(manager,next),'Recurring team series').custom_id);
- const after=await send(manager,button(restored,'Change future dates…'),{start:local(35),zone:'America/Chicago',weeks:'2'});
+ const change=button(restored,'Change future dates…'),prior=(await read()).value,far=local(83);
+ const boundary=Date.parse(far+'Z')/1000-20*86400;
+ // Change from an older, longer-lived occurrence. The scheduler relies on `following`.
+ await db.batch([db.prepare('UPDATE community_events SET retain_until=? WHERE id=?').bind(boundary+90*86400,next),
+   db.prepare('UPDATE community_events SET retain_until=? WHERE id=?').bind(boundary,following)]);
+ const refusedBoundary=await refused(()=>send(manager,change,{start:far,zone:'UTC',weeks:'2'}));
+ check('editing via an older occurrence refuses staging on the current private anchor’s retention boundary and leaves its schedule intact',
+   refusedBoundary&&(await read()).value===prior&&await advanceSeries336(env)==='idle');
+ const valid=await send(manager,change,{start:local(20),zone:'UTC',weeks:'1'}),staged=await advanceSeries336(env),third=JSON.parse((await read()).value).anchor;
+ check('a reachable replacement date still stages normally and preserves private subgroup invitations',
+   valid.content.includes('every week')&&staged==='created'&&third!==following&&!!await db.prepare('SELECT 1 FROM raid_team_invites316 WHERE event_id=?').bind(third).first());
+ const fresh=await click(manager,button(await card(manager,next),'Recurring team series').custom_id);
+ const after=await send(manager,button(fresh,'Change future dates…'),{start:local(35),zone:'America/Chicago',weeks:'2'});
  const final=await send(manager,button(after,'Stop future dates…'),{confirm:'STOP'});
  check('a current team manager can move the future schedule to a new zone and stop it while retaining existing invitations',
    after.content.includes('every two weeks')&&final.content.includes('stopped')&&!await read()&&
    !!await db.prepare('SELECT 1 FROM raid_team_invites316 WHERE event_id=?').bind(next).first());
- await db.prepare('DELETE FROM community_events WHERE id IN(?,?,?)').bind(next,following,collision).run();
+ await db.prepare('DELETE FROM community_events WHERE id IN(?,?,?,?)').bind(next,following,collision,third).run();
  await db.prepare("DELETE FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[0]') IN('teamSeriesMember338','seriesEnrollment336')").bind(event).run();
 }

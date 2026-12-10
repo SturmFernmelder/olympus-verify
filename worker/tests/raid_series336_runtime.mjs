@@ -61,7 +61,13 @@ export async function checkSeries336(env,check,owner,member){
  const after=await advanceSeries336(env),runs=(await rows()).results;
  check('current organizer account authority is rechecked, and editing one occurrence leaves later event templates untouched',denied==='held'&&after==='created'&&runs.length===2&&
    runs[0].title==='Only this raid changed'&&runs[1].title==='Weekly fixture'&&runs[1].details==='Guild-visible preparation');
- const modified=await submit(owner,btn.find(b=>b.label==='Change future schedule…'),{zone:'America/New_York',next:future(31),weeks:'2'});
+ const edit=btn.find(b=>b.label==='Change future schedule…'),current=await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value');
+ const anchor=JSON.parse(current).anchor,far=future(83),boundary=Date.parse(far+'Z')/1000-20*day;
+ await db.prepare('UPDATE community_events SET retain_until=? WHERE id=?').bind(boundary,anchor).run();
+ let outside=false;try{await submit(owner,edit,{zone:'UTC',next:far,weeks:'1'});}catch{outside=true;}
+ check('guild recurrence edits also refuse the actual anchor’s retention boundary without changing the schedule',
+   outside&&current===await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value')&&(await rows()).results.length===2);
+ const modified=await submit(owner,edit,{zone:'America/New_York',next:future(31),weeks:'2'});
  const paused=await advanceSeries336(env);
  const ended=await submit(owner,controls(modified).find(b=>b.label==='Stop future scheduling…'),{confirm:'STOP'});
  check('fortnightly reconfiguration waits until its rolling horizon; stopping the series preserves existing single events and deletes its active template',

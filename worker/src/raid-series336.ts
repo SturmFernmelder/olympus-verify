@@ -114,7 +114,9 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  const serialized=JSON.stringify(profile);
  const signature=await proof(env,id,a.id,a.birth,a.generation,serialized);
  const rawNew=JSON.stringify(v);
- const still=`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.created_by=?2 AND e.revision=?5 AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%')`;
+ const still=`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.created_by=?2 AND e.revision=?5 AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%')
+   AND EXISTS(SELECT 1 FROM community_events anchor WHERE anchor.id=json_extract(?3,'$.anchor') AND anchor.created_by=?2
+    AND anchor.op_id NOT LIKE 'team316:%' AND anchor.retain_until>MAX(unixepoch(),json_extract(?3,'$.due')+${day}) AND anchor.starts_at<json_extract(?3,'$.due')+${ahead})`;
  // Changing an existing recurrence changes its future clock only. A previous
  // single-event edit cannot overwrite the immutable series template.
  const first=raw?env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?6 AND ${gate} AND ${still}`)
