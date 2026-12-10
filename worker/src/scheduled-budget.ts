@@ -65,7 +65,8 @@ export const SCHEDULED_STATEMENT_TARGET = 700;
 /** Per-run caps the jobs read from here. */
 export const SCHEDULED_CAPS = {
   // Separate signed Forever invocations. Each holds its own member cursor or ordered audit cursors.
-  foreverAccessMembers: 4,
+  foreverAccessPageSize: 250,
+  foreverAccessMemberChecks: 4,
   foreverNewBans: 1,
   /** restore.ts: accounts one Guild Member sweep may check; ROLE_SWEEP_PER_RUN is clamped to it (configured 10; the clamp was 50). */
   roleSweepAccounts: 1,

@@ -39,7 +39,7 @@ async function main() {
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
-  const writes=[], pages=[], calls=[];
+  const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set();
   const member=(id,roles)=>({user:{id,bot:false},roles:[...roles],pending:false});
   const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-access-test',script:bundle,modules:true,rootPath:dir,d1Databases:['DB'],
     compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,
@@ -75,11 +75,12 @@ async function main() {
       if(req.method==='GET' && guild===target)return Response.json(member(id,targetRoles.get(id)));
       if(req.method==='GET' && guild===source){
         if(throttle)return Response.json({retry_after:1},{status:429});
+        if(departedIds.has(id))return Response.json({code:10007},{status:404});
         if(sourceCode)return Response.json({code:sourceCode},{status:404});
         return Response.json(member(id,standing));
       }
       assert.equal(guild,target);assert.equal(rest,'roles');assert.equal(roleId,role);
-      writes.push(req.method);if(req.method==='PUT')targetRoles.get(id).add(role);
+      writes.push(req.method);changedIds.push(id);if(req.method==='PUT')targetRoles.get(id).add(role);
       else {assert.equal(req.method,'DELETE');targetRoles.get(id).delete(role);}
       if(loseReply){loseReply=false;return new Response(null,{status:502});}
       return new Response(null,{status:204});
@@ -149,18 +150,36 @@ async function main() {
     await fixtureWrite("UPDATE roster_members SET name_key='fern melder',name='Fern Melder',guid='Player-4613-12345678' WHERE snapshot_id=? AND name_key='replacement'",snapshot.id);
     await fixtureWrite("UPDATE characters SET status='member' WHERE discord_id=? AND name_key='fern melder'",subject);
     await fixtureWrite(fresh);
-    for(let i=1n;i<=6n;i++)targetRoles.set(String(BigInt(subject)+i),new Set());
-    // Reset to the first page after the singleton fixture's final ID.
-    const initial=await once();assert.equal(initial.scanned,4);
-    const boundary=await once();assert.equal(boundary.scanned,2);assert.equal(boundary.passComplete,false);
-    assert.equal((await once()).passComplete,true);
-    const partial=await call();assert.equal(partial.scanned,4);assert.equal(partial.passComplete,false);
-    throttle=true;const limited=await call();assert.equal(limited.state,'held');
-    assert.deepEqual(limited.diagnostic,{stage:'source_member',httpStatus:429});assert.deepEqual((await state()).last,limited);throttle=false;
-    const next=await call();assert.equal(next.scanned,3);assert.equal(next.passComplete,false);assert.equal(pages.at(-1),pages.at(-2));
-    assert.equal((await once()).passComplete,true);assert.equal((await call()).scanned,4);assert.equal(pages.at(-1),'0');
+    assert.equal((await once()).passComplete,true,'reset singleton pass');
+    const at=n=>String(BigInt(subject)+BigInt(n));
+    for(let i=1;i<1000;i++)targetRoles.set(at(i),new Set());
+    for(const i of [1,2,200,220,249,250,590,700]){
+      departedIds.add(at(i));targetRoles.get(at(i)).add(role);
+    }
+    const readStart=calls.length, writesStart=writes.length;
+    const firstPage=await once();
+    assert.equal(firstPage.checksAttempted,4);assert.equal(firstPage.scanned,220);assert.equal(firstPage.granted,1);assert.equal(firstPage.removed,3);
+    assert.equal((await state()).after,at(219));assert.equal(targetRoles.get(at(220)).has(role),true,'first deferred holder was preserved');
+    throttle=true;const limited=await once();
+    assert.equal(limited.state,'held');assert.equal(limited.scanned,0);assert.equal(limited.checksAttempted,1);
+    assert.deepEqual(limited.diagnostic,{stage:'source_member',httpStatus:429});assert.deepEqual((await state()).last,limited);
+    assert.equal((await state()).after,at(219));throttle=false;
+    const next=await once();assert.equal(next.state,'ok');assert.equal(next.scanned,250);
+    assert.equal(next.checksAttempted,3);assert.equal(next.removed,3);assert.equal(pages.at(-1),pages.at(-2));
+    const successful=[firstPage,next];
+    for(let i=0;i<8&&!successful.at(-1).passComplete;i++)successful.push(await once());
+    assert.equal(successful.at(-1).passComplete,true);assert.equal(successful.at(-1).scanned,0);
+    assert.equal(successful.reduce((a,r)=>a+r.scanned,0),targetRoles.size);
+    assert.equal(successful.reduce((a,r)=>a+r.checksAttempted,0),9);
+    assert.equal(successful.reduce((a,r)=>a+r.removed,0),8);assert.equal(successful.reduce((a,r)=>a+r.granted,0),1);
+    assert.deepEqual(new Set(changedIds.slice(writesStart)),new Set([subject,...departedIds]));assert.equal(writes.length-writesStart,9);
+    assert.equal(targetRoles.get(subject).has(role),true);
+    for(const id of departedIds)assert.equal(targetRoles.get(id).has(role),false);
+    const sourceReads=new Set(calls.slice(readStart).filter(c=>c.startsWith('GET /guilds/'+source+'/members/')).map(s=>s.split('/').at(-1)));
+    assert.deepEqual(sourceReads,new Set([subject,...departedIds]),'ordinary unlinked rows never consume proof/Discord lookup slots');
+    assert.equal((await state()).after,'0');assert.equal((await once()).scanned,250);assert.equal(pages.at(-1),'0');
     assert.equal(calls.some(c=>c.includes('/channels/')||c.includes('/messages')),false,'guild metadata only');
-    console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, no unrelated role writes, standing loss, unknown 404, stale links, confirmed departure, channel/privilege drift, guild metadata only, redacted persistent diagnostics, lost ACK, bounded cursor and 429 continuation');
+    console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, confirmed departure, hidden-room role writes, fresh hierarchy, redacted diagnostics, lost ACK, 1,000-member sparse Discord census, every existing holder visited and 429 continuation');
   }finally{await mf.dispose();}
 }
 main().finally(()=>fs.rmSync(dir,{recursive:true,force:true})).catch(error=>{console.error(error);process.exitCode=1;});

@@ -14,7 +14,7 @@ const PRIME_ROLE_ID = '1579487172858486814';
 const GUILD_CHAT_ID = '1578862260355596352';
 const GUILD_OFFICER_ROLE_ID = '1578862258501460035';
 const VERIFY_INSTALL_ROLE_ID = '1580569808502792376';
-const PAGE = SCHEDULED_CAPS.foreverAccessMembers;
+const PAGE = SCHEDULED_CAPS.foreverAccessPageSize;
 const LEASE_SECONDS = 150;
 const CURSOR_KEY = 'forever:prime-access:v1';
 const VIEW = 1024n, ADMIN = 8n, MANAGE_ROLES = 1n<<28n;
@@ -29,7 +29,7 @@ type RoleAccess = {owner:string; admins:Set<string>; roles:Set<string>};
 type ChatAccess = RoleAccess & {entries:Overwrite[]|null};
 type Lease = {token:string;until:number;after:string};
 type Stage = 'configuration'|'lease'|'guild'|'roles'|'prime_role'|'bot_hierarchy'|'guild_channels'|'private_channel'|
-  'channel_overwrites'|'members_page'|'member_page_order'|'source_member'|'destination_member'|'membership_proof'|'member_recheck'|'role_write'|'lease_save';
+  'channel_overwrites'|'members_page'|'member_page_order'|'candidate_index'|'source_member'|'destination_member'|'membership_proof'|'member_recheck'|'role_write'|'lease_save';
 type Diagnostic = {stage:Stage; httpStatus?:number; discordCode?:number};
 class CensusHold extends Error {
   constructor(readonly diagnostic:Diagnostic) {super('forever_guild_access_held');}
@@ -55,7 +55,7 @@ function blocksPage(fault:Diagnostic):boolean {
     ['guild','roles','prime_role','bot_hierarchy','configuration'].includes(fault.stage);
 }
 type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic};
-type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;granted:number;removed:number;held:number;
+type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;granted:number;removed:number;held:number;
   independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility};
 
 function validMember(row: unknown): row is Member {
@@ -149,6 +149,24 @@ function sourceEligible(env: Env, v: Venue, m: Member|null): boolean {
   return !!m && !m.pending && !m.user.bot && !heldBlockingRole(env,m.roles) && m.roles.some(role=>v.verified.has(role));
 }
 
+// Eligibility requires a linked "member" GUID. This indexed lookup only
+// discovers possible grants. Existing role holders always go through reconcile,
+// including holders with no D1 character or with a recorded departure.
+async function discoverCandidates(env:Env,page:Member[],role:string):Promise<Set<string>> {
+  const ids=page.filter(m=>!m.user.bot&&!m.roles.includes(role)).map(m=>m.user.id);
+  if (!ids.length) return new Set();
+  const query=env.DB.prepare(`SELECT j.value AS id FROM json_each(?1) j
+    WHERE EXISTS (SELECT 1 FROM characters c WHERE c.discord_id=j.value AND c.status='member' AND c.guid IS NOT NULL)`);
+  const rows=await observe('candidate_index',query.bind(JSON.stringify(ids)).all<{id:string}>());
+  if (!rows.success || !Array.isArray(rows.results)) return stop('candidate_index');
+  const requested=new Set(ids), candidates=new Set<string>();
+  for (const row of rows.results) {
+    if (!row || !requested.has(row.id) || candidates.has(row.id)) return stop('candidate_index');
+    candidates.add(row.id);
+  }
+  return candidates;
+}
+
 // The cursor and last aggregate result survive ticks. Every membership
 // decision is derived again from Discord and the current native roster.
 async function claim(env: Env): Promise<Lease|null> {
@@ -212,7 +230,7 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
 }
 
 export async function syncForeverGuildAccess(env: Env): Promise<Result> {
-  const out: Result = {state:'off',scanned:0,granted:0,removed:0,held:0,independentAccess:0,officerAccess:0,administratorAccess:0,passComplete:false};
+  const out: Result = {state:'off',scanned:0,checksAttempted:0,granted:0,removed:0,held:0,independentAccess:0,officerAccess:0,administratorAccess:0,passComplete:false};
   const role=env.FOREVER_PRIME_ROLE_ID, channel=env.FOREVER_GUILD_CHAT_ID;
   if (!role && !channel) return out;
   out.state='held';
@@ -234,9 +252,14 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
       if (!validMember(m) || BigInt(m.user.id)<=last) return stop('member_page_order');
       last=BigInt(m.user.id);
     }
+    const candidates=await discoverCandidates(env,page,role);
     for (const m of page) {
       if (!canonical.current()) return stop('configuration');
-      if (!m.user.bot) {
+      if (!m.user.bot && (m.roles.includes(role) || candidates.has(m.user.id))) {
+        // Stop on this candidate, even halfway through a Discord page. Only
+        // fully consumed IDs are checkpointed. Remaining rows will be listed again.
+        if (out.checksAttempted>=SCHEDULED_CAPS.foreverAccessMemberChecks) break;
+        out.checksAttempted++;
         // Unconfirmed effects are observed on the next pass. Never infer an ACK
         // from a timeout or resend the write within this pass.
         try {
@@ -251,6 +274,9 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
           out.diagnostic??=fault;
           out.held++;
         }
+      } else if (!m.user.bot) {
+        const reason=otherView(chat,m,role);
+        if (reason) out[reason]++;
       }
       out.scanned++;
       lease.after=m.user.id;
