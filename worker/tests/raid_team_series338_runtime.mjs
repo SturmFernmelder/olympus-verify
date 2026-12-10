@@ -48,12 +48,15 @@ export async function checkTeamSeries338(env,check,manager,invitee,event){
     VALUES(?1,'team316:'||?1,'Team raid','',?2,90,?2+5400,?3,unixepoch(),unixepoch(),?2+2592000)`).bind(collision,collisionTime,manager.id),
    db.prepare(`INSERT INTO raid_team_events316(event_id,team_id,series_id,occurrence,request_hash,title,timezone,group_mask,assembly_minutes,preparation,charter_revision,loot,expectations)
     SELECT ?1,team_id,?1,0,'different','Independent raid',timezone,group_mask,assembly_minutes,'',charter_revision,loot,expectations FROM raid_team_events316 WHERE event_id=?2`).bind(collision,next)]);
- const overlap=await advanceSeries336(env);
- check('a separately scheduled raid at the same charter, subgroup and time holds the proposed copy',
-   overlap==='held'&&JSON.parse((await read()).value).anchor===next&&
-   Number(await db.prepare("SELECT count(*) FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id WHERE x.team_id=? AND e.starts_at=?").bind(team,collisionTime).first('count(*)'))===1);
- await db.batch([db.prepare('DELETE FROM community_events WHERE id=?').bind(collision),
-   db.prepare("UPDATE site_settings SET value=json_set(value,'$.check',unixepoch()) WHERE key=?").bind(raw.key)]);
+ const retry=()=>db.prepare("UPDATE site_settings SET value=json_set(value,'$.check',unixepoch()) WHERE key=?").bind(raw.key);
+ for(const mask of [5,0,1,3]){
+   await db.batch([db.prepare('UPDATE raid_team_events316 SET group_mask=? WHERE event_id=?').bind(mask,collision),retry()]);
+   const overlap=await advanceSeries336(env);
+   check('a booked team raid blocks the same time when invitation groups intersect, mask '+mask,
+     overlap==='held'&&JSON.parse((await read()).value).anchor===next&&
+     Number(await db.prepare("SELECT count(*) FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id WHERE x.team_id=? AND e.starts_at=?").bind(team,collisionTime).first('count(*)'))===1);
+ }
+ await db.batch([db.prepare('UPDATE raid_team_events316 SET group_mask=2 WHERE event_id=?').bind(collision),retry()]);
  await db.prepare("UPDATE raid_team_seats316 SET state='withdrawn' WHERE team_id=? AND discord_id=?").bind(team,manager.id).run();
  const stopped=await advanceSeries336(env);
  await db.prepare("UPDATE raid_team_seats316 SET state='primary' WHERE team_id=? AND discord_id=?").bind(team,manager.id).run();
@@ -64,6 +67,8 @@ export async function checkTeamSeries338(env,check,manager,invitee,event){
    db.prepare('UPDATE raid_team_seats316 SET group_number=3 WHERE team_id=? AND discord_id=?').bind(team,manager.id),
    db.prepare("UPDATE site_settings SET value=json_set(value,'$.check',unixepoch()) WHERE key=?").bind(raw.key)]);
  const second=await advanceSeries336(env),following=JSON.parse((await read()).value).anchor;
+ check('disjoint groups can hold their separate raids at the same start',
+   second==='created'&&Number(await db.prepare("SELECT count(*) FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id WHERE x.team_id=? AND e.starts_at=?").bind(team,collisionTime).first('count(*)'))===2);
  const newInvite=await db.prepare('SELECT seat_id FROM raid_team_invites316 WHERE event_id=?').bind(following).first();
  const oldInvite=await db.prepare('SELECT seat_id FROM raid_team_invites316 WHERE event_id=?').bind(next).first();
  check('a subgroup transfer changes only future private invitations and does not copy a previous participant or RSVP',
@@ -77,6 +82,6 @@ export async function checkTeamSeries338(env,check,manager,invitee,event){
  check('a current team manager can move the future schedule to a new zone and stop it while retaining existing invitations',
    after.content.includes('every two weeks')&&final.content.includes('stopped')&&!await read()&&
    !!await db.prepare('SELECT 1 FROM raid_team_invites316 WHERE event_id=?').bind(next).first());
- await db.prepare('DELETE FROM community_events WHERE id IN(?,?)').bind(next,following).run();
+ await db.prepare('DELETE FROM community_events WHERE id IN(?,?,?)').bind(next,following,collision).run();
  await db.prepare("DELETE FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[0]') IN('teamSeriesMember338','seriesEnrollment336')").bind(event).run();
 }

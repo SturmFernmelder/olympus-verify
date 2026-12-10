@@ -129,7 +129,8 @@ export async function advanceTeamSeries338(env:Env,raw:Raw):Promise<string>{
       WHERE e.id=?5 AND t.id=?6 AND e.created_by=?2 AND t.status<>'inactive' AND ${teamEvent} AND ${raidTeamManagerSql316('t.id','?2')}
       AND h.event_id=e.id AND h.actor IS NULL AND ${mark('h',template)} AND json_extract(h.fields,'$[1]')=?7 AND json_extract(h.fields,'$[2]')=?11
       AND NOT EXISTS(SELECT 1 FROM raid_team_events316 overlap JOIN community_events booked ON booked.id=overlap.event_id
-          WHERE overlap.team_id=t.id AND overlap.group_mask=?8 AND booked.starts_at=?10 AND booked.status='scheduled')
+          WHERE overlap.team_id=t.id AND booked.starts_at=?10 AND booked.status='scheduled'
+            AND (overlap.group_mask=0 OR ?8=0 OR (overlap.group_mask & ?8)<>0))
       AND EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=t.id AND ${raidIncludesGroup316('?8','s.group_number')} AND ${raidTeamMemberSql316('s.team_id','s.discord_id')})
       AND ${teamWindowFits338('t.id','?8','1')})`)
     .bind(raw.key,p.actor,JSON.stringify(newState),raw.value,s.anchor,p.team,p.signature,f.group,event,first.at,p.profile),
