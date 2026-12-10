@@ -23,6 +23,7 @@ export default {async fetch(req,b){
       'CREATE TABLE privacy_subjects(subject_id TEXT PRIMARY KEY,generation TEXT,state TEXT,revision INTEGER,created_at INTEGER,updated_at INTEGER)',
       'CREATE TABLE privacy_denial_markers(subject_key TEXT, retain_until INTEGER)',
       'CREATE TABLE privacy_serving_jobs(subject_id TEXT,state TEXT)',
+      'CREATE TABLE site_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL)',
       'CREATE TABLE members(discord_id TEXT,banned INTEGER)',
       'CREATE TABLE characters(discord_id TEXT,status TEXT,verified_at INTEGER,guid TEXT,name_key TEXT)',
       'CREATE TABLE community_event_signups(event_id TEXT,discord_id TEXT,status TEXT,decision TEXT,rsvp_starts_at INTEGER)',
@@ -37,7 +38,7 @@ export default {async fetch(req,b){
   }
   if (p==='/inventory'||p==='/deny'||p==='/lost-access') {
     let calls=0;
-    return inventoryPanel(env,'${actor}', async()=>p==='/inventory'||(p==='/lost-access'&&++calls===1));
+    return inventoryPanel(env,'${actor}', async()=>p==='/inventory'||(p==='/lost-access'&&++calls===1),new URL(req.url).searchParams.get('action')||'totals');
   }
   if(p==='/ingress')return Response.json([['${forever}','raid'],['${forever}','verify'],['${forever}','olympus-admin'],['700000000000000001','raid'],['${source}','verify']].map(([guild_id,name])=>interactionVenueAllowed(env,{type:2,guild_id,data:{name}})));
   if(p==='/venues')return Response.json([sourceDestination(env),destination(env),destination({...env,SITE_GUILD_ID:'wrong'}),destination({...env,FOREVER_RAID_CHANNEL_ID:'888888888888888888'})]);
@@ -72,7 +73,7 @@ export default {async fetch(req,b){
     return Response.json({guild:a.guild});
   }catch{return Response.json({held:true});}
 }};`},bundle:true,platform:'browser',format:'esm',target:'es2022',external:['node:async_hooks'],write:false}).outputFiles[0].text;
-let mode='',role='',reads=0,sourceReads=0;
+let mode='',role='',reads=0,sourceReads=0,secondPass=false;
 const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-venue',script:bundle,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],
   cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,unsafeRegisterWorker:false,telemetry:{enabled:false},
   bindings:{GUILD_ID:source,SITE_GUILD_ID:source,SITE_HOST:'olympus.roachcouncil.com',DISCORD_APP_ID:app,INTROS_GUILD_ID:source,INTROS_CHANNELS:'raid-signups='+oldChannel,
@@ -86,15 +87,29 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-venue',script:bu
     }
     const target=url.pathname.slice(prefix.length).split('/'); assert.equal(target[1],'bans');assert.ok([source,forever].includes(target[0])); reads++;
     const base=100000000000000000n;
-    const after=url.searchParams.get('after');
-    if(after){
-      if(target[0]===source && after===String(base+999n))return Response.json([{user:{id:String(base+1000n)}}]);
-      return Response.json([]);
-    }
-    if(target[0]===source)return Response.json(Array.from({length:1000},(_,n)=>({user:{id:String(base+BigInt(n))}})));
-    return Response.json([{user:{id:String(base+10n)}},{user:{id:String(base+BigInt(mode==='drift'&&reads>=4?1003:1002))}}]);
+    const after=BigInt(url.searchParams.get('after')||0),limit=Number(url.searchParams.get('limit'));
+    assert(Number.isInteger(limit)&&limit>=1&&limit<=1000);
+    const ids=target[0]===source?Array.from({length:1001},(_,n)=>base+BigInt(n)):
+      [base+10n,base+BigInt(mode==='drift'&&secondPass?1003:1002)];
+    return Response.json(ids.filter(id=>id>after).slice(0,limit).map(id=>({user:{id:String(id)}})));
   }}));
 const json=async p=>(await mf.dispatchFetch('http://fixture'+p)).json();
+const control=(view,label)=>{
+  const button=view.data.components.flatMap(row=>row.components).find(b=>b.label===label);
+  assert(button,view.data.content);assert(button.custom_id.startsWith('primeapp:bans:'));
+  return '/inventory?action='+encodeURIComponent(button.custom_id.slice('primeapp:bans:'.length));
+};
+async function finishInventory(view){
+  for(let i=0;i<15&&view.data.content.includes('in progress');i++){
+    assert.equal(view.data.flags,64);
+    secondPass=view.data.content.includes('Pass 2 of 2');
+    const before=reads;
+    view=await json(control(view,'Continue comparison'));
+    assert(reads-before>0&&reads-before<=2,'one authorized click reads at most one page per server');
+  }
+  assert.equal(view.data.flags,64);
+  return view;
+}
 (async()=>{
   role=await json('/init');assert.deepEqual(await json('/ingress'),[true,false,false,false,true]);
   const [asmon,dest,invalid,wrongChannel]=await json('/venues');assert.equal(asmon.channel,oldChannel);assert.equal(dest.guild,forever);assert.equal(dest.channel,channel);assert.equal(invalid,null);assert.equal(wrongChannel,null);
@@ -110,9 +125,12 @@ const json=async p=>(await mf.dispatchFetch('http://fixture'+p)).json();
   assert.doesNotMatch(conflicts,/Former raid title|Old RSVP|Declined seat/);
   await mf.dispatchFetch('http://fixture/erasure');assert.ok((await json('/raid')).held);
   assert.match((await json('/deny')).data.content,/required/);assert.equal(reads,0);
-  const receipt=(await json('/inventory')).data.content;assert.match(receipt,/Asmongold only: \*\*1000\*\*/);assert.match(receipt,/Forever only: \*\*1\*\*/);
-  assert.match(receipt,/both: \*\*1\*\*/);assert.equal(reads,10);
-  reads=0;mode='drift';assert.match((await json('/inventory')).data.content,/changed between reads/);
-  mode='';assert.match((await json('/lost-access')).data.content,/required/);
+  const first=await json('/inventory');assert.match(first.data.content,/Pass 1 of 2/);assert.equal(reads,2);
+  const matched=await finishInventory(first),receipt=matched.data.content;
+  assert.match(receipt,/Asmongold only: \*\*1000\*\*/);assert.match(receipt,/Forever only: \*\*1\*\*/);assert.match(receipt,/both: \*\*1\*\*/);
+  mode='drift';secondPass=false;
+  const changed=await finishInventory(await json(control(matched,'Start fresh comparison')));
+  assert.match(changed.data.content,/changed between the two complete reads/);
+  mode='';assert.match((await json(control(changed,'Start fresh comparison').replace('/inventory?','/lost-access?'))).data.content,/required/);
   console.log('PASS Forever raid venue, source role and privacy checks, first use in Discord, both native ban lists and changed readbacks.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>mf.dispose());
