@@ -1,5 +1,6 @@
 import {cutoffSql332} from '../src/raid-signup-deadline332';
 import {checkSignupDetails333} from './raid_signup_details333_runtime.mjs';
+import {checkTeamSeats335} from './raid_team_seats335_runtime.mjs';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {handleRaidComponent} from '../src/community-event-buttons';
@@ -96,5 +97,6 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
    &&teamWithdraw.content.includes('saved')&&teamAfter.answer==='unavailable');
  await db.batch([db.prepare('DELETE FROM community_event_signups WHERE event_id IN(?,?)').bind(id,occurrence),
    db.prepare('DELETE FROM community_event_changes WHERE event_id IN(?,?)').bind(id,occurrence),db.prepare('DELETE FROM community_events WHERE id IN(?,?)').bind(id,occurrence)]);
+ await checkTeamSeats335(env,check,api,officerCookie,regularCookie,o,r,team,teamForm);
  for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
 }
