@@ -135,7 +135,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const composition=['tank','healer','damage','unassigned'].map(role=>{const r=roles.find(x=>x.role===role);
    return role+' · '+(r?.signed??0)+' signed · '+(r?.accepted??0)+' assigned'+(targets?.[role]!==undefined?' · '+targets[role]+' wanted':'');});
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · planning',fields:[{name:'Raid composition',value:composition.join('\n')},
-    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)))]};
+    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)),
+      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision)]:[]))]};
  }
  if(event&&['options','character','mentions'].includes(p.action)){
   if(event.status!=='scheduled'||event.starts_at<=now())throw Error('Signups for this event are closed.');
@@ -238,7 +239,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
   details.push(button('All upcoming events',cid(a,'hub')));components.push(row(...details));
   const officer:Button222[]=[];
-  if(a.guild===OLYMPUS_FOREVER_ID)officer.push(roundButton337(a,event.id,event.revision));
+  if(!staff&&a.guild===OLYMPUS_FOREVER_ID)officer.push(roundButton337(a,event.id,event.revision));
   if(mayAssign)officer.push(button('Assignments & waitlist',cid(a,'assign',event)));
   if(staff)officer.push(button('One reminder…',cid(a,'remind',event)),button('Record attendance',cid(a,'attend',event)),button('Lock attendance…',cid(a,'lock',event)));
   if(staff&&mayAssign&&a.guild===OLYMPUS_FOREVER_ID)officer.push(seriesButton336(a,event.id,event.revision));

@@ -13,11 +13,15 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
  const roster=a=>native(a,['r222',a.id,a.deadline,'roster',id,revision,1].join(':'));
  const hold=async(fn)=>{try{await fn();return false;}catch{return true;}};
  const mine=a=>env.DB.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='participantRoll337'").bind(id,a.id).all();
- const own=await click(member,await roster(member),'Raid rolls');
- const staff=await click(organizer,await roster(organizer),'Raid rolls');
+ const rolls=async a=>{
+   const main=await roster(a),view=find(main,'Raid rolls')?main:await click(a,main,'Composition & history');
+   return click(a,view,'Raid rolls');
+ };
+ const own=await rolls(member);
+ const staff=await rolls(organizer);
  const opened=await Promise.all([click(organizer,staff,'Open round 1'),click(organizer,staff,'Open round 1')]);
  const opens=await env.DB.prepare("SELECT count(*) n FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[0]')='rollOpen337'").bind(id).first('n');
- const absent=await click(organizer,await roster(organizer),'Raid rolls');
+ const absent=await rolls(organizer);
  check('only authorized Forever event organizers open one round across concurrent requests, and a missing assignment offers no roll',
    !find(own,'Open round 1')&&await hold(()=>click(member,staff,'Open round 1'))&&opened.every(v=>v.content.includes('Round 1 · open'))&&opens===1&&
    !find(absent,'Roll d100')&&await hold(()=>native(organizer,find(opened[0],'Close round').custom_id,3,{},'236932545793490944')));
