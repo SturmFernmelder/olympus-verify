@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildSync } = require('esbuild');
 const { Miniflare, Log, LogLevel, convertV4MiniflareOptions } = require('miniflare');
+const {createHmac,randomUUID}=require('node:crypto');
 const root=path.resolve(__dirname,'..'), dir=fs.mkdtempSync(path.join(os.tmpdir(),'forever-access-'));
 const source='236932545793490944', target='1578862258392408185', role='1579487172858486814', chat='1578862260355596352';
 const ordinary='1552077551839617104', other='800000000000000043';
@@ -24,6 +25,8 @@ async function main() {
     import {createPrivacyWriteAdmissionDatabase} from './src/privacy-write-admission';
     import {CANONICAL_RANKS233, CANONICAL_PROFILE233} from './src/canonical-ranks233';
     import {syncForeverGuildAccess} from './src/forever-guild-access';
+    import {runForeverAccess334} from './src/forever-access-window334';
+    import {handleRoleContinuation242} from './src/role-reconcile242';
     import {freshProgress333,deferRange333,pending333,retryCursor333,completeRange333,expireCursor333,saveRetryCursor333} from './src/forever-role-census333';
     import {checkRetryFairness333} from './tests/forever_retry_fairness333_runtime.mjs';
     const init=fixture295(seed);
@@ -34,6 +37,13 @@ async function main() {
         NATIVE_RANK_SYNC232:'off',CANONICAL_RANKS233:JSON.stringify({version:1,enabled:true,profile:CANONICAL_PROFILE233,guildId:'${source}',ranks:CANONICAL_RANKS233.map(r=>({...r,permissions:'0'}))}),
         SITE_GUILD_ID:'${source}',DISCORD_APP_ID:'1550176895671341076',FOREVER_PRIME_ROLE_ID:'${role}',FOREVER_GUILD_CHAT_ID:'${chat}'};
       if(new URL(req.url).pathname==='/fixture'){const {sql,args}=await req.json();return Response.json(await e.DB.prepare(sql).bind(...args).run());}
+      if(new URL(req.url).pathname==='/window'){e.COOKIE_SECRET='local private cursor fixture';return Response.json(await runForeverAccess334(e,(await req.json()).token));}
+      if(new URL(req.url).pathname==='/signed'){
+        e.COOKIE_SECRET='local private cursor fixture';e.PUBLIC_BASE_URL='https://fixture.test';
+        const tasks=[],r=await handleRoleContinuation242(req,e,(_label,task)=>tasks.push(task));
+        for(const task of tasks)await task();
+        return r;
+      }
       if(new URL(req.url).pathname==='/retry')e.COOKIE_SECRET='local private cursor fixture';
       if(new URL(req.url).pathname==='/range-saturation'){
         await checkRetryFairness333();
@@ -55,13 +65,18 @@ async function main() {
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0,recheckDelay=0,writeDelay=0;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
-  const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set();
+  const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set(),followups=[];
   const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
   const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-access-test',script:bundle,modules:true,rootPath:dir,d1Databases:['DB'],
     compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,
     log:new Log(LogLevel.NONE),logRequests:false,telemetry:{enabled:false},unsafeRegisterWorker:false,unsafeLocalExplorer:false,unsafeObservability:false,
     outboundService:async req=>{
       const u=new URL(req.url), p=u.pathname.replace(/^\/api\/v10/,'');
+      if(u.origin==='https://fixture.test'){
+        assert.equal(u.pathname,'/internal/roles242/continue');assert.equal(req.method,'POST');
+        followups.push({body:await req.text(),signature:req.headers.get('X-Olympus-Role-Continuation')});
+        return new Response(null,{status:202});
+      }
       assert.equal(u.origin,'https://discord.com');
       calls.push(req.method+' '+p);
       if(p==='/guilds/'+target)return Response.json({id:target,owner_id:owner?subject:'800000000000000001'});
@@ -91,7 +106,7 @@ async function main() {
       const [, , guild,,id,rest,roleId]=p.split('/');
       if(req.method==='GET' && guild===target)return Response.json(member(id,targetRoles.get(id)));
       if(req.method==='GET' && guild===source){
-        if(throttle)return Response.json({retry_after:1},{status:429});
+        if(throttle)return Response.json({retry_after:1},{status:429,headers:{'Retry-After':'21'}});
         if(departedIds.has(id))return Response.json({code:10007},{status:404});
         if(sourceCode)return Response.json({code:sourceCode},{status:404});
         return Response.json(member(id,standing));
@@ -270,6 +285,61 @@ async function main() {
     await once('/retry');await fixtureWrite(fresh);
     const lateMember=await once('/retry');assert.equal(lateMember.lane,'retry');assert.equal(lateMember.granted,1);assert.equal(lateMember.checksAttempted,1);
     assert.equal(writes.length,beforePrefix+1);assert.equal(changedIds.at(-1),subject);
+    const pulse=async(token)=>(await mf.dispatchFetch('http://fixture.test/window',{method:'POST',body:JSON.stringify({token})})).json();
+    const resetWindow=async()=>{await fixtureWrite("DELETE FROM site_settings WHERE key IN ('forever:prime-access-window334','forever:prime-access-backoff334','forever:prime-access:v1')");};
+    await resetWindow();await fixtureWrite(fresh);
+    targetRoles.clear();departedIds.clear();botIds.clear();
+    const holders=[];
+    for(let n=-2700;n<61;n++){
+      const id=at(n),lost=n<0&&n%50===0;
+      targetRoles.set(id,new Set(lost?[role,other]:[other]));
+      if(lost){holders.push(id);departedIds.add(id);}
+    }
+    const started=Date.now(),baseWrites=writes.length;
+    let window=await pulse(),ticks=1,roots=1,depth=1;
+    const staleToken=window.next;assert(staleToken);
+    const concurrentWindow=await Promise.all([pulse(staleToken),pulse(staleToken)]);
+    assert.equal(concurrentWindow.filter(w=>w.receipt).length,1,'duplicate continuation crossed the persisted claim');
+    window=concurrentWindow.find(w=>w.receipt);ticks++;depth++;
+    assert.deepEqual(await pulse(staleToken),{});
+    while(!window.receipt.passComplete&&ticks<65){
+      assert(window.receipt.checksAttempted<=4);assert(window.receipt.scanned<=250);
+      if(window.next){depth++;assert(depth<=8);window=await pulse(window.next);}
+      else{roots++;depth=1;window=await pulse();}
+      ticks++;
+    }
+    assert(window.receipt.passComplete);assert.equal(window.receipt.lastCompletedPass.counts.metadata,2761);
+    assert.equal(window.receipt.lastCompletedPass.counts.removed,holders.length);
+    assert.equal(window.receipt.lastCompletedPass.counts.granted,1);
+    assert.equal(writes.length-baseWrites,holders.length+1);assert(targetRoles.get(subject).has(role));
+    assert.equal(holders.length,54);assert(ticks>8&&roots>1);
+    console.log('PASS '+ticks+' native pages, '+roots+' bounded chain roots, '+(Date.now()-started)+'ms, 2761 Discord fixture rows, 54 removals, 1 native grant from the same officer export.');
+    await resetWindow();targetRoles.clear();targetRoles.set(subject,new Set());departedIds.clear();
+    throttle=true;const rate=await pulse();throttle=false;
+    assert.equal(rate.receipt.diagnostic.httpStatus,429);assert(rate.receipt.retryAt>=Math.floor(Date.now()/1000)+19);
+    const noCalls=calls.length;assert.deepEqual(await pulse(),{});assert.equal(calls.length,noCalls);
+    await resetWindow();loseReply=true;const lostWindowReply=await pulse();assert.equal(lostWindowReply.receipt.uncertainEffect,true);assert.equal(lostWindowReply.next,undefined);
+    await resetWindow();targetRoles.get(subject).delete(role);await fixtureWrite(fresh);
+    let working=await pulse();assert(working.next);
+    await fixtureWrite(expire);const noCallsWhenExpired=calls.length;
+    assert.deepEqual(await pulse(working.next),{});assert.equal(calls.length,noCallsWhenExpired);
+    await resetWindow();await fixtureWrite(fresh);followups.length=0;
+    const packet=JSON.stringify({version:2,kind:'forever-access',at:Math.floor(Date.now()/1000),nonce:randomUUID()});
+    const sign=body=>createHmac('sha256','local private cursor fixture').update('role-continuation280-v2\nhttps://fixture.test\n'+body).digest('hex');
+    const send=(body,sig)=>mf.dispatchFetch('http://fixture.test/signed',{method:'POST',headers:{'X-Olympus-Role-Continuation':sig},body});
+    assert.equal((await send(packet,'0'.repeat(64))).status,401);
+    assert.equal((await send(packet,sign(packet))).status,202);
+    assert.equal(followups.length,1);const signal=followups[0];assert.equal(signal.signature,sign(signal.body));
+    const signed=JSON.parse(signal.body);assert.equal(signed.kind,'forever-access');
+    assert.deepEqual(Object.keys(signed.sweep).sort(),['id','n']);assert(!signal.body.includes(subject));
+    const atMost=calls.length;assert.equal((await send(packet,sign(packet))).status,409);assert.equal(calls.length,atMost);
+    assert.equal((await send(signal.body,signal.signature)).status,202);
+    assert.equal((await send(signal.body,signal.signature)).status,409);assert.equal(followups.length,1);
+    await resetWindow();targetRoles.get(subject).delete(role);
+    recheckDelay=await expiring();roleReads=0;const beforeWindowExpiry=writes.length;
+    const windowExpiry=await pulse();
+    assert.equal(recheckDelay,0);assert.equal(windowExpiry.receipt.pendingRetryRanges,1);
+    assert.equal(windowExpiry.next,undefined);assert.equal(writes.length,beforeWindowExpiry);
     console.log('PASS an expired 24-hour identity cursor replays only a nonidentifying prefix while stale; the next fresh window reaches the fifth candidate in the same dense subcell.');
     console.log('PASS genuine roster-clock expiry after capture queues an uninvoked role effect; losing a provider reply after dispatch never enters the freshness queue.');
     console.log('PASS automatic stale-evidence retry, budget and lease, complete pass counters, encrypted retry continuation, two freshness windows, 1,024-range saturation and expiry fairness. No bot, unrelated role or uncertain member was modified.');

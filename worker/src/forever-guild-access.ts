@@ -1,5 +1,5 @@
 import { captureCanonicalRankConfig233, CANONICAL_GUILD233 } from './canonical-ranks233';
-import { DiscordError, rest } from './discord';
+import { DiscordError, discordRetryDeadline334, rest } from './discord';
 import {linksNotBefore} from './db';
 import type { Env } from './env';
 import { SCHEDULED_CAPS } from './scheduled-budget';
@@ -35,8 +35,9 @@ type Stage = 'configuration'|'lease'|'guild'|'roles'|'prime_role'|'bot_hierarchy
   'channel_overwrites'|'members_page'|'member_page_order'|'candidate_index'|'source_member'|'destination_member'|'membership_proof'|'member_recheck'|'role_write'|'lease_save';
 type Diagnostic = {stage:Stage; httpStatus?:number; discordCode?:number};
 class CensusHold extends Error {
-  constructor(readonly diagnostic:Diagnostic) {super('forever_guild_access_held');}
+  constructor(readonly diagnostic:Diagnostic,readonly retryAt?:number) {super('forever_guild_access_held');}
 }
+const censusError=(stage:Stage,error:unknown)=>error instanceof CensusHold?error:new CensusHold(diagnostic(stage,error),discordRetryDeadline334(error));
 function diagnostic(stage:Stage, error?:unknown):Diagnostic {
   if (error instanceof CensusHold) return error.diagnostic;
   const fault:Diagnostic={stage};
@@ -50,7 +51,7 @@ function diagnostic(stage:Stage, error?:unknown):Diagnostic {
   return fault;
 }
 async function observe<T>(stage:Stage, request:Promise<T>):Promise<T> {
-  try {return await request;} catch (error) {throw new CensusHold(diagnostic(stage,error));}
+  try {return await request;} catch (error) {throw censusError(stage,error);}
 }
 function stop(stage:Stage):never {throw new CensusHold({stage});}
 function blocksPage(fault:Diagnostic):boolean {
@@ -61,7 +62,7 @@ type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic}
 type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;current:number;granted:number;removed:number;held:number;
   independentAccess:number;officerAccess:number;administratorAccess:number;passComplete:boolean;diagnostic?:Diagnostic;visibility?:Visibility;
   lane:'census'|'retry';pendingRetryRanges:number;retryWaitingFor?:'cursor_key'|'fresh_roster';metadataPrefixReplayed?:number;
-  lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333};
+  lastCompletedPass?:CensusReceipt333;lastCompletedRetry?:CensusReceipt333;retryAt?:number;uncertainEffect?:true;closedRetryRange?:true};
 
 function validMember(row: unknown): row is Member {
   if (!row || typeof row !== 'object') return false;
@@ -80,7 +81,7 @@ async function member(env: Env, guild: string, id: string): Promise<Member|null>
   } catch (e) {
     const fault=diagnostic(stage,e);
     if (fault.httpStatus===404 && fault.discordCode===10007) return null;
-    throw new CensusHold(fault);
+    throw censusError(stage,e);
   }
 }
 
@@ -115,7 +116,7 @@ async function inspectChat(env:Env,v:Venue,roleAccess:RoleAccess):Promise<{chat:
     channels=await rest<Channel[]>(env,'GET',`/guilds/${FOREVER_GUILD_ID}/channels`,undefined,1);
   } catch(error) {
     const fault=diagnostic('guild_channels',error);
-    if (fault.httpStatus===401 || fault.httpStatus===429) throw new CensusHold(fault);
+    if (fault.httpStatus===401 || fault.httpStatus===429) throw censusError('guild_channels',error);
     return unavailable('unknown',fault);
   }
   // Get Guild Channels returns metadata visible to this installation. Never request
@@ -192,7 +193,8 @@ async function claim(env: Env): Promise<Lease|null> {
 }
 const LEASE_CURRENT = `EXISTS(SELECT 1 FROM site_settings WHERE key='${CURSOR_KEY}' AND json_extract(value,'$.token')=?1 AND json_extract(value,'$.until')>unixepoch())`;
 
-async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:ChatAccess, out:Result): Promise<'granted'|'removed'|'held'|'current'|'deferred'> {
+export type ForeverRoster334=Readonly<{id:number;exported:number}>;
+async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:ChatAccess, out:Result,window?:ForeverRoster334): Promise<'granted'|'removed'|'held'|'current'|'deferred'> {
   const target = await member(env,FOREVER_GUILD_ID,id);
   if (!target || target.user.bot) return 'current';
   const has = target.roles.includes(v.role);
@@ -235,25 +237,30 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
     let expiredCheck=false,invoked=false,checkingNative=true;
     const check=()=>{
       if(!current())return held();
-      if(clockExpired()){expiredCheck=true;return held();}
+      if(clockExpired()||window&&Date.now()>=(window.exported+600)*1000){expiredCheck=true;return held();}
       if(native)try{assertRoutineMembership232(env,native);}catch(error){expiredCheck=clockExpired();throw error;}
     };
     try{
       check();
       const condition=native&&routineMembership232Predicate(env,native,2);
       checkingNative=false;
-      const admitted=await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':''))
-        .bind(lease.token,...(condition?.values??[])).first();
+      // The aggregate scheduler may only spend this accepted export's window.
+      // The independent native predicate above still owns every grant.
+      const expected=window?' AND EXISTS(SELECT 1 FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND id=? AND exported_at=? AND complete=1 AND trusted=1 AND exported_at>unixepoch()-600)':'';
+      const admitted=await env.DB.prepare('SELECT 1 WHERE '+LEASE_CURRENT+(condition?' AND ('+condition.sql+')':'')+expected)
+        .bind(lease.token,...(condition?.values??[]),...(window?[window.id,window.exported]:[])).first();
       if(!admitted)return await staleBeforeWrite()?'deferred':'held';
       check();
       await rest(env,desired?'PUT':'DELETE',`/guilds/${FOREVER_GUILD_ID}/members/${id}/roles/${v.role}`,undefined,1,
         desired?'Verified OLYMPUS PRIME guild membership':'OLYMPUS PRIME membership or verified Discord standing ended',undefined,false,()=>{check();invoked=true;});
     }catch(error){
       if((expiredCheck||checkingNative)&&!invoked&&await staleBeforeWrite())return 'deferred';
-      throw new CensusHold(diagnostic('role_write',error));
+      if(invoked&&(!(error instanceof DiscordError)||error.status>=500))out.uncertainEffect=true;
+      throw censusError('role_write',error);
     }
-    const observed = await member(env,FOREVER_GUILD_ID,id);
-    if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)) return 'held';
+    let observed:Member|null;
+    try{observed=await member(env,FOREVER_GUILD_ID,id);}catch(error){out.uncertainEffect=true;throw error;}
+    if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)){out.uncertainEffect=true;return 'held';}
     if (observed && !desired) reportOtherView(observed,freshChat);
     return desired?'granted':'removed';
   } finally {
@@ -261,7 +268,7 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
   }
 }
 
-export async function syncForeverGuildAccess(env: Env): Promise<Result> {
+export async function syncForeverGuildAccess(env: Env,window?:ForeverRoster334): Promise<Result> {
   const out: Result = {state:'off',scanned:0,checksAttempted:0,current:0,granted:0,removed:0,held:0,independentAccess:0,officerAccess:0,administratorAccess:0,passComplete:false,
     lane:'census',pendingRetryRanges:0};
   const role=env.FOREVER_PRIME_ROLE_ID, channel=env.FOREVER_GUILD_CHAT_ID;
@@ -325,7 +332,7 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
         // Unconfirmed effects are observed on the next pass. Never infer an ACK
         // from a timeout or resend the write within this pass.
         try {
-          const result=await reconcile(env,venue,lease,m.user.id,chat,out);
+          const result=await reconcile(env,venue,lease,m.user.id,chat,out,window);
           if(result==='deferred'){
             out.held++;out.diagnostic??={stage:'membership_proof'};
             // The retry resumes immediately before the first unfinished account
@@ -340,7 +347,7 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
           // Global venue drift, throttling and revoked credentials stop before
           // this account. An individual proof hold can resume on a later pass.
           const fault=diagnostic('membership_proof',error);
-          if (blocksPage(fault)) throw new CensusHold(fault);
+          if (blocksPage(fault)||window&&fault.httpStatus===403) throw censusError('membership_proof',error);
           out.diagnostic??=fault;
           out.held++;counts.held++;
         }
@@ -362,13 +369,14 @@ export async function syncForeverGuildAccess(env: Env): Promise<Result> {
   } catch (error) {
     out.state='held';
     out.diagnostic=diagnostic('member_recheck',error);
+    if(error instanceof CensusHold&&error.retryAt)out.retryAt=error.retryAt;
   } finally {
     if (lease) {
       const progress=lease.progress;
       addCounts333(out.lane==='retry'?progress.retried:progress.pass,counts);
       let ready=true;
       if(out.lane==='retry'){
-        if(retryComplete)completeRange333(progress,time());
+        if(retryComplete){completeRange333(progress,time());out.closedRetryRange=true;}
         else if((counts.metadata>0||retrySkipped>0)&&retryAfter!==null){
           try{await saveRetryCursor333(progress,env.COOKIE_SECRET!,retryAfter,time());}
           catch{out.state='held';out.diagnostic={stage:'lease_save'};ready=false;}
