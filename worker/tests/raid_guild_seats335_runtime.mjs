@@ -3,7 +3,7 @@ import {extraRaidButton330} from '../src/raid-extra330';
 import {signupButton333} from '../src/raid-signup-ui333';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 
-export async function checkGuildSeats335(env,check,organizer,member){
+export async function checkGuildSeats335(env,check,organizer,member,website){
  const db=env.DB;
  const find=(v,label)=>v.components.flatMap(r=>r.components).find(c=>c.label===label||c.placeholder===label);
  const native=async(a,type,data,id='800000000000009335')=>{
@@ -87,6 +87,30 @@ export async function checkGuildSeats335(env,check,organizer,member){
  check('the organizer cannot override total capacity; a withdrawing participant frees the seat for the same unchanged waitlisted signup',
    refused.content.includes('No new decision')&&offered.content==='Signup accepted.'&&
    (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='yes' AND decision='accepted'").bind(last).first()).n===1);
+ const webAnswer=async(status)=>{
+   const {revision}=await db.prepare('SELECT revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
+   return website.api(website.regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'tank'}:{})},'PUT',env);
+ };
+ const {ref}=await db.prepare('SELECT ref FROM community_refs WHERE discord_id=?').bind(member.id).first();
+ for(const choice of ['bench','declined']){
+   await rsvp(member,'healer');
+   if(choice==='bench')await decision(organizer,member,choice);
+   else{
+    const revision=(await row(member)).decision_revision;
+    const made=await website.api(website.officerCookie,'/events/decide',{eventId:id,entries:[{ref,revision,decision:choice}]},'POST',env);
+    check('website organizer sets a current decision through the normal decision endpoint',made.status===200&&(await row(member)).decision==='declined');
+   }
+   if(choice==='bench')await webAnswer('no');else await rsvp(member,'absent');
+   const gone=await row(member);
+   // A second withdrawal cannot clear a real officer hold or create another copy.
+   await rsvp(member,'absent');
+   const withheld=await db.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='guildSeatHold335'").bind(id,member.id).first();
+   const privateData=await db.prepare('SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
+   if(choice==='bench')await rsvp(member,'tank');else await webAnswer('yes');
+   const returned=await row(member);
+   check('an officer '+choice+' survives withdrawal and rejoin across website and Discord while the vacated signup and private detail clear',
+     gone.status==='no'&&gone.decision===null&&!privateData&&withheld.n===1&&returned.status==='tentative'&&returned.decision===choice,{gone,returned,withheld});
+ }
  await db.prepare('UPDATE community_events SET starts_at=unixepoch()-86400,ends_at=unixepoch()-81000 WHERE id=?').bind(id).run();
  const archive=await submit(organizer,home,'Copy raid setup…',{event:id});
  check('a retained past raid keeps its original seat template when an organizer inspects the archive',

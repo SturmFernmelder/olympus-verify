@@ -55,6 +55,27 @@ const autoMark="CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]'
 export function automaticSeatSql335(signup:string){
  return `EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=${signup}.event_id AND h.actor=${signup}.discord_id AND ${autoMark} AND json_extract(h.fields,'$[1]')=${signup}.decision_revision)`;
 }
+const officerHoldMarker="CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='guildSeatHold335'";
+// Preserve the officer disposition separately while the member is absent. The
+// public signup, character details and any seat are released in this transaction.
+export function captureWithdrawnHold335(env:Env,event:string,member:string,nonce:string){
+ const signed="s.event_id=?1 AND s.discord_id=?2 AND s.write_nonce=?3 AND s.status='no' AND s.decision IN('bench','declined')";
+ return [env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
+   SELECT s.event_id,s.discord_id,'updated',unixepoch(),json_array('guildSeatHold335',s.decision_revision,s.rsvp_starts_at,s.decision,s.decided_at)
+   FROM community_event_signups s WHERE ${signed}`).bind(event,member,nonce),
+  env.DB.prepare(`UPDATE community_event_signups AS s SET decision=NULL,decided_by=NULL,decided_at=NULL WHERE ${signed}`).bind(event,member,nonce)];
+}
+export function restoreWithdrawnHold335(env:Env,event:string,member:string,nonce:string){
+ const matching=`h.event_id=s.event_id AND h.actor=s.discord_id AND ${officerHoldMarker} AND
+  json_extract(h.fields,'$[1]')=s.decision_revision AND json_extract(h.fields,'$[2]')=s.rsvp_starts_at AND json_extract(h.fields,'$[3]') IN('bench','declined')`;
+ return env.DB.prepare(`UPDATE community_event_signups AS s SET (status,decision,decided_at,decision_revision)=
+   (SELECT 'tentative',json_extract(h.fields,'$[3]'),json_extract(h.fields,'$[4]'),s.decision_revision+1 FROM community_event_changes h WHERE ${matching} LIMIT 1)
+   WHERE s.event_id=?1 AND s.discord_id=?2 AND s.write_nonce=?3 AND s.status IN('yes','tentative') AND s.decision IS NULL AND EXISTS(SELECT 1 FROM community_event_changes h WHERE ${matching})`).bind(event,member,nonce);
+}
+export function releaseWithdrawnHold335(env:Env,event:string,member:string,nonce:string){
+ return env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=?2 AND ${officerHoldMarker} AND EXISTS(SELECT 1 FROM community_event_signups s
+  WHERE s.event_id=?1 AND s.discord_id=?2 AND s.write_nonce=?3 AND (s.status<>'no' OR s.decision_revision<>json_extract(h.fields,'$[1]') OR s.rsvp_starts_at<>json_extract(h.fields,'$[2]')))`).bind(event,member,nonce);
+}
 export function forgetAutomaticSeat335(env:Env,event:string,member:string,nonce:string){
  return env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=?2 AND ${autoMark}
  AND EXISTS(SELECT 1 FROM community_event_signups s WHERE s.event_id=?1 AND s.discord_id=?2 AND s.status='no' AND s.write_nonce=?3)`).bind(event,member,nonce);

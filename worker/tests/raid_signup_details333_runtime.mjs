@@ -3,7 +3,7 @@ import {assertGuildAnswer219} from '../src/guild-commands219';
 import {communityScopedExportPlan} from '../src/community-data-registry';
 import {checkGuildSeats335} from './raid_guild_seats335_runtime.mjs';
 
-export async function checkSignupDetails333(env,check,officer,member,id,initialRev,editCapacity){
+export async function checkSignupDetails333(env,check,officer,member,id,initialRev,editCapacity,website){
  const db=env.DB,venue=officer.guild;
  const controls=answer=>answer.components.flatMap(r=>r.components);
  const find=(view,label)=>controls(view).find(c=>c.label===label||c.placeholder===label);
@@ -59,5 +59,5 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  check('web capacity edits cannot invalidate Discord composition targets and succeed after a current organizer lowers them',
    below.data.error==='composition_targets_over_capacity'&&same.revision===rev&&same.capacity===null&&revisedTargets.content.includes('saved')&&
    within.status===200&&fresh.embeds[0].description.includes('0 / 2 assigned'));
- await checkGuildSeats335(env,check,officer,member);
+ await checkGuildSeats335(env,check,officer,member,website);
 }

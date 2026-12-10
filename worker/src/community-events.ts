@@ -3,7 +3,7 @@ import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-even
 import {cutoffSql332} from './raid-signup-deadline332';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
-import {automaticSeatSql335,forgetAutomaticSeat335,guildSeatStatements335,seatPolicySql335} from './raid-seat-policy335';
+import {automaticSeatSql335,captureWithdrawnHold335,forgetAutomaticSeat335,guildSeatStatements335,releaseWithdrawnHold335,restoreWithdrawnHold335,seatPolicySql335} from './raid-seat-policy335';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
  * map, ported from Olympus Forever's src/events.ts and src/attendance.ts (frozen candidate manifest 296db2c8…; the CS-5
@@ -544,6 +544,8 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
   const changedAuto=w.teamScope?'0':`(excluded.status='yes' AND community_event_signups.decision='accepted' AND
     (community_event_signups.rsvp_starts_at IS NOT excluded.rsvp_starts_at OR (?11=0 AND community_event_signups.raid_role IS NOT excluded.raid_role) OR
      (?10=0 AND community_event_signups.character_key IS NOT excluded.character_key)) AND ${automaticSeatSql335('community_event_signups')})`;
+  const hold=w.teamScope||w.status!=='no'?'0':`community_event_signups.decision IN('bench','declined') AND community_event_signups.rsvp_starts_at IS excluded.rsvp_starts_at AND
+    ${seatPolicySql335('?1')} IS NOT NULL AND NOT ${automaticSeatSql335('community_event_signups')}`;
   // ?1 event, ?2 me, ?3 version (fence), ?4 status, ?5 name, ?6 key, ?7 role, ?8 now, ?9 revision, ?10 keepChar, ?11 keepRole, ?12 nonce, ?13 limit, ?14 expiry (fence), ?15 anyRevision, ?16 eventRevision (0 = any), ?17 remindMention (NULL = keep)
   return [
     env.DB.prepare(
@@ -563,14 +565,16 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
          character_key = CASE WHEN ?10 = 1 THEN community_event_signups.character_key ELSE excluded.character_key END,
          raid_role = CASE WHEN ?11 = 1 THEN community_event_signups.raid_role ELSE excluded.raid_role END,
          remind_mention = CASE WHEN ?17 IS NULL THEN community_event_signups.remind_mention ELSE ?17 END,
-         decision = CASE WHEN excluded.status = 'no' OR ${changedAuto} THEN NULL ELSE community_event_signups.decision END,
+         decision = CASE WHEN (excluded.status = 'no' AND NOT (${hold})) OR ${changedAuto} THEN NULL ELSE community_event_signups.decision END,
          decided_by = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decided_by END,
-         decided_at = CASE WHEN excluded.status = 'no' THEN NULL ELSE community_event_signups.decided_at END,
+         decided_at = CASE WHEN excluded.status = 'no' AND NOT (${hold}) THEN NULL ELSE community_event_signups.decided_at END,
          decision_revision = CASE WHEN excluded.status = 'no' AND (community_event_signups.status <> 'no' OR community_event_signups.decision IS NOT NULL) THEN community_event_signups.decision_revision + 1 ELSE community_event_signups.decision_revision END,
          revision = community_event_signups.revision + 1, rsvp_starts_at = excluded.rsvp_starts_at, updated_at = excluded.updated_at, write_nonce = excluded.write_nonce
        WHERE ?15 = 1 OR community_event_signups.revision = ?9 RETURNING write_nonce AS confirmed_nonce`,
     ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.teamScope ? [w.teamScope] : [])),
-    ...(w.teamScope?[]:w.status==='no'?[forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)),
+    ...(w.teamScope?[]:w.status==='no'?[...captureWithdrawnHold335(env,w.eventId,w.me,w.nonce),forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:
+      [restoreWithdrawnHold335(env,w.eventId,w.me,w.nonce),...guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)]),
+    ...(!w.teamScope?[releaseWithdrawnHold335(env,w.eventId,w.me,w.nonce)]:[]),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
@@ -1243,6 +1247,7 @@ registerCommunityData(
     env.DB.prepare("UPDATE community_event_signups SET decided_by = NULL WHERE decided_by = ?1").bind(id),
     eventReminderMentionErase(env, id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
+    env.DB.prepare("DELETE FROM community_event_changes WHERE actor=?1 AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('autoSeat335','guildSeatHold335','teamSeat335')").bind(id),
     env.DB.prepare("UPDATE community_event_changes SET actor = NULL WHERE actor = ?1").bind(id),
   ],
   (env, id) => ({

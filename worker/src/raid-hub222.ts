@@ -176,11 +176,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(p.action==='rsvp'&&event){const choice=selected(i);if(!choices.includes(choice))throw Error('Choose a current signup preference.');const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);note=ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your preference was saved. Bench is a request, not an organizer decision.':(choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.');}
  if(p.action==='record'&&event){const state=selected(i);if(!p.target||!['present','absent','excused','unknown'].includes(state))throw Error('Choose an observed attendance state.');const ok=await attendanceCalendar219(env,a,event.id,'record',p.target,state);note=ok?'Observed attendance recorded.':'Nothing changed. Choose an existing signup in a started, unlocked event.';}
  if(p.action==='decision'&&event){
-  const choice=/^(accepted|bench|clear):(0|[1-9]\d{0,9})$/.exec(selected(i));
+  const choice=/^(accepted|declined|bench|clear):(0|[1-9]\d{0,9})$/.exec(selected(i));
   if (!choice||!p.target||!p.revision) throw Error('Choose a current signup and roster decision.');
-  const decision=choice[1]==='clear'?null:choice[1] as 'accepted'|'bench';
+  const decision=choice[1]==='clear'?null:choice[1] as 'accepted'|'bench'|'declined';
   const changed=await decideRaidSignup307(env,a,event,p.until,p.target,Number(choice[2]),decision);
-  note=changed ? decision==='accepted'?'Signup accepted.':decision==='bench'?'Signup placed on the officer waitlist.':'Officer decision cleared.'
+  note=changed ? decision==='accepted'?'Signup accepted.':decision==='declined'?'Signup declined.':decision==='bench'?'Signup placed on the officer waitlist.':'Officer decision cleared.'
    :'No new decision was saved. Check the current assignment, signup, capacity and organizer access.';
  }
  if(event&&(p.action==='rsvp'||p.action==='decision')){
@@ -209,7 +209,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
     const signup=people[0];if(!signup||signup.discord_id!==target)throw Error('This signup is unavailable. Open the current assignments.');
     note=safeDiscordText219(signup.label,64)+' · current assignment: '+(signup.decision==='bench'?'waitlist':signup.decision??'undecided')+(event.seat_policy?'\nAccept on roster overrides class, spec and role limits. An open place within the event’s total cap is required.':'');
     components.push(row({type:3,custom_id:cid(a,'decision',event,1,target),placeholder:'Set this signup’s officer decision',min_values:1,max_values:1,
-     options:[['Accept on roster','accepted'],['Place on officer waitlist','bench'],['Clear decision','clear']].map(([label,value])=>({label:label!,value:value+':'+signup.decision_revision}))}));
+     options:[['Accept on roster','accepted'],['Place on officer waitlist','bench'],['Decline signup','declined'],['Clear decision','clear']].map(([label,value])=>({label:label!,value:value+':'+signup.decision_revision}))}));
    }else{
     if(people.length)components.push(row({type:3,custom_id:cid(a,waitlist?'waitpick':'assignpick',event),placeholder:waitlist?'Choose a waitlisted signup':'Choose a signed-up member',min_values:1,max_values:1,
      options:people.slice(0,20).map(s=>({label:plainDiscordLabel280(s.label,80)||'Member',value:s.discord_id,description:s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment'}))}));
