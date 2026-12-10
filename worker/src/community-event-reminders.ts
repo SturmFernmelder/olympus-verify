@@ -12,7 +12,7 @@ import { apiJson, isSiteAdmin, PAGE_VERSION, sameOrigin } from "./site-core";
 import { admitted, admittedRead, DB_NOW, fenceSql, FENCE_REFUSED, organizerIds, communityFeatures, qualifiesSql, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
 import { privacyAccountIncarnation, privacyAccountIncarnationLiteralFenceSql, privacyGenerationLiteralFenceSql, privacyProviderCustodyDatabase, privacySubjectWritableSql } from "./privacy-serving-authority";
 import { registerServingPrivacyFamilies } from './privacy-business-catalog';
-import { eventAdoptedCustody, type EventCustodyProof, contentOf, destination, discord, eventDiscordMemberPresent, exactContent, knownRefusal, ownMessage, qualifyDestination } from "./community-event-delivery";
+import { eventAdoptedCustody, type EventCustodyProof, contentOf, destination, discord, eventDiscordMemberPresent, exactContent, knownRefusal, ownMessage, qualifyDestination,raidReceiptVenue330 } from "./community-event-delivery";
 import { secondsToIso } from "./community-time";
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -265,7 +265,7 @@ export async function eventReminderMessage(request: Request, env: Env, ctx: Comm
   if (!r || r.op_id !== v.opId || !r.claim_nonce || (remove ? !r.message_id : !["claimed", "unknown"].includes(r.state))) return answer(request, env, ctx, v.eventId, "reminder_custody_unqualified");
   if (!remove && r.message_id && r.message_id !== v.messageId) return answer(request, env, ctx, v.eventId, "reminder_custody_unqualified");
   const d = { guild: r.guild_id, channel: r.channel_id, host: r.host };
-  if (env.SITE_GUILD_ID !== d.guild) return answer(request, env, ctx, v.eventId, "reminder_destination_changed");
+  if (!raidReceiptVenue330(env,d)) return answer(request, env, ctx, v.eventId, "reminder_destination_changed");
   const bot = await qualifyDestination(env, d); if (!bot || !(await eventDiscordMemberPresent(env, ctx.subject!.discordId, d.guild))) return answer(request, env, ctx, v.eventId, "reminder_destination_unqualified");
   const messageId = remove ? r.message_id! : v.messageId as string;
   const found = await discord(env, "GET", `/channels/${d.channel}/messages/${messageId}`);

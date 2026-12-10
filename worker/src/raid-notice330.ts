@@ -7,7 +7,7 @@ import type { CalendarEvent219 } from './guild-calendar219';
 import type { HubAnswer222,HubRow222 } from './raid-hub222';
 
 interface Publication {state:string;operationId:string|null;messageUrl:string|null;stale:boolean;removalPending:boolean}
-interface Preview {revision:number;enabled:boolean;canPublish:boolean;payloadHash:string|null;payload:{content:string}|null;delivery:Publication|null}
+interface Preview {revision:number;enabled:boolean;canPublish:boolean;previousVenueHeld:boolean;payloadHash:string|null;payload:{content:string}|null;delivery:Publication|null}
 const route='https://guild.invalid/raid-announcement';
 async function extract<T>(r:Response){
   const b=await r.json() as T&{error?:string;message?:string};
@@ -59,5 +59,6 @@ export async function guildRaidNotice330(env:Env,a:GuildActor219,i:Interaction,e
   rows.push({type:1,components:buttons});
   return {content:result||undefined,embeds:[{title:'Raid announcement',description:notice.payload?.content??'No publication destination is configured.',
     fields:[{name:'Destination',value:'<#'+d.channel+'>'},{name:'Delivery',value:(receipt?.state??'Unpublished')+(receipt?.stale?' · event changed':'')+
+      (notice.previousVenueHeld?' · the earlier venue still has a receipt. Check the original message and remove it before publishing here.':'')+
       (receipt?.operationId?'\nOperation: '+receipt.operationId:'')},...(receipt?.messageUrl?[{name:'Posted message',value:receipt.messageUrl}]:[])]}],components:rows};
 }

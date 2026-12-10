@@ -42,6 +42,8 @@ export default {async fetch(req,b){
   if(p==='/ingress')return Response.json([['${forever}','raid'],['${forever}','verify'],['${forever}','olympus-admin'],['700000000000000001','raid'],['${source}','verify']].map(([guild_id,name])=>interactionVenueAllowed(env,{type:2,guild_id,data:{name}})));
   if(p==='/venues')return Response.json([sourceDestination(env),destination(env),destination({...env,SITE_GUILD_ID:'wrong'}),destination({...env,FOREVER_RAID_CHANNEL_ID:'888888888888888888'})]);
   if(p==='/counts')return Response.json(await env.DB.prepare('SELECT (SELECT count(*) FROM site_users) AS accounts,(SELECT count(*) FROM privacy_subjects) AS subjects').first());
+  if(p==='/site-departed'){await env.DB.prepare('UPDATE site_users SET in_server=0').run();return Response.json(await env.DB.prepare('SELECT session_version FROM site_users').first('session_version'));}
+  if(p==='/site-version')return Response.json(await env.DB.prepare('SELECT session_version FROM site_users WHERE in_server=1').first('session_version'));
   if(p==='/erasure'){await env.DB.prepare("UPDATE privacy_subjects SET state='erasing'").run();return new Response('OK');}
   const raid=p!=='/nonraid';const guild=p==='/wrong'||!raid?'${source}':'${forever}';
   const i={type:2,guild_id:guild,member:{user:{id:'${actor}',username:'Fixture'}},data:{name:raid?'raid':'lookup'}};
@@ -101,6 +103,8 @@ const json=async p=>(await mf.dispatchFetch('http://fixture'+p)).json();
   mode='blocked';assert.ok((await json('/raid')).held);assert.deepEqual(await json('/counts'),{accounts:0,subjects:0});
   mode='';assert.deepEqual(await json('/raid'),{guild:forever});assert.equal((await json('/nonraid')).guild,source);
   assert.deepEqual(await json('/counts'),{accounts:1,subjects:1});assert.deepEqual(await json('/raid'),{guild:forever});
+  const oldVersion=await json('/site-departed');mode='missing-role';assert.ok((await json('/raid')).held);assert.equal(await json('/site-version'),null);
+  mode='';assert.deepEqual(await json('/raid'),{guild:forever});assert.equal(await json('/site-version'),oldVersion+1);
   const conflicts=(await json('/conflicts')).embeds[0].description;
   assert.equal(conflicts.split('\n').length,2);assert.match(conflicts,/First Raid \/ Private raid/);assert.match(conflicts,/Private raid \/ Starts at boundary/);
   assert.doesNotMatch(conflicts,/Former raid title|Old RSVP|Declined seat/);

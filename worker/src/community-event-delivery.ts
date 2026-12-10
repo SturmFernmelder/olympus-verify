@@ -57,6 +57,17 @@ export function destination(env: Env): Destination | null {
 }
 const enabled = (env: Env) => env.EVENT_DISCORD_DELIVERY === "on" && communityFeatures(env).has("events");
 const sameDestination = (a: Destination, b: Destination | null) => !!b && a.guild === b.guild && a.channel === b.channel && a.host === b.host;
+/** Read/delete an existing Olympus receipt at its original venue. All sends use destination(). */
+export function raidReceiptVenue330(env:Env,d:Destination):boolean {
+  if(!foreverRaidMode(env))return env.SITE_GUILD_ID===d.guild;
+  return validForeverInstall(env) && (sameDestination(d,destination(env))||sameDestination(d,sourceDestination(env)));
+}
+function priorVenueBlocks(row:Delivery|null,d:Destination):boolean {
+  if(!row||row.guild_id===d.guild&&row.channel_id===d.channel)return false;
+  // A definite pre-send/provider refusal with no message also proves there is nothing to transfer.
+  return row.cleanup_requested!==0||row.message_id!==null||!(row.state==='removed'||
+    row.state==='refused'&&(row.result_code==='admission_changed'||row.result_code==='discord_refused'));
+}
 const organizer = (env: Env, ctx: RaidTeamContext) => !!ctx.subject && (isSiteAdmin(env, ctx.subject.discordId) || organizerIds(env).has(ctx.subject.discordId));
 /**
  * CL2-016 (owner ruling, 13 Nov 2026, "Officers: own events"): an officer can edit, take attendance for and cancel the
@@ -297,7 +308,8 @@ export async function eventDeliveryPreview(request: Request, env: Env, ctx: Raid
     if (current.event.revision !== out.event.revision || (d ? !sameDestination(d, destination(env)) : destination(env) !== null)) return apiJson({ error: "stale_revision" }, 409);
     return apiJson({ eventId, revision: current.event.revision, enabled: enabled(env), payload,
       payloadHash, publicationClosed: current.event.publication_closed === 1, publicationBlock: current.event.publication_closed === 1 ? "publication_closed" : null,
-      canPublish: !!payload && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
+      previousVenueHeld:!!d && priorVenueBlocks(current.delivery,d),
+      canPublish: !!d && !!payload && !priorVenueBlocks(current.delivery,d) && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
       delivery: summary(current.delivery, current.event) });
   } catch (e) { return bad(e) ?? Promise.reject(e); }
 }
@@ -426,7 +438,7 @@ async function settle(env: Env, ctx: RaidTeamContext, p: EventCustodyProof, resu
  *   - a site admin is configuration and keeps the flag, as before this round. */
 async function beforeSend(env: Env, ctx: RaidTeamContext, e: EventRow, nonce: string, d: Destination, remove = false): Promise<boolean> {
   const authority = await deliveryAuthority(env, ctx, e.id, true);
-  if (("actor" in ctx && !await originalRaidControl330(env,ctx)) || !authority.manages || (!remove && (!enabled(env) || !sameDestination(d, destination(env))))) return false;
+  if (("actor" in ctx && !await originalRaidControl330(env,ctx)) || !authority.manages || (remove?!raidReceiptVenue330(env,d):(!enabled(env) || !sameDestination(d,destination(env))))) return false;
   const s = ctx.subject!, senior = seniorFence(authority, 7, 10);
   const active = remove ? "" : `AND publication_closed=0 AND revision=?5 AND status='scheduled' AND starts_at>${DB_NOW} AND starts_at<=created_at+${START_HORIZON_S}`;
   const proof = await env.DB.prepare(`SELECT (${fenceSql("confirmedGuildData", 2, 3, 4,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}) AS ok FROM community_event_deliveries d
@@ -456,6 +468,7 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
     if (hash !== body.payloadHash) throw new Bad("preview_changed", 409);
     if (old?.cleanup_requested === 1) return answer(request, env, ctx, eventId, { error: "removal_pending" }, 409);
     if (old && ["claimed", "unknown"].includes(old.state)) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
+    if (priorVenueBlocks(old,d)) return answer(request,env,ctx,eventId,{error:"previous_venue_held",message:"Review the original announcement and remove its confirmed message before publishing in the new venue."},409);
     if (old?.op_id === op && old.payload_hash !== hash) throw new Bad("op_conflict", 409);
     if (old?.state === "posted" && old.payload_hash === hash) return answer(request, env, ctx, eventId, { replay: true });
     if (old?.message_id && (old.guild_id !== d.guild || old.channel_id !== d.channel)) throw new Bad("delivery_destination_changed", 409);
@@ -479,7 +492,10 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
       ON CONFLICT(event_id,purpose) DO UPDATE SET event_revision=excluded.event_revision,starts_at=excluded.starts_at,guild_id=excluded.guild_id,channel_id=excluded.channel_id,
         message_id=excluded.message_id,frozen_content=excluded.frozen_content,payload_hash=excluded.payload_hash,op_id=excluded.op_id,claim_nonce=excluded.claim_nonce,state='claimed',
         actor=excluded.actor,actor_account_incarnation=excluded.actor_account_incarnation,session_version=excluded.session_version,session_expires=excluded.session_expires,updated_at=excluded.updated_at,retain_until=MIN(community_event_deliveries.retain_until,excluded.retain_until),result_code=NULL
-      WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0`)
+      WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0
+        AND ((community_event_deliveries.guild_id=excluded.guild_id AND community_event_deliveries.channel_id=excluded.channel_id)
+          OR (community_event_deliveries.message_id IS NULL AND (community_event_deliveries.state='removed' OR (community_event_deliveries.state='refused'
+              AND community_event_deliveries.result_code IN('admission_changed','discord_refused')))))`)
       .bind(eventId, s.discordId, s.sessionVersion, s.expiresAt, rev, old?.claim_nonce ?? "", senior.flag, d.guild, d.channel, old?.state === "removed" ? null : old?.message_id ?? null, content, hash, op, nonce, e.title, e.starts_at, e.duration_min, ...senior.values)]);
     if (claimed === FENCE_REFUSED) return answer(request, env, ctx, eventId, { error: "delivery_not_claimed" }, 409);
     if (!(await beforeSend(env, ctx, e, nonce, d))) {
@@ -517,7 +533,7 @@ export async function eventDeliveryReconcile(request: Request, env: Env, ctx: Ra
     if (!row || row.op_id !== op || !["claimed", "unknown"].includes(row.state)) return answer(request, env, ctx, eventId, { error: "delivery_not_held" }, 409);
     if (row.message_id && row.message_id !== body.messageId) throw new Bad("delivery_custody_unqualified", 409);
     const d = { guild: row.guild_id, channel: row.channel_id, host: (env.SITE_HOST ?? "").toLowerCase() };
-    if (foreverRaidMode(env) ? !sameDestination(d,destination(env)) : env.SITE_GUILD_ID !== d.guild) throw new Bad("delivery_destination_changed", 409);
+    if (!raidReceiptVenue330(env,d)) throw new Bad("delivery_destination_changed",409);
     const bot = await qualifyDestination(env, d); if (!bot) throw new Bad("delivery_destination_unqualified", 409);
     if (!(await memberPresent(env, ctx, d.guild))) throw new Bad("membership_unconfirmed", 409);
     const response = await discord(env, "GET", `/channels/${d.channel}/messages/${body.messageId}`);
@@ -561,7 +577,7 @@ export async function eventDeliveryRemove(request: Request, env: Env, ctx: RaidT
     if (expected && (row.op_id!==expected.op || row.message_id!==expected.messageId)) throw new Bad("delivery_receipt_changed",409);
     if (!row.message_id) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
     const d = { guild: row.guild_id, channel: row.channel_id, host: (env.SITE_HOST ?? "").toLowerCase() };
-    if (foreverRaidMode(env) ? !sameDestination(d,destination(env)) : env.SITE_GUILD_ID !== d.guild) throw new Bad("delivery_destination_changed", 409);
+    if (!raidReceiptVenue330(env,d)) throw new Bad("delivery_destination_changed",409);
     const bot = await qualifyDestination(env, d); if (!bot) throw new Bad("delivery_destination_unqualified", 409);
     if (!(await memberPresent(env, ctx, d.guild))) throw new Bad("membership_unconfirmed", 409);
     const message = await discord(env, "GET", `/channels/${d.channel}/messages/${row.message_id}`);

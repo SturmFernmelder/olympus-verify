@@ -21,13 +21,14 @@ export async function captureGuildActor219(env: Env, i: Interaction, admittedAt:
   if (!d || i.guild_id!==d.guild || !user || !/^[0-9]{17,20}$/.test(user.id) || ((user as {bot?:unknown}).bot!==undefined&&(user as {bot?:unknown}).bot!==false)
       || !Number.isSafeInteger(admittedAt) || !Number.isSafeInteger(signedAt) || Math.abs(admittedAt-signedAt)>300) throw Error('guild_command_unavailable');
   const foreignRaid=raid && foreverRaidMode(env);
-  if (foreignRaid) await (await import('./forever-raid-account')).ensureRaidParticipant(env, i);
+  const original=foreignRaid ? await (await import('./forever-raid-account')).ensureRaidParticipant(env, i) : null;
   const verification=discordCommandOwner225(env,user.id,foreignRaid?env.GUILD_ID:i.guild_id)?'bot-owner':'character';
   const deadline=Math.min(admittedAt+180,signedAt+300);
   if (deadline<=now()) throw Error('guild_command_expired');
   const row=await env.DB.prepare('SELECT account_incarnation,session_version FROM site_users WHERE discord_id=?1 AND in_server=1 AND denied=0').bind(user.id).first<{account_incarnation:unknown;session_version:number}>();
   if (!row || !Number.isSafeInteger(row.session_version)) throw Error('guild_command_sign_in');
   const birth=privacyAccountIncarnation(row.account_incarnation), subject=await readPrivacySubject(env,user.id);
+  if(original && (original.birth!==birth || original.version!==row.session_version || original.generation!==(subject?.subjectGeneration??null)))throw Error('guild_command_account_changed');
   if (subject && subject.state!=='active') throw Error('guild_command_account_held');
   const a=Object.freeze({id:user.id,birth,version:row.session_version,generation:subject?.subjectGeneration??null,deadline,guild:d.guild,verification});
   witnesses.set(a,env);

@@ -49,8 +49,9 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (i.guild_id !== d.guild || (forever ? i.channel_id !== d.channel : typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
   const user = userOf(i);
   if (!user || !SNOWFLAKE.test(user.id)) return reply("Unknown member.");
+  let original:import('./forever-raid-account').RaidAccount330|null=null;
   if(forever){
-    try{await (await import('./forever-raid-account')).ensureRaidParticipant(env,i);}
+    try{original=await (await import('./forever-raid-account')).ensureRaidParticipant(env,i);}
     catch{return reply("Verify your PRIME character in Asmongold before using this raid notice.");}
   }
   const ownerGuild=forever?env.GUILD_ID:i.guild_id??"";
@@ -72,10 +73,11 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (subject && subject.state !== "active") return reply(`Your account is being closed, so no sign-up is recorded. ${site}`);
   const generation = subject?.subjectGeneration ?? null;
   if (ownerAtEntry && !Number.isSafeInteger(account.session_version)) return reply(`Your site account could not be confirmed. Open the calendar: ${site}`);
+  if(original && (original.birth!==incarnation || original.generation!==generation || original.version!==account.session_version))return reply('Your verification changed while opening this notice. Reopen /raid in Olympus Forever.');
   const fence = (parameter: number) => {
     if (ownerAtEntry && !discordCommandOwner225(env, user.id, ownerGuild)) return `(?${parameter} IS NULL AND 0)`;
     const base = discordMemberFenceSql(parameter, generation, incarnation, ownerAtEntry);
-    return ownerAtEntry ? `(${base} AND EXISTS(SELECT 1 FROM site_users ov226 WHERE ov226.discord_id=?${parameter} AND ov226.session_version=${account.session_version}) AND ${DB_NOW}<${ownerDeadline})` : base;
+    return ownerAtEntry || original ? `(${base} AND EXISTS(SELECT 1 FROM site_users ov226 WHERE ov226.discord_id=?${parameter} AND ov226.session_version=${account.session_version}) AND ${DB_NOW}<${ownerDeadline})` : base;
   };
   const limit = scanLimit(env), nonce = randomToken(), newRef = randomToken(), t = now();
   const probe = env.DB.prepare(`SELECT CASE WHEN ${fence(1)} THEN 1 ELSE json_extract('privacy_discord_request_refused','$') END AS admitted`).bind(user.id);

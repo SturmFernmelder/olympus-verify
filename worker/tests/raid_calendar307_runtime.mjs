@@ -4,6 +4,7 @@ import worker from '../src/index';
 import { raidAssignmentChoices307, decideRaidSignup307 } from '../src/guild-roster-decisions307';
 import { editGuildRaid330 } from '../src/raid-event-edit330';
 import { guildRaidNotice330 } from '../src/raid-notice330';
+import { checkRaidCutover330 } from './raid_cutover330_runtime.mjs';
 import { executeGuildCommand219 } from '../src/guild-commands219';
 import { workshopOrderDraft221 } from '../src/guild-workshop-order221';
 import { ownSignup330, changeOwnSignup330, personalRaidStats330, raidDetails330 } from '../src/raid-event-tools330';
@@ -134,6 +135,7 @@ async function raidLifecycle(base,rawDB,ctx,organizer,attendee,check) {
     return session.split(';')[0];
   }
   const organizerCookie=await cookie('raid-organizer-test-only'), attendeeCookie=await cookie('raid-attendee-test-only');
+  await checkRaidCutover330(env,check,organizer,organizerCookie);
   async function page(session,method,path,body) {
     const headers={Cookie:session,Origin:site,'X-Olympus':'2','Content-Type':'application/json'};
     const response=await api('/api/community/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});

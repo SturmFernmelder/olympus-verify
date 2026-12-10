@@ -13,15 +13,18 @@ export default {async fetch(r,env){const input=await r.json();try{
  if(input.op==='tick'){await syncFederatedBans(env);return Response.json('ok');}
  if(input.op==='states')return Response.json((await env.DB.prepare('SELECT * FROM site_settings ORDER BY key').all()).results);
  if(input.op==='page')return Response.json(await compareBanPage(env,input.after??'0'));
- return moderationPanel(env,input.actor??'${mod}',input.op,input.selected);
+ return await moderationPanel(env,input.actor??'${mod}',input.op,input.selected);
  }catch{return Response.json('held',{status:503});}}};`},bundle:true,platform:'browser',format:'esm',target:'es2022',write:false,
  external:['node:async_hooks']}).outputFiles[0].text;
 let bans,events,puts,alerts,denied,unavailable,failedWrite,changedReadback,publicChannel,queries,shortPage;
+let targetRole,rankRead,becomeEqual,ownerId,missingCode,exactResult;
+const older='900000000000000029',newer='900000000000000031',higher='900000000000000032';
 let counter=0n;
 const seq=()=>String((BigInt(Date.now()-1420070400000)*4194304n)+(++counter));
 function addEvent(g,type,id,actor,reason){const e={id:seq(),action_type:type,target_id:id,user_id:actor,reason};events[g].push(e);return e;}
 const b=(id,reason)=>({user:{id},reason});
-const resetData=()=>{bans={[A]:new Map(),[O]:new Map()};events={[A]:[],[O]:[]};puts=[];alerts=[];denied=null;unavailable=null;failedWrite=false;changedReadback=false;publicChannel=false;queries=[];shortPage=false;};
+const resetData=()=>{bans={[A]:new Map(),[O]:new Map()};events={[A]:[],[O]:[]};puts=[];alerts=[];denied=null;unavailable=null;failedWrite=false;changedReadback=false;publicChannel=false;queries=[];shortPage=false;
+ targetRole=null;rankRead=0;becomeEqual=0;ownerId='900000000000000777';missingCode=10007;exactResult='';};
 const cmp=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
 const mf=new Miniflare(convertV4MiniflareOptions({name:'federation-bans-test',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
  compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,telemetry:{enabled:false},unsafeRegisterWorker:false,
@@ -37,9 +40,24 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'federation-bans-test',sc
  assert.equal(parts[0],'guilds');const g=parts[1];assert.ok(g===A||g===O);
  if(parts[2]==='permissions'){assert.equal(r.method,'GET');return Response.json({permissions:denied===g?'0':'4'});}
  if(unavailable===g)return Response.json({code:50013},{status:403});
+ if(parts.length===2){
+   const roles=[{id:g,position:0},{id:role,position:4},{id:older,position:4},{id:newer,position:4},{id:higher,position:5}];
+   return Response.json({id:g,owner_id:ownerId,roles:roles.map(r=>({...r,permissions:r.id===role?'4':'0'}))});
+ }
+ if(parts[2]==='members'){
+   const id=parts[3];if(id===mod||id===peer)return Response.json({user:{id},roles:[role]});
+   rankRead++;if(becomeEqual&&rankRead>=becomeEqual)targetRole=role;
+   return targetRole===null?Response.json({code:missingCode},{status:404}):Response.json({user:{id},roles:[targetRole]});
+ }
  if(parts[2]==='audit-logs'){
   const p=url.searchParams,t=+p.get('action_type'),a=p.get('after'),before=p.get('before'),limit=+p.get('limit');
   const out=events[g].filter(e=>e.action_type===t&&(!a||cmp(e.id,a)>0)&&(!before||cmp(e.id,before)<0)).sort((x,y)=>cmp(x.id,y.id)*(a?1:-1));
+   if(before&&g===A&&t===22&&exactResult){
+     if(exactResult==='forbidden')return Response.json({code:50013},{status:403});
+     if(exactResult==='expired')return Response.json({audit_log_entries:[]});
+     const e={...out[0],reason:'Wrong person or audit scope',...({subject:{target_id:peer},event:{id:'123'},guild:{guild_id:O},type:{action_type:23}}[exactResult])};
+     return Response.json({audit_log_entries:[e]});
+   }
   return Response.json({audit_log_entries:out.slice(0,limit)});
  }
  assert.equal(parts[2],'bans');const id=parts[3];
@@ -94,6 +112,38 @@ const findCase=async()=>JSON.parse((await call('states')).find(x=>x.key.startsWi
  bans[O].set(user,b(user,'changed case'));assert.match((await call(confirm)).data.content,/changed/);assert.equal(puts.length,0);
  const current=handler(await inspect(),'copy');assert.match((await call(current)).data.content,/read back/);assert.equal(puts[0].g,A);assert.match(puts[0].reason,/moderator-reviewed/);
  assert.equal((await findCase()).evidence,'reviewed');await call('tick');assert.equal(puts.length,1);
+ // The native destination hierarchy still applies when a higher bot would accept the request.
+ for(const protectedRole of [role,higher,older]){
+   await setup();bans[A].set(user,b(user,sourceReason));const req=handler(await inspect(),'copy');targetRole=protectedRole;
+   assert.equal(handler(await inspect(),'copy'),undefined);assert.match((await call(req)).data.content,/cannot ban/);assert.equal(puts.length,0);
+ }
+ await setup();bans[A].set(user,b(user,sourceReason));let req=handler(await inspect(),'copy');ownerId=user;
+ assert.equal(handler(await inspect(),'copy'),undefined);assert.match((await call(req)).data.content,/cannot ban/);assert.equal(puts.length,0);
+ await setup();bans[A].set(user,b(user,sourceReason));targetRole=newer;req=handler(await inspect(),'copy');assert.ok(req);
+ assert.match((await call(req)).data.content,/read back/);assert.equal(puts.length,1);
+ await setup();bans[A].set(user,b(user,sourceReason));targetRole=higher;ownerId=mod;req=handler(await inspect(),'copy');assert.ok(req);
+ assert.match((await call(req)).data.content,/read back/);assert.equal(puts.length,1);
+ await setup();bans[A].set(user,b(user,sourceReason));req=handler(await inspect(),'copy');missingCode=10004;
+ assert.equal(await call(req),'held');assert.equal(puts.length,0);
+ await setup();bans[A].set(user,b(user,sourceReason));req=handler(await inspect(),'copy');becomeEqual=rankRead+3;
+ const held=await call(req);assert.equal(puts.length,0);assert.ok(!held.data.content.includes('read back in both servers'));
+ assert.ok(!(await call('states')).some(r=>r.key.startsWith('federation330:case:')));
+ await setup();bans[A].set(user,b(user,'Current A '+ 'x'.repeat(490)));bans[O].set(user,b(user,'Current O '+ 'y'.repeat(490)));
+ for(let n=0;n<4;n++)addEvent(n%2?A:O,22,user,mod,'Old long reason '+ 'z'.repeat(488));
+ addEvent(A,23,user,mod,'Removed previously');const long=(await inspect()).content;
+ assert.ok(long.includes('Current A')&&long.includes('Current O'));assert.ok(long.indexOf('Current O')<long.indexOf('Old long reason'));
+ assert.ok(long.indexOf('an unban')<long.indexOf('Old long reason'));assert.ok(long.includes('…')&&long.includes('Audit IDs locate the full'));assert.ok(long.length<=2000);
+ // The persisted source reference keeps an older audit discoverable in a busy guild.
+ await setup();const oldReason='Archived original from the matched audit';bans[A].set(user,b(user,oldReason));
+ const anchor=addEvent(A,22,user,mod,oldReason);await call('tick');assert.equal((await findCase()).copyEvent,anchor.id);
+ for(let n=0;n<105;n++)addEvent(A,22,String(BigInt(peer)+BigInt(n)),mod,'Other case');
+ bans[A].set(user,b(user,'Current standing reason'));let anchored=await inspect();
+ assert.ok(anchored.content.includes(oldReason)&&anchored.content.includes(anchor.id));assert.ok(anchored.content.includes('Current standing reason'));
+ assert.ok(!JSON.stringify(await call('states')).includes(oldReason));assert.equal(anchored.flags,64);
+ for(const bad of ['subject','event','guild','type','expired','forbidden']){
+   exactResult=bad;anchored=await inspect();assert.ok(anchored.content.includes('original reason unavailable'));
+   assert.ok(!anchored.content.includes(oldReason)&&!anchored.content.includes('Wrong person or audit scope'));
+ }
  await setup();bans[O].set(user,b(user,sourceReason));addEvent(O,22,user,mod,sourceReason);await call('tick');
  assert.equal(puts.length,1);assert.equal(puts[0].g,A);assert.equal((await findCase()).origin,O);
  await setup();const early='429587113';bans[A].set(early,b(early,sourceReason));

@@ -14,6 +14,8 @@ Comparison reviewed 10 December 2026 against the current Olympus source and Raid
 
 ## Remaining differences
 
+After the venue changes, an organizer can reconcile or remove an earlier Olympus notice or reminder in its original channel. A new notice can go to Olympus Forever after the original message is confirmed removed. Uncertain deliveries stay held. A reminder for the former venue requires fresh consent to send in Forever. Raid-Helper’s own posts, reactions and signups remain under its custody.
+
 | Raid-Helper capability | Olympus coverage on this candidate |
 | --- | --- |
 | Reusable signup templates and event copying | Organizers share three editable presets for duration, capacity and tank/healer/damage targets. They can copy a retained guild event's setup to a new event with empty signups. Arbitrary class/spec menus, custom emoji, reaction signups, per-role defaults and custom forms remain open. |
