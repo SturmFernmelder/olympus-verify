@@ -2,6 +2,8 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {extraRaidButton330} from '../src/raid-extra330';
 import {signupButton333} from '../src/raid-signup-ui333';
 import {assertGuildAnswer219} from '../src/guild-commands219';
+import {mentionListSql} from '../src/community-event-reminders';
+import {readCalendar219} from '../src/guild-calendar219';
 
 export async function checkGuildSeats335(env,check,organizer,member,website){
  const db=env.DB;
@@ -92,6 +94,30 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
    return website.api(website.regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'tank'}:{})},'PUT',env);
  };
  const {ref}=await db.prepare('SELECT ref FROM community_refs WHERE discord_id=?').bind(member.id).first();
+ const mentioned=async()=>JSON.parse((await db.prepare(`SELECT ${mentionListSql(env)} ids FROM (SELECT ?1 event_id) r`).bind(id).first()).ids).includes(member.id);
+ const webDecide=async(choice)=>website.api(website.officerCookie,'/events/decide',{eventId:id,
+   entries:[{ref,revision:(await row(member)).decision_revision,decision:choice}]},'POST',env);
+ await webAnswer('yes');
+ await decision(organizer,member,'accepted');
+ const confirmedCount=(await readCalendar219(env,organizer,id))[0].yes;
+ await decision(organizer,member,'bench');
+ const opt=await component(member,['r222',member.id,member.deadline,'options',id,1,1].join(':'));
+ const mention=find(opt,'Mention me in the event channel reminder');
+ await component(member,mention.custom_id,mention.options.find(v=>v.value.endsWith(':on')).value);
+ const benchedCount=(await readCalendar219(env,organizer,id))[0].yes,benchedMention=await mentioned();
+ await webDecide('accepted');
+ check('website acceptance restores an attending member after an officer bench and later Discord reminder opt-in, including the real confirmed count and reminder selector',
+   (await row(member)).status==='yes'&&confirmedCount===benchedCount+1&&(await readCalendar219(env,organizer,id))[0].yes===confirmedCount&&!benchedMention&&await mentioned());
+ await webDecide('bench');
+ await rsvp(member,'tentative');
+ await decision(organizer,member,'accepted');
+ check('Discord acceptance preserves a genuinely tentative RSVP made after the officer waitlisted a previously attending member',
+   (await row(member)).status==='tentative'&&(await row(member)).decision==='accepted'&&!await mentioned());
+ await webDecide('bench');
+ await webAnswer('no');
+ await webDecide('accepted');
+ check('officer acceptance cannot restore a withdrawn RSVP, a confirmed seat or a reminder',
+   (await row(member)).status==='no'&&(await row(member)).decision===null&&!await mentioned());
  for(const choice of ['bench','declined']){
    await rsvp(member,'healer');
    if(choice==='bench')await decision(organizer,member,choice);

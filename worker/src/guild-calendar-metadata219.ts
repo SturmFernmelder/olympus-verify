@@ -16,6 +16,8 @@ export function metadataFields219(raw:unknown):string[]|null {
   switch(v[0]){
     case 'autoSeat335':
       return v.length===2&&revision(v[1])?['raidSeatAssignment']:null;
+    case 'guildSeatIntent335':
+      return v.length===3&&seconds(v[1])&&revision(v[2])&&v[2]>0?['rsvpPreference']:null;
     case 'guildSeatHold335':
       return v.length===5&&revision(v[1])&&seconds(v[2])&&(v[3]==='bench'||v[3]==='declined')&&
         (v[4]===null||seconds(v[4]))?['raidSeatAssignment']:null;

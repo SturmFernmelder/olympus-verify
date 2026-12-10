@@ -3,7 +3,7 @@ import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-even
 import {cutoffSql332} from './raid-signup-deadline332';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
-import {automaticSeatSql335,captureWithdrawnHold335,forgetAutomaticSeat335,guildSeatStatements335,releaseWithdrawnHold335,restoreWithdrawnHold335,seatPolicySql335} from './raid-seat-policy335';
+import {attendingIntentSql335,automaticSeatSql335,captureWithdrawnHold335,forgetAutomaticSeat335,guildSeatStatements335,pruneSeatRecords335,recordAttending335,restoreWithdrawnHold335,seatPolicySql335} from './raid-seat-policy335';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
  * map, ported from Olympus Forever's src/events.ts and src/attendance.ts (frozen candidate manifest 296db2c8…; the CS-5
@@ -574,7 +574,8 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
     ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.teamScope ? [w.teamScope] : [])),
     ...(w.teamScope?[]:w.status==='no'?[...captureWithdrawnHold335(env,w.eventId,w.me,w.nonce),forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:
       [restoreWithdrawnHold335(env,w.eventId,w.me,w.nonce),...guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)]),
-    ...(!w.teamScope?[releaseWithdrawnHold335(env,w.eventId,w.me,w.nonce)]:[]),
+    ...(!w.teamScope&&w.status==='yes'?[recordAttending335(env,w.eventId,w.me,w.nonce)]:[]),
+    ...(!w.teamScope?[pruneSeatRecords335(env,w.eventId,w.me,w.nonce)]:[]),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
@@ -1093,8 +1094,7 @@ export function rosterDecisionSql(env:Env, clear:boolean, target:string, open:st
   const answer=clear ? 'decision IS NOT NULL' : "(?4<>'accepted' OR status IN ('yes','tentative'))";
   const capacity=clear ? '' : `AND (?4<>'accepted' OR e.capacity IS NULL OR community_event_signups.decision='accepted' OR ${acceptedHeld(env,"e.id")}<e.capacity)`;
   const disposition=clear?'':`, status=CASE WHEN ?4 IN('bench','declined') AND status='yes' AND ${seatPolicySql335('?1')} IS NOT NULL THEN 'tentative'
-    WHEN ?4='accepted' AND decision='bench' AND status='tentative' AND EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=?1 AND h.actor=community_event_signups.discord_id AND
-        CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[0]') END='autoSeat335' AND json_extract(h.fields,'$[1]')=community_event_signups.decision_revision) THEN 'yes' ELSE status END`;
+    WHEN ?4='accepted' AND status='tentative' AND ${attendingIntentSql335('community_event_signups')} THEN 'yes' ELSE status END`;
   return `UPDATE community_event_signups SET ${change}${disposition}, decision_revision=decision_revision+1
     WHERE event_id=?1 AND ${target} AND decision_revision=?7 AND ${answer}
     AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND ${open} ${capacity}) AND ${fence}
@@ -1250,7 +1250,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','teamSeat335','teamWait335') THEN '[]' ELSE fields END WHERE actor=?1`).bind(id),
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335') THEN '[]' ELSE fields END WHERE actor=?1`).bind(id),
   ],
   (env, id) => ({
     // .74: a plan, run in the copy's one admitted batch

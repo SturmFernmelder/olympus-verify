@@ -32,7 +32,7 @@ async function run() {
         const withdrew=await remaining();
         await writer.prepare("UPDATE community_event_signups SET status='yes' WHERE discord_id=?1").bind(member).run();
         await detail(member).run();
-        const holds=['autoSeat335','guildSeatHold335','teamSeat335','teamWait335'];
+        const holds=['autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335'];
         for(const h of holds)await writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1234,json_array(?2,1,'bench'))").bind(member,h).run();
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));
         const cleared=(await writer.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id='fixture-raid' AND at=1234 AND actor IS NULL AND fields='[]'").first()).n;
@@ -91,7 +91,7 @@ async function run() {
     await assert.rejects(db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,revision) VALUES('fixture-raid',?1,1)").bind(members[0]).run(),/privacy_write_admission_required/);
     const lifecycle=await mf.dispatchFetch('http://localhost/signup-details');
     assert.equal(lifecycle.status,200,await lifecycle.clone().text());
-    assert.deepEqual(await lifecycle.json(),{added:members,stillAttending:members,switched:[members[1]],withdrew:[members[1]],cleared:4,afterErasure:[members[1]],parents:[members[1]]});
+    assert.deepEqual(await lifecycle.json(),{added:members,stillAttending:members,switched:[members[1]],withdrew:[members[1]],cleared:5,afterErasure:[members[1]],parents:[members[1]]});
     await assert.rejects(db.prepare("UPDATE raid_signup_details333 SET note='refused' WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(db.prepare("DELETE FROM raid_signup_details333 WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(native(next),/malformed JSON/i);
