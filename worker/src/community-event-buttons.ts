@@ -19,6 +19,7 @@ import { rateLimited } from "./site-core";
 import { communityFeatures, DB_NOW, randomToken } from "./community-context";
 import { scanLimit } from "./community-directory";
 import { destination } from "./community-event-delivery";
+import { foreverRaidMode, OLYMPUS_FOREVER_ID } from "./forever-discord";
 import { rsvpRefusalState, rsvpStatements, type RsvpStatus } from "./community-events";
 import {automaticSeatSql335} from './raid-seat-policy335';
 import { privacyAccountIncarnation, readPrivacySubject } from "./privacy-serving-authority";
@@ -44,8 +45,16 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (!m || (m[1] === "rsvp") !== (m[4] !== undefined)) return reply("Unknown component.");
   const kind = m[1] as "rsvp" | "remind", eventId = m[2]!, revision = Number(m[3]), status = (m[4] ?? "yes") as RsvpStatus;
   const d = destination(env);
-  if (env.EVENT_DISCORD_DELIVERY !== "on" || !communityFeatures(env).has("events") || !d) return reply("Raid sign-ups by button are switched off. Use the calendar on the guild site.");
-  const forever=env.FOREVER_RAID_CHANNEL_ID!==undefined;
+  const forever = foreverRaidMode(env);
+  const eventsEnabled = communityFeatures(env).has("events");
+  if (env.EVENT_DISCORD_DELIVERY !== "on" || !eventsEnabled || !d) {
+    if (forever && i.guild_id === OLYMPUS_FOREVER_ID) {
+      return reply(eventsEnabled && d
+        ? "Sign-ups on this notice are switched off. Use /raid hub in Olympus Forever to find the event and sign up."
+        : "Raid sign-ups are currently unavailable in Olympus Forever. Ask a raid organizer to check the raid setup.");
+    }
+    return reply("Raid sign-ups by button are switched off. Use the calendar on the guild site.");
+  }
   const site = forever ? 'Use /raid hub in Olympus Forever.' : siteMemberLink(d.host, `community/calendar/${eventId}`);
   if (i.guild_id !== d.guild || (forever ? i.channel_id !== d.channel : typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
   const user = userOf(i);

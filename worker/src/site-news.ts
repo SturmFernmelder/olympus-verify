@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".337", date: "2026-12-10", lines: [
+    "In Olympus Forever, open Raid preparation in /raid hub to search 24 reviewed items. Each match shows its effect and the source of the guidance.",
+    "An organizer can open a d100 roll for a guild raid. Each accepted participant can roll once per round and see a private receipt. The organizer can inspect the results.",
+    "The owner can check access for a paused cross-server ban comparison. The private report identifies which server and read failed and leaves the comparison paused.",
+  ]},
   {build: ".336", date: "2026-12-10", lines: [
     "Olympus Forever raid organizers can schedule a guild raid from a completed availability poll. Tied dates stay available until an organizer chooses and confirms one.",
     "A guild raid can repeat weekly or every other week in its organizer’s chosen time zone. Each occurrence has its own signup list. Organizers can change one raid or stop future scheduling in Discord.",

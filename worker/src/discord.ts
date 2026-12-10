@@ -10,6 +10,7 @@ import {originalRecoveryClockMilliseconds} from './privacy-recovery-original-clo
 import {uniqueJsonKeys} from './network-profile';
 
 export const API = "https://discord.com/api/v10";
+export const DISCORD_BOT_USER_AGENT = "DiscordBot (https://github.com/SturmFernmelder/olympus-verify, 0.1.0)";
 
 /**
  * Build .49: fetch for every call that carries a credential (a bot token, a client secret, a member's access token).
@@ -276,7 +277,7 @@ export async function rest<T = unknown>(env: Env, method: string, path: string, 
   const headers: Record<string, string> = {
     Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
     "Content-Type": "application/json",
-    "User-Agent": "olympus-verify (https://github.com/olympus, 0.1)",
+    "User-Agent": DISCORD_BOT_USER_AGENT,
   };
   if (reason) headers["X-Audit-Log-Reason"] = auditReason(reason);
   const replyObserver280=attempt===1?captureRoleReply280(env,method,path,beforeDispatch):null;

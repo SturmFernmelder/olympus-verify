@@ -13,6 +13,7 @@ const groups = {
   edges: ['valid-min', 'valid-max', 'left', 'unbound'],
   raidSeats: ['seat335-current','seat335-malformed','seat335-aggregate'],
   recurring: ['series336-aggregate'],
+  raidRoll: ['roll337-current','roll337-malformed','roll337-aggregate'],
 };
 const group = option('--group') || 'malformed';
 assert(Object.hasOwn(groups, group), 'one named bounded group');
@@ -68,7 +69,8 @@ let mf;
       const callback = await call('GET', '/auth/callback?code=code-' + ID + '&state=' + encodeURIComponent(state), { cookie: jar(login) });
       assert.equal(callback.status, 303, 'normal original OAuth callback');
       let normal;
-      if(group==='raidSeats'&&kind!=='seat335-aggregate'){
+      const eventHistory=(group==='raidSeats'||group==='raidRoll')&&!kind.endsWith('-aggregate');
+      if(eventHistory){
         const account = await call('GET','/privacy/account',{cookie:jar(callback)});
         const forms=[...(await account.text()).matchAll(/<form method="post" action="\/privacy\/account\/export">([\s\S]*?)<\/form>/g)];
         const historyForm=forms.find(match=>match[1].includes('value="event_changes"'));
@@ -77,7 +79,7 @@ let mf;
           form:{csrf:/name="csrf" value="([^"]+)"/.exec(historyForm[1])[1],collection:'event_changes',mode:'history'}});
       }else normal=await call('GET', '/api/me/export', { cookie: jar(callback) });
       const normalRaw = await normal.text();
-      fs.writeFileSync(path.join(directory, group==='raidSeats'&&kind!=='seat335-aggregate'?'normal.html':'normal.json'), normalRaw);
+      fs.writeFileSync(path.join(directory,eventHistory?'normal.html':'normal.json'), normalRaw);
       const normalInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();
       fs.writeFileSync(path.join(directory, 'normal-native.json'), JSON.stringify(normalInspect, null, 2));
 
@@ -92,9 +94,22 @@ let mf;
       const originalForm = /<form method="post" action="\/privacy\/access\/export">([\s\S]*?)<\/form>/.exec(html);
       assert(originalForm, 'original access export form');
       const form = { csrf: /name="csrf" value="([^"]+)"/.exec(originalForm[1])[1], grant: /name="grant" value="([^"]+)"/.exec(originalForm[1])[1] };
-      if(group==='raidSeats'&&kind!=='seat335-aggregate')form.collection='eventChanges';
+      if(eventHistory)form.collection='eventChanges';
       const identified = await call('POST', '/privacy/access/export', { cookie, form }), identifiedRaw = await identified.text();
       fs.writeFileSync(path.join(directory, 'identify.json'), identifiedRaw);
+      if(group==='raidRoll'){
+        const valid=kind!=='roll337-malformed';
+        check('own roll export status '+kind,normal.status===(valid?200:409)&&identified.status===(valid?200:503));
+        check('own roll exports never include another participant or the stored marker '+kind,
+          [normalRaw,identifiedRaw].every(s=>!s.includes('ForeignFixtureReceiptA')&&!s.includes('participantRoll337')));
+        if(valid){
+          const entries=eventHistory?JSON.parse(identifiedRaw).history.entries:JSON.parse(identifiedRaw).eventChanges.rows;
+          const receipt=entries[0]?.raidRoll;
+          check('owner can read the numeric result, sample, round and their opaque receipt '+kind,entries.length===1&&receipt?.round===1&&receipt.result===94&&receipt.sample===193&&receipt.receipt==='MyFixtureReceipt_____A');
+          check('ordinary account returns the same own result '+kind,eventHistory?normalRaw.includes('MyFixtureReceipt_____A'):JSON.stringify(JSON.parse(normalRaw).eventChanges.entries[0]?.raidRoll)===JSON.stringify(receipt));
+        }
+        continue;
+      }
       if(group==='raidSeats'){
         const exact=kind!=='seat335-malformed',aggregate=kind==='seat335-aggregate';
         const labels=['raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidSeatAssignment','raidWaitlist','rsvpPreference'];

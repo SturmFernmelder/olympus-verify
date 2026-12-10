@@ -22,6 +22,7 @@ import { availabilityButton331,isAvailability331,availabilityModal331,availabili
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
 import {signupButton333,isSignupDetail333,signupModal333,signupUi333} from './raid-signup-ui333';
 import {seriesButton336,seriesIndex336,isSeries336,seriesModal336,seriesHub336} from './raid-series-ui336';
+import {isRaidUtility337,utilityModal337,utility337,preparationItemButton337,roundButton337} from './raid-utilities337';
 import { editGuildRaid330,setGuildSignupDeadline332 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
@@ -58,6 +59,7 @@ function modalFields(i:Interaction,keys:readonly string[]){
 export function raidModal222(i:Interaction,a:GuildActor219):unknown|null {
  if(i.type!==3)return null;
  if(isSeries336(i))return seriesModal336(i,a);
+ if(isRaidUtility337(i))return utilityModal337(i,a);
  if(isSignupDetail333(i))return signupModal333(i,a);
  if(isAvailability331(i))return availabilityModal331(i,a);
  if(isRaidExport331(i))return null;
@@ -88,6 +90,7 @@ export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction)
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  if(isSeries336(i))return seriesHub336(env,a,i);
+ if(isRaidUtility337(i))return utility337(env,a,i);
  if(isSignupDetail333(i))return signupUi333(env,a,i);
  if(isAvailability331(i))return availability331(env,a,i);
  if(isRaidExport331(i))return raidExport331(env,a,i);
@@ -110,7 +113,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(p.page>1)pages.push(button('Previous checklist page',cid(a,p.action,undefined,p.page-1)));
    if(paging.more)pages.push(button('Next checklist page',cid(a,p.action,undefined,p.page+1)));
   }
-  return {embeds:[guide],components:[row(button('Consumables',cid(a,'consumes')),button('World buffs',cid(a,'buffs'))),
+  return {embeds:[guide],components:[row(button('Consumables',cid(a,'consumes')),button('World buffs',cid(a,'buffs')),...(a.guild===OLYMPUS_FOREVER_ID?[preparationItemButton337(a)]:[])),
    row(button('Onyxia',cid(a,'onyxia')),button('Molten Core',cid(a,'mc')),button('Blackwing Lair',cid(a,'bwl'))),
    row(...pages,button('Raid hub',cid(a,'hub')))]};
  }
@@ -132,7 +135,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const composition=['tank','healer','damage','unassigned'].map(role=>{const r=roles.find(x=>x.role===role);
    return role+' · '+(r?.signed??0)+' signed · '+(r?.accepted??0)+' assigned'+(targets?.[role]!==undefined?' · '+targets[role]+' wanted':'');});
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · planning',fields:[{name:'Raid composition',value:composition.join('\n')},
-    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)))]};
+    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)),
+      ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision)]:[]))]};
  }
  if(event&&['options','character','mentions'].includes(p.action)){
   if(event.status!=='scheduled'||event.starts_at<=now())throw Error('Signups for this event are closed.');
@@ -235,6 +239,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
   details.push(button('All upcoming events',cid(a,'hub')));components.push(row(...details));
   const officer:Button222[]=[];
+  if(!staff&&a.guild===OLYMPUS_FOREVER_ID)officer.push(roundButton337(a,event.id,event.revision));
   if(mayAssign)officer.push(button('Assignments & waitlist',cid(a,'assign',event)));
   if(staff)officer.push(button('One reminder…',cid(a,'remind',event)),button('Record attendance',cid(a,'attend',event)),button('Lock attendance…',cid(a,'lock',event)));
   if(staff&&mayAssign&&a.guild===OLYMPUS_FOREVER_ID)officer.push(seriesButton336(a,event.id,event.revision));

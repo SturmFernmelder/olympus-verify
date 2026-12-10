@@ -9129,3 +9129,13 @@ Back up production D1, restore it locally and check integrity and foreign keys. 
 In a guild raid an organizer owns, **Recurring series** sets a weekly or fortnightly local time. Each occurrence copies the series’ seat limits and signup deadline. Test a daylight-saving transition, a single-occurrence change, a stopped series and revocation of organizer access. Inspect both member account-copy flows and erasure. Existing Raid-Helper signup posts retain their original rosters. Live signups await organizer consent.
 
 For the Olympus Forever PRIME role, compare the native fixture’s mutation count with its follow-up member reads. A short rate limit on the read after a successful role change permits a bounded readback. A long wait or an uncertain write leaves the result held. In production, inspect the receipt after a genuine member change.
+
+## 10 December 2026 — .337 raid rolls and private moderation checks
+
+Back up D1 and verify a local restore, integrity and foreign keys. The release uses the existing schema. Open **/raid hub → Raid preparation → Find preparation item** in Olympus Forever. In a guild event, an organizer opens **Composition & history → Raid rolls** and accepted participants use **Raid rolls** on their event card. Exercise repeated clicks, rescheduling, private account copies and erasure in Workerd. Live roll acceptance requires a consenting organizer and participant.
+
+In the owner's private **Historical catch-up** panel, read the existing receipt and counts. For an active copy job that paused, choose **Check current access**. The check reads the two servers' current permissions and, if allowed, inspects the current candidate's ban, destination hierarchy and audit routes. It leaves the job paused. Report only the server, route family, error classification and aggregate counts. A later probe cannot prove the cause of a past refusal that lacked this detail.
+
+If the destination server has quarantined the bot or removed its moderation permissions, preserve the pause for its moderators to review. A general Discord authorization refusal keeps the current case under review. A target-specific refusal counts as protected only when fresh hierarchy and permission checks establish the individual restriction.
+
+To roll back, redeploy the prior qualified Worker with existing bindings and variables. Keep the approved moderation receipt in its current state and verify both servers' role and ban processing separately.

@@ -2,6 +2,7 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {communityScopedExportPlan} from '../src/community-data-registry';
 import {checkGuildSeats335} from './raid_guild_seats335_runtime.mjs';
+import {checkRaidUtilities337} from './raid_utilities337_runtime.mjs';
 
 export async function checkSignupDetails333(env,check,officer,member,id,initialRev,editCapacity,website){
  const db=env.DB,venue=officer.guild;
@@ -45,6 +46,7 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  await db.prepare('UPDATE community_event_signups SET decision=\'accepted\' WHERE event_id=? AND discord_id=?').bind(id,member.id).run();
  overview=await click(officer,await event(officer,'roster',rev),'Signup details & targets');
  check('organizer composition counts accepted non-withdrawn participants on the current occurrence',overview.embeds[0].description.includes('1 / 2 assigned'));
+ await checkRaidUtilities337(env,check,officer,member,id,rev);
  const next=await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'absent');
  const afterWithdrawal=await signup(),survivor=await details();
  check('withdrawal immediately removes the private note and class and releases any assigned place',!survivor&&afterWithdrawal.decision===null&&next.content.includes('saved.'),
