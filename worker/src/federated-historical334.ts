@@ -109,7 +109,13 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
   const j=prior.j,base=j.phase as 'capturing'|'running'|'verifying',token=crypto.randomUUID();
   j.lease=token;j.until=now()+leaseSeconds;
   let raw=await store(env,prior.raw,j);if(!raw)return latest(env);
-  const active=async()=>!!raw&&now()<j.until&&(await load(env))?.raw===raw;
+  const leaseCurrent=()=>now()<j.until&&enabled(env);
+  const active=async(caseKey?:string,caseClaim?:string)=>{
+    if(!raw||!leaseCurrent())return false;
+    const stmt=caseKey===undefined?env.DB.prepare('SELECT 1 FROM site_settings WHERE key=?1 AND value=?2').bind(slot,raw):
+      env.DB.prepare('SELECT 1 FROM site_settings WHERE key=?1 AND value=?2 AND EXISTS(SELECT 1 FROM site_settings WHERE key=?3 AND value=?4)').bind(slot,raw,caseKey,caseClaim);
+    return !!await stmt.first()&&leaseCurrent();
+  };
   const pause=(reason:Reason)=>{j.resume=base;j.phase='paused';j.reason=reason;};
   try{
     // Complete persisted cleanup even when the former moderator lost access.
@@ -146,7 +152,7 @@ export async function advanceHistorical334(env:Env):Promise<HistoricalStatus334>
       for(let i=0;i<limit&&j.next<j.snapshot.counts.a+j.snapshot.counts.f;i++){
         const entry=await readSnapshotRow334(env,j.snapshot,j.next);
         if(!entry){pause('capture');break;}
-        const result=await copyHistoricalCase334(env,DISCORD_BOT_OWNER_225,entry.id,entry.from,j.snapshot.job,j.receipt,active);
+        const result=await copyHistoricalCase334(env,DISCORD_BOT_OWNER_225,entry.id,entry.from,j.snapshot.job,j.receipt,active,leaseCurrent);
         if('waitUntil'in result){j.waitUntil=result.waitUntil;break;}
         if('halt'in result){if(result.halt!=='lease')pause(result.halt);break;}
         j.counts[result.outcome]++;j.next++;

@@ -205,7 +205,7 @@ async function openAppeals334(env:Env):Promise<boolean>{
  * owner-reviewed current ban. It never fabricates a historical Discord audit ID.
  * A proved 429 or failure before dispatch can release a reservation for retry. */
 export async function copyHistoricalCase334(env:Env,operator:string,id:string,from:Guild,job:string,receipt:string,
-  current:()=>Promise<boolean>):Promise<HistoricalDecision334>{
+  current:(caseKey?:string,caseClaim?:string)=>Promise<boolean>,leaseCurrent:()=>boolean):Promise<HistoricalDecision334>{
  if(!discordCommandOwner225(env,operator,A)||!validForeverInstall(env)||env.FEDERATED_BANS_ENABLED!=='true'||!validId(id)||![A,O].includes(from)||
     !/^[a-f0-9]{32}$/.test(job)||!/^[A-Za-z0-9_-]{16}$/.test(receipt))return {halt:'capture'};
  const target=other(from),key=await stateKey(env,id),prev=await state(env,key);
@@ -240,7 +240,7 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
  const details:State={mode:'attempted',origin:from,event,evidence:'reviewed',copyOrigin:from,copyEvent:event,historical:receipt};
  const claim=await record(env,key,null,details);
  const release=()=>env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,claim).run();
- let dispatched=false;
+ let dispatched=false,expiredBeforeDispatch=false;
  try{
    const [original,existing,authorized,outranks,appeals]=await Promise.all([
      readBan(env,from,id),readBan(env,target,id),hasFederatedBanAccess(env,operator),mayBanHere(env,target,operator,id),openAppeals334(env)
@@ -248,11 +248,16 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
    let stopped:HistoricalDecision334|undefined;
    if(!authorized)stopped={halt:'authority'};else if(!outranks)stopped={outcome:'protected'};
    else if(appeals)stopped={waitUntil:now()+15};else if(!original||(original.reason??null)!==(first.reason??null))stopped={outcome:'sourceChanged'};
-   else if(existing)stopped={outcome:'already'};else if(!await current())stopped={halt:'lease'};
+   else if(existing)stopped={outcome:'already'};
    if(stopped){await release();return stopped;}
-   if((await state(env,key)).raw!==claim)return {outcome:'appeal'};
+   if(!await current(key,claim)){
+     await release();return await current()?{outcome:'appeal'}:{halt:'lease'};
+   }
    const response=await credentialFetch(API+`/guilds/${target}/bans/${id}`,{method:'PUT',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,
-    'Content-Type':'application/json','X-Audit-Log-Reason':encodeURIComponent(why)},body:JSON.stringify({delete_message_seconds:0})},()=>{dispatched=true;});
+    'Content-Type':'application/json','X-Audit-Log-Reason':encodeURIComponent(why)},body:JSON.stringify({delete_message_seconds:0})},()=>{
+      if(!leaseCurrent()){expiredBeforeDispatch=true;throw Error('historical_lease_expired');}
+      dispatched=true;
+    });
    if(response.status===429){
      const body=await readInteractionBody(response,4096).catch(()=>null);
      await release();return {waitUntil:retryDelay334(body??'',response.headers.get('Retry-After'))};
@@ -263,7 +268,7 @@ export async function copyHistoricalCase334(env:Env,operator:string,id:string,fr
    await record(env,key,claim,{...details,mode:'mirrored'});return {outcome:'confirmed'};
  }catch(error){
    if(dispatched)return {outcome:'uncertain'};
-   await release();throw error;
+   await release();if(expiredBeforeDispatch)return {halt:'lease'};throw error;
  }
 }
 type OriginalAuditRef={guild:Guild;event:string};
