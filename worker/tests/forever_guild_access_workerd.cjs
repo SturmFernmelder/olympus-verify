@@ -12,6 +12,7 @@ const root=path.resolve(__dirname,'..'), dir=fs.mkdtempSync(path.join(os.tmpdir(
 const source='236932545793490944', target='1578862258392408185', role='1579487172858486814', chat='1578862260355596352';
 const ordinary='1552077551839617104', other='800000000000000043';
 const guildOfficer='1578862258501460035';
+const app='1550176895671341076', appRole='1580569808502792376';
 async function main() {
   const seedPath=path.join(dir,'seed.json');
   cp.execFileSync(process.execPath,[path.join(__dirname,'launch_membership231_seed.cjs'),seedPath],{windowsHide:true,stdio:'pipe',timeout:60000});
@@ -36,6 +37,8 @@ async function main() {
     }};`},platform:'browser',target:'es2022',bundle:true,format:'esm',write:false,external:['node:async_hooks']}).outputFiles[0].text;
   const targetRoles=new Map([[subject,new Set([other])]]);
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
+  let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0;
+  const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
   const writes=[], pages=[], calls=[];
   const member=(id,roles)=>({user:{id,bot:false},roles:[...roles],pending:false});
   const mf=new Miniflare(convertV4MiniflareOptions({name:'forever-access-test',script:bundle,modules:true,rootPath:dir,d1Databases:['DB'],
@@ -46,11 +49,25 @@ async function main() {
       assert.equal(u.origin,'https://discord.com');
       calls.push(req.method+' '+p);
       if(p==='/guilds/'+target)return Response.json({id:target,owner_id:owner?subject:'800000000000000001'});
-      if(p==='/guilds/'+target+'/roles')return Response.json([{id:target,permissions:'0',managed:false},{id:role,name:'OLYMPUS PRIME Member',permissions:elevated?'8':'0',managed:false},{id:other,permissions:'0',managed:false},{id:guildOfficer,permissions:'0',managed:false}]);
-      if(p==='/channels/'+chat)return Response.json({id:chat,guild_id:target,type:0,permission_overwrites:[
-        {id:target,type:0,deny:'1024',allow:'0'},{id:role,type:0,allow:'1024',deny:'0'},{id:guildOfficer,type:0,allow:'1024',deny:'0'},
-        ...(extraAllow?[{id:other,type:0,allow:'1024',deny:'0'}]:[])]});
+      if(p==='/guilds/'+target+'/roles'){
+        roleReads++;
+        const below=hierarchy==='below'||hierarchy==='changed-on-recheck'&&roleReads>1;
+        return Response.json([{id:target,permissions:'0',managed:false},{id:role,name:'OLYMPUS PRIME Member',permissions:elevated?'8':'0',managed:false,position:2},
+          {id:appRole,name:'Olympus Verify',permissions:hierarchy==='no-manage'?'0':'268435456',managed:true,tags:{bot_id:hierarchy==='other-app'?subject:app},position:below?1:3},
+          {id:other,permissions:'0',managed:false},{id:guildOfficer,permissions:'0',managed:false}]);
+      }
+      if(p==='/guilds/'+target+'/members/'+app)return Response.json({user:{id:app,bot:true},roles:hierarchy==='no-role'?[]:[appRole],pending:false});
+      if(p==='/guilds/'+target+'/channels'){
+        if(roomMode==='forbidden')return Response.json({code:50001,message:privateMarker},{status:403});
+        const room={id:chat,guild_id:roomMode==='foreign'?source:target,type:roomMode==='wrong-type'?2:0,
+          permission_overwrites:[{id:target,type:0,deny:roomMode==='world-visible'?'0':'1024',allow:'0'},
+            {id:role,type:0,allow:roomMode==='role-hidden'?'0':'1024',deny:'0'},{id:guildOfficer,type:0,allow:'1024',deny:'0'},
+            ...(extraAllow?[{id:other,type:0,allow:'1024',deny:'0'}]:[])]};
+        const unrelated={id:'800000000000000098',name:privateMarker,type:2,guild_id:target};
+        return Response.json(roomMode==='hidden'?[unrelated]:roomMode==='duplicate'?[room,room]:[unrelated,room]);
+      }
       if(p==='/guilds/'+target+'/members'){
+        if(pageFault)return new Response(pageFault.body,{status:pageFault.status});
         const after=u.searchParams.get('after');pages.push(after);return Response.json([...targetRoles.entries()]
           .filter(([id])=>BigInt(id)>BigInt(after)).sort(([a],[b])=>BigInt(a)<BigInt(b)?-1:1).slice(0,+u.searchParams.get('limit')).map(([id,r])=>member(id,r)));
       }
@@ -75,15 +92,49 @@ async function main() {
     const fixtureWrite=async(sql,...args)=>{const r=await mf.dispatchFetch('http://fixture.test/fixture',{method:'POST',body:JSON.stringify({sql,args})});assert.equal(r.status,200);};
     const fixture=await call('/init');assert.equal(fixture.admitted,true,'genuine native fixture');
     assert.equal((await call('/off')).state,'off');assert.equal(calls.length,0);
+    const state=async()=>JSON.parse((await db.prepare("SELECT value FROM site_settings WHERE key='forever:prime-access:v1'").first()).value);
+    async function heldAt(expected){
+      const result=await once();
+      assert.equal(result.state,'held');assert.equal(result.scanned,0);assert.equal(result.passComplete,false);
+      assert.deepEqual(result.diagnostic,expected);const persisted=await state();
+      assert.deepEqual(persisted.last,result);assert.equal(persisted.after,'0');assert.equal(persisted.until,0);
+      for(const sensitive of [privateMarker,subject,role,chat])assert.equal(JSON.stringify(persisted.last).includes(sensitive),false);
+      assert.equal(writes.length,0);
+    }
+    for(const mode of ['no-manage','no-role','other-app','below']){
+      hierarchy=mode;await heldAt({stage:'bot_hierarchy'});
+    }
+    hierarchy='normal';
+    // Observe venue drift while exercising zero-scan permission failures independently.
+    pageFault={status:403,body:JSON.stringify({code:50013,message:privateMarker})};
+    for(const [mode,stage] of [['hidden','private_channel'],['foreign','private_channel'],['duplicate','private_channel'],
+      ['wrong-type','private_channel'],['world-visible','channel_overwrites'],['role-hidden','channel_overwrites']]){
+      roomMode=mode;await heldAt({stage:'members_page',httpStatus:403,discordCode:50013});
+      assert.deepEqual((await state()).last.visibility,{state:mode==='hidden'?'unknown':'changed',diagnostic:{stage}});
+    }
+    roomMode='forbidden';await heldAt({stage:'members_page',httpStatus:403,discordCode:50013});
+    assert.deepEqual((await state()).last.visibility,{state:'unknown',diagnostic:{stage:'guild_channels',httpStatus:403,discordCode:50001}});
+    roomMode='normal';
+    for(const [status,body,safeCode] of [[403,JSON.stringify({code:50013,message:privateMarker}),50013],
+      [403,JSON.stringify({code:987654321,message:privateMarker})],[502,privateMarker]]){
+      pageFault={status,body};await heldAt({stage:'members_page',httpStatus:status,...(safeCode?{discordCode:safeCode}:{})});
+    }
+    pageFault=null;roomMode='hidden';roleReads=0;hierarchy='changed-on-recheck';
+    await heldAt({stage:'bot_hierarchy'});assert.equal(roleReads,2);hierarchy='normal';
     const first=await call();assert.equal(first.granted,1,JSON.stringify(first));assert.deepEqual([...targetRoles.get(subject)],[other,role]);
+    assert.equal(first.diagnostic,undefined);assert.deepEqual((await state()).last,first);
+    assert.deepEqual(first.visibility,{state:'unknown',diagnostic:{stage:'private_channel'}});
     assert.equal((await call()).granted,0);assert.deepEqual(writes,['PUT']);
     const expire="UPDATE roster_snapshots SET exported_at=unixepoch()-700 WHERE id=(SELECT MAX(id) FROM roster_snapshots)";
     const fresh="UPDATE roster_snapshots SET exported_at=unixepoch() WHERE id=(SELECT MAX(id) FROM roster_snapshots)";
     await fixtureWrite(expire);assert.equal((await call()).held,1);assert.equal(writes.length,1);await fixtureWrite(fresh);
-    standing=[];extraAllow=true;const lost=await call();assert.equal(lost.removed,1);assert.equal(lost.independentAccess,1);assert.deepEqual([...targetRoles.get(subject)],[other]);
-    extraAllow=false;targetRoles.get(subject).add(guildOfficer);assert.equal((await call()).officerAccess,1);targetRoles.get(subject).delete(guildOfficer);
+    standing=[];extraAllow=true;const lost=await call();assert.equal(lost.removed,1);assert.equal(lost.independentAccess,0);assert.deepEqual([...targetRoles.get(subject)],[other]);
+    assert.deepEqual(lost.visibility,{state:'unknown',diagnostic:{stage:'private_channel'}});
+    targetRoles.get(subject).add(guildOfficer);assert.equal((await call()).officerAccess,0);assert.equal(targetRoles.get(subject).has(guildOfficer),true);
+    roomMode='normal';assert.equal((await call()).officerAccess,1);targetRoles.get(subject).delete(guildOfficer);
+    assert.equal((await call()).independentAccess,1);extraAllow=false;
     owner=true;const bypass=await call();assert.equal(bypass.administratorAccess,1);assert.equal(bypass.independentAccess,0);owner=false;standing=[ordinary];
-    elevated=true;assert.equal((await call()).state,'held');elevated=false;assert.deepEqual(writes,['PUT','DELETE']);
+    elevated=true;assert.deepEqual((await call()).diagnostic,{stage:'prime_role'});elevated=false;assert.deepEqual(writes,['PUT','DELETE']);
     loseReply=true;assert.equal((await call()).held,1);assert.equal(targetRoles.get(subject).has(role),true);
     assert.equal((await call()).granted,0);assert.deepEqual(writes,['PUT','DELETE','PUT']);
     sourceCode=10004;assert.equal((await call()).held,1);assert.equal(targetRoles.get(subject).has(role),true);
@@ -104,10 +155,12 @@ async function main() {
     const boundary=await once();assert.equal(boundary.scanned,2);assert.equal(boundary.passComplete,false);
     assert.equal((await once()).passComplete,true);
     const partial=await call();assert.equal(partial.scanned,4);assert.equal(partial.passComplete,false);
-    throttle=true;assert.equal((await call()).state,'held');throttle=false;
+    throttle=true;const limited=await call();assert.equal(limited.state,'held');
+    assert.deepEqual(limited.diagnostic,{stage:'source_member',httpStatus:429});assert.deepEqual((await state()).last,limited);throttle=false;
     const next=await call();assert.equal(next.scanned,3);assert.equal(next.passComplete,false);assert.equal(pages.at(-1),pages.at(-2));
     assert.equal((await once()).passComplete,true);assert.equal((await call()).scanned,4);assert.equal(pages.at(-1),'0');
-    console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, no unrelated role writes, standing loss, guessed/unknown 404, stale or incomplete links, confirmed departure, channel/privilege drift, lost ACK, bounded cursor and 429 continuation');
+    assert.equal(calls.some(c=>c.includes('/channels/')||c.includes('/messages')),false,'guild metadata only');
+    console.log('PASS Forever guild access: Native 1,000-member D1 grant, idempotent readback, no unrelated role writes, standing loss, unknown 404, stale links, confirmed departure, channel/privilege drift, guild metadata only, redacted persistent diagnostics, lost ACK, bounded cursor and 429 continuation');
   }finally{await mf.dispose();}
 }
 main().finally(()=>fs.rmSync(dir,{recursive:true,force:true})).catch(error=>{console.error(error);process.exitCode=1;});
