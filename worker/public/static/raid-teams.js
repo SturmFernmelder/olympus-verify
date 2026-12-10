@@ -72,6 +72,13 @@ function readShowsChange(b,d) {
   }
   if (b.action==="create") return d.isLeader && d.team?.id===b.id;
   if (b.action==="edit") return charterMatches(b,d.team);
+  if (b.action==="unit") {
+    const unit=d.units?.find(u=>u.key===b.unitKey);
+    if (d.team?.id!==b.teamId || !unit || unit.revision!==b.revision+1 ||
+        (unit.leaderSeatId??null)!==(b.leaderSeatId??null) || (unit.backupSeatId??null)!==(b.backupSeatId??null)) return false;
+    return textMatches(unit.schedule,b.schedule) && textMatches(unit.preparation,b.preparation) &&
+      ((b.timezone??"").trim() ? zoneMatches(unit.timezone,b.timezone) : unit.timezone==="");
+  }
   if (b.action==="profile") return d.profile?.revision>b.revision && d.profile.guid===b.guid && !!d.profile.listed===b.listed &&
     d.profile.role===b.role && ["playerClass","spec","availability","notes"].every(key=>textMatches(d.profile[key],b[key]));
   if (b.action==="forget") return d.mine?.id!==b.seatId;
@@ -122,6 +129,9 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
   const notice = h("p", { role: "status", class: "raid-feedback", tabindex: "-1" });
   const main = h("div", { class: "stack" });
   const tab = parts[0] || "", teamRoute = tab && !["players","profile","new","schedule"].includes(tab);
+  const unitCalendarRoute=parts[1]==="calendar" && parts[2]==="unit";
+  const unitCalendarKey=unitCalendarRoute ? parts[3] || "" : "";
+  const calendarEventId=parts[1]==="calendar" && !unitCalendarRoute ? parts[2] || "" : "";
   const routes = [["", "Find a team"], ["players", "Find raiders"], ["profile", "My raider profile"], ["schedule", "My next raid"]];
   root.replaceChildren(h("nav", { class: "btn-row", "aria-label": "Raid recruitment" },
     ...routes.map(([path,title]) => h("a", { class: "btn small", href: HOME + (path ? "/" + path : ""), "aria-current": path === tab ? "page" : null, text:title }))),
@@ -471,6 +481,54 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
     return section("Team roster", held>0&&p("A place stays reserved during a verification hold. When the member’s verification is current, their name and roster controls appear again."),
       members.length?h("ul",{class:"raid-member-list"},...members):p("There are no visible confirmed members yet."));
   }
+  const unitTitle=unit=>unit.key==="main" ? "Main raid" : "Raid "+unit.label;
+  const unitMembers=(detail,unit)=>detail.members.filter(m=>m.state==="primary" &&
+    (unit.key==="main" || unit.groups.includes(m.groupNumber)));
+  const unitCalendarLink=(team,unit)=>goTeam(team.id)+"/calendar/unit/"+encodeURIComponent(unit.key);
+  function unitPanel(detail) {
+    if (!detail.canViewRoster || !Array.isArray(detail.units) || !detail.units.length) return null;
+    const target={area:"team",teamId:detail.team.id};
+    const unassigned=detail.members.filter(m=>m.state==="primary" && !m.groupNumber).length;
+    const cards=detail.units.map(unit=>{
+      const members=unitMembers(detail,unit), title=unitTitle(unit);
+      const contact=seatId=>members.find(m=>m.id===seatId)?.character || "Unassigned";
+      const choices={"":"Unassigned",...Object.fromEntries(members.map(m=>[m.id,m.character]))};
+      const edit=detail.canManage ? details("Edit "+title+" contacts and plan",form("Edit "+title+" unit",[
+        h("div",{class:"grid two"},
+          field("Unit leader",options("leaderSeatId",choices,unit.leaderSeatId || "")),
+          field("Backup contact",options("backupSeatId",choices,unit.backupSeatId || ""))),
+        field("Regular schedule",area("schedule",unit.schedule,{maxlength:240}),
+          "Leave blank until agreed. Saving this plan does not create calendar events."),
+        field("Plan time zone",input("timezone",unit.timezone,{maxlength:64}),
+          "Use an IANA time zone, such as America/Chicago, or leave blank to use the charter’s time zone for new events."),
+        field("Preparation and planning",area("preparation",unit.preparation,{maxlength:500}))
+      ],data=>{
+        if (data.leaderSeatId && data.leaderSeatId===data.backupSeatId)
+          return report("Choose different people for the unit leader and backup, or leave one unassigned.",true);
+        write(target,{action:"unit",unitKey:unit.key,revision:unit.revision,teamRevision:detail.team.revision,
+          leaderSeatId:data.leaderSeatId || null,backupSeatId:data.backupSeatId || null,
+          schedule:data.schedule,timezone:data.timezone,preparation:data.preparation},"Unit contacts and plan saved.");
+      },"Save "+title+" plan",false)) : null;
+      return h("article",{class:"card stack","aria-label":title+" unit"},
+        h("h4",{text:title+" · "+unit.capacity+" players"}),
+        facts([["Parent unit",unit.parentKey ? unitTitle(detail.units.find(u=>u.key===unit.parentKey)) : "Parent charter"],
+          ["Groups",unit.groups.join(", ")],["Visible primary roster",members.length+" / "+unit.capacity],
+          ["Leader contact",contact(unit.leaderSeatId)],["Backup contact",contact(unit.backupSeatId)],
+          ["Regular schedule",unit.schedule || "Unassigned"],
+          ["Plan time zone",unit.timezone || "Uses charter time zone: "+detail.team.timezone],
+          ["Preparation and planning",unit.preparation || "Unassigned"]]),
+        members.length ? h("ul",{class:"raid-member-list"},...members.map(m=>h("li",null,
+          h("strong",{text:m.character})," · "+(ROLES[m.role] || m.role),
+          m.groupNumber ? " · Group "+m.groupNumber : " · Group unassigned"))) : p("No visible primary members in this unit yet."),
+        row(link("Open "+title+" calendar and planner",unitCalendarLink(detail.team,unit))),edit);
+    });
+    return section("Raid units",
+      p("These seven views share this charter’s primary roster. A and B each contain four five-player groups; A1, A2, B1 and B2 each contain two. Reserves remain in the parent team roster."),
+      p("The charter leader and team officers manage the roster and calendar. Unit leaders and backups are contacts; assigning a contact does not grant management access."),
+      unassigned>0 && p(unassigned+" primary "+(unassigned===1?"raider is":"raiders are")+" still unassigned to a group. They appear in Main and will enter the smaller units after a manager assigns their group."),
+      p("Only current verified primary members appear in these views. A verification hold keeps their place reserved in the parent roster."),
+      ...cards);
+  }
   function reviewPanel(detail) {
     const target={area:"team",teamId:detail.team.id}, choices={offered_primary:"Offer primary place",offered_reserve:"Offer reserve place",waitlisted:"Waitlist",declined:"Decline"};
     const reviews=detail.applications.map(a=>section(a.character,
@@ -492,7 +550,7 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       p("You can take serious misconduct, substantial guild policy violations or a documented concern about team leadership directly to High Council. Keep names and evidence in the private report."),
       link("Find High Council in the organization chart", "#/organization"))));
     if(edit) charter.append(edit);
-    main.replaceChildren(charter,ownSeat(d),...(d.canViewRoster?[rosterPanel(d)]:[]),...(d.canManage?[reviewPanel(d)]:[]));
+    main.replaceChildren(charter,ownSeat(d),...(d.canViewRoster?[unitPanel(d),rosterPanel(d)].filter(Boolean):[]),...(d.canManage?[reviewPanel(d)]:[]));
   }
   function drawMine(d) {
     const select=options("guid",Object.fromEntries(d.characters.map(c=>[c.guid,c.name])),d.selectedGuid);
@@ -512,13 +570,13 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
   const ANSWERS={confirmed:"Confirmed",tentative:"Tentative",unavailable:"Unavailable",late:"Running late",substitute:"Available as substitute"};
   const outcomes={present:"Present",late:"Late",left_early:"Left early",absent:"Absent",excused:"Excused",unknown:"Unknown"};
   const answerLabel=a=>a==="waitlisted"?"Waitlisted":ANSWERS[a];
-  function eventFields(e,t) {
+  function eventFields(e,t,defaults={}) {
     return [field("Raid name",input("title",e?.title,{maxlength:200,required:true})),h("div",{class:"grid two"},
       field("Starts on", input("localStart",e?wallTime(e.startsAt,e.timezone):"",{type:"datetime-local",required:true})),
       field("Time zone for this start",input("timezone",e?.timezone||t.timezone,{maxlength:64,required:true}))),
       h("div",{class:"grid two"},field("Duration in minutes",input("durationMin",e?Math.round((e.endsAt-e.startsAt)/60):180,{type:"number",min:15,max:720,required:true})),
         field("Assemble how many minutes before?",input("assemblyMinutes",e?.assemblyMinutes ?? 15,{type:"number",min:0,max:120,required:true}))),
-      field("Preparation",area("preparation",e?.preparation,{maxlength:500}))];
+      field("Preparation",area("preparation",e?.preparation ?? defaults.preparation,{maxlength:500}))];
   }
   function eventBody(data) {
     return {title:data.title,localStart:data.localStart,timezone:data.timezone,durationMin:Number(data.durationMin),assemblyMinutes:Number(data.assemblyMinutes),preparation:data.preparation};
@@ -563,21 +621,36 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       e.canManage && e.status==="scheduled" && e.startsAt*1000>Date.now() ? details("Set signup deadline",form("Set signup deadline for "+e.title,
         [field("Minutes before the raid",input("minutes",Math.max(0,Math.round((e.startsAt-(e.signupClosesAt??e.startsAt))/60)),{type:"number",min:0,max:43200,step:1,required:true}),"Use 0 to close signups at the start. An invitee can still withdraw before the raid.")],
         data=>write(target,{action:"deadline",eventId:e.eventId,revision:e.revision,startsAt:e.startsAt,minutes:Number(data.minutes)},"Signup deadline saved."),"Save deadline",false)):null,
-      !parts[2]?link(e.canManage?(attendanceEnabled?"Review attendance and responses":"Review responses"):"View raid details",href):null,
+      !calendarEventId?link(e.canManage?(attendanceEnabled?"Review attendance and responses":"Review responses"):"View raid details",href):null,
       e.canManage && e.status!=="cancelled" && e.startsAt*1000>Date.now()?details("Edit this occurrence",form("Edit "+e.title,eventFields(e,t),
         data=>write(target,{...eventBody(data),action:"edit",eventId:e.eventId,revision:e.revision},"Occurrence updated."),"Save changes")):null,
       e.canManage && e.status!=="cancelled" && e.startsAt*1000>Date.now()?details("Cancel this occurrence",button("Confirm cancellation",()=>write(target,
         {action:"cancel",eventId:e.eventId,revision:e.revision},"Occurrence cancelled."))):null);
   }
   function drawCalendar(d,calendar) {
-    const t=d.team, target={area:"calendar",teamId:t.id}, eventId=parts[2];
-    const byId=eventId?calendar.events.filter(e=>e.eventId===eventId):calendar.events;
+    const t=d.team, target={area:"calendar",teamId:t.id}, eventId=calendarEventId;
+    const unit=unitCalendarRoute && d.canViewRoster ? d.units?.find(u=>u.key===unitCalendarKey) : null;
+    if (unitCalendarRoute && !unit) {
+      main.replaceChildren(frame(t.name+" · Raid unit",row(link("Team charter",goTeam(t.id))),
+        p("This raid unit is unavailable under your current roster access.")));
+      return;
+    }
+    const unitMask=unit?.groups.reduce((mask,group)=>mask | (1<<(group-1)),0) || 255;
+    const byId=eventId ? calendar.events.filter(e=>e.eventId===eventId) :
+      unit ? calendar.events.filter(e=>((e.groupMask || 255)&unitMask)!==0) : calendar.events;
+    const selectedGroups=unit && unit.key!=="main" ? unit.groups : [];
+    const defaultTeam=unit?.timezone ? {...t,timezone:unit.timezone} : t;
+    const preparation=unit?.preparation || "";
     const opId=requestId();
-    const create=d.canManage && !eventId ? details("Schedule a raid",form("Schedule a team raid",[...eventFields(null,t),
-      h("div",{class:"grid two"},field("Player capacity",input("capacity",40,{type:"number",min:1,max:100,step:1,required:true})),field("Invite roster",
-        options("audience",{all:"Whole team",selected:"Selected groups"},"all"))),
+    const create=d.canManage && !eventId ? details("Schedule a raid",form("Schedule a team raid",[
+      unit && p("Planning for "+unitTitle(unit)+". Review the event name, date and invitation choices before scheduling."),
+      preparation.length>500 && p("The full unit plan appears above. Enter an event preparation summary of up to 500 characters below."),
+      ...eventFields(null,defaultTeam,{preparation:preparation.length<=500?preparation:""}),
+      h("div",{class:"grid two"},field("Player capacity",input("capacity",unit?.capacity ?? 40,{type:"number",min:1,max:100,step:1,required:true})),field("Invite roster",
+        options("audience",{all:"Whole team, including reserves",selected:"Selected groups"},selectedGroups.length?"selected":"all"))),
       h("fieldset", {class:"stack"},h("legend",{text:"Groups for a selected-group raid"}),
-        h("div",{class:"btn-row"},...Array.from({length:8},(_,i)=>field("Group "+(i+1),input("groups",i+1,{type:"checkbox"}))))),
+        h("div",{class:"btn-row"},...Array.from({length:8},(_,i)=>field("Group "+(i+1),
+          input("groups",i+1,{type:"checkbox",checked:selectedGroups.includes(i+1)}))))),
       field("Weekly occurrences",input("occurrences",1,{type:"number",min:1,max:8,required:true}),"Choose 1 for a single raid. Each occurrence can be changed separately."),
       details("Automatic seats and waitlist",h("div",{class:"stack"},
         field("Team seat template",options("seatSlot",{"":"No automatic seat limits",progression:"Progression",farm:"Farm",pickup:"Pickup"},"")),
@@ -607,8 +680,19 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       }):p("Nobody is assigned to this occurrence.")):null;
     const own=eventId?calendar.roster?.find(r=>r.ownSeat===1):null;
     const transferTools=eventId&&byId[0]?.canManage?h("div",{class:"stack"}):null;
-    main.replaceChildren(frame(t.name+" · Calendar",row(link("Team charter",goTeam(t.id)),eventId&&link("All occurrences",goTeam(t.id)+"/calendar")),
-      create,byId.length?h("div",{class:"stack mt"},...byId.map(e=>calendarEvent(e,t,target,attendanceEnabled,own))):p(eventId?"This occurrence is unavailable.":"No raids have been scheduled."),attendance,transferTools,
+    const plan=unit ? section(unitTitle(unit)+" plan",
+      facts([["Regular schedule",unit.schedule || "Unassigned"],
+        ["Plan time zone",unit.timezone || "Uses charter time zone: "+t.timezone],
+        ["Preparation and planning",unit.preparation || "Unassigned"]]),
+      p("This calendar shows visible raids involving this unit’s groups. Whole-team raids appear in every unit view; invitations still determine who can respond."),
+      unit.key==="main" && p("Main shows the shared team calendar. A whole-team invitation includes accepted primary members and reserves."),
+      p("The planner starts with this unit’s groups and capacity. Saving a unit plan does not create events."),
+      p("Calendar pages come from the shared team calendar, so another page may contain additional relevant raids."),
+      row(link("My next raid and in-game reminders",HOME+"/schedule"),link("Community raid planner","#/community/raid-planner"))) : null;
+    main.replaceChildren(frame(t.name+" · "+(unit?unitTitle(unit)+" calendar":"Calendar"),
+      row(link("Team charter",goTeam(t.id)),(eventId||unit)&&link("All occurrences",goTeam(t.id)+"/calendar")),
+      plan,create,byId.length?h("div",{class:"stack mt"},...byId.map(e=>calendarEvent(e,t,target,attendanceEnabled,own))):
+        p(eventId?"This occurrence is unavailable.":unit?"No raids involving these groups appear on this page.":"No raids have been scheduled."),attendance,transferTools,
       row(calendarAfter && button("First page",()=>{calendarAfter="";refresh();}),calendar.next && button("Next page",()=>{calendarAfter=calendar.next;refresh();}))));
     if(transferTools){
       const current=()=>live()&&main.contains(transferTools);
@@ -629,7 +713,7 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
         drawMine(data);
       } else if(teamRoute) {
         const id=encodeURIComponent(tab),calendar=parts[1]==="calendar";
-        const suffix=parts[2]?"?eventId="+encodeURIComponent(parts[2]):calendarAfter?"?after="+encodeURIComponent(calendarAfter):"";
+        const suffix=calendarEventId?"?eventId="+encodeURIComponent(calendarEventId):calendarAfter?"?after="+encodeURIComponent(calendarAfter):"";
         const [detail,eventData]=await Promise.all([read(API+"/"+id),calendar?read(API+"/"+id+"/calendar"+suffix):null]);
         if(!live() || seq!==generation)return;
         if(calendar)drawCalendar(detail,eventData);else drawDetail(detail);

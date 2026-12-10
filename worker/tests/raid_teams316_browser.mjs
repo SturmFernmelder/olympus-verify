@@ -415,6 +415,9 @@ async function browserScenario(progress) {
   await checkPlannerTools340(root,assert);
   const {checkGuildPlanner340}=await import('/fixture-guild-planner.js');
   await checkGuildPlanner340(root,assert);
+  window.removeEventListener('hashchange',draw);tepoch++;
+  const {checkRaidUnits}=await import('/fixture-raid-units.js');
+  await checkRaidUnits(h,root,assert);
   return {width:innerWidth,checks};
 }
 
@@ -474,6 +477,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; font-src 'none'; img-src 'none'");
     res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><main class="container"></main><script type="module" src="/scenario.js"></script>');return;
   }
+  if(req.url==='/fixture-raid-units.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_units_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner340_browser_scenario.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
