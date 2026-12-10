@@ -12,6 +12,7 @@ const groups = {
   ownership: ['short-hex', 'duplicate', 'duplicate-own', 'empty-binding'],
   edges: ['valid-min', 'valid-max', 'left', 'unbound'],
   raidSeats: ['seat335-current','seat335-malformed','seat335-aggregate'],
+  recurring: ['series336-aggregate'],
 };
 const group = option('--group') || 'malformed';
 assert(Object.hasOwn(groups, group), 'one named bounded group');
@@ -112,6 +113,16 @@ let mf;
         }
         const privateValues=['foreign-seat335','autoSeat335','guildSeatHold335','teamSeat335','teamWait335','guildSeatIntent335','unexpected-private-value'];
         check(kind+' own outputs exclude foreign records and internal markers',privateValues.every(v=>!normalRaw.includes(v)&&!identifiedRaw.includes(v)));
+        continue;
+      }
+      if(group==='recurring'){
+        const site=JSON.parse(normalRaw).eventChanges,identify=JSON.parse(identifiedRaw).eventChanges;
+        check('recurring organizer can download both complete account copies',normal.status===200&&identified.status===200&&site.capture.complete&&identify.complete);
+        const expected=[['series-source'.padEnd(22,'_'),'updated',['recurringRaidSchedule']],['series-generated'.padEnd(22,'_'),'created',[]]];
+        check('both downloads preserve own original and generated events', [site.entries,identify.rows].every(rows=>
+          JSON.stringify(rows.map(r=>[r.eventId,r.action,r.changedFieldNames]))===JSON.stringify(expected)));
+        check('both copies exclude private template, signature, other organizer and internal pointers',
+          ['Private series template','x'.repeat(43),'internal-series-pointer','foreign-series','seriesTemplate336','seriesMember336','seriesEnrollment336'].every(s=>!normalRaw.includes(s)&&!identifiedRaw.includes(s)));
         continue;
       }
       const normalBody = JSON.parse(normalRaw), identifiedBody=JSON.parse(identifiedRaw), identifiedInspect = await (await mf.dispatchFetch('http://fixture.invalid/inspect?case=' + kind)).json();

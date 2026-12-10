@@ -6,10 +6,11 @@ import {communityFeatures,randomToken} from './community-context';
 import {destination,discord,ownMessage,qualifyDestination} from './community-event-delivery';
 import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID} from './forever-discord';
 import {currentGuildActor219,guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
+import {createCalendar219} from './guild-calendar219';
 
 const tracks={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
 type Track=keyof typeof tracks;
-type Receipt={revision:number;ref:string;state:'held'|'posted'|'finished'|'refused';dates:number[];hours:number;message:string|null};
+type Receipt={revision:number;ref:string;state:'held'|'posted'|'finished'|'refused';dates:number[];hours:number;message:string|null;scheduled?:string};
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 const button=(label:string,custom_id:string,style=2):Button=>({type:2,style,label,custom_id});
 const row=(...components:Button[]):HubRow222=>({type:1,components});
@@ -20,17 +21,21 @@ export const isAvailability331=(i:Interaction)=>i.data?.custom_id?.split(':')[3]
 const snow=/^[0-9]{17,20}$/;
 const requiredPollPerms=(1n<<10n)|(1n<<11n)|(1n<<16n)|(1n<<49n);
 function control(a:GuildActor219,i:Interaction){
- const p=/^r222:([0-9]{17,20}):([0-9]{10}):p331:(home|view|form|send|find|recover):(progression|farm|pickup):([0-9]{1,9})$/.exec(i.data?.custom_id??'');
+ const p=/^r222:([0-9]{17,20}):([0-9]{10}):p331:(home|view|form|send|find|recover|choose|plan|book):(progression|farm|pickup):([0-9]{1,9})(?::([0-9]{10}))?$/.exec(i.data?.custom_id??'');
  const until=Number(p?.[2]);
  if(!p||p[1]!==a.id||until<=now()||until>a.deadline||a.guild!==OLYMPUS_FOREVER_ID)throw Error('Open a fresh availability panel in Olympus Forever.');
- return {action:p[3],track:p[4] as Track,revision:Number(p[5]),until};
+ const specific=p[3]==='plan'||p[3]==='book';
+ if(specific!==!!p[6])throw Error('Choose one of the current winning dates.');
+ return {action:p[3],track:p[4] as Track,revision:Number(p[5]),until,start:Number(p[6]??0)};
 }
 export function availabilityModal331(i:Interaction,a:GuildActor219){
  if(i.type!==3)return null;
  const p=control(a,i);
- if(p.action!=='form'&&p.action!=='find')return null;
+ if(p.action!=='form'&&p.action!=='find'&&p.action!=='plan')return null;
  if(i.channel_id!==FOREVER_RAID_CHANNEL) return null;
  const field=(custom_id:string,label:string,max_length:number,placeholder:string,style=1)=>({type:1,components:[{type:4,custom_id,label,style,max_length,placeholder,required:true}]});
+ if(p.action==='plan')return {type:9,data:{title:'Schedule · '+format(p.start),custom_id:code(a,'book',p.track,p.revision)+':'+p.start,
+  components:[field('title','Raid title',80,'Guild raid'),field('minutes','Duration in minutes (15–720)',3,'120'),field('consent','Type SCHEDULE to create the calendar event',8,'SCHEDULE')]}};
  const send=p.action==='form';
  return {type:9,data:{title:send?'Publish a '+tracks[p.track]+' raid poll':'Recover original poll',custom_id:code(a,send?'send':'recover',p.track,p.revision),
   components:send?[field('dates','2–10 start times, one per line (UTC)',210,'2027-02-03 19:30\n2027-02-05 19:30',2),
@@ -72,7 +77,8 @@ async function get(env:Env,a:GuildActor219,track:Track){
  if(!Number.isSafeInteger(value.revision)||value.revision<1||value.revision>999999998||!(/^[A-Za-z0-9_-]{20,24}$/).test(value.ref)||
   !['held','posted','finished','refused'].includes(value.state)||!Array.isArray(value.dates)||value.dates.length<2||value.dates.length>10||
   !value.dates.every(n=>Number.isSafeInteger(n)&&n>0&&n<4e9)||!Number.isInteger(value.hours)||value.hours<1||value.hours>168||
-  (value.message!==null&&!snow.test(value.message))||(value.state==='posted'||value.state==='finished')&&!value.message)throw Error('The poll receipt is unavailable.');
+  (value.message!==null&&!snow.test(value.message))||(value.state==='posted'||value.state==='finished')&&!value.message||
+  value.scheduled!==undefined&&(value.state!=='finished'||!/^[A-Za-z0-9_-]{22}$/.test(value.scheduled)))throw Error('The poll receipt is unavailable.');
  return {raw,value};
 }
 async function swap(env:Env,a:GuildActor219,track:Track,old:string|null,next:Receipt){
@@ -110,6 +116,9 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
  const staff=await guildStaffNow219(env,a);
  let {raw,value}=await get(env,a,track);
  let outcome='',snapshot:ReturnType<typeof observed>=null;
+ const drafting=c.action==='choose'||c.action==='book';
+ if(drafting&&(!staff||!value||!raw||c.revision!==value.revision||value.state!=='finished'||!value.message))throw Error('Reopen the finalized poll as a current event organizer.');
+ if(drafting&&value?.scheduled)return {content:'This poll already scheduled event '+value.scheduled+'. Open it in /raid list.',components:[home(a)]};
  if((c.action==='send'||c.action==='recover')&&(!staff||c.revision!==(value?.revision??0)))throw Error('A current organizer must reopen the current poll.');
  if(c.action==='send'){
   if(env.EVENT_DISCORD_DELIVERY!=='on')throw Error('Guild event publication is switched off.');
@@ -135,8 +144,8 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
     if(await swap(env,a,track,raw,settled)){value=settled;raw=JSON.stringify(settled);}
    }
   }catch{/* An uncertain POST or custody write leaves the original claim held. */}
- }else if(c.action!=='view'&&c.action!=='recover')throw Error('Open the current poll.');
- if(value&&(c.action==='recover'||(c.action==='view'&&value.message))){
+ }else if(c.action!=='view'&&c.action!=='recover'&&!drafting)throw Error('Open the current poll.');
+ if(value&&(c.action==='recover'||((c.action==='view'||drafting)&&value.message))){
   const recovery=c.action==='recover',id=recovery?fields(i,['message']).message:value.message;
   if(!id||!snow.test(id)||recovery&&value.state!=='held')throw Error('Use the copied message ID of the held poll.');
   const app=await qualifyDestination(env,d);
@@ -148,15 +157,36 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
   if(snapshot&&(recovery||snapshot.final&&value.state!=='finished')){
    const newValue:Receipt={...value,state:snapshot.final?'finished':'posted',message:id};
    if(!await swap(env,a,track,raw,newValue))throw Error('The poll changed. Open it again.');
-   value=newValue;
+   value=newValue;raw=JSON.stringify(newValue);
   }
  }
- const controls:Button[]=[];
+ const max=snapshot?.final&&snapshot.counts?Math.max(...snapshot.counts):0;
+ const winners=(value?.dates??[]).filter((date,j)=>max>0&&snapshot?.counts?.[j]===max&&date>now());
+ if(drafting&&value&&raw){
+  if(c.until<=now()||!await currentGuildActor219(env,a)||!await guildStaffNow219(env,a))throw Error('Reopen the finalized poll with current organizer access.');
+  const selected=c.action==='book'?c.start:i.type===3&&i.data?.component_type===3&&i.data.values?.length===1&&/^\d{10}$/.test(i.data.values[0]!)?Number(i.data.values[0]):0;
+  if(!winners.includes(selected))throw Error('Discord must confirm this future date as a top choice on the finalized poll. Reopen the results.');
+  if(c.action==='choose')return {content:'Private raid draft for <t:'+selected+':F> ('+format(selected)+'). '+max+' vote'+(max===1?'':'s')+'.'+
+    (winners.length>1?' Other dates tied for first.':'')+' Review the title and duration to create the event. Each attendee signs up for the new raid separately.',
+    components:[row(button('Schedule selected date…',code(a,'plan',track,c.revision)+':'+selected,1)),home(a)]};
+  const data=fields(i,['title','minutes','consent']);
+  if(data.consent!=='SCHEDULE'||!/^\d{2,3}$/.test(data.minutes!))throw Error('Enter a duration and type SCHEDULE to create the event.');
+  const event=await createCalendar219(env,a,{title:data.title,minutes:Number(data.minutes),starts:new Date(selected*1000).toISOString().replace('.000Z','Z')},
+   {interaction:i.id,source:{poll:track,ref:value.ref,raw,until:c.until}});
+  return {content:'Scheduled <t:'+selected+':F>. Event ID: '+event.id+'. Open /raid list to manage signups or publish an announcement.',components:[home(a)]};
+ }
+ const controls:Button[]=[],options:HubRow222[]=[];
  const lines=[tracks[track]+' raid availability'];
  if(value?.message){
   lines.push('Open the poll to vote or change your availability: https://discord.com/channels/'+d.guild+'/'+d.channel+'/'+value.message);
   if(snapshot?.counts)lines.push(snapshot.final?'Final totals':'Current totals',...snapshot.counts.map((n,j)=>'<t:'+value!.dates[j]+':F> · '+n));
   else if(!outcome)lines.push('Vote totals are currently unavailable.');
+  if(value.scheduled)lines.push('Scheduled event: '+value.scheduled+' · /raid list');
+  else if(staff&&snapshot?.final&&snapshot.counts){
+   if(winners.length)options.push({type:1,components:[{type:3,custom_id:code(a,'choose',track,value.revision),placeholder:'Draft a raid from a winning date',min_values:1,max_values:1,
+    options:winners.map(date=>({label:format(date),value:String(date),description:winners.length>1?'Tied for most votes':'Most votes'}))}]});
+   else lines.push(max===0?'Nobody voted. Schedule a raid separately or propose new dates.':'The leading dates have passed. Propose new dates.');
+  }
  }else if(value?.state==='held'){
   lines.push('Delivery is uncertain. Check the raid channel for reference '+value.ref+'. Recover its original message before starting another poll.');
   if(staff)controls.push(button('Recover original poll…',code(a,'find',track,value.revision)));
@@ -164,5 +194,5 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
  if(outcome)lines.push(outcome);
  if(staff&&(!value||value.state==='refused'||value.state==='finished'))controls.push(button('Propose dates…',code(a,'form',track,value?.revision??0),1));
  if(!await currentGuildActor219(env,a)||c.until<=now())throw Error('Open a fresh raid hub to view this poll.');
- return {content:lines.join('\n'),components:[...(controls.length?[row(...controls)]:[]),home(a)]};
+ return {content:lines.join('\n'),components:[...options,...(controls.length?[row(...controls)]:[]),home(a)]};
 }

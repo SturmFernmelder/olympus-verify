@@ -54,7 +54,7 @@ export function calendarStartUtc219(value:string):string {
  }
 }
 export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:{
- interaction:string;source:{slot:string;value:string}|{event:string;revision:number}
+ interaction:string;source:{slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number}
 }):Promise<CalendarEvent219> {
  if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
  const at=now(),title=parseField('title',v.title,at) as string,details=parseField('details',v.details??'',at) as string;
@@ -65,7 +65,14 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  const roleTargets=parseField('roleTargets',v.roleTargets??null,at) as {tank:number;healer:number;damage:number}|null;
  if(roleTargets&&capacity!==null&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots must fit within the signup cap.');
  if(request&&!/^[1-9]\d{16,19}$/.test(request.interaction))throw Error('Open the current scheduling form.');
- const id=request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
+ const poll=request&&'poll' in request.source?request.source:null;
+ if(poll&&(!['progression','farm','pickup'].includes(poll.poll)||!/^[A-Za-z0-9_-]{20,24}$/.test(poll.ref)||
+    !Number.isSafeInteger(poll.until)||poll.until<=at||poll.until>a.deadline))throw Error('Open the original availability poll.');
+ // Multiple organizers or tied options share one event identity for this
+ // original poll, including retry after a lost interaction response.
+ const id=poll?(await sign(env.COOKIE_SECRET,'raid-poll-event336',a.guild+'/'+poll.poll+'/'+poll.ref)).slice(0,22):
+  request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
+ const pollKey=poll?'raid-availability331:'+a.guild+':'+poll.poll:'';
  const seatPolicy=request&&v.seatPolicy?checkedSeatPolicy335(v.seatPolicy):null;
  const nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{})});
  let sourceSql='',sourceArgs:(number|string)[]=[];
@@ -75,6 +82,9 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
    if(!['progression','farm','pickup'].includes(source.slot))throw Error('Choose a current signup template.');
    sourceSql=' AND EXISTS(SELECT 1 FROM site_settings WHERE key=?14 AND value=?15)';
    sourceArgs=['raid-signup-template330:'+a.guild+':'+source.slot,source.value];
+  }else if('poll' in source){
+   sourceSql=" AND "+DB_NOW+"<?16 AND EXISTS(SELECT 1 FROM site_settings WHERE key=?14 AND value=?15 AND json_extract(value,'$.state')='finished' AND json_extract(value,'$.scheduled') IS NULL)";
+   sourceArgs=[pollKey,source.raw,source.until];
   }else{
    sourceSql=` AND EXISTS(SELECT 1 FROM community_events WHERE id=?14 AND revision=?15 AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW})`;
    sourceArgs=[eventId219(source.event),source.revision];
@@ -84,6 +94,8 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),
+  ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
+   EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(pollKey,poll.raw,id,nonce)]:[]),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);
  if(out[0]?.meta.changes!==1){
   const replay=request&&await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND op_hash=?3').bind(id,a.id,hash)]);

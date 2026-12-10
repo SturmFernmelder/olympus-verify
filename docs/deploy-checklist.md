@@ -9121,3 +9121,11 @@ Back up production D1, restore the export locally and check integrity and foreig
 The private moderation panel shows an unban’s originating server and decision reference after an exact Discord audit read. Simulate expired or ambiguous audit entries, loss of authority and a disabled cross-ban service in genuine Workerd with local D1 before rollout. In production, check the cleanup receipt and the scoped appeal record independently. A historical ban or unban needs its own authorization.
 
 On an already approved historical receipt, check that a short Discord rate limit resumes the same case and that a longer delay leaves it pending. A later cooldown requires fresh source and destination bans, moderator and bot hierarchy, and unban checks. A missed write acknowledgment holds the case for readback. Check the member’s own raid-seat history through both the website and the identify-only account download.
+
+## 10 December 2026 — .336 raid scheduling
+
+Back up production D1, restore it locally and check integrity and foreign keys. This build uses the existing schema. Under **/raid hub → Availability polls**, open a finished poll and inspect each winning future date. An organizer can preview it privately and type **SCHEDULE** to create one calendar event. Use local Workerd to check tied results, a duplicate confirmation and a date that has already passed.
+
+In a guild raid an organizer owns, **Recurring series** sets a weekly or fortnightly local time. Each occurrence copies the series’ seat limits and signup deadline. Test a daylight-saving transition, a single-occurrence change, a stopped series and revocation of organizer access. Inspect both member account-copy flows and erasure. Existing Raid-Helper signup posts retain their original rosters. Live signups await organizer consent.
+
+For the Olympus Forever PRIME role, compare the native fixture’s mutation count with its follow-up member reads. A short rate limit on the read after a successful role change permits a bounded readback. A long wait or an uncertain write leaves the result held. In production, inspect the receipt after a genuine member change.

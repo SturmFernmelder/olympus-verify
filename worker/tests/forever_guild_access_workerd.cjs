@@ -64,6 +64,7 @@ async function main() {
   const targetRoles=new Map([[subject,new Set([other])]]);
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0,recheckDelay=0,writeDelay=0;
+  let readback=null;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
   const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set(),followups=[];
   const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
@@ -104,7 +105,18 @@ async function main() {
           .filter(([id])=>BigInt(id)>BigInt(after)).sort(([a],[b])=>BigInt(a)<BigInt(b)?-1:1).slice(0,+u.searchParams.get('limit')).map(([id,r])=>member(id,r)));
       }
       const [, , guild,,id,rest,roleId]=p.split('/');
-      if(req.method==='GET' && guild===target)return Response.json(member(id,targetRoles.get(id)));
+      if(req.method==='GET' && guild===target){
+        if(readback?.armed&&id===subject){
+          readback.times.push(Date.now());
+          const rate=readback.rates.shift();
+          if(rate){
+            readback.saw429();
+            return Response.json({retry_after:rate.body},{status:429,headers:{'Retry-After':String(rate.header),
+              ...(rate.reset?{'X-RateLimit-Reset-After':String(rate.reset),'X-RateLimit-Remaining':String(rate.remaining)}:{})}});
+          }
+        }
+        return Response.json(member(id,targetRoles.get(id)));
+      }
       if(req.method==='GET' && guild===source){
         if(throttle)return Response.json({retry_after:1},{status:429,headers:{'Retry-After':'21'}});
         if(departedIds.has(id))return Response.json({code:10007},{status:404});
@@ -115,6 +127,7 @@ async function main() {
       writes.push(req.method);changedIds.push(id);if(req.method==='PUT')targetRoles.get(id).add(role);
       else {assert.equal(req.method,'DELETE');targetRoles.get(id).delete(role);}
       if(writeDelay){await new Promise(r=>setTimeout(r,Math.max(0,writeDelay-Date.now())));writeDelay=0;}
+      if(readback&&id===subject)readback.armed=true;
       if(loseReply){loseReply=false;return new Response(null,{status:502});}
       return new Response(null,{status:204});
     }}));
@@ -340,6 +353,54 @@ async function main() {
     const windowExpiry=await pulse();
     assert.equal(recheckDelay,0);assert.equal(windowExpiry.receipt.pendingRetryRanges,1);
     assert.equal(windowExpiry.next,undefined);assert.equal(writes.length,beforeWindowExpiry);
+    const short={header:1,body:0.1},long={header:1,body:30};
+    async function readbackScenario(method,rates,{duringWait,loseWrite=false}={}){
+      await resetWindow();await fixtureWrite(fresh);
+      targetRoles.clear();targetRoles.set(subject,new Set(method==='DELETE'?[guildOfficer,other,role]:[guildOfficer,other]));
+      standing=method==='DELETE'?[]:[ordinary];
+      const start=writes.length;
+      let saw429;
+      const signaled=new Promise(r=>{saw429=r;});
+      readback={rates:[...rates],times:[],saw429,armed:false};
+      loseReply=loseWrite;
+      try{
+        const request=pulse();
+        if(duringWait){
+          await Promise.race([signaled,request.then(()=>{throw Error('fixture did not reach the throttled read');})]);
+          await duringWait();
+        }
+        const answer=await request;
+        assert.deepEqual(writes.slice(start),[method],'only the authorized role mutation was dispatched');
+        assert(targetRoles.get(subject).has(other));assert(targetRoles.get(subject).has(guildOfficer));
+        return {...answer,times:[...readback.times]};
+      }finally{readback=null;}
+    }
+    for(const [method,count] of [['PUT','granted'],['DELETE','removed']]){
+      const r=await readbackScenario(method,[{...short,reset:30,remaining:9}]);
+      assert.equal(r.receipt[count],1,JSON.stringify(r));assert.equal(r.receipt.readbackConfirmed,true);
+      assert.equal(r.receipt.uncertainEffect,undefined);assert(r.next);
+      assert.equal(r.times.length,2);assert(r.times[1]-r.times[0]>=990,'provider Retry-After was honored');
+      if(method==='DELETE')assert.equal(r.receipt.officerAccess,1);
+    }
+    const longLimit=await readbackScenario('PUT',[long]);
+    assert.equal(longLimit.times.length,1);assert.equal(longLimit.receipt.readbackHeld,true);
+    assert.equal(longLimit.receipt.diagnostic.httpStatus,429);assert.equal(longLimit.receipt.granted,0);
+    assert(longLimit.receipt.retryAt*1000>=longLimit.times[0]+29900);assert.equal(longLimit.next,undefined);
+    const exhaustedRoute=await readbackScenario('PUT',[{...short,reset:29.5,remaining:0}]);
+    assert.equal(exhaustedRoute.times.length,1);assert.equal(exhaustedRoute.receipt.readbackHeld,true);
+    assert(exhaustedRoute.receipt.retryAt*1000>=exhaustedRoute.times[0]+29450);assert.equal(exhaustedRoute.next,undefined);
+    const repeated=await readbackScenario('DELETE',[short,long]);
+    assert.equal(repeated.times.length,2);assert.equal(repeated.receipt.readbackHeld,true);
+    assert.equal(repeated.receipt.uncertainEffect,true);assert.equal(repeated.receipt.removed,0);assert.equal(repeated.next,undefined);
+    // The exact accepted export changed during the wait but its replacement
+    // is still fresh. Its proof must never be borrowed for the original GET.
+    const replaced=await readbackScenario('PUT',[short],{duringWait:()=>fixtureWrite("UPDATE roster_snapshots SET exported_at=exported_at-1 WHERE id=(SELECT MAX(id) FROM roster_snapshots)")});
+    assert.equal(replaced.times.length,1);assert.equal(replaced.receipt.readbackHeld,true);
+    assert.equal(replaced.receipt.granted,0);assert.equal(replaced.next,undefined);
+    const unknown=await readbackScenario('PUT',[],{loseWrite:true});
+    assert.equal(unknown.times.length,0);assert.equal(unknown.receipt.uncertainEffect,true);
+    assert.equal(unknown.receipt.diagnostic.stage,'role_write');assert.equal(unknown.next,undefined);
+    console.log('PASS native post-write readbacks: grant and removal confirmed by a single delayed GET, repeated or long 429 and replacement of the original roster held; uncertain writes never retried. Guild Officer and other manual roles preserved.');
     console.log('PASS an expired 24-hour identity cursor replays only a nonidentifying prefix while stale; the next fresh window reaches the fifth candidate in the same dense subcell.');
     console.log('PASS genuine roster-clock expiry after capture queues an uninvoked role effect; losing a provider reply after dispatch never enters the freshness queue.');
     console.log('PASS automatic stale-evidence retry, budget and lease, complete pass counters, encrypted retry continuation, two freshness windows, 1,024-range saturation and expiry fairness. No bot, unrelated role or uncertain member was modified.');

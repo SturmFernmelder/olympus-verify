@@ -14,6 +14,8 @@ export function metadataFields219(raw:unknown):string[]|null {
   // The member's copy describes which field changed. The internal revision,
   // authority and previous disposition are only used to recognize the record.
   switch(v[0]){
+    case 'seriesEnrollment336':
+      return v.length===2&&(v[1]==='schedule'||v[1]==='stop')?['recurringRaidSchedule']:null;
     case 'autoSeat335':
       return v.length===2&&revision(v[1])?['raidSeatAssignment']:null;
     case 'guildSeatIntent335':

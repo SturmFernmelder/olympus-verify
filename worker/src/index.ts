@@ -417,8 +417,14 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
  await ensureSchema(env);check();if(!lane.current())throw new PrivacyWriteAdmissionHeld('canonical_rank_minute_lane_changed');
  deferOriginalServing(ctx,'runCanonicalRankPass',async()=>{check();
   const count={used:0},counted=countStatements(env,count);
-  // Isolate the two Discord jobs from the canonical rank pass and its roster freshness window.
+  // Optional signals fail independently from the rank pass and its native freshness window.
   const signals:Promise<void>[]=[];
+  let seriesSignaled=false;
+  if(env.FOREVER_RAID_CHANNEL_ID&&communityFeatures(env).has('events')&&Math.floor(now()/60)%5===0){
+    signals.push(import('./raid-series336').then(m=>m.seriesDue336(counted)).then(async due=>{
+      if(due){seriesSignaled=true;await kickRoleWork242(env,'raid-series');}
+    }));
+  }
   if(env.FOREVER_PRIME_ROLE_ID)signals.push(kickRoleWork242(env,'forever-access'));
   if(env.FEDERATED_BANS_ENABLED==='true')signals.push(kickRoleWork242(env,'forever-bans'));
   for(const result of await Promise.allSettled(signals)) {
@@ -429,7 +435,7 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
   const latest=await counted.DB.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS at,exported_at,complete,trusted FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots)").first<{at:number;exported_at:number;complete:number;trusted:number}>();check();
   if(!latest||!Number.isSafeInteger(latest.at)||latest.at<1||!Number.isSafeInteger(latest.exported_at)||latest.exported_at<1||latest.exported_at>latest.at||latest.at-latest.exported_at>=600||latest.complete!==1||latest.trusted!==1)return;
   const pass=await import('./full-release-pass');check();
-  const calls=callBudget(counted);calls.limit=Math.min(calls.limit,CANONICAL_RANK_SCHEDULE_HTTP);
+  const calls=callBudget(counted);calls.limit=Math.min(calls.limit,CANONICAL_RANK_SCHEDULE_HTTP-(seriesSignaled?1:0));
   const result=await pass.runFreshPass(counted,{calls,adm:pass.nativeAdmission232(count,CANONICAL_RANK_CHILD_STATEMENTS)},'scheduled',lane);check();
   // A signed new request owns its own statement/subrequest budget.
   await kickRoleWorkGroups266(env,result.continuation?result.nativeSweep:undefined);check();
@@ -868,7 +874,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-10.335 Raid seat templates and moderation records";
+const BUILD = "2026-12-10.336 Raid scheduling";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

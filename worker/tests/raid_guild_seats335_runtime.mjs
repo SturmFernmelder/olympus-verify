@@ -114,6 +114,17 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  check('Discord acceptance preserves a genuinely tentative RSVP made after the officer waitlisted a previously attending member',
    (await row(member)).status==='tentative'&&(await row(member)).decision==='accepted'&&!await mentioned());
  await webDecide('bench');
+ const sig=await db.prepare('SELECT rsvp_starts_at starts,revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
+ const malformed=[['guildSeatIntent335',sig.starts,sig.revision,'extra'],['guildSeatIntent335',String(sig.starts),sig.revision],
+   ['guildSeatIntent335',sig.starts,sig.revision-0.5]];
+ const badIds=[];
+ for(const fields of malformed){const t=await db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',unixepoch(),?) RETURNING id")
+   .bind(id,member.id,JSON.stringify(fields)).first();badIds.push(t.id);}
+ await webDecide('accepted');
+ check('malformed restored attendance records cannot cause a tentative member to count or receive a reminder after an organizer accepts them',
+   (await row(member)).status==='tentative'&&!await mentioned());
+ for(const change of badIds)await db.prepare('DELETE FROM community_event_changes WHERE id=?').bind(change).run();
+ await webDecide('bench');
  await webAnswer('no');
  await webDecide('accepted');
  check('officer acceptance cannot restore a withdrawn RSVP, a confirmed seat or a reminder',

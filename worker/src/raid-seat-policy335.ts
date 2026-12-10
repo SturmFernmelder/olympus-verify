@@ -68,7 +68,10 @@ export function recordAttending335(env:Env,event:string,member:string,nonce:stri
 }
 export function attendingIntentSql335(signup:string){
  return `EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=${signup}.event_id AND h.actor=${signup}.discord_id
-  AND ${attendingMarker} AND json_extract(h.fields,'$[1]')=${signup}.rsvp_starts_at AND json_extract(h.fields,'$[2]') BETWEEN 1 AND ${signup}.revision
+  AND CASE WHEN json_valid(h.fields) THEN json_type(h.fields)='array' AND json_array_length(h.fields)=3 AND json_extract(h.fields,'$[0]')='guildSeatIntent335'
+      AND json_type(h.fields,'$[1]')='integer' AND json_extract(h.fields,'$[1]') BETWEEN 1 AND 253402300799
+      AND json_extract(h.fields,'$[1]')=${signup}.rsvp_starts_at AND json_type(h.fields,'$[2]')='integer'
+      AND json_extract(h.fields,'$[2]') BETWEEN 1 AND min(${signup}.revision,9007199254740991) ELSE 0 END
   AND ${signup}.rsvp_starts_at=(SELECT e.starts_at FROM community_events e WHERE e.id=${signup}.event_id))`;
 }
 // Preserve the officer disposition separately while the member is absent. The

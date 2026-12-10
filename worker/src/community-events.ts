@@ -1246,11 +1246,13 @@ registerCommunityData(
     // stage 2: the decisions this account made stay without the decider (own decisions go with the own sign-up rows above); a reminder that mentioned this account forgets the id and is marked for removal
     env.DB.prepare("UPDATE community_event_signups SET decided_by = NULL WHERE decided_by = ?1").bind(id),
     eventReminderMentionErase(env, id),
-    env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335') THEN '[]' ELSE fields END WHERE actor=?1`).bind(id),
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','seriesTemplate336','seriesMember336','seriesEnrollment336') THEN '[]' ELSE fields END
+      WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
+      AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336'))`).bind(id),
+    env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
   ],
   (env, id) => ({
     // .74: a plan, run in the copy's one admitted batch
