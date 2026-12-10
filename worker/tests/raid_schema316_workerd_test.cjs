@@ -45,7 +45,7 @@ async function run() {
           changes(foreign,null,['seriesTemplate336','other-signature',{}]),writer.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())").bind(key,JSON.stringify({anchor:parent,status:'active',zone:'UTC',wall:future,weeks:1,revision:1,due:1,check:1}))]);
         const seriesVenue={...env,DB:writer,COMMUNITY_FEATURES:'events',GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,DISCORD_APP_ID:VERIFY_APP_ID,FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL};
         const wasDue=await seriesDue336(seriesVenue);
-        const roll=who=>writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1235,json_array('participantRoll337',1,193,?2))")
+        const roll=who=>writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1235,json_array('participantRoll337',1,193,?2,1235))")
           .bind(who,who===member?'MyFixtureReceipt_____A':'ForeignFixtureReceiptA');
         await writer.batch([roll(member),roll(other)]);
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));

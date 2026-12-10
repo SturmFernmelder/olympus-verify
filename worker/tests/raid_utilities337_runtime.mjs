@@ -12,7 +12,7 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
  };
  const buttons=v=>v.components.flatMap(r=>r.components),find=(v,label)=>buttons(v).find(b=>b.label===label);
  const click=(a,v,label)=>native(a,find(v,label).custom_id);
- const roster=a=>native(a,['r222',a.id,a.deadline,'roster',id,revision,1].join(':'));
+ const roster=(a,rev=revision)=>native(a,['r222',a.id,a.deadline,'roster',id,rev,1].join(':'));
  const hold=async(fn)=>{try{await fn();return false;}catch{return true;}};
  const disabledNotice=async(extra,guild=OLYMPUS_FOREVER_ID)=>{
    const response=await handleRaidComponent({...env,EVENT_DISCORD_DELIVERY:'off',...extra},{type:3,guild_id:guild,channel_id:FOREVER_RAID_CHANNEL,
@@ -29,8 +29,8 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
    [organizerRoster,overview].every(v=>v.components.length<=5&&v.components.every(r=>r.components.length<=5))&&
    Boolean(find(organizerRoster,'Recurring series')&&find(overview,'Raid rolls')));
  const mine=a=>env.DB.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='participantRoll337'").bind(id,a.id).all();
- const rolls=async a=>{
-   const main=await roster(a),view=find(main,'Raid rolls')?main:await click(a,main,'Composition & history');
+ const rolls=async(a,rev=revision)=>{
+   const main=await roster(a,rev),view=find(main,'Raid rolls')?main:await click(a,main,'Composition & history');
    return click(a,view,'Raid rolls');
  };
  const own=await rolls(member);
@@ -55,6 +55,19 @@ export async function checkRaidUtilities337(env,check,organizer,member,id,revisi
  check('a new round needs an explicit organizer action and old controls cannot create extra results in either round',
    second.content.includes('Round 2 · open')&&find(secondView,'Roll d100')&&!secondView.content.includes(observed.receipt)&&
    (await native(member,draw.custom_id)).content.includes(observed.receipt)&&(await mine(member)).results.length===1);
+ const startsAt=await env.DB.prepare('SELECT starts_at FROM community_events WHERE id=?').bind(id).first('starts_at');
+ try{
+   await env.DB.prepare('UPDATE community_events SET starts_at=?,revision=? WHERE id=?').bind(startsAt+3600,revision+1,id).run();
+   const moved=await rolls(organizer,revision+1),memberView=await rolls(member,revision+1);
+   const nextRound=await click(organizer,moved,'Open round 1');
+   const movedResults=await click(organizer,nextRound,'Read round results');
+   check('moving the same event to a new time invalidates its controls and requires a new open round and a fresh accepted seat',
+     await hold(()=>native(member,draw.custom_id))&&Boolean(find(moved,'Open round 1'))&&memberView.content.includes('No round has opened')&&
+     !find(await rolls(member,revision+1),'Roll d100')&&movedResults.content.includes('No participant results')&&!movedResults.content.includes(observed.receipt)&&
+     ownRaidRoll337((await mine(member)).results[0]?.fields)?.startsAt===startsAt);
+ }finally{
+   await env.DB.prepare('UPDATE community_events SET starts_at=?,revision=? WHERE id=?').bind(startsAt,revision,id).run();
+ }
  const oldState=env.ASSETS,paths=[];
  try{
    env.ASSETS={fetch:async request=>{paths.push(new URL(request.url).pathname);return Response.json(guide);}};

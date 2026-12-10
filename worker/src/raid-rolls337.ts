@@ -10,9 +10,10 @@ import {ownRaidRoll337,sampleLimit337} from './raid-roll-record337';
 
 const marker=(alias:string,kind:string)=>`json_extract(${alias}.fields,'$[0]')='${kind}'`;
 const no= (kind:string)=>`COALESCE((SELECT MAX(json_extract(h.fields,'$[1]')) FROM community_event_changes h
-  WHERE h.event_id=e.id AND ${marker('h',kind)}),0)`;
+  WHERE h.event_id=e.id AND ${marker('h',kind)} AND json_extract(h.fields,'$[2]')=e.starts_at),0)`;
 const opened=no('rollOpen337'),closed=no('rollClose337');
-const matching=`h.event_id=e.id AND json_extract(h.fields,'$[1]')=?3 AND ${marker('h','participantRoll337')}`;
+const currentParticipant=`h.event_id=e.id AND ${marker('h','participantRoll337')} AND json_extract(h.fields,'$[4]')=e.starts_at`;
+const matching=`${currentParticipant} AND json_extract(h.fields,'$[1]')=?3`;
 const live=`e.status='scheduled' AND e.starts_at+60*e.duration_min>${DB_NOW}`;
 function sample(){
  const words=new Uint32Array(4);
@@ -39,18 +40,18 @@ export async function eventRolls337(env:Env,a:GuildActor219,eventId:string,revis
    // SQLite serializes the compare and insert. A double click, stale form or
    // competing organizer can only read back the original round.
    await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
-     SELECT e.id,NULL,'updated',${DB_NOW},json_array('${opening?'rollOpen337':'rollClose337'}',?3) FROM community_events e
+     SELECT e.id,NULL,'updated',${DB_NOW},json_array('${opening?'rollOpen337':'rollClose337'}',?3,e.starts_at) FROM community_events e
      WHERE ${scope} AND ${live} AND (${manage.sql}) AND ${compare}`).bind(...base,...manage.values)]);
  }else if(action==='draw'){
    if(!round)throw Error('Choose an open roll round.');
    await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
-      SELECT e.id,?5,'updated',${DB_NOW},json_array('participantRoll337',?3,?6,?7) FROM community_events e WHERE ${scope}
+      SELECT e.id,?5,'updated',${DB_NOW},json_array('participantRoll337',?3,?6,?7,e.starts_at) FROM community_events e WHERE ${scope}
       AND ${live} AND ${opened}=?3 AND ${closed}=?3-1 AND ${seat('?5')} AND ${eventParticipantSql226(env,'?5')}
       AND NOT EXISTS(SELECT 1 FROM community_event_changes h WHERE ${matching} AND h.actor=?5)`)
      .bind(...base,sample(),randomToken())]);
  }
  const state=(await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${opened} opened,${closed} closed,(${live}) live,
-   ${seat('?5')} seated,(SELECT h.fields FROM community_event_changes h WHERE h.event_id=e.id AND ${marker('h','participantRoll337')}
+   ${seat('?5')} seated,(SELECT h.fields FROM community_event_changes h WHERE ${currentParticipant}
    AND json_extract(h.fields,'$[1]')=CASE WHEN ?3=0 THEN ${opened} ELSE ?3 END AND h.actor=?5) own
    FROM community_events e WHERE ${scope}`).bind(...base)]))[0]!.results[0] as
    {opened:number;closed:number;live:number;seated:number;own:string|null}|undefined;
