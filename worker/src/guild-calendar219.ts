@@ -13,7 +13,9 @@ import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaf
 import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOICES_219, type RsvpChoice219 } from './guild-calendar-metadata219';
 import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 
-export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;seat_policy?:string|null }
+import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+
+export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false):Promise<CalendarEvent219[]> {
@@ -30,7 +32,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
      WHERE ${eventParticipantSql226(env,'s.discord_id')} GROUP BY s.event_id
   )
   SELECT p.*,${seatPolicySql335('p.id')} seat_policy,${cutoffSql332('p')} signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
-    a.state AS own_attendance FROM page p LEFT JOIN signups s ON s.event_id=p.id
+    a.state AS own_attendance,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
     LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);
  return rows[0]!.results as unknown as CalendarEvent219[];
@@ -74,7 +76,8 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
  const pollKey=poll?'raid-availability331:'+a.guild+':'+poll.poll:'';
  const seatPolicy=request&&v.seatPolicy?checkedSeatPolicy335(v.seatPolicy):null;
- const nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{})});
+ const signupForm=request&&v.signupForm?readForm338(v.signupForm):null;
+ const nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})});
  let sourceSql='',sourceArgs:(number|string)[]=[];
  if(request){
   const source=request.source;
@@ -93,7 +96,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
-   ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),
+   ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),
   ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
    EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(pollKey,poll.raw,id,nonce)]:[]),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);

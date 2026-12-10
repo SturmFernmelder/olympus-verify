@@ -7,7 +7,7 @@ import {ASMONGOLD_ID, OLYMPUS_FOREVER_ID} from './forever-discord';
 type Stage='owner'|'candidate'|'admission'|'readback'|'write';
 type Family='permission'|'guild'|'member'|'ban'|'audit';
 export type HistoricalAuthority337={stage:Stage;family:Family|'ban_write';server:'asmongold'|'forever';
- cause:'http_json'|'http_html'|'http_other'|'edge_challenge'|'actor_permission_missing'|'actor_permission_invalid'|'bot_permission_missing';
+ cause:'http_json'|'http_html'|'http_other'|'edge_challenge'|'actor_permission_missing'|'actor_permission_invalid'|'bot_permission_missing'|'bot_quarantined';
  status:0|401|403;code:0|40001|50001|50013};
 export function validAuthority337(d:HistoricalAuthority337):boolean{
  if(!d||Object.keys(d).sort().join(',')!=='cause,code,family,server,stage,status'||!['asmongold','forever'].includes(d.server)||
@@ -15,6 +15,7 @@ export function validAuthority337(d:HistoricalAuthority337):boolean{
     (d.stage==='write')!==(d.family==='ban_write'))return false;
  if(d.cause==='actor_permission_missing'||d.cause==='actor_permission_invalid')return d.family==='permission'&&d.status===0&&d.code===0;
  if(d.cause==='bot_permission_missing')return d.stage==='admission'&&d.family==='member'&&d.status===0&&d.code===0;
+ if(d.cause==='bot_quarantined')return d.server==='forever'&&d.stage==='admission'&&d.family==='member'&&d.status===0&&d.code===0;
  return ['http_json','http_html','http_other','edge_challenge'].includes(d.cause)&&[401,403].includes(d.status)&&
    (d.code===0||d.cause==='http_json'&&[40001,50001,50013].includes(d.code));
 }
@@ -63,8 +64,8 @@ export class HistoricalReads336 {
   private timer:ReturnType<typeof setTimeout>;
   observed?:HistoricalPacing336;
   authority?:HistoricalAuthority337;
-  missingBot(guild:string){
-    this.authority={stage:'admission',family:'member',server:guild===ASMONGOLD_ID?'asmongold':'forever',cause:'bot_permission_missing',status:0,code:0};
+  missingBot(guild:string,cause:'bot_permission_missing'|'bot_quarantined'='bot_permission_missing'){
+    this.authority={stage:'admission',family:'member',server:guild===ASMONGOLD_ID?'asmongold':'forever',cause,status:0,code:0};
   }
   refused(stage:Stage,family:Family|'ban_write',guild:string,response:Response,body:string){
     if(response.status!==401&&response.status!==403)return;
@@ -112,7 +113,11 @@ export class HistoricalReads336 {
         throw e;
       }
     };
-    return {read,begin:()=>used.clear(),fresh:()=>used.size>0&&[...used].every(k=>seen.get(k)?.generation===this.delayed)};
+    const refresh:HistoricalGet336=<T>(env:Env,path:string)=>{
+      seen.delete(path);
+      return read<T>(env,path);
+    };
+    return {read,refresh,begin:()=>used.clear(),fresh:()=>used.size>0&&[...used].every(k=>seen.get(k)?.generation===this.delayed)};
   }
   private enqueue<T>(env:Env,path:string,stage:Stage,dispatch?:(generation:number)=>void){
     const {family,bucket}=route(path);

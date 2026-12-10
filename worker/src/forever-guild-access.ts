@@ -4,7 +4,7 @@ import {linksNotBefore} from './db';
 import type { Env } from './env';
 import { SCHEDULED_CAPS } from './scheduled-budget';
 import { heldBlockingRole } from './roles';
-import {VERIFY_APP_ID, validForeverInstall} from './forever-discord';
+import {VERIFY_APP_ID, holdsForeverQuarantine338, validForeverInstall} from './forever-discord';
 import {
   assertRoutineMembership232, captureRoutineMembershipAudit285, closeRoutineMembership232,
   routineMembership232Facts, routineMembership232Predicate,
@@ -32,7 +32,7 @@ type Venue = {role:string;channel:string;verified:Set<string>;current:()=>boolea
 type RoleAccess = {owner:string; admins:Set<string>; roles:Set<string>};
 type ChatAccess = RoleAccess & {entries:Overwrite[]|null};
 type Lease = {token:string;until:number;after:string;progress:CensusProgress333};
-type Stage = 'configuration'|'lease'|'guild'|'roles'|'prime_role'|'bot_hierarchy'|'guild_channels'|'private_channel'|
+type Stage = 'configuration'|'lease'|'guild'|'roles'|'prime_role'|'bot_hierarchy'|'bot_quarantine'|'guild_channels'|'private_channel'|
   'channel_overwrites'|'members_page'|'member_page_order'|'candidate_index'|'source_member'|'destination_member'|'membership_proof'|'member_recheck'|'role_write'|'lease_save';
 type Diagnostic = {stage:Stage; httpStatus?:number; discordCode?:number};
 class CensusHold extends Error {
@@ -57,7 +57,7 @@ async function observe<T>(stage:Stage, request:Promise<T>):Promise<T> {
 function stop(stage:Stage):never {throw new CensusHold({stage});}
 function blocksPage(fault:Diagnostic):boolean {
   return fault.httpStatus===429 || fault.httpStatus===401 ||
-    ['guild','roles','prime_role','bot_hierarchy','configuration'].includes(fault.stage);
+    ['guild','roles','prime_role','bot_hierarchy','bot_quarantine','configuration'].includes(fault.stage);
 }
 type Visibility = {state:'confirmed'|'unknown'|'changed';diagnostic?:Diagnostic};
 type Result = {state:'off'|'busy'|'ok'|'held';scanned:number;checksAttempted:number;current:number;granted:number;removed:number;held:number;
@@ -101,6 +101,7 @@ async function validateRole(env: Env, v: Venue): Promise<RoleAccess> {
   const role = roles.find(r=>r.id === v.role);
   if (!role || role.id !== PRIME_ROLE_ID || role.name !== 'OLYMPUS PRIME Member' || role.managed !== false || role.permissions !== '0') return stop('prime_role');
   const managed=roles.find(r=>r.id===VERIFY_INSTALL_ROLE_ID);
+  if(validMember(bot)&&bot.user.id===VERIFY_APP_ID&&bot.user.bot&&holdsForeverQuarantine338(bot.roles))return stop('bot_quarantine');
   if (!validMember(bot) || bot.user.id!==VERIFY_APP_ID || !bot.user.bot || bot.pending || !bot.roles.includes(VERIFY_INSTALL_ROLE_ID) ||
       !managed || managed.managed!==true || managed.tags?.bot_id!==VERIFY_APP_ID || !(BigInt(managed.permissions)&MANAGE_ROLES) ||
       !Number.isSafeInteger(role.position) || role.position<=0 || !Number.isSafeInteger(managed.position) || managed.position<=role.position) return stop('bot_hierarchy');
@@ -221,11 +222,13 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
     const desired = firstStanding && cause === 'eligible' && !target.pending;
     if (target.pending && firstStanding && cause === 'eligible') return 'held';
     if (has === desired) {if(!desired) reportOtherView(target,chat);return 'current';}
-    const freshRoles=await validateRole(env,v);
-    const freshChat={...freshRoles,entries:chat.entries};
     const [currentTarget,currentSource] = await Promise.all([member(env,FOREVER_GUILD_ID,id),member(env,CANONICAL_GUILD233,id)]);
     if (!currentTarget || currentTarget.user.bot) return 'current';
     if (sourceEligible(env,v,currentSource) !== firstStanding || currentTarget.pending !== target.pending) return 'held';
+    // The last Discord read before D1 write admission checks the bot itself.
+    // A concurrent Wick quarantine takes precedence over restored permissions.
+    const freshRoles=await validateRole(env,v);
+    const freshChat={...freshRoles,entries:chat.entries};
     if (currentTarget.roles.includes(v.role) === desired) {if(!desired) reportOtherView(currentTarget,freshChat);return 'current';}
     const current=()=>Date.now()<lease.until*1000&&validForeverInstall(env)&&v.current()&&
       env.FOREVER_PRIME_ROLE_ID===v.role&&env.FOREVER_GUILD_CHAT_ID===v.channel;

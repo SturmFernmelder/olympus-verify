@@ -4,7 +4,9 @@ import { teamRead, teamWrite, teamRefusal, type RaidTeamContext } from './raid-t
 import {cutoffSql332,deadlineRows332,MAX_SIGNUP_LEAD} from './raid-signup-deadline332';
 import {previousTeamPolicy335,teamSchedulePolicy335,teamClass335,teamSeatWrites335,teamBenchMarker335,TeamSeatInput335} from './raid-team-seats335';
 import {saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
+import {currentEmoji338,formSnapshot338,formSql338,readForm338} from './raid-signup-form-data338';
 import type { Env } from './env';
+import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import { now } from './db';
 import { DB_NOW, fenceSql, FENCE_REFUSED, randomToken } from './community-context';
 import { apiJson } from './site-core';
@@ -89,6 +91,19 @@ async function digest(s:string) {
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+export function teamWindowFits338(team:string,mask:string,additions:string){
+  return `(SELECT COUNT(*) FROM raid_team_events316 xe JOIN community_events ce ON ce.id=xe.event_id WHERE xe.team_id=${team} AND ce.retain_until>${DB_NOW})+${additions}<=64
+    AND (SELECT COUNT(*) FROM raid_team_seats316 s WHERE s.team_id=${team} AND s.state IN ('primary','reserve') AND ${includesGroup(mask,'s.group_number')})<=100
+    AND NOT EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=${team} AND s.state IN ('primary','reserve') AND ${includesGroup(mask,'s.group_number')}
+      AND (SELECT COUNT(*) FROM raid_team_seats316 owned JOIN raid_team_invites316 ii ON ii.seat_id=owned.id JOIN community_events ce ON ce.id=ii.event_id
+           WHERE owned.discord_id=s.discord_id)+${additions}>128)`;
+}
+export function teamInvites338(env:Env,id:string,team:string,group:number,nonce:string){
+  return env.DB.prepare(`INSERT INTO raid_team_invites316(event_id,seat_id,character_guid,group_number)
+    SELECT ?1,s.id,s.character_guid,COALESCE(s.group_number,0) FROM raid_team_seats316 s
+    WHERE s.team_id=?2 AND ${includesGroup('?3','s.group_number')} AND ${member('s.team_id','s.discord_id')}
+    AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?4)`).bind(id,team,group,nonce);
+}
 async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
   const op=eventId(b.opId),rev=integer(b.teamRevision,1,2147483647,'the charter revision');
   const group=subgroupMask(b.groups),capacity=integer(b.capacity,1,100,'the raid capacity');
@@ -97,7 +112,12 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
   const requested=b.seatSlot!==undefined||b.seatRules!==undefined;
   const selected=requested?await teamSchedulePolicy335(env,ctx,team,b.seatSlot,b.seatRules):null;
   if(requested&&!selected)return held();
-  const key=JSON.stringify([team,op,ctx.subject!.discordId,ctx.subject!.accountIncarnation]), hash=await digest(JSON.stringify([key,rev,group,capacity,v,starts,...(selected?[b.seatSlot,b.seatRules]:[])]));
+  const form=b.signupForm===undefined?null:readForm338(b.signupForm,'team');
+  if(form){
+    if(!('actor' in ctx)||ctx.actor.guild!==OLYMPUS_FOREVER_ID)throw new CalendarInput('Use the private Forever scheduling form.');
+    await currentEmoji338(env,form,true);
+  }
+  const key=JSON.stringify([team,op,ctx.subject!.discordId,ctx.subject!.accountIncarnation]), hash=await digest(JSON.stringify([key,rev,group,capacity,v,starts,...(selected?[b.seatSlot,b.seatRules]:[]),...(form?[form]:[])]));
   const policyFence=selected?` AND (?15<>0 OR COALESCE(json_extract(${previousTeamPolicy335('t.id','?18')},'$.version'),0)=?19)`:'';
   const ids=await Promise.all(starts.map(async(_,i)=>(await digest(key+'|'+i)).slice(0,22)));
   const anchor=ids[0]!,sql:D1PreparedStatement[]=[];
@@ -107,23 +127,16 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
       SELECT ?5,?6,'Team raid','',?7,?8,?9,?10,?1,?11,${DB_NOW},${DB_NOW},?12,1,1
       FROM raid_teams316 t WHERE t.id=?4 AND t.revision=?13 AND t.status<>'inactive' AND ${g.sql} AND ${manager('t.id','?1')}
       AND ?7>${DB_NOW} AND EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=t.id AND ${includesGroup('?14','s.group_number')} AND ${member('s.team_id','s.discord_id')})
-      AND (?15<>0 OR (
-        (SELECT COUNT(*) FROM raid_team_events316 xe JOIN community_events ce ON ce.id=xe.event_id WHERE xe.team_id=t.id AND ce.retain_until>${DB_NOW})+?17<=64
-        AND (SELECT COUNT(*) FROM raid_team_seats316 s WHERE s.team_id=t.id AND s.state IN ('primary','reserve') AND ${includesGroup('?14','s.group_number')})<=100
-        AND NOT EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=t.id AND s.state IN ('primary','reserve') AND ${includesGroup('?14','s.group_number')}
-          AND (SELECT COUNT(*) FROM raid_team_seats316 owned JOIN raid_team_invites316 ii ON ii.seat_id=owned.id JOIN community_events ce ON ce.id=ii.event_id
-               WHERE owned.discord_id=s.discord_id)+?17>128)))
+      AND (?15<>0 OR (${teamWindowFits338('t.id','?14','?17')}))
       ${policyFence} AND (?15=0 OR EXISTS(SELECT 1 FROM community_events root WHERE id=?16 AND nonce=?11)) ON CONFLICT DO NOTHING`)
         .bind(...g.args,team,id,'team316:'+id,start,v.duration,end,capacity,nonce,end+EVENT_RETENTION_S,rev,group,i,anchor,count,...(selected?[selected.policy.slot,selected.expected]:[])),
       db.prepare(`INSERT INTO raid_team_events316(event_id,team_id,series_id,occurrence,request_hash,title,timezone,group_mask,assembly_minutes,preparation,charter_revision,loot,expectations)
         SELECT ?1,t.id,?3,?4,?5,?6,?7,?8,?9,?10,t.revision,t.loot,t.expectations FROM raid_teams316 t
         WHERE t.id=?2 AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?11)`)
         .bind(id,team,op,i,hash,v.title,v.timezone,group,v.assembly,v.preparation,nonce),
-      db.prepare(`INSERT INTO raid_team_invites316(event_id,seat_id,character_guid,group_number)
-        SELECT ?1,s.id,s.character_guid,COALESCE(s.group_number,0) FROM raid_team_seats316 s
-        WHERE s.team_id=?2 AND ${includesGroup('?3','s.group_number')} AND ${member('s.team_id','s.discord_id')}
-        AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?4)`).bind(id,team,group,nonce));
+      teamInvites338(env,id,team,group,nonce));
     if(selected)sql.push(saveSeatSnapshot335(env,id,nonce,selected.policy));
+    if(form)sql.push(formSnapshot338(env,id,nonce,form,'team'));
   }
   const out=await teamWrite(env,ctx,sql);
   if(out!==FENCE_REFUSED) return apiJson({eventIds:ids},201);
@@ -139,7 +152,7 @@ const personalJoin = `JOIN raid_team_invites316 i ON i.event_id=x.event_id
   AND ${includesGroup('x.group_mask','s.group_number')}`;
 const eventColumns = `e.id eventId,x.title,t.name teamName,x.group_mask groupMask,e.starts_at startsAt,${cutoffSql332()} signupClosesAt,e.ends_at endsAt,
   e.revision,x.timezone,x.assembly_minutes assemblyMinutes,x.preparation,x.loot,x.expectations,x.charter_revision charterRevision,
-  e.status,e.capacity,e.duration_min durationMin,${seatPolicySql335('e.id')} seatPolicy`;
+  e.status,e.capacity,e.duration_min durationMin,${seatPolicySql335('e.id')} seatPolicy,${formSql338('e.id')} signupForm`;
 const answerColumns = `CASE WHEN r.rsvp_starts_at<>e.starts_at THEN NULL WHEN r.decision='bench' THEN 'waitlisted' WHEN i.answer_nonce=r.write_nonce THEN i.answer WHEN r.status='yes' THEN 'confirmed'
   WHEN r.status='tentative' THEN 'tentative' WHEN r.status='no' THEN 'unavailable' END answer`;
 type EventDTO = {eventId:string;title:string;teamName:string;groupMask:number;startsAt:number;signupClosesAt:number;endsAt:number;revision:number;

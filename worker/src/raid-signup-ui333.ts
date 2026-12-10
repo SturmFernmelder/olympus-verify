@@ -10,6 +10,9 @@ import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {seatOutcome335} from './raid-seat-policy335';
 import {change333,own333,officer333,saveTargets333,targets333,classes333,specs333,assignedClasses333,type Target333} from './raid-signup-details333';
 
+import {questionButton338} from './raid-signup-questions338';
+import {eventForm338} from './raid-signup-answers338';
+
 type EventRef=Pick<CalendarEvent219,'id'|'revision'>;
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 const row=(...components:HubRow222['components']):HubRow222=>({type:1,components});
@@ -69,7 +72,7 @@ export async function signupUi333(env:Env,a:GuildActor219,i:Interaction):Promise
   if(pg>1)nav.push(btn('Previous signups',id('off',0,0,pg-1)));
   if(people.length>5&&pg<100)nav.push(btn('Next signups',id('off',0,0,pg+1)));
   return {embeds:[{title:'Organizer signup details',description:filled.length?filled.join('\n'):summary(t),fields:people.slice(0,5).map(r=>({name:safeDiscordText219(r.name,65)||'Member',
-   value:(r.class_name?describe(r.class_name,r.spec??''):'Class undeclared')+' · '+(r.decision??'Awaiting assignment')+(r.note?'\n'+safeDiscordText219(r.note,180):'')}))}],components:[row(...nav)]};
+   value:(r.class_name?describe(r.class_name,r.spec??''):'Class undeclared')+' · '+(r.decision??'Awaiting assignment')+(r.note?'\n'+safeDiscordText219(r.note,180):'')}))}],components:[row(...nav),...(eventForm338(e)?.questions.length?[row(questionButton338(a,e,true))]:[])]};
  }
  if(['pick','putnote','clear','unclass'].includes(c.act)){
   let update;

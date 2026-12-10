@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".338", date: "2026-12-10", lines: [
+    "In Olympus Forever, organizers can add optional signup questions and RSVP emoji to guild and private team raids. Each event keeps its original form. You can edit or clear your own answers, and only current event organizers can read other attendees’ responses.",
+    "A private team manager can schedule weekly or fortnightly raids in a selected time zone. Each occurrence invites the eligible subgroup and starts with a fresh roster.",
+    "Olympus Verify holds PRIME role changes and cross-server ban copies while the bot is quarantined in Olympus Forever. An owner can review a paused historical comparison in Discord before resuming it.",
+  ]},
   {build: ".337", date: "2026-12-10", lines: [
     "In Olympus Forever, open Raid preparation in /raid hub to search 24 reviewed items. Each match shows its effect and the source of the guidance.",
     "An organizer can open a d100 roll for a guild raid. Each accepted participant can roll once per round and see a private receipt. The organizer can inspect the results.",

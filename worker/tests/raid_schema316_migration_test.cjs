@@ -1,7 +1,7 @@
 // Exercise the same SQL statements exported for D1 against SQLite, including atomic failure exits.
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {migration,migration333,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
+const {migration,migration333,migration338,render,baseline,delta}=require('../scripts/raid-schema-migration316.cjs');
 const {RAID_SCHEMA_DATA333:signup}=require('../src/raid-signup-schema-data333.ts');
 const epoch='1'.repeat(32);
 function fixture(){
@@ -71,3 +71,15 @@ const next=render(epoch,true);
   db.close();
 }
 console.log('Signup details migration upgrades only the exact .316 schema and rolls back all five additions after a missing cleanup trigger.');
+{
+  const db=fixture(),answers=render(epoch,'answers');atomic(db,script);atomic(db,next);
+  const n=db.prepare('SELECT COUNT(*) n FROM sqlite_schema').get().n;
+  const incomplete=migration338(epoch).filter(sql=>!sql.startsWith('CREATE TRIGGER raid_signup_answers338_withdraw'));
+  assert.throws(()=>atomic(db,incomplete.join(';\n')+';'),/malformed JSON/);assert(!exists(db,'raid_signup_answers338'));
+  atomic(db,answers);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sqlite_schema').get().n,n+6);
+  assert.throws(()=>atomic(db,answers),/malformed JSON/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM pragma_foreign_key_check').get().n,0);
+  db.close();
+}
+console.log('Signup answer migration installs six exact objects only from the frozen .333 predecessor.');

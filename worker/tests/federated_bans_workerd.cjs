@@ -17,14 +17,15 @@ export default {async fetch(r,env){const input=await r.json();try{
  }catch{return Response.json('held',{status:503});}}};`},bundle:true,platform:'browser',format:'esm',target:'es2022',write:false,
  external:['node:async_hooks']}).outputFiles[0].text;
 let bans,events,puts,alerts,denied,unavailable,failedWrite,changedReadback,publicChannel,queries,shortPage;
-let targetRole,rankRead,becomeEqual,ownerId,missingCode,exactResult;
+let targetRole,rankRead,becomeEqual,ownerId,missingCode,exactResult,quarantineOnCheck,installationChecks;
+const quarantine='1579159787281850475';
 const older='900000000000000029',newer='900000000000000031',higher='900000000000000032';
 let counter=0n;
 const seq=()=>String((BigInt(Date.now()-1420070400000)*4194304n)+(++counter));
 function addEvent(g,type,id,actor,reason){const e={id:seq(),action_type:type,target_id:id,user_id:actor,reason};events[g].push(e);return e;}
 const b=(id,reason)=>({user:{id},reason});
 const resetData=()=>{bans={[A]:new Map(),[O]:new Map()};events={[A]:[],[O]:[]};puts=[];alerts=[];denied=null;unavailable=null;failedWrite=false;changedReadback=false;publicChannel=false;queries=[];shortPage=false;
- targetRole=null;rankRead=0;becomeEqual=0;ownerId='900000000000000777';missingCode=10007;exactResult='';};
+ targetRole=null;rankRead=0;becomeEqual=0;ownerId='900000000000000777';missingCode=10007;exactResult='';quarantineOnCheck=0;installationChecks=0;};
 const cmp=(a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0;
 const mf=new Miniflare(convertV4MiniflareOptions({name:'federation-bans-test',script,modules:true,d1Databases:['DB'],compatibilityDate:'2026-09-01',
  compatibilityFlags:['nodejs_compat'],cf:false,host:'127.0.0.1',port:0,log:new Log(LogLevel.NONE),logRequests:false,telemetry:{enabled:false},unsafeRegisterWorker:false,
@@ -45,7 +46,12 @@ const mf=new Miniflare(convertV4MiniflareOptions({name:'federation-bans-test',sc
    return Response.json({id:g,owner_id:ownerId,roles:roles.map(r=>({...r,permissions:r.id===role?'4':'0'}))});
  }
  if(parts[2]==='members'){
-   const id=parts[3];if(id===mod||id===peer)return Response.json({user:{id},roles:[role]});
+   const id=parts[3];
+   if(id===app&&g===O){
+     const held=quarantineOnCheck&&++installationChecks>=quarantineOnCheck;
+     return Response.json({user:{id,bot:true},roles:held?[role,quarantine]:[role]});
+   }
+   if(id===mod||id===peer)return Response.json({user:{id},roles:[role]});
    rankRead++;if(becomeEqual&&rankRead>=becomeEqual)targetRole=role;
    return targetRole===null?Response.json({code:missingCode},{status:404}):Response.json({user:{id},roles:[targetRole]});
  }
@@ -159,5 +165,16 @@ const findCase=async()=>JSON.parse((await call('states')).find(x=>x.key.startsWi
  // No transition on a provider-declared access denial (including the target).
  await setup();bans[A].set(user,b(user,sourceReason));addEvent(A,22,user,mod,sourceReason);unavailable=O;
  assert.equal(await call('tick'),'held');assert.equal(puts.length,0);assert.ok(!(await call('states')).find(x=>x.key.startsWith('federation330:case:')));
+ // Both live audit directions hold even with working bot permission, including a hold applied after reservation.
+ for(const from of [A,O])for(const boundary of [1,2]){
+   await setup();bans[from].set(user,b(user,sourceReason));addEvent(from,22,user,mod,sourceReason);
+   const cursor=async()=>(await call('states')).find(r=>r.key==='federation330:audit-cursors').value;
+   const previous=await cursor();quarantineOnCheck=boundary;
+   assert.equal(await call('tick'),'held');assert.equal(puts.length,0);assert.equal(await cursor(),previous);
+   assert.ok(!(await call('states')).some(r=>r.key.startsWith('federation330:case:')));
+   const request=handler(await inspect(),'copy');
+   assert.match((await call(request)).data.content,/Quarantine role in Olympus Forever/);
+   assert.equal(puts.length,0);
+ }
  console.log('PASS cross-server moderation on real Workerd/D1: bidirectional pages, native audit, provenance, reviewed historical discrepancies, owner-independent dual moderation, source/target 403, race, indefinite appeal holds, privacy and zero message deletion');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>mf.dispose());

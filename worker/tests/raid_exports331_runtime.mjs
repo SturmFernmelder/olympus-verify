@@ -2,6 +2,7 @@ import {captureGuildActor219} from '../src/guild-command-authority219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {raidExportButton331} from '../src/raid-exports331';
 import {assertGuildAnswer219} from '../src/guild-commands219';
+import {checkTeamSeries338} from './raid_team_series338_runtime.mjs';
 import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from '../src/forever-discord';
 import {CANONICAL_PROFILE233,CANONICAL_RANKS233} from '../src/canonical-ranks233';
 
@@ -77,6 +78,7 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent){
  check('an organizer CSV continuation discards its previous snapshot after a participant leaves the server',await held(()=>click(officer,csvNext.custom_id)));
  const teamCard=await click(member,['r222',member.id,member.deadline,'t330','event',teamEvent,0,1].join(':'));
  const team=await click(member,buttons(teamCard).find(b=>b.label==='Export roster (.csv)').custom_id);
+ await checkTeamSeries338(env,check,member,officer,teamEvent);
  check('private team manager exports the scoped invitation list while guild officers outside team management cannot export it',
    team.content.includes('"Name","Role","Group","RSVP"')&&!team.content.includes(ip)&&await held(()=>open(officer,'team',teamEvent)));
  // Current personal invitations are private; a roster member in a different group
