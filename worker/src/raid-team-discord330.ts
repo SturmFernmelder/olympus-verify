@@ -1,4 +1,5 @@
 import { now } from './db';
+import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import type { Env } from './env';
 import type { Interaction } from './discord';
 import { DB_NOW } from './community-context';
@@ -61,6 +62,7 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
   schedule:{title:'Schedule team raids',save:'saveschedule',fields:[
     ['title','Raid title',80],['start','Charter local time (YYYY-MM-DDTHH:mm)',16],['duration','Duration in minutes (15–720)',3],
     ['repeat','Weeks; groups; capacity; assembly minutes',80,true],['prep','Preparation for the team',500,true]]},
+  deadline:{title:'Set team raid signup deadline',save:'setcutoff',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5]]},
   cancel:{title:'Cancel this team raid',save:'savecancel',fields:[['confirm','Type CANCEL to cancel this occurrence',6]]},
   edit:{title:'Edit this occurrence',save:'saveedit',fields:[
     ['title','Raid title',80],['start','Local start (YYYY-MM-DDTHH:mm)',16],['duration','Duration in minutes (15–720)',3],
@@ -92,7 +94,7 @@ interface Seat {id:string;character:string;state:string;role:string;revision:num
 interface Profile {character:string;role:string;playerClass:string;spec:string;availability:string;notes:string;guid?:string;listed?:number;revision?:number}
 interface Directory { teams:Team[];players:Profile[];profile:Profile|null;characters:{name:string;guid:string}[];nextTeams:number|null;nextPlayers:number|null }
 interface Detail {team:Team;canManage:boolean;canViewRoster:boolean;isLeader:boolean;mine:Seat|null;characters:{name:string;guid:string}[];members:Seat[];applications:Seat[]}
-interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number}
+interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number}
 interface Calendar {events:Occurrence[];next:string|null;attendanceEnabled:boolean;roster:{seatId:string;name:string;role:string;groupNumber:number;answer:string|null;attendance?:string|null;attendanceRevision?:number}[]}
 async function data<T>(response:Response):Promise<T> {
   const body=await response.json() as T&{message?:string};
@@ -345,7 +347,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       {name:'Your application / seat',value:txt(d.mine?.state??'No application',40)},{name:'Your verified characters',value:txt(d.characters.map(k=>k.name).join(', '),900)}]}],components};
   }
 
-  if(!eventId.test(id)||!['event','response','saveedit','savecancel','invites','observe','present','absent','excused','unknown'].includes(action))throw Error('Open a current team raid.');
+  if(!eventId.test(id)||!['event','response','saveedit','savecancel','setcutoff','invites','observe','present','absent','excused','unknown'].includes(action))throw Error('Open a current team raid.');
   const lookup=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT x.team_id FROM raid_team_events316 x JOIN community_events e ON e.id=x.event_id
     WHERE x.event_id=?1 AND e.retain_until>${DB_NOW} AND ${raidTeamOccurrenceVisible316('x.event_id','x.team_id','?2')}`).bind(id,a.id)]);
   if(typeof lookup==='symbol')throw Error('This invitation is unavailable.');
@@ -375,6 +377,13 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     await data(await writeRaidTeamCalendar316(env,ctx,team,{action:'rsvp',eventId:id,revision:c.rev,rsvpRevision:Number(match[2]),answer:match[1]}));
     outcome='Your RSVP was saved.';
   }
+  if(action==='setcutoff'){
+    if(a.guild!==OLYMPUS_FOREVER_ID)throw Error('Use the team calendar in Olympus Forever.');
+    const f=fields(i,action);
+    if(!/^(0|[1-9]\d{0,4})$/.test(f.minutes!))throw Error('Enter whole minutes before the start.');
+    await data(await writeRaidTeamCalendar316(env,ctx,team,{action:'deadline',eventId:id,revision:c.rev,minutes:Number(f.minutes)}));
+    outcome='Signup deadline updated.';
+  }
   if(action==='saveedit'||action==='savecancel'){
     const f=fields(i,action);
     if(action==='savecancel'&&f.confirm!=='CANCEL')throw Error('The raid is still scheduled. Type CANCEL to confirm.');
@@ -391,10 +400,10 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     components.push(row(button('Raid details','event',id)));
     return {embeds:[{title:txt(e.title,80)+' · invitations',description:page.map(p=>txt(p.name,70)+' · '+txt(p.role,16)+' · '+txt(p.answer??'No response',30)+(p.attendance?' · '+txt(p.attendance,20):'')).join('\n')||'No visible invitations.'}],components};
   }
-  if(e.canRespond)components.push(select('Your team raid RSVP','response',['confirmed','tentative','unavailable','late','substitute'].map(s=>({label:s,value:s+':'+e.rsvpRevision})),id,e.revision));
+  if(e.canRespond)components.push(select('Your team raid RSVP','response',(e.signupClosesAt<=now()?['unavailable']:['confirmed','tentative','unavailable','late','substitute']).map(s=>({label:s,value:s+':'+e.rsvpRevision})),id,e.revision));
   components.push(row(button('View invitations','invites',id,e.revision),button('Team calendar','calendar',team),...(e.canManage?[raidExportButton331(a,'team',id)]:[])));
-  if(e.canManage&&e.status==='scheduled'&&e.startsAt>now())components.push(row(button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision)));
+  if(e.canManage&&e.status==='scheduled'&&e.startsAt>now())components.push(row(button('Edit this raid…','edit',id,e.revision),button('Cancel this raid…','cancel',id,e.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Signup deadline…','deadline',id,e.revision)]:[])));
   return {content:outcome||undefined,embeds:[{title:txt(e.title,80),description:'<t:'+e.startsAt+':F> · '+e.durationMin+' minutes · '+txt(e.groupLabel,60)+' · '+txt(e.status,20),
-    fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Assemble',value:'<t:'+(e.startsAt-e.assemblyMinutes*60)+':F>'},
+    fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Signups close',value:'<t:'+e.signupClosesAt+':F>'},{name:'Assemble',value:'<t:'+(e.startsAt-e.assemblyMinutes*60)+':F>'},
       {name:'Preparation',value:txt(e.preparation,600)},{name:'Loot rules',value:txt(e.loot,990)},{name:'Expectations',value:txt(e.expectations,990)}]}],components};
 }

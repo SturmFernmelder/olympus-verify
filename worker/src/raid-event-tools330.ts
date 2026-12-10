@@ -2,6 +2,7 @@ import { DB_NOW, communityFeatures, randomToken } from './community-context';
 import { communityKey } from './community-names';
 import { guildActorBatch219, type GuildActor219 } from './guild-command-authority219';
 import { eventParticipantSql226 } from './guild-event-owner226';
+import {cutoffSql332} from './raid-signup-deadline332';
 import type { CalendarEvent219 } from './guild-calendar219';
 import type { Env } from './env';
 
@@ -26,7 +27,7 @@ export async function changeOwnSignup330(env:Env,actor:GuildActor219,e:CalendarE
   let statement:D1PreparedStatement;
   const write=(set:string,scope='')=>`UPDATE community_event_signups AS s SET ${set},revision=revision+1,write_nonce=?5,updated_at=${DB_NOW}
     WHERE s.discord_id=?1 AND s.event_id=?2 AND s.revision=?4 AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?2
-      AND e.revision=?3 AND ${ordinaryEvent} AND e.status='scheduled' AND e.starts_at>${DB_NOW}) ${scope}`;
+      AND e.revision=?3 AND ${ordinaryEvent} AND e.status='scheduled' AND e.starts_at>${DB_NOW} ${'guid' in setting?'AND '+cutoffSql332()+'>'+DB_NOW:''}) ${scope}`;
   if('guid' in setting){
     const rows=await guildActorBatch219(env,actor,[env.DB.prepare(`SELECT c.name FROM characters c WHERE c.discord_id=?1 AND c.guid=?2 AND ${verifiedCharacter} LIMIT 2`).bind(actor.id,setting.guid)]);
     const name=(rows[0]!.results[0] as {name?:string}|undefined)?.name;
@@ -51,7 +52,7 @@ export async function raidDetails330(env:Env,a:GuildActor219,e:CalendarEvent219)
     env.DB.prepare(`SELECT h.action,h.at FROM community_event_changes h JOIN community_events e ON e.id=h.event_id
       WHERE e.id=?1 AND e.revision=?2 AND ${ordinaryEvent} AND (h.action IN ('created','cancelled') OR (h.action='updated'
       AND json_array_length(h.fields)>0 AND NOT EXISTS(SELECT 1 FROM json_each(h.fields) f WHERE f.value NOT IN
-      ('title','startsAt','durationMin','details','capacity','roleTargets')))) ORDER BY h.at DESC,h.id DESC LIMIT 8`).bind(e.id,e.revision)]);
+      ('title','startsAt','durationMin','details','capacity','roleTargets','signupDeadline')))) ORDER BY h.at DESC,h.id DESC LIMIT 8`).bind(e.id,e.revision)]);
   const raw=(out[1]!.results[0] as {role_targets?:string}|undefined)?.role_targets;
   return {roles:out[0]!.results as {role:string;signed:number;accepted:number}[], targets:typeof raw==='string'?JSON.parse(raw) as Record<string,number>:null,
     history:out[2]!.results as {action:string;at:number}[]};

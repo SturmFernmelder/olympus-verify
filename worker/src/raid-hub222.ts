@@ -5,7 +5,7 @@ import type { Env } from './env';
 import type { Interaction } from './discord';
 import { focusedOption, option, subcommand } from './discord';
 import { now } from './db';
-import { OLYMPUS_FOREVER_ID } from './forever-discord';
+import { OLYMPUS_FOREVER_ID,foreverRaidForumLink332 } from './forever-discord';
 import { guildRaidNotice330 } from './raid-notice330';
 import { ownSignup330, changeOwnSignup330, personalRaidStats330, raidDetails330 } from './raid-event-tools330';
 import { destination } from './community-event-delivery';
@@ -19,7 +19,7 @@ import { teamHubButton, isTeamControl, raidTeamModal330, raidTeamHub330 } from '
 import { extraRaidButton330,isExtraRaid330,extraRaidModal330,extraRaidHub330 } from './raid-extra330';
 import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
-import { editGuildRaid330 } from './raid-event-edit330';
+import { editGuildRaid330,setGuildSignupDeadline332 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, mayAssignRaid307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
 
@@ -63,13 +63,14 @@ export function raidModal222(i:Interaction,a:GuildActor219):unknown|null {
   create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Signup cap: 1–100 (blank: no cap)',3,false],['details','Preparation notes (guild-visible)',500,false]]},
   find:{title:'Open a calendar event',fields:[['id','Event ID from the calendar',22,true]]},
   edit:{title:'Edit guild event',fields:[['title','Updated title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['details','Preparation notes',500,false]]},
+  deadline:{title:'Set signup deadline',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5,true]]},
   cancel:{title:'Cancel guild event',fields:[['confirm','Type CANCEL to cancel this event',6,true]]},
   pubmatch:{title:'Check a held announcement',fields:[['op','Original operation ID from the preview',22,true],['message','Discord message ID in the raid channel',20,true]]},
   remind:{title:'Confirm one event reminder',fields:[['mode','ARM, NOW (within one hour), or CANCEL',6,true]]},
   lock:{title:'Finalize recorded attendance',fields:[['confirm','Type LOCK; unrecorded stays unrecorded',4,true]]}
  };
  const def=definitions[p.action];if(!def)return null;
- const submit:Record<string,string>={create:'save',find:'open',remind:'send',lock:'final',edit:'saveedit',cancel:'savecancel',pubmatch:'pubcheck'};
+ const submit:Record<string,string>={create:'save',find:'open',remind:'send',lock:'final',edit:'saveedit',deadline:'setcutoff',cancel:'savecancel',pubmatch:'pubcheck'};
  return {type:9,data:{custom_id:cid(a,submit[p.action]!,p.id==='-'?undefined:{id:p.id,revision:p.revision} as CalendarEvent219,p.page),title:def.title,components:def.fields.map(([custom_id,label,max_length,required])=>({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required}]}))}};
 }
 export async function raidAutocomplete222(env:Env,a:GuildActor219,i:Interaction){
@@ -136,7 +137,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   const {signup,characters}=await ownSignup330(env,a,event,p.page),rows:HubRow222[]=[];
   if(signup){
-   if(characters.length)rows.push(row({type:3,custom_id:cid(a,'character',event,p.page),placeholder:'Play as one of your verified characters',min_values:1,max_values:1,
+   if(characters.length&&event.signup_cutoff>now())rows.push(row({type:3,custom_id:cid(a,'character',event,p.page),placeholder:'Play as one of your verified characters',min_values:1,max_values:1,
     options:characters.slice(0,25).map(c=>({label:plainDiscordLabel280(c.name,80),value:signup.revision+':'+c.guid}))}));
    rows.push(row({type:3,custom_id:cid(a,'mentions',event,p.page),placeholder:'Mention me in the event channel reminder',min_values:1,max_values:1,
     options:[{label:'Mention me if attending',value:signup.revision+':on'},{label:'Do not mention me',value:signup.revision+':off'}]}));
@@ -145,6 +146,12 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   rows.push(row(button('Event details',cid(a,'roster',event))));
   return {content:note||undefined,embeds:[{title:'Your raid signup',description:signup?'Character: '+safeDiscordText219(signup.character_name||'Unspecified',80)+'\nChannel reminder mentions: '+(signup.remind_mention?'on':'off'):'Choose a signup preference for this event first.'}],components:rows};
+ }
+ if(i.type===5&&event&&p.revision&&p.action==='setcutoff'){
+  const data=modalFields(i,['minutes']);
+  const saved=await setGuildSignupDeadline332(env,a,event,p.until,data.minutes!);
+  note=saved?'Signup deadline updated.':'No change. Check the current deadline and your organizer access.';
+  event=(await readCalendar219(env,a,event.id))[0];if(!event)throw Error('Open the current event again.');
  }
  if(i.type===5&&event&&p.revision&&(p.action==='saveedit'||p.action==='savecancel')){
   const edit=p.action==='saveedit';
@@ -162,7 +169,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   note=mode==='cancel'?'Cancellation recorded; an in-flight result may remain unknown.':'One reminder request recorded. The calendar shows its actual delivery state; no repeat send is implied.';
  }
  if(i.type===5&&p.action==='final'&&event){const f=modalFields(i,['confirm']);if(f.confirm!=='LOCK')throw Error('Nothing changed. Type LOCK to finalize attendance.');const ok=await attendanceCalendar219(env,a,event.id,'lock',undefined,undefined);note=ok?'Attendance locked. Missing observations stay unrecorded.':'Nothing changed. The event must have started and attendance must still be unlocked.';}
- if(p.action==='rsvp'&&event){const choice=selected(i);if(!choices.includes(choice))throw Error('Choose a current signup preference.');const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);note=ok?'Your preference was saved. Bench is a request, not an organizer decision.':'Nothing changed. This event may have started, filled or changed.';}
+ if(p.action==='rsvp'&&event){const choice=selected(i);if(!choices.includes(choice))throw Error('Choose a current signup preference.');const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);note=ok?'Your preference was saved. Bench is a request, not an organizer decision.':(choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.');}
  if(p.action==='record'&&event){const state=selected(i);if(!p.target||!['present','absent','excused','unknown'].includes(state))throw Error('Choose an observed attendance state.');const ok=await attendanceCalendar219(env,a,event.id,'record',p.target,state);note=ok?'Observed attendance recorded.':'Nothing changed. Choose an existing signup in a started, unlocked event.';}
  if(p.action==='decision'&&event){
   const choice=/^(accepted|bench|clear):(0|[1-9]\d{0,9})$/.exec(selected(i));
@@ -182,39 +189,40 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  const events=event?[]:await readCalendar219(env,a,undefined,p.page,history);
  const calendarLink=siteMemberLink(host,'community/calendar'+(event?'/'+event.id:''));
  const embeds:GuildEmbed219[]=[{title:event?safeDiscordText219(event.title,80):history?'Raid attendance & history':'Olympus raid & event hub',url:calendarLink,
-  description:event?'<t:'+event.starts_at+':F> · '+event.duration_min+' minutes'+(event.status==='cancelled'?' · Cancelled':'')+'\n'+raidCapacityText(event)+'\n'+safeDiscordText219(event.details,500)+'\nEvent ID: '+event.id+(event.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(event.own_attendance,20):'')
+  description:event?'<t:'+event.starts_at+':F> · '+event.duration_min+' minutes'+(event.status==='cancelled'?' · Cancelled':'')+'\n'+raidCapacityText(event)+(event.signup_cutoff!==event.starts_at?'\nSignups close <t:'+event.signup_cutoff+':F>.':'')+'\n'+safeDiscordText219(event.details,500)+'\nEvent ID: '+event.id+(event.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(event.own_attendance,20):'')
    :history?(events.length?'Choose a past event to see its roster and your recorded attendance.':'No past events remain in the calendar history.')
-   :events.length?'Choose an event below to view its roster or set your signup preference.':'No upcoming events are currently scheduled.',
+   :events.length?'Choose an event below to view its roster or set your signup preference.':'No upcoming Olympus events are currently scheduled.',
   footer:{text:'Private controls expire after three minutes. Roles, event revisions and eligibility are checked again on every action.'}}];
  const components:HubRow222[]=[];
  if(event){
   const mayAssign=await mayAssignRaid307(env,a,event,roles);
-  if(p.action==='assign'||p.action==='assignpick'){
+  if(['assign','assignpick','waitlist','waitpick'].includes(p.action)){
+   const waitlist=p.action==='waitlist'||p.action==='waitpick',section=waitlist?'waitlist':'assign';
    if (!mayAssign||!p.revision) throw Error('This event requires a current organizer and an open signup.');
-   const target=p.action==='assignpick'?selected(i):undefined;
-   const people=await raidAssignmentChoices307(env,a,event,p.until,target?1:p.page,target);
+   const target=p.action==='assignpick'||p.action==='waitpick'?selected(i):undefined;
+   const people=await raidAssignmentChoices307(env,a,event,p.until,target?1:p.page,target,waitlist);
    if(target){
     const signup=people[0];if(!signup||signup.discord_id!==target)throw Error('This signup is unavailable. Open the current assignments.');
     note=safeDiscordText219(signup.label,64)+' · current assignment: '+(signup.decision==='bench'?'officer waitlist':signup.decision??'undecided');
     components.push(row({type:3,custom_id:cid(a,'decision',event,1,target),placeholder:'Set this signup’s officer decision',min_values:1,max_values:1,
      options:[['Accept on roster','accepted'],['Place on officer waitlist','bench'],['Clear decision','clear']].map(([label,value])=>({label:label!,value:value+':'+signup.decision_revision}))}));
    }else{
-    if(people.length)components.push(row({type:3,custom_id:cid(a,'assignpick',event),placeholder:'Choose a signed-up member',min_values:1,max_values:1,
+    if(people.length)components.push(row({type:3,custom_id:cid(a,waitlist?'waitpick':'assignpick',event),placeholder:waitlist?'Choose a waitlisted signup':'Choose a signed-up member',min_values:1,max_values:1,
      options:people.slice(0,20).map(s=>({label:plainDiscordLabel280(s.label,80)||'Member',value:s.discord_id,description:s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment'}))}));
-    else note='No eligible signups on this page.';
+    else note=waitlist?'No eligible signups are on this waitlist page.':'No eligible signups on this page.';
     const pages:Button222[]=[];
-    if(p.page>1)pages.push(button('Previous signups',cid(a,'assign',event,p.page-1)));
-    if(people.length>20&&p.page<100)pages.push(button('More signups',cid(a,'assign',event,p.page+1)));
+    if(p.page>1)pages.push(button('Previous signups',cid(a,section,event,p.page-1)));
+    if(people.length>20&&p.page<100)pages.push(button('More signups',cid(a,section,event,p.page+1)));
     if(pages.length)components.push(row(...pages));
    }
-   components.push(row(button('View roster',cid(a,'roster',event)),button('Raid hub',cid(a,'hub'))));
+   components.push(row(button(waitlist?'All assignments':'Only officer waitlist',cid(a,waitlist?'assign':'waitlist',event)),button('View roster',cid(a,'roster',event)),button('Raid hub',cid(a,'hub'))));
    return {content:note||undefined,embeds,components};
   }
   if(p.action==='roster'){const people=await calendarRoster219(env,a,event.id,p.page);embeds[0]!.description+='\n\n'+(people.slice(0,20).map(r=>safeDiscordText219(r.display_name,50)+' — '+safeDiscordText219(r.preference??r.raid_role??r.status,20)+(r.decision?' · officer: '+safeDiscordText219(r.decision,15):'')+(r.attendance_visible===1?' · '+safeDiscordText219(r.attendance??'unrecorded',15):'')).join('\n')||'No current eligible signups.');
    const pages:Button222[]=[];if(p.page>1)pages.push(button('Previous roster page',cid(a,'roster',event,p.page-1)));if(people.length>20&&p.page<100)pages.push(button('Next roster page',cid(a,'roster',event,p.page+1)));if(pages.length)components.push(row(...pages));}
   if(p.action==='attend')components.push(row({type:5,custom_id:cid(a,'person',event),placeholder:'Choose a signup whose attendance you observed',min_values:1,max_values:1}));
   else if(p.action==='person'){const target=selected(i,5);if(!/^[0-9]{17,20}$/.test(target))throw Error('Choose one Discord member.');note='Attendance for <@'+target+'>. Choose only what you directly observed.';components.push(row({type:3,custom_id:cid(a,'record',event,1,target),placeholder:'Observed attendance',min_values:1,max_values:1,options:['present','absent','excused','unknown'].map(value=>({label:value,value}))}));}
-  else if(event.status==='scheduled'&&event.starts_at>now())components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:choices.map(value=>({label:value[0]!.toUpperCase()+value.slice(1),value,description:value==='bench'?'Request Bench; does not change the officer roster':'Your preference; the organizer reviews the roster'}))}));
+  else if(event.status==='scheduled'&&event.starts_at>now())components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:value[0]!.toUpperCase()+value.slice(1),value,description:value==='bench'?'Request Bench; does not change the officer roster':'Your preference; the organizer reviews the roster'}))}));
   const details=[button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event))];
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
   details.push(button('All upcoming events',cid(a,'hub')));components.push(row(...details));
@@ -222,7 +230,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(mayAssign)officer.push(button('Assignments & waitlist',cid(a,'assign',event)));
   if(staff)officer.push(button('One reminder…',cid(a,'remind',event)),button('Record attendance',cid(a,'attend',event)),button('Lock attendance…',cid(a,'lock',event)));
   if(officer.length)components.push(row(...officer));
-  if(mayAssign)components.push(row(button('Edit event…',cid(a,'edit',event)),button('Cancel event…',cid(a,'cancel',event)),button('Announcement',cid(a,'announce',event)),...(a.guild===OLYMPUS_FOREVER_ID?[raidExportButton331(a,'guild',event.id)]:[])));
+  if(mayAssign)components.push(row(button('Edit event…',cid(a,'edit',event)),button('Cancel event…',cid(a,'cancel',event)),button('Announcement',cid(a,'announce',event)),...(a.guild===OLYMPUS_FOREVER_ID?[button('Signup deadline…',cid(a,'deadline',event)),raidExportButton331(a,'guild',event.id)]:[])));
   else {
    const actions:Button222[]=staff?[button('Announcement',cid(a,'announce',event))]:[];
    if(a.guild===OLYMPUS_FOREVER_ID&&await retainedRaidOrganizer331(env,a,event,6))actions.push(raidExportButton331(a,'guild',event.id));
@@ -237,7 +245,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(staff)nav.push(button('Schedule an event…',cid(a,'create'),1));components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
-  if(a.guild===OLYMPUS_FOREVER_ID)components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar')));
+  if(a.guild===OLYMPUS_FOREVER_ID){
+   const forum=foreverRaidForumLink332(a.guild,i.guild_id);
+   components.push(row(availabilityButton331(a),raidExportButton331(a,'calendar'),
+     ...(forum?[{type:2 as const,style:5,label:'Existing Raid-Helper signups',url:forum}]:[])));
+  }
  }
  if(p.action==='choose'){const id=eventId219(selected(i));return raidHub222(env,a,{...i,type:2,data:{name:'raid',options:[{type:3,name:'find',value:id}]}});}
  return {content:note||undefined,embeds,components};

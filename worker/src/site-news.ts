@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".332", date: "2026-12-10", lines: [
+    "Raid organizers can set a signup deadline in Olympus Forever. Members can withdraw until the raid starts. Organizers can open a filtered waitlist to fill a vacant seat.",
+    "Authorized moderators can continue a ban-list comparison across private Discord controls. The final counts require two matching reads.",
+    "The Forever raid hub links to the existing Raid-Helper signup forum. Guild officers can check PRIME role reconciliation separately from the guild chat visibility report.",
+  ]},
   {build: ".331", date: "2026-12-10", lines: [
     "Forever raid organizers can poll attendees on dates and export their rosters and attendance in Discord. Members can copy their upcoming personal raid calendar.",
   ]},

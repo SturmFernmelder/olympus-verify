@@ -9077,3 +9077,19 @@ After the release gate, open **/raid hub** in Forever’s **#raid-announcements*
 Have an organizer open a retained guild raid and a managed private team occurrence and compare the private CSVs with the original roster and observed attendance. A member can export their own next seven days to iCalendar. Confirm that an unrelated member cannot export the same private event and that changing membership invalidates a continuation. All of these actions use the existing Forever guild commands.
 
 For rollback, deploy Build .330 from `2e48bb62`. Discord retains posted poll messages and votes. The three poll custody slots in the existing settings store preserve original message references for a roll-forward. Before posting again, review any uncertain prior receipt. Existing Raid-Helper signup posts remain in their original forum.
+
+## 10 December 2026 — .332 Forever raid and moderation operations
+
+The Forever raid hub and event list link directly to the existing **#raid-signups** forum for older Raid-Helper signups. Its posts and RSVPs stay in their original channel.
+
+In an upcoming guild event or private team occurrence, use **Signup deadline** to enter the number of minutes before the start. Zero keeps signups open until the start. The lead time follows a reschedule and applies only to that occurrence. After the deadline a member can withdraw until the raid starts. Guild organizers can still offer an open place to a signup from **Assignments & waitlist → Only officer waitlist**.
+
+Qualification exercises the signed Discord controls and the website RSVP against the same D1 event. Check a fresh event or an explicitly approved fixture when accepting this on the live service. This uses the existing retained event ledger and requires no schema migration or Discord command registration.
+
+For a historical ban comparison, a moderator with access to both servers opens **Compare complete lists** and follows the private continuation until both complete reads agree. A rate-limited page resumes from its saved position. Record the two directions and overlap from the completed result. A comparison performs no ban or unban.
+
+The member census reads member pages in Discord ID order. It checks current PRIME role holders and locally linked candidates individually, then resumes at the saved cursor. A complete pass requires the final empty page.
+
+Read the Forever PRIME access census receipt for the latest grant, removal, hold and separate channel-visibility result. A bot that cannot inspect the private room records visibility as unknown. Source verification, native OLYMPUS PRIME membership, role hierarchy and the exact role ID still govern each change. On an unconfirmed write, consult its next independent readback.
+
+Before rolling back to a version without deadline enforcement, clear the deadlines on future events through their organizer controls or keep signup writes closed until an enforcing build serves.

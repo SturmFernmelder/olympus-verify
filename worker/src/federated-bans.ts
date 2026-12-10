@@ -276,8 +276,8 @@ export async function syncFederatedBans(env:Env){
 const button=(label:string,action:string,style=2)=>({type:2,style,label,custom_id:'primeapp:bans:'+action});
 const row=(...components:unknown[])=>({type:1,components});
 export async function moderationPanel(env:Env,actor:string,action:string,values?:string[]){
+ if(action==='totals'||action.startsWith('totals:'))return (await import('./federated-ban-inventory')).inventoryPanel(env,actor,hasFederatedBanAccess,action);
  if(!await hasFederatedBanAccess(env,actor))return reply('Viewing or reviewing cross-server moderation requires Ban Members in both servers.');
- if(action==='totals')return (await import('./federated-ban-inventory')).inventoryPanel(env,actor,hasFederatedBanAccess);
  const list=/^page:(0|[1-9][0-9]{0,19})$/.exec(action);
  if(list){
   const {onlyAsmongold:a,onlyForever:o,both,next}=await compareBanPage(env,list[1]!);
