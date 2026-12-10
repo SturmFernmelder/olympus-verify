@@ -14,6 +14,7 @@ const source='236932545793490944', target='1578862258392408185', role='157948717
 const ordinary='1552077551839617104', other='800000000000000043';
 const guildOfficer='1578862258501460035';
 const app='1550176895671341076', appRole='1580569808502792376';
+const quarantine='1579159787281850475';
 async function main() {
   const seedPath=path.join(dir,'seed.json');
   cp.execFileSync(process.execPath,[path.join(__dirname,'launch_membership231_seed.cjs'),seedPath],{windowsHide:true,stdio:'pipe',timeout:60000});
@@ -65,6 +66,7 @@ async function main() {
   let standing=[ordinary], sourceCode=0, extraAllow=false, elevated=false, loseReply=false, throttle=false, owner=false;
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0,recheckDelay=0,writeDelay=0;
   let readback=null;
+  let botMemberReads=0,quarantineAfter=0;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
   const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set(),followups=[];
   const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
@@ -86,10 +88,14 @@ async function main() {
         if(recheckDelay&&roleReads===2){await new Promise(r=>setTimeout(r,Math.max(0,recheckDelay-Date.now())));recheckDelay=0;}
         const below=hierarchy==='below'||hierarchy==='changed-on-recheck'&&roleReads>1;
         return Response.json([{id:target,permissions:'0',managed:false},{id:role,name:'OLYMPUS PRIME Member',permissions:elevated?'8':'0',managed:false,position:2},
-          {id:appRole,name:'Olympus Verify',permissions:hierarchy==='no-manage'?'0':'268435456',managed:true,tags:{bot_id:hierarchy==='other-app'?subject:app},position:below?1:3},
+          {id:appRole,name:'Olympus Verify',permissions:hierarchy==='no-manage'?'0':quarantineAfter?'268435588':'268435456',managed:true,tags:{bot_id:hierarchy==='other-app'?subject:app},position:below?1:3},
+          {id:quarantine,name:'Quarantine',managed:false,position:1,permissions:'0'},
           {id:other,permissions:'0',managed:false},{id:guildOfficer,permissions:'0',managed:false}]);
       }
-      if(p==='/guilds/'+target+'/members/'+app)return Response.json({user:{id:app,bot:true},roles:hierarchy==='no-role'?[]:[appRole],pending:false});
+      if(p==='/guilds/'+target+'/members/'+app){
+        botMemberReads++;
+        return Response.json({user:{id:app,bot:true},roles:hierarchy==='no-role'?[]:[appRole,...(quarantineAfter&&botMemberReads>=quarantineAfter?[quarantine]:[])],pending:false});
+      }
       if(p==='/guilds/'+target+'/channels'){
         if(roomMode==='forbidden')return Response.json({code:50001,message:privateMarker},{status:403});
         const room={id:chat,guild_id:roomMode==='foreign'?source:target,type:roomMode==='wrong-type'?2:0,
@@ -168,6 +174,17 @@ async function main() {
     }
     pageFault=null;roomMode='hidden';roleReads=0;hierarchy='changed-on-recheck';
     await heldAt({stage:'bot_hierarchy'});assert.equal(roleReads,2);hierarchy='normal';
+    for(const revoke of [false,true]){
+      if(revoke){targetRoles.get(subject).add(role);targetRoles.get(subject).add(guildOfficer);standing=[];}
+      const before=[...targetRoles.get(subject)];
+      for(const timing of [1,2]){
+        botMemberReads=0;quarantineAfter=timing;
+        await heldAt({stage:'bot_quarantine'});
+        assert.equal(botMemberReads,timing,'expected the quarantine at venue admission or the last pre-write Discord recheck');
+        assert.deepEqual([...targetRoles.get(subject)],before,'no PRIME or manual role may change under quarantine');
+      }
+    }
+    quarantineAfter=0;targetRoles.get(subject).delete(role);targetRoles.get(subject).delete(guildOfficer);standing=[ordinary];
     const first=await call();assert.equal(first.granted,1,JSON.stringify(first));assert.deepEqual([...targetRoles.get(subject)],[other,role]);
     assert.equal(first.diagnostic,undefined);assert.deepEqual((await state()).last,first);
     assert.deepEqual(first.visibility,{state:'unknown',diagnostic:{stage:'private_channel'}});
