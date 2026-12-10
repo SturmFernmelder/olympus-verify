@@ -87,5 +87,9 @@ export async function checkGuildSeats335(env,check,organizer,member){
  check('the organizer cannot override total capacity; a withdrawing participant frees the seat for the same unchanged waitlisted signup',
    refused.content.includes('No new decision')&&offered.content==='Signup accepted.'&&
    (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='yes' AND decision='accepted'").bind(last).first()).n===1);
+ await db.prepare('UPDATE community_events SET starts_at=unixepoch()-86400,ends_at=unixepoch()-81000 WHERE id=?').bind(id).run();
+ const archive=await submit(organizer,home,'Copy raid setup…',{event:id});
+ check('a retained past raid keeps its original seat template when an organizer inspects the archive',
+   archive.content.includes('priest/holy')&&archive.content.includes('role/healer')&&archive.content.includes('empty signups'));
 }
 
