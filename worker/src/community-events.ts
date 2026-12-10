@@ -691,8 +691,11 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
   }
 }
 
-type Stored = { id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number };
-const stored = (env: Env, id: string) => env.DB.prepare(`SELECT id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
+// Signup target edits and capacity edits share the event revision. Keep the aggregate on the same guarded target record.
+const compositionSeats333 = `(SELECT COALESCE(MAX(CASE WHEN typeof(json_extract(c.fields,'$[2]'))='integer' THEN json_extract(c.fields,'$[2]') ELSE 101 END),0)
+  FROM community_event_changes c WHERE c.event_id=community_events.id AND json_extract(c.fields,'$[0]')='compositionTargets333')`;
+type Stored = { id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number; compositionSeats: number };
+const stored = (env: Env, id: string) => env.DB.prepare(`SELECT id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, ${compositionSeats333} AS compositionSeats, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
 async function organizerRefusal(env: Env, ctx: CommunityContext, row: Stored | null, viewer: Viewer, revision: number, at: number): Promise<Response | null> {
   if (!row) return apiJson({ error: "event_not_found" }, 404);
   const event = () => loadEvent(env, ctx, row.id, viewer);
@@ -737,6 +740,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
     const acceptedRefusal = async () => apiJson({ error: "capacity_below_accepted", event: await loadEvent(env, ctx, eventId, viewer) }, 409); // stage 2
     if (belowHeld(row!.yes)) return capacityRefusal();
     if (belowHeld(row!.accepted)) return acceptedRefusal();
+    if (belowHeld(row!.compositionSeats)) throw new Bad("composition_targets_over_capacity");
     const endsAt = next.startsAt + next.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken(), war = warSql(viewer, 17);
     // ?1 id, ?2 revision, ?3 me, ?4 version, ?5.. values, ?15 admin or High Council role, ?16 expiry, ?17.. a War Head's appointment proof
@@ -744,7 +748,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
       env.DB.prepare(
         `UPDATE community_events SET title = ?5, details = ?6, starts_at = ?7, duration_min = ?8, ends_at = ?9, capacity = ?10, role_targets = ?11, retain_until = ?12, revision = revision + 1, nonce = ?13, updated_at = ?14
          WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND revision = ?2 AND status = 'scheduled' AND starts_at > ${DB_NOW} AND ?7 <= created_at + ${EVENT_LIMITS.horizonDays * 86400} AND (created_by = ?3 OR ?15 = 1 OR ${war.sql})
-           AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")}))
+           AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")} AND ?10 >= ${compositionSeats333}))
            AND ${fenceSql("confirmedGuildData", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
       ).bind(eventId, revision, me, ctx.subject!.sessionVersion, next.title, next.details, next.startsAt, next.durationMin, endsAt, next.capacity, roleTargetsText(next.roleTargets), endsAt + EVENT_RETENTION_S, nonce, t, roleFlag(viewer), ctx.subject!.expiresAt, ...war.values),
       eventDeliveryChanged(env, eventId, nonce),
@@ -761,6 +765,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
     if (next.startsAt > after!.created_at + EVENT_LIMITS.horizonDays * 86400) throw new Bad("invalid_starts_at");
     if (belowHeld(after!.yes)) return capacityRefusal();
     if (belowHeld(after!.accepted)) return acceptedRefusal();
+    if (belowHeld(after!.compositionSeats)) throw new Bad("composition_targets_over_capacity");
     if (lowers && (await stillManages(env, request, viewer))) return capacityRefusal();
     return refusal(env, request, "confirmedGuildData");
   } catch (e) {

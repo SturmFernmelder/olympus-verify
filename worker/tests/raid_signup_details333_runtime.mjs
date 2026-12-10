@@ -2,7 +2,7 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {communityScopedExportPlan} from '../src/community-data-registry';
 
-export async function checkSignupDetails333(env,check,officer,member,id,initialRev){
+export async function checkSignupDetails333(env,check,officer,member,id,initialRev,editCapacity){
  const db=env.DB,venue=officer.guild;
  const controls=answer=>answer.components.flatMap(r=>r.components);
  const find=(view,label)=>controls(view).find(c=>c.label===label||c.placeholder===label);
@@ -51,4 +51,11 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'healer');
  own=await click(member,await event(member,'roster',rev),'Class, spec & organizer note');
  check('rejoining does not restore the old note or specialization',!JSON.stringify(own).includes(row.note)&&JSON.stringify(own).includes('Undeclared'));
+ const below=await editCapacity(2,rev),same=await db.prepare('SELECT revision,capacity FROM community_events WHERE id=?').bind(id).first();
+ const revisedTargets=await submit(officer,modal(officer,overview,'Edit targets…'),'priest/holy=2');
+ const within=await editCapacity(2,rev+1);
+ const fresh=await click(officer,await event(officer,'roster',rev+2),'Signup details & targets');
+ check('web capacity edits cannot invalidate Discord composition targets and succeed after a current organizer lowers them',
+   below.data.error==='composition_targets_over_capacity'&&same.revision===rev&&same.capacity===null&&revisedTargets.content.includes('saved')&&
+   within.status===200&&fresh.embeds[0].description.includes('0 / 2 assigned'));
 }

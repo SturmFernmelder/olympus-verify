@@ -48,7 +48,7 @@ export async function saveTargets333(env:Env,a:GuildActor219,e:CalendarEvent219,
   .bind(e.id,e.revision,until,nonce,a.id,...manager.values);
  const changed='EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)';
  const writes=[update,env.DB.prepare('DELETE FROM community_event_changes WHERE event_id=?1 AND '+targetMarker+' AND '+changed).bind(e.id,nonce)];
- if(text)writes.push(env.DB.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,"+DB_NOW+",json_array('compositionTargets333',?3) WHERE "+changed).bind(e.id,nonce,text));
+ if(text)writes.push(env.DB.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,"+DB_NOW+",json_array('compositionTargets333',?3,CAST(?4 AS INTEGER)) WHERE "+changed).bind(e.id,nonce,text,targets.reduce((total,t)=>total+t.seats,0)));
  writes.push(eventDeliveryChanged(env,e.id,nonce),eventReminderChanged(env,e.id,nonce),historyStatement(env,e.id,'updated',a.id,now(),['compositionTargets'],nonce));
  return (await guildActorBatch219(env,a,writes))[0]?.meta.changes===1;
 }

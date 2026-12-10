@@ -78,7 +78,7 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  let expired=false;try{await change(o,menu.custom_id,'0');}catch{expired=true;}
  const reset=await change(o,components(nativeUpdated).find(b=>b.label==='Signup deadline…').custom_id,'0'),again=await click(r,ctl(r,'rsvp',id,3),'tank');
  check('stale organizer buttons cannot reopen signups, and a new native control can clear the deadline',expired&&reset.content.includes('updated')&&again.content.includes('was saved'));
- await checkSignupDetails333(env,check,o,r,id,3);
+ await checkSignupDetails333(env,check,o,r,id,3,(capacity,revision)=>api(officerCookie,'/events/update',{eventId:id,revision,capacity},'POST',env));
  const mk=await api(regularCookie,team,{...teamForm,opId:'D'.repeat(22),occurrences:1});
  const occurrence=mk.data.eventIds[0],historic=(await api(officerCookie,team+'?eventId='+occurrence)).data.events[0];
  const invitation=await api(officerCookie,team,{action:'rsvp',eventId:occurrence,revision:1,rsvpRevision:0,answer:'confirmed'});
