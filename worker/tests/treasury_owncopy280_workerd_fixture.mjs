@@ -3,6 +3,9 @@
 import app from '../src/index.ts';
 import {ADMISSION_COOKIE_PRE_SEAL_SOURCES_JSON} from '../src/privacy-write-admission-catalogue.ts';
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
+import {RAID_SCHEMA_DATA316} from '../src/raid-schema-data316.ts';
+import {RAID_SCHEMA_DATA333} from '../src/raid-signup-schema-data333.ts';
+import {metadataFields219} from '../src/guild-calendar-metadata219.ts';
 
 const EPOCH='a'.repeat(32),ID='300000000000000003',OTHER='300000000000000004',BOT='300000000000000099',GUILD='236932545793490944';
 const BASE='https://guild.example',LAYOUT='recorded-live-pre-seal-20261017';
@@ -13,7 +16,7 @@ const packets=body=>{const p=JSON.parse(body);return Array.isArray(p)?p:[p];};
 
 async function setup(db,caseId){
  const profile=JSON.parse(ADMISSION_COOKIE_PRE_SEAL_SOURCES_JSON).recordedLive.profile;
- const objects=[...profile.tables,...profile.indexes].map(o=>db.prepare(o.sql));objects.push(db.prepare(profile.slotSQL));
+ const objects=[...profile.tables,...profile.indexes,...RAID_SCHEMA_DATA316.tables,...RAID_SCHEMA_DATA316.indexes,...RAID_SCHEMA_DATA333.tables].map(o=>db.prepare(o.sql));objects.push(db.prepare(profile.slotSQL));
  while(objects.length)await db.batch(objects.splice(0,40));
  const now=(await db.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS n").first()).n;
  await db.batch([
@@ -51,7 +54,19 @@ async function setup(db,caseId){
  if(caseId==='valid-sourceid-min')rows[0]=['x',legacy('x')];
  if(caseId==='valid-sourceid-max')rows[0]=['a'.repeat(128),legacy('a'.repeat(128))];
  for(const [id,row]of rows)await db.prepare("INSERT INTO audit(ts,actor,action,subject,details)VALUES(?1,'watcher','treasury.receipt242',?2,?3)").bind(id==='bad-clock'?(caseId==='bad-ts-text'?PRIVATE:caseId==='ts-zero'?0:caseId==='ts-float'?1.25:caseId==='unsafe-ts'?9007199254740992:9007199254740991):caseId==='valid-clock-edge'&&id==='current'?9007199254740991:now,'intake242:'+id,typeof row==='string'?row:JSON.stringify(row)).run();
- const triggers=profile.triggers.map(o=>db.prepare(o.sql));while(triggers.length)await db.batch(triggers.splice(0,40));
+ if(caseId.startsWith('seat335-')){
+  const malformed=[['autoSeat335',-1],['autoSeat335','0'],['autoSeat335',1,'extra'],
+    ['guildSeatHold335',0,now,'accepted',now],['guildSeatHold335',0,0,'bench',null],['guildSeatHold335',0,now,'bench','0'],
+    ['teamSeat335',1.5,now,'manager'],['teamSeat335',1,now,'moderator'],['teamSeat335',1,now],
+    ['teamWait335',253402300800],['teamWait335',now,null]];
+  if(malformed.some(fields=>metadataFields219(JSON.stringify(fields))!==null))throw Error('malformed seat history exposed');
+  const fields=[['autoSeat335',67],['guildSeatHold335',69,now,'declined',now],['guildSeatHold335',0,now,'bench',null],
+    ['teamSeat335',71,now,'automatic'],['teamSeat335',72,now,'manager'],['teamWait335',now]];
+  if(caseId==='seat335-malformed')fields.push(['teamSeat335',72,now,'unexpected-private-value']);
+  const put=(actor,event,field)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields)VALUES(?,?,'updated',?,?)").bind(event.padEnd(22,'_'),actor,now,JSON.stringify(field));
+  await db.batch([...fields.map((f,i)=>put(ID,'seat335'+i,f)),put(OTHER,'foreign-seat335',['autoSeat335',99])]);
+ }
+ const triggers=[...profile.triggers,...RAID_SCHEMA_DATA316.triggers,...RAID_SCHEMA_DATA333.triggers].map(o=>db.prepare(o.sql));while(triggers.length)await db.batch(triggers.splice(0,40));
  const wires=[],fetcher=Object.getOwnPropertyDescriptor(db,'fetcher')?.value;if(!fetcher)throw Error('original_D1_fetcher_unavailable');const send=method(fetcher,'fetch');
  // Observe original wire bytes only. Delegate the same receiver/input/init and
  // return the exact original Response; no SQL, bind, ACK, method or clock edits.
