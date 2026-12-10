@@ -32,7 +32,7 @@ class UnitInput extends Error {}
 function text(value:unknown,label:string,max:number):string {
   if(typeof value!=='string')throw new UnitInput('Enter a valid '+label+'.');
   const out=value.trim().normalize('NFC');
-  if(out.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(out))throw new UnitInput('Use up to '+max+' characters for '+label+'.');
+  if(out.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(out)||/[\uD800-\uDFFF]/u.test(out))throw new UnitInput('Use up to '+max+' characters for '+label+'.');
   return out;
 }
 function revision(value:unknown,min:number,max=2147483646):number {
@@ -131,11 +131,15 @@ export function raidUnitErase341(env:Env,subject:string):D1PreparedStatement[] {
       .bind(subject,RAID_UNIT_PREFIX341,unitKeys),
   ];
 }
-/** Append seven bounded unit records to the owner’s existing charter copy. Contacts belonging to other people are excluded. */
-export function raidUnitCharterCopySql341(team:string):string {
-  return `(SELECT json_group_array(json_object('unit',${unitKeySql('u')},'schedule',json_extract(u.value,'$.schedule'),
-    'timezone',json_extract(u.value,'$.timezone'),'preparation',json_extract(u.value,'$.preparation'),'revision',json_extract(u.value,'$.revision')))
-    FROM site_settings u WHERE u.key>='${RAID_UNIT_PREFIX341}'||${team}||':' AND u.key<'${RAID_UNIT_PREFIX341}'||${team}||';' AND ${valid('u')})`;
+/** Each owner can hold ten charters; each charter has at most these seven exact keys.
+ * Separate rows preserve the universal packed-copy value bound even for escaped text. */
+export function raidUnitOwnRowsSql341():string {
+  return `SELECT 'unit:'||t.id||':'||${unitKeySql('u')} AS entry,
+    json_object('team',t.name,'unit',${unitKeySql('u')},'schedule',json_extract(u.value,'$.schedule'),
+      'timezone',json_extract(u.value,'$.timezone'),'preparation',json_extract(u.value,'$.preparation'),'revision',json_extract(u.value,'$.revision')) AS value
+    FROM raid_teams316 t JOIN site_settings u ON u.key IN(
+      SELECT '${RAID_UNIT_PREFIX341}'||t.id||':'||unit.value FROM json_each('${unitKeys}') unit)
+    WHERE t.leader_id=?1 AND ${valid('u')}`;
 }
 /** Only this member’s own contact designations accompany their existing seat copy. */
 export function raidUnitSeatCopySql341(seatAlias:string):string {

@@ -89,7 +89,7 @@ export function communityPackedExportPlan(env: Env, discordId: string, names: re
     const item = registry.find(row => row.name === name);
     if (!item) throw Error('community_packed_export_missing');
     const packed = item.export(env, discordId).packed;
-    if (!packed || typeof packed.selectSql !== 'string' || typeof packed.shape !== 'function' || !Number.isSafeInteger(packed.maxRows) || packed.maxRows < 1 || packed.maxRows > (name==='raid_teams'?1003:1002)) throw Error('community_packed_export_unqualified');
+    if (!packed || typeof packed.selectSql !== 'string' || typeof packed.shape !== 'function' || !Number.isSafeInteger(packed.maxRows) || packed.maxRows < 1 || packed.maxRows > (name==='raid_teams'?1073:1002)) throw Error('community_packed_export_unqualified');
     return { name, packed };
   });
   const sql = parts.map((p, i) => 'SELECT ' + i + ' AS family,p.entry,p.value FROM (' + p.packed.selectSql + ') p').join(' UNION ALL ') + ' ORDER BY family,entry';

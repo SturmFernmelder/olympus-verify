@@ -2,7 +2,7 @@ import {overlapDetector316} from '../src/raid-team-times316.ts';
 import {postRaidTeam316} from '../public/static/raid-teams.js';
 import worker from '../src/index.ts';
 import { PAGE_VERSION } from '../src/site-core.ts';
-import { communityScopedExportPlan, communityScopedEraseStatements, communityEraseStatements } from '../src/community-data-registry.ts';
+import { communityScopedExportPlan, communityPackedExportPlan, communityScopedEraseStatements, communityEraseStatements } from '../src/community-data-registry.ts';
 
 export async function raidTeamsReadback316(base,rawDB,ctx,check) {
   const guild=base.GUILD_ID,site='https://guild.example',env={...base,DB:rawDB,SITE_GUILD_ID:guild,INTROS_GUILD_ID:guild,
@@ -383,10 +383,10 @@ export async function raidTeamsReadback316(base,rawDB,ctx,check) {
   unitsPage=await ok(leader,unitPath);contactSeat=unitsPage.members.find(m=>m.id===contactSeat.id);
   check('returning to a former subgroup does not resurrect a cleared designation',unitOf(unitsPage,'a1').backupSeatId===null);
   const ownerCopyPlan=communityScopedExportPlan(base,leader.id,['raid_teams']),contactCopyPlan=communityScopedExportPlan(base,winner.id,['raid_teams']);
-  const ownerUnitsCopy=ownerCopyPlan.shape(await db.batch(ownerCopyPlan.statements)).raid_teams.records.find(r=>r.entry==='charter:'+unitTeam).value;
+  const ownerUnitsCopy=ownerCopyPlan.shape(await db.batch(ownerCopyPlan.statements)).raid_teams.records.filter(r=>r.entry.startsWith('unit:'+unitTeam+':')).map(r=>r.value);
   const ownContactCopy=contactCopyPlan.shape(await db.batch(contactCopyPlan.statements)).raid_teams.records.find(r=>r.entry==='seat:'+contactSeat.id).value;
   check('own copy includes charter plans and own designations without another member’s contact reference',
-    ownerUnitsCopy.units.some(u=>u.preparation==='Private unit preparation')&&!JSON.stringify(ownerUnitsCopy).includes(contactSeat.id)&&
+    ownerUnitsCopy.some(u=>u.preparation==='Private unit preparation')&&!JSON.stringify(ownerUnitsCopy).includes(contactSeat.id)&&
     ownContactCopy.unitContacts.some(u=>u.unit==='a'&&u.contact==='lead')&&!JSON.stringify(ownContactCopy).includes(unitsPage.mine.id));
   const unitRemoval={action:'remove',seatId:contactSeat.id,revision:contactSeat.revision,operationId:'U'.repeat(22)};
   await ok(leader,unitPath,unitRemoval);
@@ -403,6 +403,43 @@ export async function raidTeamsReadback316(base,rawDB,ctx,check) {
     unitOf(unitsPage,'a').leaderSeatId===null&&unitOf(unitsPage,'a1').leaderSeatId===unitsPage.mine.id&&
     unitOf(unitsPage,'main').preparation==='Private unit preparation'&&
     !(await db.prepare("SELECT 1 FROM site_settings WHERE key>=?1 AND key<?2 AND instr(value,?3)>0").bind('raid-unit341:'+unitTeam+':','raid-unit341:'+unitTeam+';',contactSeat.id).first()));
+  const invalidUnitText=['\u0000','\u0001','\uD800','\uDC00'];
+  const beforeText=unitOf(unitsPage,'main');
+  for(const invalid of invalidUnitText)check('unsafe unit text is refused without persistence '+invalid.charCodeAt(0),
+    (await query(leader,unitPath,unitBody(unitsPage,'main',{preparation:invalid}))).status===400);
+  check('refused unit text leaves the original metadata revision and plan intact',
+    unitOf(await ok(leader,unitPath),'main').revision===beforeText.revision&&unitOf(await ok(leader,unitPath),'main').preparation===beforeText.preparation);
+  const pairedEmoji='😀'.repeat(250);
+  await ok(leader,unitPath,unitBody(unitsPage,'main',{preparation:pairedEmoji}));
+  unitsPage=await ok(leader,unitPath);
+  check('valid paired emoji remains accepted at the 500-code-unit preparation bound',
+    unitOf(unitsPage,'main').preparation===pairedEmoji&&
+    (await query(leader,unitPath,unitBody(unitsPage,'main',{preparation:'x'.repeat(501)}))).status===400);
+  // Maximum legal escaped plans must pass the real packed exporter without changing its 20,000-character value guard.
+  const quote='"',maxCharter={...unitCharter,name:quote.repeat(64),philosophy:quote.repeat(80),schedule:quote.repeat(240),loot:quote.repeat(1000),
+    expectations:quote.repeat(1000),needs:quote.repeat(160),timezone:'America/Argentina/Buenos_Aires',
+    weeklyWindows:Array.from({length:7},(_,i)=>({day:i+1,start:'00:00',end:'23:59'})),roleNeeds:['tank','healer','melee','ranged','flex']};
+  await ok(leader,unitPath,{...maxCharter,action:'edit',revision:unitsPage.team.revision});
+  unitsPage=await ok(leader,unitPath);
+  for(const unit of unitsPage.units)await ok(leader,unitPath,unitBody(unitsPage,unit.key,{schedule:quote.repeat(240),preparation:quote.repeat(500),timezone:'America/Argentina/Buenos_Aires'}));
+  const packedPlan=communityPackedExportPlan(base,leader.id,['raid_teams']);
+  const packedCopy=packedPlan.shape(await db.batch(packedPlan.statements));
+  const maxCopies=packedCopy.raid_teams.records.filter(r=>r.entry.startsWith('unit:'+unitTeam+':')).map(r=>r.value);
+  check('all seven maximum escaped unit plans export completely as separate bounded records',
+    maxCopies.length===7&&maxCopies.every(u=>u.schedule===quote.repeat(240)&&u.preparation===quote.repeat(500)&&JSON.stringify(u).length<=20000),
+    {unitRecords:maxCopies.length,largestUnitCharacters:Math.max(...maxCopies.map(u=>JSON.stringify(u).length))});
+  unitsPage=await ok(leader,unitPath);
+  const savedMain=unitOf(unitsPage,'main');
+  await ok(leader,unitPath,{...maxCharter,action:'edit',capacity:80,revision:unitsPage.team.revision});
+  const incompatible=await ok(leader,unitPath);
+  check('changing capacity away from forty hides units and refuses their writes',
+    incompatible.units.length===0&&
+    (await query(leader,unitPath,{...unitBody(unitsPage,'main'),teamRevision:incompatible.team.revision})).status===409);
+  await ok(leader,unitPath,{...maxCharter,action:'edit',capacity:40,revision:incompatible.team.revision});
+  const restoredUnits=await ok(leader,unitPath);
+  check('restoring forty capacity restores the same saved plan without creating new memberships',
+    restoredUnits.units.length===7&&restoredUnits.members.length===1&&unitOf(restoredUnits,'main').revision===savedMain.revision&&
+    unitOf(restoredUnits,'main').preparation===savedMain.preparation);
   await db.batch(communityScopedEraseStatements(base,leader.id,['raid_teams']));
   check('erasing the charter owner removes its unit metadata and canonical charter',
     !(await db.prepare("SELECT 1 FROM site_settings WHERE key>=?1 AND key<?2").bind('raid-unit341:'+unitTeam+':','raid-unit341:'+unitTeam+';').first())&&
