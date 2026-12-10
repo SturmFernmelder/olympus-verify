@@ -90,7 +90,7 @@ export async function writeRaidUnit341(request:Request,env:Env,ctx:RaidTeamConte
       timezone:zone(b.timezone),preparation:text(b.preparation,'preparation',500)};
     const s=ctx.subject!,guard=fenceSql('confirmedGuildData',1,2,3,s.privacyGeneration,s.accountIncarnation);
     const result=await teamWrite(env,ctx,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at,updated_by)
-      SELECT ?4,?5,${DB_NOW},?1 FROM raid_teams316 t WHERE t.id=?6 AND t.capacity=40 AND t.revision=?7
+      SELECT ?4,?5,${DB_NOW},NULL FROM raid_teams316 t WHERE t.id=?6 AND t.capacity=40 AND t.revision=?7
       AND ${guard} AND ${raidTeamManagerSql316('t.id','?1')}
       AND (?8 IS NULL OR ${eligible('t.id','?8','?10')}) AND (?9 IS NULL OR ${eligible('t.id','?9','?10')})
       AND (?11=0 OR EXISTS(SELECT 1 FROM site_settings old WHERE old.key=?4 AND ${valid('old')} AND json_extract(old.value,'$.revision')=?11))

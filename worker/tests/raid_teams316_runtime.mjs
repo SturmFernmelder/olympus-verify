@@ -329,6 +329,8 @@ export async function raidTeamsReadback316(base,rawDB,ctx,check) {
     unitOf(unitsPage,'a1').groups.join(',')==='1,2'&&unitOf(unitsPage,'b2').groups.join(',')==='7,8');
   const mainSave=unitBody(unitsPage,'main',{leaderSeatId:unitsPage.mine.id,schedule:'Confirm with the team',preparation:'Private unit preparation'});
   await ok(leader,unitPath,mainSave);
+  check('unit metadata retains no unused editor account identifier',
+    (await db.prepare("SELECT updated_by FROM site_settings WHERE key=?1").bind('raid-unit341:'+unitTeam+':main').first()).updated_by===null);
   const outsider=await ok(winner,unitPath);
   check('verified outsiders cannot read private unit plans or save unit metadata',
     outsider.units.length===0&&!JSON.stringify(outsider).includes('Private unit preparation')&&
