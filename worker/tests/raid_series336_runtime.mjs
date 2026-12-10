@@ -7,8 +7,8 @@ export async function checkSeries336(env,check,owner,member){
  const id='weeklyGuildSeries336'.padEnd(22,'x'),at=Math.floor(Date.now()/1000),db=env.DB,day=86400;
  const future=(days)=>new Date((at+days*day)*1000).toISOString().slice(0,16);
  const controls=view=>view.components.flatMap(row=>row.components);
- const click=async(a,custom_id)=>{
-   const view=await raidHub222(env,a,{type:3,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id,component_type:2}});assertGuildAnswer219(view);return view;
+ const click=async(a,custom_id,selected)=>{
+   const view=await raidHub222(env,a,{type:3,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id,component_type:selected?3:2,...(selected?{values:[selected]}:{})}});assertGuildAnswer219(view);return view;
  };
  const submit=async(a,button,args)=>{
    const modal=raidModal222({type:3,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id:button.custom_id,component_type:2}},a);
@@ -24,12 +24,21 @@ export async function checkSeries336(env,check,owner,member){
    local('2027-11-07T01:30','2027-11-01T00:00Z')==='2027-11-14T07:30:00.000Z');
  await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,capacity,created_by,created_at,updated_at,retain_until)
    VALUES(?1,?1,'Weekly fixture','Guild-visible preparation',?2,90,?2+5400,12,?3,?4,?4,?2+2592000)`).bind(id,at+day,owner.id,at).run();
+ const intake=fields=>db.prepare("INSERT INTO community_event_changes(event_id,action,at,fields) VALUES(?1,'updated',unixepoch(),?2)").bind(id,JSON.stringify(fields));
+ const policy={slot:'farm',version:1,limits:[{kind:'role',key:'healer',max:2}]};
+ await db.batch([intake(['signupDeadline332',60]),intake(['seatPolicy335',policy]),intake(['compositionTargets333','priest/holy=2',2])]);
  const entry=controls(await event(owner)).find(b=>b.label==='Recurring series'),publicCard=await event(member);
  const page=await click(owner,entry.custom_id),start=controls(page).find(b=>b.label==='Start recurring series…');
  let outsider=false;try{await click(member,entry.custom_id.replace(owner.id,member.id));}catch{outsider=true;}
  const made=await submit(owner,start,{zone:'Etc/UTC',next:future(3),weeks:'1'}),btn=controls(made);
  check('Forever exposes the recurring organizer controls privately and creates a reviewed series from a normal event',!controls(publicCard).some(b=>b.label==='Recurring series')&&outsider&&
    made.content.includes('Every week')&&btn.some(b=>b.label==='Change future schedule…')&&btn.some(b=>b.label==='Stop future scheduling…'));
+ const hub=await raidHub222(env,owner,{type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}});assertGuildAnswer219(hub);
+ const picker=await click(owner,controls(hub).find(b=>b.label==='My recurring series').custom_id);
+ const pick=controls(picker).find(b=>b.placeholder==='Choose an active guild raid series');
+ const picked=await click(owner,pick.custom_id,id);
+ let wrong=false;try{await click(owner,pick.custom_id,'unrelated'.padEnd(22,'z'));}catch{wrong=true;}
+ check('private series picker offers and opens only the current organizer’s indexed event',pick.options.some(o=>o.value===id)&&picked.content.includes('Every week')&&wrong);
  const key=(await db.prepare("SELECT key FROM site_settings WHERE key GLOB 'raid-series336:*'").first()).key;
  const series=key.slice('raid-series336:'.length),rows=()=>db.prepare("SELECT id,title,details,capacity FROM community_events WHERE op_id LIKE ? ORDER BY starts_at").bind('series336:'+series+':%').all();
  const pair=await Promise.all([advanceSeries336(env),advanceSeries336(env)]);
@@ -38,6 +47,10 @@ export async function checkSeries336(env,check,owner,member){
    pair.filter(x=>x==='created').length===1&&generated.length===1&&generated[0].title==='Weekly fixture'&&generated[0].capacity===12&&
    !(await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(oldId).first())&&
    !(await db.prepare('SELECT 1 FROM community_event_reminders WHERE event_id=?').bind(oldId).first()));
+ const profiles=(await db.prepare('SELECT fields FROM community_event_changes WHERE event_id=?').bind(oldId).all()).results.map(row=>JSON.parse(row.fields));
+ check('future occurrence kept class targets, role limits and signup lead, and holds no actor-linked private template',profiles.some(v=>v[0]==='signupDeadline332'&&v[1]===60)&&
+    profiles.some(v=>v[0]==='compositionTargets333'&&v[1]==='priest/holy=2'&&v[2]===2)&&profiles.some(v=>v[0]==='seatPolicy335'&&v[1]?.limits?.[0]?.max===2)&&
+    !(await db.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND actor IS NOT NULL AND json_extract(fields,'$[0]')='seriesTemplate336'").bind(oldId).first()));
  await db.prepare("UPDATE community_events SET title='Only this raid changed',revision=revision+1 WHERE id=?").bind(oldId).run();
  await db.prepare('UPDATE site_users SET denied=1 WHERE discord_id=?').bind(owner.id).run();
  const denied=await advanceSeries336(env);

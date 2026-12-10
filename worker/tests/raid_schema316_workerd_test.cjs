@@ -14,6 +14,8 @@ async function run() {
     import {readOriginalCompleteSchema} from './src/privacy-schema-source-plan.ts';
     import './src/community-events.ts';
     import {communityScopedEraseStatements} from './src/community-data-registry.ts';
+    import {advanceSeries336} from './src/raid-series336.ts';
+    import {ASMONGOLD_ID,VERIFY_APP_ID,FOREVER_RAID_CHANNEL} from './src/forever-discord.ts';
     export default {async fetch(request,env) {
       if(new URL(request.url).pathname==='/signup-details'){
         const writer=createPrivacyWriteAdmissionDatabase(env.DB,'writer','recorded-live-pre-seal-20261017','${epoch}');
@@ -34,9 +36,20 @@ async function run() {
         await detail(member).run();
         const holds=['autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335'];
         for(const h of holds)await writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES('fixture-raid','updated',?1,1234,json_array(?2,1,'bench'))").bind(member,h).run();
+        const parent='fixture-series'.padEnd(22,'z'),foreign='foreign-series'.padEnd(22,'z'),series='series'.padEnd(22,'z'),key='raid-series336:'+series;
+        const event=(id,owner)=>writer.prepare("INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,'Fixture','',unixepoch()+86400,90,unixepoch()+91800,?2,unixepoch(),unixepoch(),unixepoch()+2500000)").bind(id,owner);
+        const changes=(id,actor,fields)=>writer.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',?,unixepoch(),?)").bind(id,actor,JSON.stringify(fields));
+        const future=new Date(Date.now()+86400000).toISOString().slice(0,16);
+        await writer.batch([event(parent,member),event(foreign,other),
+          changes(parent,null,['seriesTemplate336','private-signature',{details:'Private series fixture'}]),changes(parent,null,['seriesMember336',series]),changes(parent,member,['seriesEnrollment336','schedule']),
+          changes(foreign,null,['seriesTemplate336','other-signature',{}]),writer.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())").bind(key,JSON.stringify({anchor:parent,status:'active',zone:'UTC',wall:future,weeks:1,revision:1,due:1,check:1}))]);
         await lifecycle.batch(communityScopedEraseStatements({...env,DB:lifecycle},member,['events']));
+        const seriesStopped=await advanceSeries336({...env,DB:writer,COMMUNITY_FEATURES:'events',GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,DISCORD_APP_ID:VERIFY_APP_ID,FOREVER_RAID_CHANNEL_ID:FOREVER_RAID_CHANNEL});
+        const seriesClean=seriesStopped==='closed'&&!(await writer.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first())&&
+          !(await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND (actor IS NOT NULL OR fields<>'[]')").bind(parent).first())&&
+          !!await writer.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[1]')='other-signature'").bind(foreign).first();
         const cleared=(await writer.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id='fixture-raid' AND at=1234 AND actor IS NULL AND fields='[]'").first()).n;
-        return Response.json({added,stillAttending,switched,withdrew,cleared,afterErasure:await remaining(),
+        return Response.json({added,stillAttending,switched,withdrew,cleared,seriesClean,afterErasure:await remaining(),
           parents:(await writer.prepare('SELECT discord_id FROM community_event_signups ORDER BY discord_id').all()).results.map(r=>r.discord_id)});
       }
       const source=await readOriginalCompleteSchema(env.DB);
@@ -91,7 +104,7 @@ async function run() {
     await assert.rejects(db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,revision) VALUES('fixture-raid',?1,1)").bind(members[0]).run(),/privacy_write_admission_required/);
     const lifecycle=await mf.dispatchFetch('http://localhost/signup-details');
     assert.equal(lifecycle.status,200,await lifecycle.clone().text());
-    assert.deepEqual(await lifecycle.json(),{added:members,stillAttending:members,switched:[members[1]],withdrew:[members[1]],cleared:5,afterErasure:[members[1]],parents:[members[1]]});
+    assert.deepEqual(await lifecycle.json(),{added:members,stillAttending:members,switched:[members[1]],withdrew:[members[1]],cleared:5,seriesClean:true,afterErasure:[members[1]],parents:[members[1]]});
     await assert.rejects(db.prepare("UPDATE raid_signup_details333 SET note='refused' WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(db.prepare("DELETE FROM raid_signup_details333 WHERE discord_id=?1").bind(members[1]).run(),/privacy_write_admission_required/);
     await assert.rejects(native(next),/malformed JSON/i);

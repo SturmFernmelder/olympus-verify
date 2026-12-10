@@ -163,7 +163,9 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
  source.current();if(!claim.meta.changes)return new Response(null,{status:409});
  // An externally originated, signed root is scheduling only. Its one original
  // pass resumes confirmed current state without recursively inheriting a chain.
- if(body.kind==='forever-ban-retention','raid-series'){
+ if(body.kind==='raid-series'){
+  defer('roles242_work',async()=>{await (await import('./raid-series336')).advanceSeries336(env);});
+ }else if(body.kind==='forever-ban-retention'){
   defer('roles242_work',async()=>{await (await import('./federated-historical334')).expireAbandonedHistorical335(env);});
  }else if(body.kind==='forever-access'){
   if(!env.FOREVER_PRIME_ROLE_ID)return new Response(null,{status:503});

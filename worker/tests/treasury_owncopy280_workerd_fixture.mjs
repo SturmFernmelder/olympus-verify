@@ -67,6 +67,14 @@ async function setup(db,caseId){
   const put=(actor,event,field)=>db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields)VALUES(?,?,'updated',?,?)").bind(event.padEnd(22,'_'),actor,now,JSON.stringify(field));
   await db.batch([...fields.map((f,i)=>put(ID,'seat335'+i,f)),put(OTHER,'foreign-seat335',['autoSeat335',99])]);
  }
+ if(caseId.startsWith('series336-')){
+  const event=(v)=>v.padEnd(22,'_');
+  const put=(name,actor,action,fields)=>db.prepare('INSERT INTO community_event_changes(event_id,actor,action,at,fields)VALUES(?,?,?,?,?)')
+    .bind(event(name),actor,action,now,JSON.stringify(fields));
+  await db.batch([put('series-source',ID,'updated',['seriesEnrollment336','schedule']),
+    put('series-generated',ID,'created',[]),put('series-generated',null,'updated',['seriesTemplate336','x'.repeat(43),{details:'Private series template '.repeat(20)}]),
+    put('series-source',null,'updated',['seriesMember336','internal-series-pointer']),put('foreign-series',OTHER,'updated',['seriesEnrollment336','schedule'])]);
+ }
  const triggers=[...profile.triggers,...RAID_SCHEMA_DATA316.triggers,...RAID_SCHEMA_DATA333.triggers].map(o=>db.prepare(o.sql));while(triggers.length)await db.batch(triggers.splice(0,40));
  const wires=[],fetcher=Object.getOwnPropertyDescriptor(db,'fetcher')?.value;if(!fetcher)throw Error('original_D1_fetcher_unavailable');const send=method(fetcher,'fetch');
  // Observe original wire bytes only. Delegate the same receiver/input/init and
