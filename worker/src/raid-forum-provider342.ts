@@ -1,0 +1,99 @@
+import type { Env } from './env';
+import { now } from './db';
+import { communityFeatures } from './community-context';
+import { componentsOf, contentOf, destination, discord, exactPayload, ownMessage, type ActionRow } from './community-event-delivery';
+import { FOREVER_RAID_CHANNEL, FOREVER_RAID_SIGNUPS, OLYMPUS_FOREVER_ID, VERIFY_APP_ID, validForeverInstall } from './forever-discord';
+import { raidPublisherAllows342 } from './raid-poll-audience340';
+
+export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string};
+type Result = {state:'posted'|'refused'|'unknown';threadId?:string;messageId?:string};
+const forum = {guild:OLYMPUS_FOREVER_ID,channel:FOREVER_RAID_SIGNUPS,host:''};
+const isObject = (v:unknown):v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
+const snow = (v:unknown):v is string => typeof v==='string' && /^[1-9]\d{16,19}$/.test(v);
+const empty = (v:unknown) => Array.isArray(v) && v.length===0;
+
+/** Only the same public fields as the announcement. Never include the raid's
+ * free-form preparation, signup answers, participants or organizer identity. */
+export function forumPreview342(e:ForumEvent342):{name:string;content:string} {
+  if(typeof e.title!=='string'||!e.title.length||e.title.length>80||e.title.trim()!==e.title||
+    /[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069\uFEFF]|@(?:everyone|here)|<[@#]/iu.test(e.title))
+    throw Error('Choose a plain raid title without mentions before scheduling a forum post.');
+  return {name:new Date(e.starts_at*1000).toISOString().slice(0,10)+' UTC · '+e.title,content:contentOf(e,forum)};
+}
+
+function allowed(env:Env,e:ForumEvent342):boolean {
+  const d=destination(env);
+  return validForeverInstall(env) && d?.guild===OLYMPUS_FOREVER_ID && d.channel===FOREVER_RAID_CHANNEL &&
+    !!env.DISCORD_BOT_TOKEN && env.EVENT_DISCORD_DELIVERY==='on' && communityFeatures(env).has('events') &&
+    typeof e.id==='string' && /^[A-Za-z0-9_-]{22}$/.test(e.id) && Number.isSafeInteger(e.revision) && e.revision>0 && e.revision<=999999999 &&
+    Number.isSafeInteger(e.starts_at) && e.starts_at>now() && e.starts_at<=now()+366*86400 &&
+    Number.isSafeInteger(e.duration_min) && e.duration_min>=15 && e.duration_min<=720;
+}
+
+/** No tag was included in the reviewed preview. A required tag must never be
+ * guessed from a label or silently chosen by list position. */
+function usableForum(c:unknown):boolean {
+  if(!isObject(c) || c.id!==forum.channel || c.guild_id!==forum.guild || c.type!==15 ||
+      typeof c.flags!=='number' || !Number.isSafeInteger(c.flags) || c.flags<0 || (c.flags&16)!==0 ||
+      !Array.isArray(c.available_tags) || c.available_tags.length>20)return false;
+  const tags=new Set<string>();
+  for(const tag of c.available_tags){
+    if(!isObject(tag)||!snow(tag.id)||tags.has(tag.id)||typeof tag.name!=='string'||!tag.name.trim()||typeof tag.moderated!=='boolean')return false;
+    tags.add(tag.id);
+  }
+  return true;
+}
+
+function threadIdentity(t:unknown):t is Record<string,unknown> & {id:string} {
+  return isObject(t) && snow(t.id) && t.id!==forum.channel && t.id!==FOREVER_RAID_CHANNEL && t.type===11 &&
+    t.guild_id===forum.guild && t.parent_id===forum.channel && t.owner_id===VERIFY_APP_ID;
+}
+function activeThread(t:Record<string,unknown>,name:string):boolean {
+  return t.name===name && (t.applied_tags===undefined||empty(t.applied_tags)) && isObject(t.thread_metadata) &&
+    t.thread_metadata.archived===false && t.thread_metadata.locked===false;
+}
+
+function starter(m:unknown,id:string,content:string,buttons:ActionRow[]):boolean {
+  if(!isObject(m) || m.id!==id || (m.guild_id!==undefined && m.guild_id!==forum.guild) ||
+    (m.application_id!=null && m.application_id!==VERIFY_APP_ID) || m.mention_everyone!==false ||
+    !empty(m.mention_roles) || !empty(m.mentions) || (m.mention_channels!==undefined && !empty(m.mention_channels)) ||
+    (m.sticker_items!==undefined && !empty(m.sticker_items)) || m.poll!=null || m.message_reference!=null)return false;
+  if(m.allowed_mentions!==undefined && (!isObject(m.allowed_mentions)||!empty(m.allowed_mentions.parse)||
+     Object.keys(m.allowed_mentions).some(k=>k!=='parse')))return false;
+  return ownMessage(m,{...forum,channel:id},VERIFY_APP_ID) && exactPayload(m,content,buttons);
+}
+
+/** One claimed operation, one POST, no automatic retry. A forum thread and
+ * its first message have the same snowflake. Discord doesn't guarantee nonce
+ * deduplication on this endpoint. Never turn an ambiguous send into a refusal. */
+export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Promise<boolean>):Promise<Result> {
+  const refused:Result={state:'refused'};
+  let outcome:Result=refused;
+  try {
+    const {id,revision,starts_at,duration_min,title}=event;
+    const e={id,revision,starts_at,duration_min,title};
+    if(!allowed(env,e))return refused;
+    const {name,content}=forumPreview342(e);
+    const components=componentsOf(id,revision,forum.host,false,true);
+    const path='/guilds/'+forum.guild,channel='/channels/'+forum.channel;
+    const [self,guild,member,room]=await Promise.all(['/users/@me',path,path+'/members/'+VERIFY_APP_ID,channel]
+      .map(p=>discord(env,'GET',p)));
+    if([self,guild,member,room].some(r=>r.status!==200) || !isObject(self.value) || self.value.id!==VERIFY_APP_ID || self.value.bot!==true ||
+      !usableForum(room.value) || !raidPublisherAllows342(guild.value,member.value,room.value))return refused;
+    if(await beforeSend()!==true || !allowed(env,e))return refused;
+    outcome={state:'unknown'};
+    const sent=await discord(env,'POST',channel+'/threads',{name,applied_tags:[],message:{content,components,allowed_mentions:{parse:[]}}});
+    // The common transport intentionally discards error bodies, so a status
+    // alone cannot release this claim for another send, even on a 429.
+    const thread=sent.value;
+    if(![200,201].includes(sent.status)||!threadIdentity(thread))return outcome;
+    const threadId=thread.id;
+    outcome={state:'unknown',threadId,messageId:threadId};
+    if(!activeThread(thread,name)||!starter(thread.message,threadId,content,components))return outcome;
+    const resource='/channels/'+threadId;
+    const [actual,message]=await Promise.all([discord(env,'GET',resource),discord(env,'GET',resource+'/messages/'+threadId)]);
+    if(actual.status!==200||!threadIdentity(actual.value)||actual.value.id!==threadId||!activeThread(actual.value,name)||
+       message.status!==200||!starter(message.value,threadId,content,components))return outcome;
+    return {state:'posted',threadId,messageId:threadId};
+  } catch { return outcome; }
+}

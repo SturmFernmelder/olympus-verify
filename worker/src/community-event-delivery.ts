@@ -223,7 +223,7 @@ async function bodyOf(request: Request, keys: string[]): Promise<Record<string, 
   return value;
 }
 const escapeTitle = (text: string) => text.replace(/[\\`*_{}\[\]()<>#|~]/g, "\\$&");
-export function contentOf(e: EventRow, d: Destination): string {
+export function contentOf(e: Pick<EventRow, "id" | "title" | "starts_at" | "duration_min">, d: Destination): string {
   if(d.guild===OLYMPUS_FOREVER_ID)return `**${escapeTitle(e.title)}**\n<t:${e.starts_at}:F> · <t:${e.starts_at}:R> · ${e.duration_min} minutes\nUse the signup buttons here or open /raid hub to choose a role and view the roster.`;
   const signupUrl = siteMemberLink(d.host, `community/calendar/${e.id}`);
   return `**${escapeTitle(e.title)}**\n<t:${e.starts_at}:F> · <t:${e.starts_at}:R>\nDuration: ${e.duration_min} minutes\n[Sign up on the Olympus calendar](${signupUrl})\nUse /raid or the calendar to choose a role or preference. Bench is a request, not a roster decision. The organizer confirms the raid roster.`;

@@ -17,6 +17,7 @@ const departureMessages=[],departureDeletes=[];
 const directoryViewer='800000000000000781',directoryTarget='800000000000000782',directoryReplay='800000000000000783',directoryOfficer='800000000000000789';
 const raidOrganizer='800000000000000761',raidAttendee='800000000000000762';
 const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
+const forum342=require('../tests/raid_forum_provider342.cjs')();
 const raidCutover330=require('../tests/raid_cutover_provider330.cjs')();
 const availability331=require('../tests/raid_availability_provider331.cjs')();
 const teamAccounts=['800000000000000861','800000000000000862','800000000000000863','800000000000000864'];
@@ -38,6 +39,7 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        const forumReply=await forum342(request,u,p);if(forumReply)return forumReply;
         if(request.headers.get('Authorization')==='Bot synthetic-signup-deadline'){
           assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
           if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});

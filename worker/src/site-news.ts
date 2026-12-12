@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".342", date: "2026-12-12", lines: [
+    "Raid organizers can preview a single guild raid and schedule a signup post in Olympus Forever’s #raid-signups forum from the planner or /raid hub.",
+    "The organizer can cancel a queued post without cancelling the raid. Separate notices stay in #raid-announcements. Existing Raid-Helper posts stay with their organizers.",
+  ]},
   {build: ".341", date: "2026-12-12", lines: [
     "Open the PRIME main raid to find your 40, 20 or 10-player group, its leads and its schedule. The same seats feed every view.",
     "Organizers can pause and reopen signups before the deadline or copy raid settings into a new event with an empty roster.",

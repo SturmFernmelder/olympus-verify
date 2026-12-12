@@ -19,7 +19,8 @@ import { rateLimited } from "./site-core";
 import { communityFeatures, DB_NOW, randomToken } from "./community-context";
 import { scanLimit } from "./community-directory";
 import { destination } from "./community-event-delivery";
-import { foreverRaidMode, OLYMPUS_FOREVER_ID } from "./forever-discord";
+import { foreverRaidMode, FOREVER_RAID_SIGNUPS, OLYMPUS_FOREVER_ID, VERIFY_APP_ID } from "./forever-discord";
+import { forumButton342 } from "./raid-forum342";
 import { rsvpRefusalState, rsvpStatements, type RsvpStatus } from "./community-events";
 import {automaticSeatSql335} from './raid-seat-policy335';
 import { privacyAccountIncarnation, readPrivacySubject } from "./privacy-serving-authority";
@@ -35,6 +36,18 @@ const ROSTER_SAID: Record<string, string> = { accepted: "The organizer has you o
 /** SQL true when the account at ?id may answer now: the same facts as the site's confirmedGuildData fence, without a session. */
 export function discordMemberFenceSql(id: number, generation: string | null, incarnation: string, ownerAccess = false): string {
   return commandMemberFenceSql(id, generation, incarnation, ownerAccess);
+}
+
+/** Forever forum buttons have a distinct destination. A signed interaction
+ * must name the exact thread and starter recorded for this event revision. */
+async function recordedForumButton342(env: Env, i: Interaction, eventId: string, revision: number): Promise<boolean> {
+  const channel = i.channel_id, message = i.message;
+  if (i.guild_id !== OLYMPUS_FOREVER_ID || i.type !== 3 || i.data?.component_type !== 2 ||
+      (i.application_id !== undefined && i.application_id !== VERIFY_APP_ID) ||
+      typeof channel !== "string" || !/^[1-9]\d{16,19}$/.test(channel) || channel === FOREVER_RAID_SIGNUPS ||
+      !message || message.channel_id !== channel || message.id !== channel || ((message.flags ?? 0) & 64) !== 0) return false;
+  try { return await forumButton342(env, eventId, revision, channel, message.id); }
+  catch { return false; }
 }
 
 export async function handleRaidComponent(env: Env, i: Interaction): Promise<Response> {
@@ -56,7 +69,8 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
     return reply("Raid sign-ups by button are switched off. Use the calendar on the guild site.");
   }
   const site = forever ? 'Use /raid hub in Olympus Forever.' : siteMemberLink(d.host, `community/calendar/${eventId}`);
-  if (i.guild_id !== d.guild || (forever ? i.channel_id !== d.channel : typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
+  if (i.guild_id !== d.guild || (forever ? i.channel_id !== d.channel && !await recordedForumButton342(env, i, eventId, revision) :
+      typeof i.channel_id === "string" && i.channel_id !== d.channel)) return reply("These buttons only work under the configured Olympus raid notice. Open the calendar or ask an Olympus officer for the current notice.");
   const user = userOf(i);
   if (!user || !SNOWFLAKE.test(user.id)) return reply("Unknown member.");
   let original:import('./forever-raid-account').RaidAccount330|null=null;

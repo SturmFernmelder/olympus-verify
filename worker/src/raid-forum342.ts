@@ -1,0 +1,171 @@
+/** Explicit consent for one guild event. No synthetic session, personal data in
+ * the timer, private charter posting, recurring opt-in or announcement writes.
+ * A durable claim is terminal for posting, including a crash after the claim. */
+import type {Env} from './env';
+import {now} from './db';
+import {sign} from './site-core';
+import {randomToken,communityFeatures} from './community-context';
+import {destination} from './community-event-delivery';
+import {OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS} from './forever-discord';
+import {guildActorBatch219,guildActorFence219,guildStaffNow219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
+import {discordMemberFenceSql} from './discord-member-fence219';
+import {discordCommandOwner225} from './discord-command-owner225';
+import {cutoffSql332} from './raid-signup-deadline332';
+import {forumPreview342,sendForum342,type ForumEvent342} from './raid-forum-provider342';
+
+const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{16,19}$/;
+type Source=ForumEvent342&{status:string;cutoff:number;retain:number;closed:number;actor:string;birth:string;version:number;generation:string|null};
+type Identity=Pick<Source,'actor'|'birth'|'version'|'generation'>;
+type State='none'|'queued'|'stale'|'claimed'|'posted'|'unknown'|'refused';
+type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string};
+type Operation={action:'forumPreview'|'forumSchedule'|'forumCancel';due?:number;token?:string};
+type View={state:State;due?:number;url?:string;token:string;name:string;content:string};
+export class ForumInput342 extends Error {}
+const closed=()=>new Error('Reopen the current raid as its original organizer in Olympus Forever.');
+export const forumEnabled342=(env:Env)=>env.EVENT_DISCORD_DELIVERY==='on'&&communityFeatures(env).has('events')&&destination(env)?.guild===OLYMPUS_FOREVER_ID;
+const eventSql=`SELECT e.id,e.title,e.revision,e.starts_at,e.duration_min,e.status,e.publication_closed closed,
+  ${cutoffSql332()} cutoff,e.retain_until retain,e.created_by actor,u.account_incarnation birth,u.session_version version,p.generation
+  FROM community_events e JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
+  WHERE e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
+const pending=(e:Source)=>e.status==='scheduled'&&!e.closed&&e.starts_at>now()&&e.cutoff>now();
+const parse=(s:string):Entry=>{
+ const v=JSON.parse(s);
+ if(!v||!['none','queued','stale','claimed','posted','unknown','refused'].includes(v.state)||
+    ![v.due,v.starts,v.revision,v.retain].every(Number.isSafeInteger)||!idPattern.test(v.nonce)||
+    typeof v.token!=='string'||typeof v.proof!=='string')throw closed();
+ return v;
+};
+const consent=(env:Env,id:string,x:Identity,v:Entry)=>sign(env.COOKIE_SECRET,'raid-forum342',
+ JSON.stringify([id,x.actor,x.birth,x.generation,x.version,v.revision,v.starts,v.due,v.nonce,v.token]));
+const payload=(env:Env,e:Source)=>sign(env.COOKIE_SECRET,'raid-forum-payload342',
+  JSON.stringify([e.id,e.revision,e.starts_at,e.retain,FOREVER_RAID_SIGNUPS,forumPreview342(e)]));
+const eligible=(e:Source,q:Entry)=>pending(e)&&q.revision===e.revision&&q.starts===e.starts_at&&q.retain===e.retain&&
+ q.due<e.cutoff&&q.due<=e.starts_at-300&&now()-q.due<1800;
+const stillValid=async(env:Env,e:Source,q:Entry)=>{
+ if(!eligible(e,q))return false;
+ try{return q.token===await payload(env,e)&&q.proof===await consent(env,e.id,e,q);}
+ catch{return false;}
+};
+const whereEvent=(ownerIndex:number)=>`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.created_by=?${ownerIndex}
+  AND e.revision=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
+const future=` AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>=?3+300 AND ${cutoffSql332()}>MAX(unixepoch(),?3))`;
+
+export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation):Promise<View>{
+ if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id)||!await guildStaffNow219(env,a))throw closed();
+ const key=prefix+id,db=env.DB;
+ const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql).bind(id),db.prepare('SELECT value FROM site_settings WHERE key=?1').bind(key)]);
+ const e=events!.results[0] as Source|undefined;
+ if(!e||e.actor!==a.id||e.revision!==rev||e.birth!==a.birth||e.version!==a.version||e.generation!==a.generation)throw closed();
+ const raw=(records!.results[0] as {value:string}|undefined)?.value??null;
+ const prior=raw===null?null:parse(raw);
+ const state:State=prior?.state==='queued'&&!await stillValid(env,e,prior)?'stale':prior?.state??'none';
+ let preview;
+ try{preview=forumPreview342(e);}catch(err){
+   if(state==='none')throw new ForumInput342('Use a plain raid title without mentions for a forum post.');
+   preview={name:'',content:''}; // An edited title must never strand an earlier cancellation.
+ }
+ const due=body.due;
+ if(state==='none'&&due!==undefined&&(!Number.isSafeInteger(due)||due<now()+300||due>e.starts_at-300||due>=e.cutoff||!pending(e)))
+   throw new ForumInput342('Choose a time at least five minutes from now, before signup closes and at least five minutes before the raid.');
+ if(prior&&prior.state!=='none'&&prior.revision!==rev)preview={name:'',content:''};
+ const confirm=(current:string|null,time:number|null)=>sign(env.COOKIE_SECRET,'raid-forum-confirm342',
+   JSON.stringify([a.id,a.birth,a.generation,a.version,id,rev,FOREVER_RAID_SIGNUPS,preview,current,time]));
+ const token=await confirm(raw,state==='none'?due??null:null);
+ const url=prior?.state==='posted'&&prior.threadId===prior.messageId&&snow.test(prior.threadId??'')?
+   'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+prior.threadId+'/'+prior.messageId:undefined;
+ if(body.action==='forumPreview')return {...preview,state,token,url,due:state==='none'?due:prior?.due};
+ if(token!==body.token)throw closed();
+ const guard=guildActorFence219(env,a,4);
+ let entry:Entry;
+ if(body.action==='forumCancel'&&prior&&(state==='queued'||state==='stale')){
+   // Keep a tombstone until expiry so an old confirmation cannot re-arm a cancelled timer.
+   entry={...prior,state:'none',nonce:randomToken(),token:'',proof:'',retain:e.retain};
+ }else if(body.action==='forumSchedule'&&state==='none'&&due!==undefined&&Number.isSafeInteger(due)&&due>=now()+300&&
+           due<=e.starts_at-300&&due<e.cutoff&&pending(e)){
+   entry={state:'queued',revision:rev,starts:e.starts_at,due,nonce:randomToken(),token:await payload(env,e),proof:'',retain:e.retain};
+   entry.proof=await consent(env,id,e,entry);
+ }else throw Error('Choose an open raid. Leave at least five minutes before publication and before the raid. Post before signup closes.');
+ const schedule=entry.state==='queued';
+ const test=schedule?future+' AND ?3>=unixepoch()+300':') AND ?3>=0';
+ const [changed]=await guildActorBatch219(env,a,[db.prepare(`INSERT INTO site_settings(key,value,updated_at)
+   SELECT ?5,?6,unixepoch() WHERE ${guard} AND ${whereEvent(4)}${test}
+   AND (SELECT value FROM site_settings WHERE key=?5) IS ?7
+   ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=NULL WHERE site_settings.value=?7`)
+   .bind(id,rev,entry.due,a.id,key,JSON.stringify(entry),raw)]);
+ if(changed?.meta.changes!==1)throw closed();
+ return {...preview,token:await confirm(JSON.stringify(entry),null),state:entry.state,...(schedule?{due:entry.due}:{})};
+}
+
+// Shared with the single existing signed five-minute hint. Expiry also runs
+// for a cancelled or uncertain delivery. Neither the hint nor expiry can post.
+export const forumDue342=`key GLOB 'raid-forum342:*' AND CASE WHEN json_valid(value) THEN
+  (json_extract(value,'$.state')='queued' AND json_extract(value,'$.due')<=unixepoch())
+  OR json_extract(value,'$.retain')<=unixepoch() END`;
+export async function advanceForum342(env:Env){
+ if(!forumEnabled342(env))return 'disabled';
+ const db=env.DB;
+ const raw=await db.prepare('SELECT key,value FROM site_settings WHERE '+forumDue342+' ORDER BY updated_at,key LIMIT 1').first<{key:string;value:string}>();
+ if(!raw)return 'idle';
+ const id=raw.key.slice(prefix.length);
+ const cas=async(old:string,next:Entry)=>db.prepare('UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?2')
+   .bind(raw.key,old,JSON.stringify(next)).run();
+ let entry:Entry;
+ try{entry=parse(raw.value);}catch{
+   // A damaged pointer is not permission to repost. Retain it in place and
+   // take it out of the due index so unrelated dates keep moving.
+   await db.prepare(`UPDATE site_settings SET value=json_set(value,'$.state','damaged','$.retain',NULL),
+     updated_at=unixepoch() WHERE key=?1 AND value=?2`).bind(raw.key,raw.value).run();
+   return 'held';
+ }
+ if(entry.retain<=now()){
+   // A rescheduled event can outlive its first retention deadline. Keep the
+   // terminal receipt in that case, but remove this row from the due queue.
+   await db.batch([
+     db.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2 AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND retain_until>unixepoch())')
+      .bind(raw.key,raw.value,id),
+     db.prepare(`UPDATE site_settings SET value=json_set(value,'$.retain',(SELECT retain_until FROM community_events WHERE id=?3),
+       '$.state',CASE WHEN json_extract(value,'$.state')='queued' THEN 'stale' ELSE json_extract(value,'$.state') END),
+       updated_at=unixepoch() WHERE key=?1 AND value=?2 AND EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND retain_until>unixepoch())`)
+      .bind(raw.key,raw.value,id)
+   ]);
+   return 'expired';
+ }
+ if(entry.state!=='queued'||entry.due>now())return 'idle';
+ const e=await db.prepare(eventSql).bind(id).first<Source>();
+ if(!idPattern.test(id)||!e||!await stillValid(env,e,entry)||!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID)){
+   await cas(raw.value,{...entry,state:'stale'});return 'stale';
+ }
+ const claimed:Entry={...entry,state:'claimed'},wire=JSON.stringify(claimed);
+ const fence=discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID));
+ const guard=`${fence} AND EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=?4 AND u.session_version=?5)
+   AND unixepoch() BETWEEN ?3 AND ?3+1799 AND ${whereEvent(4)}${future}`;
+ const args=[id,e.revision,entry.due,e.actor,e.version,raw.key] as const;
+ const claim=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
+   WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,raw.value,wire).run();
+ if(!claim.meta.changes){await cas(raw.value,{...entry,state:'stale'});return 'held';}
+ const recheck=async()=>!!(await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID)&&
+   await db.prepare(`SELECT 1 FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first());
+ // No catch-and-retry. A lost settlement leaves the claim blocking further attempts.
+ const result=await sendForum342(env,e,recheck).catch(()=>({state:'unknown' as const}));
+ if(result.state==='posted'){
+   if(result.threadId&&result.threadId===result.messageId&&snow.test(result.threadId)&&
+      await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID).catch(()=>false)){
+     const saved=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
+       WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire,JSON.stringify({...claimed,...result})).run();
+     if(saved.meta.changes===1)return 'posted';
+   }
+   await cas(wire,{...claimed,...result,state:'unknown'});return 'unknown';
+ }
+ await cas(wire,{...claimed,...result});
+ return result.state;
+}
+
+export async function forumButton342(env:Env,id:string,rev:number,thread:string,message:string){
+ if(!forumEnabled342(env)||!idPattern.test(id)||!snow.test(thread)||thread!==message)return false;
+ const record=await env.DB.prepare(`SELECT s.value FROM site_settings s JOIN community_events e ON s.key=?1||e.id
+   WHERE e.id=?2 AND e.revision=?3 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
+   AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>unixepoch()`).bind(prefix,id,rev).first<{value:string}>();
+ if(!record)return false;
+ const q=parse(record.value);
+ return q.state==='posted'&&q.revision===rev&&q.retain>now()&&q.threadId===thread&&q.messageId===message;
+}
