@@ -1,8 +1,22 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Verify [Build .340, commit 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171) · Olympus Forever
+12 December 2026 · Olympus Forever · Through Build .344 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
-**Keep the two current Raid-Helper schedules available during acceptance.** See the [Build .343 organizer guide](raid-operations343.md) for the website and Discord controls that supersede the baseline below.
+**Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Changes in Build .344
+
+Open the guild event on the [Olympus calendar](https://olympus.roachcouncil.com/#/community/calendar) or in **/raid hub** in Forever. Choose **Raid operations**. These controls use the same event and signup records on both surfaces. See the [organizer guide](raid-operations343.md) for the steps and hold procedures.
+
+| Raid-Helper workflow | Olympus through .344 | Remaining limit or acceptance check |
+| --- | --- | --- |
+| `/permissioncheck`, `/ping` | [Check raid readiness](../worker/src/raid-readiness344.ts) checks Forever access, the signup forum, announcement channel, delivery records and configured automation privately. | Run **Check again** after a moderator resolves a warning. This does not measure round-trip latency, grant permissions or guarantee delivery. |
+| `/unsigned list`, `/unsigned message` | [Missing replies](../worker/src/raid-unsigned344.ts) compares accepted Yes seats from another scheduled guild raid you created with an upcoming date you also own. A withdrawal still counts as a reply. | Private list, 20 per page. No server-wide invite list, automatic signup, targeted messages or private charter rosters. |
+| `/copy signups`, roster migration | [Bring my Raid-Helper RSVP](../worker/src/raid-import343.ts) compares the paired source with Olympus. Organizers see counts of outstanding confirmations, previous replies, uncertain eligibility and held rows. | Each raider confirms their own response by Discord ID. No automatic seats. Test with a second account, a changed preference and an existing withdrawal. |
+| Temporary roles and voice | [Temporary role & voice](../worker/src/raid-resources343.ts) supports up to 40 eligible accepted Yes seats. Transient read failures after setup can schedule two further checks. | Check an actual seat gain and loss and cleanup after cancellation or expiry. Resolve uncertain writes against the original Discord resources before retrying. |
+| `/schedule`, `/overview server` | **Signup post** schedules one date. **Recurring signup posts** covers newly generated weekly or fortnightly dates. **Upcoming raids board** maintains a shared announcement. | Verify a newly generated date posts once and the same board updates. Avoid publishing a second signup for a paired event. |
+| `/custom import`, `/custom export`, `/settings lockouts` | **Advanced templates** imports and exports Olympus OLY1 presets. **Instance lockouts** compares organizer-entered reset windows. | Vendor templates require translation. Confirm actual instance saves in game. |
+| `/softres`, client exchange | Compare a SoftRes CSV or Warcraft Logs character list privately. Export accepted reserves to Gargul and personal calendar snapshots with optional alarms. | Test the files in the intended clients. There is no continuous calendar subscription or automatic write to those providers. |
 
 ## Changes in Build .343
 
@@ -251,9 +265,9 @@ The [developer reference](https://raid-helper.dev/documentation/api/) distinguis
 | `get-comp`, `patch-comp`, `patch-compslot`, `delete-compslot`, `post-compannouncement` | Scoped roster and team assignments | Portable compositions, placement conflicts and publication. |
 | `get-userevents` | My signups and seven-day calendar | Revocable personal feed with no exposure of other users. |
 
-## Recommended rollout sequence
+## Retirement decision
 
-1. **Run a controlled event.** Exercise both surfaces with an organizer and consenting participants, including an alt, a full role, bench release, late change, alert, attendance and CSV. Compare role and private-team boundaries. Keep existing Raid-Helper signups with their organizers.
-2. **Close organizer gaps.** Prioritize immediate close and reopen, reusable draft copies, delayed posting, native Discord event synchronization, reminders and an automatically updated board. Reconcile lost responses against original message IDs.
-3. **Prove migration and recovery.** Dry-run imports and compare counts, roles, composition and history. Reconfirm attendance where fresh consent is required. Have an organizer verify rollback and complete a second event after a schedule change.
-4. **Decide scope explicitly.** Resolve configurable branding, role administration, external integrations, timers, general utilities, historical reporting and localization. Record any consciously excluded vendor-only behavior. Retire Raid-Helper only after the owner and organizers accept the remaining differences.
+1. **Run the [live acceptance checks](raid-operations343.md#before-retiring-the-old-schedules).** Include consenting participants, a new recurring date, board updates, role and room cleanup, and actual external clients. Keep the pilot separate from December 18 and 19.
+2. **Reconcile each paired event.** Compare outstanding confirmations, held rows, withdrawals and changed replies. A low outstanding count alone cannot establish a complete roster. Preserve original records and resolve discrepancies with participants.
+3. **Review the remaining differences.** Record which workflows still require a solution, including native Discord Scheduled Events, custom branding, administrative integrations, timers and archives. Respect the Forever-only and no-DM rules.
+4. **Agree on the handoff with the owner and organizers.** Select one publisher and one intake for each future date. Verify rollback before stopping the old schedules. Keep subscription and app removal decisions separate.

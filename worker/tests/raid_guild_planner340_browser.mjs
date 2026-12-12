@@ -29,6 +29,10 @@ export async function checkGuildPlanner340(root,check){
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
   if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
    const {value,tool,fields}=data;
+   if(tool==='readiness'&&organizer&&value==='view')return {title:'Forever raid readiness',lines:['Signup forum · Ready to post.'],actions:[{label:'Check again',value:'view'}]};
+   if(tool==='unsigned'&&organizer)return value==='view'?{title:'Missing replies',lines:['Choose your earlier date.'],
+      definition:{title:'Compare another raid',fields:[['source','Other Olympus calendar event ID',22,true]]}}:
+      {title:'Missing replies',lines:['One reply missing.','Example <img src=x>']};
    if(tool==='transfer'){
     const title='Raid-Helper · Private RSVP transfer';
     if(value==='view'&&organizer)return {title,lines:['Connect a matching guild event.'],
@@ -166,12 +170,22 @@ export async function checkGuildPlanner340(root,check){
    window.confirm=()=>true;read('Cancel scheduled post').click();await until(()=>read('Use previous Sunday at noon'));
    check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
  }finally{window.confirm=originalConfirm;}
- operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'}];
+ operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'},
+   {key:'readiness',label:'Check raid readiness'},{key:'unsigned',label:'Missing replies'}];
  await mount(id);
  const beforeOperations=postCount;
  read('Raid operations').click();
  check('the operations menu is local and displays organizer controls without a write',
    postCount===beforeOperations&&!!read('Advanced templates')&&!!read(transfer));
+ read('Check raid readiness').click();await until(()=>read('Check again'));
+ check('raid readiness looks up this event without provisioning',last.value==='view'&&last.event===id&&root.textContent.includes('Ready to post.'));
+ read('All raid operations').click();read('Missing replies').click();await until(()=>input('Other Olympus calendar event ID'));
+ const otherId=input('Other Olympus calendar event ID');
+ check('missing replies can be opened and fits the viewport',otherId.maxLength===22&&otherId.getBoundingClientRect().right<=innerWidth+1);
+ otherId.value='EarlierExample'.padEnd(22,'x');
+ read('Compare another raid').click();await until(()=>root.textContent.includes('One reply missing.'));
+ check('compare submits the selected date and renders names literally',last.fields.source===otherId.value&&root.textContent.includes('Example <img src=x>')&&!root.querySelector('img'));
+ read('All raid operations').click();
  read(transfer).click();await until(()=>input(forumField));
  const forum=input(forumField);
  check('the private transfer requires the reviewed event ID and has a bounded field',forum.required&&forum.maxLength===20&&!linked&&!transferred);

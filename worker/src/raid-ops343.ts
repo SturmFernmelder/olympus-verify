@@ -15,6 +15,9 @@ import {signupImport343,signupImportForm343} from './raid-import343';
 import {connections343,connectionsForm343,exchange343,exchangeForm343} from './raid-loot343';
 import {reserve343,reserveForm343} from './raid-reserves343';
 
+import {readiness344} from './raid-readiness344';
+import {unsigned344,unsignedForm344} from './raid-unsigned344';
+
 type Tool={key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
@@ -26,7 +29,9 @@ export const tools343:Tool[]=[
  {key:'board',label:'Upcoming raids board',run:board343,staff:true,form:boardForm343},
  {key:'rooms',label:'Temporary role & voice',run:resources343,staff:true},
  {key:'presets',label:'Advanced templates',run:templates343,staff:true,form:templatesForm343},
- {key:'compare',label:'Compare external roster',run:exchange343,staff:true,form:exchangeForm343}
+ {key:'compare',label:'Compare external roster',run:exchange343,staff:true,form:exchangeForm343},
+ {key:'readiness',label:'Check raid readiness',run:readiness344,staff:true},
+ {key:'unsigned',label:'Missing replies',run:unsigned344,staff:true,form:unsignedForm344}
 ];
 function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
 export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){

@@ -9179,3 +9179,12 @@ Each explicit confirmation covers one guild-calendar occurrence. It stores an ev
 No schema or registration change. Restore-check a fresh D1 backup, run the Workerd raidPlanner group and both browser widths. Check previews and server-side authorization on Discord and web. Use an organizer-only pilot. Do not enable a second publisher for the existing Raid-Helper events. Pair the approved source IDs only after matching the Forever signup forum, title and exact UTC start. No external credentials are needed. See [organizer guide](raid-operations343.md).
 
 Before rollback, stop new series publication, pause the shared board, inspect held or claimed forum receipts and close authorized temporary rooms and roles using the current release. Preserve uncertain receipts for moderator review. Older releases do not run resource cleanup or understand reserve records. Prefer a forward repair while any consent, resource or reservation remains active. Preserve the five-minute continuation and original event delivery settings.
+
+
+## 12 December 2026 — Build .344 Forever raid handoff
+
+No schema, binding, command registration or schedule change. Both surfaces use the same raid operations. After the fresh restore check, compare the archive builds and run raidPlanner plus the two-width browser checks. Confirm the signed-out seat decision POST reaches the Worker and still requires sign-in. Compare one organizer decision with its persisted seat. Review readiness, missing replies and the anonymous import counts without sending messages or transferring an RSVP.
+
+Use only the approved pilot and its original signed resource receipt. Check the forum thread and message against the recorded IDs. Never requeue an ambiguous publication. Confirm the exact temporary assignment, then after cancellation or expiry check the scheduled closure and absence of both IDs. Only transient reads can resume. Leave changed permissions, unexpected holders, chat content and uncertain effects with moderators. Keep the original weekly schedules in place until their organizers have accepted the alternative.
+
+Before rolling back, inspect outstanding resource reads, cleanup holds, forum posts and scheduled series. Prefer a forward repair for active receipts. Preserve their signatures and the existing timer. The prior release cannot distinguish a pending cleanup retry from a seat check. Do not roll back across a retry, an open room or a partially retired record.

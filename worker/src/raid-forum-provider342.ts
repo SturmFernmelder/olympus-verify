@@ -32,7 +32,7 @@ function allowed(env:Env,e:ForumEvent342):boolean {
 
 /** No tag was included in the reviewed preview. A required tag must never be
  * guessed from a label or silently chosen by list position. */
-function usableForum(c:unknown):boolean {
+export function usableForum(c:unknown):boolean {
   if(!isObject(c) || c.id!==forum.channel || c.guild_id!==forum.guild || c.type!==15 ||
       typeof c.flags!=='number' || !Number.isSafeInteger(c.flags) || c.flags<0 || (c.flags&16)!==0 ||
       !Array.isArray(c.available_tags) || c.available_tags.length>20)return false;

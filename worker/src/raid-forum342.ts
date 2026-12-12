@@ -43,11 +43,35 @@ const payload=(env:Env,e:ForumEvent342&{retain:number})=>sign(env.COOKIE_SECRET,
 export const forumPayload342=payload;
 const eligible=(e:Source,q:Entry)=>pending(e)&&q.revision===e.revision&&q.starts===e.starts_at&&q.retain===e.retain&&
  q.due<e.cutoff&&q.due<=e.starts_at-300&&now()-q.due<1800;
-const stillValid=async(env:Env,e:Source,q:Entry)=>{
- if(!eligible(e,q))return false;
+const approved=async(env:Env,e:Source,q:Entry)=>{
  try{return q.token===await payload(env,e)&&q.proof===await consent(env,e.id,e,q);}
  catch{return false;}
 };
+const stillValid=async(env:Env,e:Source,q:Entry)=>eligible(e,q)&&await approved(env,e,q);
+
+// Rebuild the signed content from the current database row, never from a
+// client-supplied event or a previous preview. Only return a status and, for
+// a valid queue, its approved time. No receipt IDs, proofs or actor details.
+export type ForumSnapshot344=Source&{signup:string|null;activeRule:number};
+export async function forumReceipt344(env:Env,e:ForumSnapshot344):Promise<
+  {state:Exclude<State,'queued'>|'damaged'|'window'|'late'}|{state:'queued';due:number}>{
+ if(e.signup===null)return {state:'none'};
+ let q:Entry;
+ try{q=parse(e.signup);}catch{return {state:'damaged'};}
+ if(q.state!=='queued'&&q.state!=='posted')return {state:q.state};
+ if(!e.actor||!e.birth||!Number.isSafeInteger(e.version)||q.revision!==e.revision||
+    q.starts!==e.starts_at||q.retain!==e.retain||q.due<=0||q.due>e.starts_at-300)return {state:'stale'};
+ if(!pending(e)||q.due>=e.cutoff)return {state:'window'};
+ if(q.state==='posted'){
+   // The timer's lateness limit applies to new deliveries, not a retained post.
+   return {state:q.due<=now()&&typeof q.threadId==='string'&&snow.test(q.threadId)&&
+      q.threadId===q.messageId&&await approved(env,e,q)?'posted':'stale'};
+ }
+ if(q.due<=now()-1800)return {state:'late'};
+ if(q.threadId!==undefined||q.messageId!==undefined||q.series!==undefined&&!e.activeRule||
+    !await stillValid(env,e,q))return {state:'stale'};
+ return {state:'queued',due:q.due};
+}
 const whereEvent=(ownerIndex:number)=>`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.created_by=?${ownerIndex}
   AND e.revision=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
 const future=` AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>=?3+300 AND ${cutoffSql332()}>MAX(unixepoch(),?3))`;
