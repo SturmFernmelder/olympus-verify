@@ -9,15 +9,17 @@ import { hasCanonicalMemberAccess233 } from './canonical-ranks233';
 import { snowflakeTime } from './site-data';
 
 interface DiscordMember {user:{id:string;username:string;bot?:boolean}; roles:string[]; pending?:boolean; joined_at?:string}
-async function currentMember(env:Env,guild:string,id:string){
-  const m=await rest<DiscordMember>(env,'GET',`/guilds/${guild}/members/${id}`,undefined,1);
+async function currentMember(env:Env,guild:string,id:string,trackResourceRead=false){
+  const path=`/guilds/${guild}/members/${id}`;
+  const read=trackResourceRead?await (await import('./raid-resources343-provider')).resourceRead(env,path):null;
+  const m=read?(read.status===200?read.value as DiscordMember|null:null):await rest<DiscordMember>(env,'GET',path,undefined,1);
   return m?.user?.id===id && typeof m.user.username==='string' && m.user.username.length>0 &&
     (m.user.bot===undefined||m.user.bot===false) && (m.pending===undefined||m.pending===false) &&
     Array.isArray(m.roles) && m.roles.every(v=>typeof v==='string' && /^[1-9][0-9]{16,19}$/.test(v)) ? m:null;
 }
-export async function presentInForever(env:Env,id:string):Promise<boolean>{
+export async function presentInForever(env:Env,id:string,trackResourceRead=false):Promise<boolean>{
   if(!validForeverInstall(env)||!/^\d{17,20}$/.test(id))return false;
-  return !!await currentMember(env,OLYMPUS_FOREVER_ID,id);
+  return !!await currentMember(env,OLYMPUS_FOREVER_ID,id,trackResourceRead);
 }
 /** Scheduled private team work cannot reuse an expired Discord interaction. */
 export async function currentRaidParticipant338(env:Env,id:string):Promise<boolean>{

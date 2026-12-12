@@ -8,12 +8,25 @@ import {guildActorBatch219,guildStaffNow219,guildOrganizerMemberNow219,type Guil
 import {eventParticipantSql226} from './guild-event-owner226';
 import type {CalendarEvent219} from './guild-calendar219';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
-import {inventory343,emptyRoom343,foreverMember343,sourceAccess343,effect343,snow343,Uncertain343,type Owned343} from './raid-resources343-provider';
+import {inventory343,emptyRoom343,foreverMember343,sourceAccess343,SeatRead344,effect343,snow343,Uncertain343,type Owned343} from './raid-resources343-provider';
 
 const prefix='raid-resources343:',idPattern=/^[A-Za-z0-9_-]{22}$/;
 const maxSeats=40,batch=4;
 type State='claimed'|'active'|'closed'|'unknown'|'held';
-type Entry=Owned343&{state:State;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
+// These codes contain no member identities, credentials or provider payloads.
+const stages344={
+  inventory:'Check that the temporary role, room, access rules and holder count still match.',
+  authority:'Check the original organizer’s current server membership and raid permissions.',
+  event:'Refresh the raid and compare its time and organizer with the original approval.',
+  roster:'Check the current signup list and any retired accounts.',
+  member:'Check the accepted raider’s Forever membership and role status.',
+  source:'Check the accepted raider’s current Asmongold membership and guild access.',
+  seat:'Compare the accepted seat with the current start time and signup.',
+  room:'Check whether the temporary room changed or its text chat contains messages.',
+  receipt:'Review the saved resource receipt and Discord audit log.'
+};
+type Stage344=keyof typeof stages344;
+type Entry=Owned343&{state:State;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
   retain:number;cursor:number;unmatched?:number;seal?:string};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;revision:number;starts:number;
   ends:number;retain:number;status:string;closed:number;accepted:number};
@@ -78,23 +91,35 @@ async function roster(env:Env,id:string,q:Entry){
 }
 
 async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|'sync'|'end',a?:GuildActor219){
+  let stage:Stage344='inventory';
   q.state='claimed';q.next=0;
+  if(action==='end'&&!q.closingHold)delete q.readAttempts;
+  delete q.stage;delete q.readCode;delete q.closingHold;
   let wire=await save(env,id,q,old,a);
-  const checkpoint=async()=>{wire=await save(env,id,q,wire);};
+  const checkpoint=async()=>{stage='receipt';wire=await save(env,id,q,wire);};
   // The creation consent also authorizes automatic end-of-raid cleanup.
   // Losing account authority stops further grants, never transfers authority.
   const guard=async(closing=false)=>{
-    if(!enabled(env)||a&&!await guildStaffNow219(env,a))throw unavailable();
+    stage='event';
+    if(!enabled(env))throw unavailable();
     if(!closing){
       const event=await source(env,id).first<Source>();
-      if(!event||!current(event)||a&&event.revision!==q.revision||q.owner!==await ownerProof(env,event)||
-          !await guildOrganizerMemberNow219(env,event.actor,guild))throw changed();
+      if(!event||!current(event)||a&&(event.actor!==a.id||event.revision!==q.revision)||q.owner!==await ownerProof(env,event))throw changed();
+      // The attended account is the organizer. guildStaffNow219 already reads
+      // both servers. Do not immediately repeat those two membership reads.
+      stage='authority';
+      if(!(a?await guildStaffNow219(env,a,true):await guildOrganizerMemberNow219(env,event.actor,guild,true)))throw unavailable();
+      stage='event';
       const fresh=await source(env,id).first<Source>();
       if(!fresh||!current(fresh)||a&&fresh.revision!==q.revision||q.owner!==await ownerProof(env,fresh))throw changed();
     }else if(a){
+      stage='authority';
+      if(!await guildStaffNow219(env,a,true))throw unavailable();
+      stage='event';
       const owner=await source(env,id).first<Source>();
       if(!owner||owner.actor!==a.id||owner.revision!==q.revision||q.issuer!==await issuerProof(env,owner))throw changed();
     }
+    stage='receipt';
     if(!enabled(env)||(await record(env,id).first('value'))!==wire)throw changed();
   };
   try{
@@ -104,6 +129,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       await effect343(env,q,'role');
       await checkpoint();
       if(q.voice){
+        stage='inventory';
         await inventory343(env,q);
         await guard();
         await effect343(env,q,'room');
@@ -111,12 +137,14 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       }
     }
     if(!q.role)throw changed();
+    stage='roster';
     const seats=await roster(env,id,q);
     if(action==='end'){
       // IDs must be both signed receipts and exact unchanged Discord objects.
       // Compare all current role holders against receipts before deleting either.
       const role=q.role;
       const cleanupGuard=async()=>{
+        stage='member';
         let confirmed=0;
         for(let offset=0;offset<q.grants.length;offset+=batch){
           const matches=await Promise.all(q.grants.slice(offset,offset+batch).map(async hash=>{
@@ -125,7 +153,9 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
           }));
           confirmed+=matches.filter(Boolean).length;
         }
+        stage='room';
         if(q.room)await emptyRoom343(env,q);
+        stage='inventory';
         if(await inventory343(env,q)!==confirmed)throw changed();
         await guard(true);
       };
@@ -142,6 +172,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       // Account erasure can remove a signup before its Discord assignment.
       // A grant receipt never identifies a missing member. Continue known
       // revocations but withhold new assignments until the count reconciles.
+      stage='inventory';
       const missing=q.grants.filter(hash=>!seats.has(hash));
       if(missing.length){
         const known=q.grants.filter(hash=>seats.has(hash));
@@ -165,18 +196,27 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       const rest=candidates.filter(([hash,s])=>s.eligible&&(!missing.length||q.grants.includes(hash)));
       const cursor=q.cursor%Math.max(1,rest.length);
       const page=[...revoke,...rest.slice(cursor),...rest.slice(0,cursor)].slice(0,batch);
-      await guard();
-      if(!page.length)await inventory343(env,q);
+      // Cron has no recent interactive staff check. Always establish one
+      // before inspecting members and again at each actual mutation.
+      if(!a||!page.length)await guard();
+      if(!page.length){
+        stage='inventory';
+        await inventory343(env,q);
+      }
       for(const [hash,s] of page){
+        stage='inventory';
         const count=await inventory343(env,q);
+        stage='member';
         const member=await foreverMember343(env,s.id),had=q.grants.includes(hash);
         const has=!!member?.roles.includes(q.role);
         if(has&&!had)throw changed();
+        stage='source';
         const grant=!!s.eligible&&!!member?.ok&&await sourceAccess343(env,s.id);
         if(grant&&!has&&missing.length)continue;
         if(grant!==has){
           if(grant&&(count!==q.grants.length||q.grants.length>=maxSeats))throw changed();
           await guard();
+          stage='seat';
           const current=await seatRows(env,id,s.id).first<Seat>();
           if(!current||current.eligible!==s.eligible||current.birth!==s.birth||current.generation!==s.generation)throw changed();
           await effect343(env,q,grant?'assign':'revoke',s.id);
@@ -189,17 +229,36 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       q.cursor=rest.length?(cursor+Math.max(0,page.length-revoke.length))%rest.length:0;
       q.state=missing.length?'held':'active';q.next=Math.min(q.expires,now()+60);
     }
+    delete q.readAttempts;
   }catch(err){
     // Even a successful remote write followed by a failed settlement may
     // have taken effect. No blind replay, even for a moderator.
     q.state=err instanceof Uncertain343?'unknown':'held';
     q.next=q.state==='held'&&q.role&&q.expires>now()?q.expires:0;
+    if(q.state==='held'){
+      q.stage=stage;
+      if(action==='end')q.closingHold=true;
+      if(err instanceof SeatRead344){
+        q.readCode=err.code;
+        // Only resume a fully provisioned job. Never repeat an ambiguous
+        // POST, PUT or DELETE, or convert an early manual end into a grant.
+        const automaticEnd=action==='end'&&!a;
+        if(q.role&&(automaticEnd||action!=='end'&&(!q.voice||q.room))&&(q.readAttempts??0)<2){
+          q.readAttempts=(q.readAttempts??0)+1;
+          q.next=automaticEnd?now()+90:Math.min(q.expires,now()+90);
+        }
+      }
+    }
   }
   await checkpoint();
 }
 
 export const resourcesDue343=`key GLOB 'raid-resources343:*' AND CASE WHEN json_valid(value) THEN
-  (json_extract(value,'$.state') IN('active','held') AND json_extract(value,'$.next') BETWEEN 1 AND unixepoch())
+  (json_extract(value,'$.state') IN('active','held') AND json_extract(value,'$.next')>0 AND (
+    json_extract(value,'$.next')<=unixepoch() OR
+    (json_extract(value,'$.closingHold') IS NULL AND NOT EXISTS(SELECT 1 FROM community_events e344
+      WHERE e344.id=substr(site_settings.key,length('raid-resources343:')+1) AND e344.status='scheduled'
+      AND e344.starts_at=json_extract(site_settings.value,'$.starts') AND e344.ends_at+900=json_extract(site_settings.value,'$.expires')))))
   OR (json_extract(value,'$.state') IN('closed','held','unknown','claimed') AND json_extract(value,'$.retain')<=unixepoch()
     AND NOT EXISTS(SELECT 1 FROM community_events event343 WHERE event343.id=substr(site_settings.key,length('raid-resources343:')+1)
       AND event343.retain_until>unixepoch())) END`;
@@ -230,7 +289,7 @@ export async function advanceResources343(env:Env){
   }
   const e=await env.DB.prepare('SELECT status,starts_at,ends_at FROM community_events WHERE id=?1')
     .bind(id).first<{status:string;starts_at:number;ends_at:number}>();
-  const closing=q.expires<=now()||!e||e.status==='cancelled'||e.starts_at!==q.starts||e.ends_at+900!==q.expires;
+  const closing=q.closingHold===true||q.expires<=now()||!e||e.status==='cancelled'||e.starts_at!==q.starts||e.ends_at+900!==q.expires;
   try{await process(env,id,q,row.value,closing?'end':'sync');}
   catch{return 'held';} // Another confirmed operation may hold this lease.
   return q.state;
@@ -260,6 +319,12 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   const expiry=s.ends+900;
   if(q){
     lines.push(q.name+' · '+q.grants.length+' recorded assignments.',status[q.state]);
+    if(q.state==='held'&&q.stage){
+      lines.push(stages344[q.stage]);
+      if(q.readCode!==undefined)lines.push((q.readCode?'Discord read returned '+q.readCode:'Discord did not return the requested information')+
+        (q.closingHold&&q.next>0&&q.next!==q.expires?'. Cleanup checks will resume automatically.':
+          q.next>0&&q.next<q.expires?'. A later scheduled check will verify the seats again.':'. Review the current status before continuing.'));
+    }
     if(q.unmatched&&q.state!=='closed')lines.push(q.unmatched+' unmatched assignments. Have a moderator compare this role’s holders with accepted seats in Discord and remove only confirmed stale assignments. Then review seat sync or cleanup. Known revocations continue.');
     if(q.role&&(q.state==='active'||q.state==='held'&&q.next>0))lines.push('Cleanup scheduled after <t:'+q.expires+':F> or if the raid is cancelled or moved.');
   }
@@ -267,7 +332,7 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
     if(!current(s))lines.push('Choose a scheduled guild raid within 24 hours of the start, with at most 40 accepted seats.');
     else actions.push({label:'Preview temporary role',value:'role'},{label:'Preview role and private voice room',value:'voice'});
   }else if(q.state==='active'||q.state==='held'){
-    if(q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s))actions.push({label:'Review seat sync',value:'sync'});
+    if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s))actions.push({label:'Review seat sync',value:'sync'});
     if(q.role)actions.push({label:'Review early cleanup',value:'end'});
   }
   if(value==='view')return {title,lines,actions};

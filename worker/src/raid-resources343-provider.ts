@@ -12,6 +12,16 @@ export const snow343=(x:unknown):x is string=>typeof x==='string'&&/^[1-9]\d{16,
 const unique=(xs:unknown[])=>new Set(xs).size===xs.length;
 export type Owned343={name:string;voice:boolean;role?:string;room?:string;roomShape?:string;grants:string[]};
 export class Uncertain343 extends Error {}
+// Only read-only transport failures can be reconsidered on a later tick.
+// A provider mutation with an unclear result still needs manual review.
+export class SeatRead344 extends Error {
+  constructor(readonly code:number){super('Discord resource read unavailable');}
+}
+export async function resourceRead(env:Env,p:string){
+  const r=await discord(env,'GET',p).catch(()=>{throw new SeatRead344(0);});
+  if(r.status===429||r.status>=500&&r.status<=599)throw new SeatRead344(r.status);
+  return r;
+}
 const hold=()=>new Error('resource proof unavailable');
 const roleBody=(q:Owned343)=>({name:q.name,permissions:'0',mentionable:false,hoist:false});
 function roomBody(q:Owned343){
@@ -38,7 +48,7 @@ function exactRoom(q:Owned343,c:Record<string,unknown>){
     roomBody(q).permission_overwrites.every(w=>actual.some(a=>obj(a)&&a.id===w.id&&a.type===w.type&&a.allow===w.allow&&a.deny===w.deny));
 }
 async function get(env:Env,p:string){
-  const r=await discord(env,'GET',p);
+  const r=await resourceRead(env,p);
   if(r.status!==200||!obj(r.value))throw hold();
   return r.value;
 }
@@ -49,14 +59,14 @@ function member(m:unknown,id:string,isBot=false){
 }
 export async function foreverMember343(env:Env,id:string){
   if(!snow343(id))throw hold();
-  const result=await discord(env,'GET',path+'/members/'+id);
+  const result=await resourceRead(env,path+'/members/'+id);
   if(result.status===404)return null;
   if(result.status!==200)throw hold();
   return member(result.value,id);
 }
 export async function sourceAccess343(env:Env,id:string){
   if(!snow343(id))throw hold();
-  const result=await discord(env,'GET','/guilds/'+ASMONGOLD_ID+'/members/'+id);
+  const result=await resourceRead(env,'/guilds/'+ASMONGOLD_ID+'/members/'+id);
   if(result.status===404)return false;
   if(result.status!==200)throw hold();
   const m=member(result.value,id);
@@ -66,7 +76,7 @@ export async function sourceAccess343(env:Env,id:string){
 // Never follow a display name to an existing object. Names are a second check
 // on the signed, bot-created IDs. Unexpected use outside this event freezes it.
 export async function inventory343(env:Env,q:Owned343){
-  const [self,g,m,response]=await Promise.all([get(env,'/users/@me'),get(env,path),get(env,path+'/members/'+bot),discord(env,'GET',path+'/channels')]);
+  const [self,g,m,response]=await Promise.all([get(env,'/users/@me'),get(env,path),get(env,path+'/members/'+bot),resourceRead(env,path+'/channels')]);
   const actor=member(m,bot,true),channels=response.value;
   if(self.id!==bot||self.bot!==true||!actor.ok||g.id!==guild||!Array.isArray(g.roles)||g.roles.length>250||
       response.status!==200||!Array.isArray(channels)||channels.length>500)throw hold();
@@ -106,7 +116,7 @@ export async function inventory343(env:Env,q:Owned343){
 export async function emptyRoom343(env:Env,q:Owned343){
   if(!q.room)throw hold();
   const p='/channels/'+q.room;
-  const [c,history]=await Promise.all([get(env,p),discord(env,'GET',p+'/messages?limit=1')]);
+  const [c,history]=await Promise.all([get(env,p),resourceRead(env,p+'/messages?limit=1')]);
   if(c.id!==q.room||!exactRoom(q,c)||history.status!==200||!Array.isArray(history.value)||history.value.length)throw hold();
 }
 

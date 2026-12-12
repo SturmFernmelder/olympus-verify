@@ -69,6 +69,36 @@ export async function checkRaidResources343(env,check,o,r){
     check('cancelled raid cleans the owned room then its role, reads both back and leaves no assignments',
       !done.room&&!done.role&&!done.seat&&done.writes.length===7&&done.writes[5][1]==='/channels/'+first.room.id&&
       done.writes[6][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/roles/'+first.role.id&&JSON.parse(await read(id)).state==='closed');
+    const paced=await create('paced');
+    await provider('limited');await paced.consent('voice');
+    const waiting=JSON.parse(await read(paced.id));
+    check('a limited member read keeps the two confirmed resource IDs and schedules seat checks without a repeated creation',
+      waiting.state==='held'&&waiting.readCode===429&&waiting.stage==='member'&&waiting.next<waiting.expires&&
+      (await paced.act('view')).lines.some(x=>x.includes('429'))&&(await provider()).writes.length===2);
+    await provider('limitedOwner');await due(paced.id);
+    const ownerHold=JSON.parse(await read(paced.id));
+    check('organizer transport failures use the same bounded read budget without a grant',
+      ownerHold.state==='held'&&ownerHold.stage==='authority'&&ownerHold.readCode===503&&ownerHold.readAttempts===2&&
+      ownerHold.next<ownerHold.expires&&(await provider()).writes.length===2);
+    await provider('ok');await due(paced.id);
+    const resumed=JSON.parse(await read(paced.id));
+    check('a clean tick assigns exactly once after fresh eligibility reads on the original role and room',
+      resumed.state==='active'&&resumed.role===waiting.role&&resumed.room===waiting.room&&resumed.grants.length===1&&
+      !resumed.stage&&!resumed.readCode&&(await provider()).writes.length===3);
+    await provider('edited');await paced.consent('sync');
+    const held=JSON.parse(await read(paced.id));
+    check('a changed role stays held without an automatic grant retry',
+      held.state==='held'&&held.stage==='inventory'&&held.next===held.expires);
+    await provider('ok');
+    await db.prepare("UPDATE community_events SET status='cancelled' WHERE id=?").bind(paced.id).run();
+    await provider('limitedHistory');await advanceResources343(env);
+    const closing=JSON.parse(await read(paced.id));
+    check('cancellation triggers cleanup immediately and a limited history check schedules cleanup only',
+      closing.state==='held'&&closing.stage==='room'&&closing.closingHold&&closing.readAttempts===1&&
+      closing.readCode===429&&closing.next<closing.expires&&(await provider()).writes.length===3);
+    await provider('ok');await due(paced.id);
+    check('a cancelled held raid resumes checked cleanup without waiting for expiry',
+      JSON.parse(await read(paced.id)).state==='closed'&&!(await provider()).role&&!(await provider()).room);
     const missing=await create('missing');
     await missing.consent('role');
     await db.prepare('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(missing.id,r.id).run();

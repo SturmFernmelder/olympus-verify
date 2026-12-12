@@ -55,21 +55,22 @@ export async function guildActorBatch219(env:Env,a:GuildActor219,statements:D1Pr
 }
 /** Fresh role proof, not the roles snapshot in the original interaction. Role
  * names and hierarchy positions never act as identifiers. No REST retry. */
-export async function guildStaffNow219(env:Env,a:GuildActor219):Promise<boolean> {
+export async function guildStaffNow219(env:Env,a:GuildActor219,trackResourceRead=false):Promise<boolean> {
   if (!await currentGuildActor219(env,a)) return false;
-  return await guildOrganizerMemberNow219(env,a.id,a.guild) && await currentGuildActor219(env,a);
+  return await guildOrganizerMemberNow219(env,a.id,a.guild,trackResourceRead) && await currentGuildActor219(env,a);
 }
 /** Role transport proof only: callers retain their original account/generation
  * SQL proof on both sides of this await. Does not create account authority. */
-export async function guildOrganizerMemberNow219(env:Env,id:string,guild:string):Promise<boolean> {
+export async function guildOrganizerMemberNow219(env:Env,id:string,guild:string,trackResourceRead=false):Promise<boolean> {
   const fromSource = guild === sourceDestination(env)?.guild;
   if(!/^[0-9]{17,20}$/.test(id)||(!fromSource && guild!==destination(env)?.guild))return false;
   // Keep the role lane outside the static privacy/reminder import graph.
   const { captureLaneConfig }=await import('./full-release-roles');
   const cap=captureLaneConfig(env), roles=new Set([...officerRoles(env),env.ROLE_RAID_LEADER,...cap.staffMap.filter(row=>[0,1,2,4].includes(row.idx)).map(row=>row.role),...[0,1,2,4].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
   const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
-  if(!fromSource && foreverRaidMode(env) && !await (await import('./forever-raid-account')).presentInForever(env,id)) return false;
-  const r=await discord(env,'GET',`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`);
+  if(!fromSource && foreverRaidMode(env) && !await (await import('./forever-raid-account')).presentInForever(env,id,trackResourceRead)) return false;
+  const path=`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`;
+  const r=trackResourceRead?await (await import('./raid-resources343-provider')).resourceRead(env,path):await discord(env,'GET',path);
   const m=r.value as {user?:{id?:unknown;bot?:unknown};pending?:unknown;roles?:unknown}|null;
   if (r.status!==200 || !m || m.user?.id!==id || (m.user.bot!==undefined&&m.user.bot!==false) || (m.pending!==undefined&&m.pending!==false) || !Array.isArray(m.roles) || m.roles.some(x=>typeof x!=='string'||!/^[0-9]{17,20}$/.test(x))) return false;
   return (admins.has(id)||m.roles.some(role=>roles.has(role)));

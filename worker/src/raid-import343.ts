@@ -5,6 +5,10 @@ import {discord} from './community-event-delivery';
 import {raidViewerAllows341} from './raid-poll-audience340';
 import {safeDiscordText219} from './guild-utilities219';
 import {guildActorBatch219,type GuildActor219} from './guild-command-authority219';
+import {qualifiesSql} from './community-context';
+import {eventParticipantSql226} from './guild-event-owner226';
+import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {cutoffSql332} from './raid-signup-deadline332';
 import {type CalendarEvent219,rsvpCalendar219} from './guild-calendar219';
 import {reference343,stale343} from './raid-reference343';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
@@ -41,14 +45,63 @@ async function source(env:Env,a:GuildActor219,e:CalendarEvent219,id:string){
    const d=JSON.parse(text+decoder.decode());
    if(d?.id!==id||d.serverId!==OLYMPUS_FOREVER_ID||d.channelId!==id||d.channelType!=='post'||d.startTime!==e.starts_at||
       typeof d.title!=='string'||!Array.isArray(d.signUps)||d.signUps.length>500)held();
-   const byId=new Map<string,string|null>();
+   const byId=new Map<string,string|null>(),duplicates=new Set<string>();
+   let duplicateRows=0;
    for(const s of d.signUps){
      if(typeof s?.userId!=='string'||!idPattern.test(s.userId))continue;
+     if(byId.has(s.userId)){
+       duplicateRows+=duplicates.has(s.userId)?1:2;
+       duplicates.add(s.userId);
+     }
      byId.set(s.userId,byId.has(s.userId)||s.status!=='primary'?null:choices.get(s.className)??null);
    }
    const usable=Array.from(byId.values()).filter(Boolean).length;
-   return {name:safeDiscordText219(d.title,80),byId,usable,skipped:d.signUps.length-usable};
+   return {id,name:safeDiscordText219(d.title,80),byId,usable,duplicateRows,skipped:d.signUps.length-usable};
  }catch{held();}
+}
+
+// Only the organizer sees this read-only comparison. The source is capped at
+// 500 rows. One bound array and a keyed join avoid one D1 call per raider.
+// Count locally eligible accounts only. Discord access and capacity are checked
+// again on the individual's own confirmation, never inferred from these totals.
+async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonce:string,external:Awaited<ReturnType<typeof source>>){
+ // The creator branch of the organizer fence reserves ?5 for the signed actor.
+ const manager=await retainedRaidOrganizer331(env,a,e,8);
+ if(!manager)stale343();
+ const choices=Array.from(external.byId).filter(([,choice])=>choice!==null);
+ const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`WITH source344 AS MATERIALIZED (
+    SELECT json_extract(value,'$[0]') AS account,json_extract(value,'$[1]') AS choice FROM json_each(?4)
+   ), eligible344 AS (
+    SELECT p.account,p.choice,s.status,s.raid_role,s.rsvp_starts_at
+    FROM source344 p LEFT JOIN community_event_signups s ON s.event_id=?1 AND s.discord_id=p.account
+    WHERE ${eventParticipantSql226(env,'p.account')}
+      AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=p.account AND j.state<>'complete')
+   )
+   SELECT count(x.account) AS eligible,count(x.status) AS answered,
+     count(*) FILTER(WHERE x.status='no') AS withdrawals,
+     count(*) FILTER(WHERE x.rsvp_starts_at<>e.starts_at) AS moved,
+     count(*) FILTER(WHERE x.rsvp_starts_at=e.starts_at AND (
+       (x.status='no' AND x.choice IN ('tank','healer','melee','ranged')) OR
+       (x.status='yes' AND (x.choice='absent' OR x.raid_role<>CASE
+         WHEN x.choice IN ('melee','ranged') THEN 'damage' WHEN x.choice IN ('tank','healer') THEN x.choice END))
+     )) AS different
+   FROM community_events e LEFT JOIN eligible344 x ON 1
+   WHERE e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.status='scheduled'
+    AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch() AND ${cutoffSql332()}>unixepoch()
+    AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
+    AND ${qualifiesSql('?5')} AND (${manager.sql}) AND EXISTS(SELECT 1 FROM site_settings v
+      WHERE v.key='raid-tools343:transfer:'||e.id AND json_extract(v.value,'$.nonce')=?7
+        AND json_extract(v.value,'$.data')=?6 AND json_extract(v.value,'$.starts')=e.starts_at
+        AND json_extract(v.value,'$.retain')>unixepoch())
+   GROUP BY e.id`).bind(e.id,e.revision,e.starts_at,JSON.stringify(choices),a.id,external.id,nonce,...manager.values)]);
+ const row=result?.results[0] as {eligible:number;answered:number;withdrawals:number;moved:number;different:number}|undefined;
+ if(!row)stale343();
+ return [
+   'Organizer comparison · '+(row.eligible-row.answered)+' awaiting personal confirmation · '+row.answered+' already answered in Olympus (including '+row.withdrawals+' No) · '+(external.usable-row.eligible)+' without confirmed local eligibility.',
+   'Held source rows · '+external.duplicateRows+' with duplicate IDs · '+(external.skipped-external.duplicateRows)+' unsupported or incomplete.',
+   'Existing answers · '+row.moved+' before a time change · '+row.different+' clear Yes/No or role differences. Tentative replies and damage specializations are not compared.',
+   'Each member must still pass the live access and capacity checks. Keep the original signup available until you finish the review.'
+ ];
 }
 export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
  const ref=await reference343(env,a,e,'transfer',value);
@@ -91,7 +144,8 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
    if(!await rsvpCalendar219(env,a,e.id,e.revision,mine,ref.valid.nonce))throw new OpsInput343('Your current response could not be added. Check signup capacity, deadline and your existing RSVP before trying again.');
    return {title,lines:['Saved your '+mine+' response. The organizer still controls seat assignments. The original signup is unchanged.']};
  }
- if(ref.manager)lines.push(external.name+' · '+external.usable+' unique supported responses · '+external.skipped+' held.');
+ if(ref.manager&&ref.valid)lines.push(external.name+' · '+external.usable+' unique supported responses · '+external.skipped+' held.',
+    ...await reconciliation344(env,a,e,ref.valid.nonce,external));
  if(existing?.results.length)lines.push('You already responded in Olympus. Your current response takes priority.');
  else if(!mine)lines.push('No unique supported response for this Discord account. Use the normal Olympus signup.');
  else{

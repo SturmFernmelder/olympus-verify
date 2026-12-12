@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".344", date: "2026-12-12", lines: [
+    "Organizers can open Raid operations on the website or in Olympus Forever’s /raid hub. Check raid readiness shows posting permissions, scheduled delivery, temporary access and any receipts that need review.",
+    "Use Missing replies to compare your own raid dates. Bring my Raid-Helper RSVP now shows organizers how many responses still need confirmation. Your answers and seats stay under your control.",
+    "Temporary role checks now explain holds, revisit interrupted Discord reads and check cancelled raids for cleanup sooner.",
+  ]},
   {build: ".343", date: "2026-12-12", lines: [
     "Open a guild event and choose Raid operations here or in Olympus Forever’s /raid hub. You can confirm your own matching Raid-Helper response without changing an existing Olympus signup.",
     "Check instance lockouts, find shared SoftRes and Warcraft Logs pages, or reserve an item for the organizer’s Gargul export.",

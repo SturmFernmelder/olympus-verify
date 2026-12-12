@@ -38,14 +38,47 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    const unavailable=await call(o,'transfer');
    check('source downtime preserves disconnect and repair controls without enabling imports',
     unavailable.form&&unavailable.actions?.length===1&&unavailable.actions[0].label==='Disconnect this source'&&!(await call(r,'transfer')).actions);
+   const compare=async()=> (await call(o,'transfer')).lines.join('\n');
+   const admins=env.SITE_ADMINS,organizers=env.COMMUNITY_ORGANIZERS;
+   try{
+     env.SITE_ADMINS='';
+     env.COMMUNITY_ORGANIZERS=[o.id,r.id].join(',');
+     await fixture('ok');
+     check('a listed organizer without administrator access can compare only their own paired raid',
+       (await compare()).includes('Organizer comparison · 1 awaiting personal confirmation')&&
+       !(await call(r,'transfer')).lines.join(' ').includes('Organizer comparison')&&await count()===0);
+   }finally{
+     env.SITE_ADMINS=admins;
+     env.COMMUNITY_ORGANIZERS=organizers;
+   }
    await fixture('duplicate');
    check('duplicate provider IDs never select a response',!(await call(r,'transfer')).actions?.length);
+   const noValid=await compare();
+   check('duplicate-only input reconciles two held rows and no pending account',
+      noValid.includes('2 with duplicate IDs')&&noValid.includes('0 awaiting personal confirmation'));
+   await fixture('mixed');
+   const recap=(await press(o,control.custom_id)).embeds[0].description;
+   check('private Discord organizer count distinguishes ambiguous rows and unavailable local standing without revealing identities',
+     recap.includes('2 unique supported responses')&&recap.includes('1 awaiting personal confirmation')&&
+     recap.includes('1 without confirmed local eligibility')&&recap.includes('3 with duplicate IDs')&&recap.includes('3 unsupported or incomplete')&&
+     !recap.includes(r.id)&&!recap.includes('8123456789')&&!recap.includes('Name never')&&await count()===0);
+   await fixture('full');
+   const full=await compare();
+   check('the full bounded source is counted without bulk confirmation or provider identities',
+     full.includes('500 unique supported responses')&&full.includes('499 without confirmed local eligibility')&&!full.includes('8123456789')&&await count()===0);
    await fixture('ok');
    const get=async cookie=>(await api(cookie,'/raid-planning?view=signup&event='+id,null,'GET',env)).data;
    const member=await get(regularCookie),owner=await get(officerCookie);
-   check('web tool catalog is role-specific',member.tools.length===4&&owner.tools.length===9);
+   const has=(who,key)=>who.tools.some(t=>t.key===key);
+   check('web tool catalog is role-specific',['transfer','links','reserves','lockouts'].every(k=>has(member,k)&&has(owner,k))&&
+     ['posts','board','rooms','presets','compare'].every(k=>!has(member,k)&&has(owner,k)));
    const post=(value)=>api(regularCookie,'/raid-planning',{viewer:member.viewer,action:'operation343',event:id,revision:1,tool:'transfer',value,fields:{}},'POST',env);
-   const choice=(await post('view')).data.actions[0].value;
+   const privateView=(await post('view')).data,choice=privateView.actions[0].value;
+   const organizerView=(await api(officerCookie,'/raid-planning',{viewer:owner.viewer,action:'operation343',event:id,revision:1,
+     tool:'transfer',value:'view',fields:{}},'POST',env)).data;
+   check('the web comparison stays organizer-only and personal confirmation is still opt-in',
+     organizerView.lines.join(' ').includes('1 awaiting personal confirmation')&&
+     !privateView.lines.join(' ').includes('Organizer comparison')&&!privateView.lines.join(' ').includes('supported responses')&&await count()===0);
    await fixture('changed');
    check('fresh upstream read invalidates a changed preference', (await post(choice)).status!==200&&await count()===0);
    await fixture('ok');
@@ -53,9 +86,25 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    const row=await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,r.id).first();
    check('racing confirmations create one unassigned personal RSVP with no character or reminder',
      both.filter(x=>x.status===200).length===1&&row?.revision===1&&row.status==='yes'&&row.raid_role==='damage'&&!row.decision&&!row.remind_mention&&!row.character_name);
+   const current=await compare();
+   await fixture('changed');
+   check('confirmation moves the private counts and a changed provider role never overwrites the RSVP',
+      current.includes('0 awaiting personal confirmation')&&current.includes('1 already answered')&&current.includes('0 clear Yes/No or role differences')&&
+      (await compare()).includes('1 clear Yes/No or role differences')&&
+      (await db.prepare('SELECT raid_role FROM community_event_signups WHERE event_id=?').bind(id).first('raid_role'))==='damage');
+   await fixture('ok');
    await rsvpCalendar219(env,r,id,1,'absent');
    check('a later withdrawal wins even with a valid earlier import confirmation',(await post(choice)).status!==200&&
       (await db.prepare('SELECT status FROM community_event_signups WHERE event_id=?').bind(id).first('status'))==='no');
+   check('a withdrawal is an existing answer and never a request to import again',
+     (await compare()).includes('0 awaiting personal confirmation · 1 already answered in Olympus (including 1 No)'));
+   try{
+     await db.prepare('UPDATE site_users SET denied=1 WHERE discord_id=?').bind(r.id).run();
+     const held=await compare();
+     check('unavailable local standing discloses neither withdrawal nor conflict',
+       held.includes('0 already answered in Olympus (including 0 No)')&&held.includes('1 without confirmed local eligibility')&&
+       held.includes('0 clear Yes/No or role differences'));
+   }finally{await db.prepare('UPDATE site_users SET denied=0 WHERE discord_id=?').bind(r.id).run();}
    const pre=await call(o,'links','form',{soft:'https://softres.it/raid/a1b2c3',logs:'https://www.warcraftlogs.com/reports/aBcDefGH12345678'});
    const commit=pre.actions[0].value;
    check('link preview, untrusted URLs, credentials and member edits stay private',

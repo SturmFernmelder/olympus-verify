@@ -29,6 +29,8 @@ module.exports=()=>{
       }
       if(p===path+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[botRole,quarantine]:[botRole]});
       if(p===path+'/members/'+user||p===path+'/members/'+owner){
+        if(p===path+'/members/'+owner&&mode==='limitedOwner')return Response.json({},{status:503});
+        if(p===path+'/members/'+user&&mode==='limited')return Response.json({},{status:429});
         const id=p.split('/').at(-1);
         return Response.json({user:{id,username:'fixture'},roles:id===user&&seat?[memberRole,role.id]:[memberRole]});
       }
@@ -41,6 +43,7 @@ module.exports=()=>{
         return Response.json(list);
       }
       if(p===appRole+'/member-counts'&&role)return Response.json({[role.id]:Number(seat)+Number(mode==='extra')});
+      if(room&&p==='/channels/'+room.id+'/messages'&&mode==='limitedHistory')return Response.json({},{status:429});
       if(room&&p==='/channels/'+room.id+'/messages')return Response.json(mode==='hiddenChat'?[{id:user}]:[]);
       if(p.startsWith('/channels/'))return room&&p==='/channels/'+room.id?Response.json(room):absent();
       if(p.startsWith(appRole+'/'))return role&&p===appRole+'/'+role.id?Response.json(role):absent();
