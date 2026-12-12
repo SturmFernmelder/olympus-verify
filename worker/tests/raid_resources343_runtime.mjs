@@ -69,6 +69,12 @@ export async function checkRaidResources343(env,check,o,r){
     check('cancelled raid cleans the owned room then its role, reads both back and leaves no assignments',
       !done.room&&!done.role&&!done.seat&&done.writes.length===7&&done.writes[5][1]==='/channels/'+first.room.id&&
       done.writes[6][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/roles/'+first.role.id&&JSON.parse(await read(id)).state==='closed');
+    const missing=await create('missing');
+    await missing.consent('role');
+    await db.prepare('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(missing.id,r.id).run();
+    await due(missing.id);
+    check('an erased signup cannot identify a holder for removal and prompts moderator review',
+      (await missing.act('view')).lines.some(x=>x.includes('unmatched assignments'))&&(await provider()).seat);
     const roleOnly=await create('roleOnly');
     await provider('low');await roleOnly.consent('role');
     check('missing bot permissions refuse creation without touching Discord',
@@ -82,6 +88,20 @@ export async function checkRaidResources343(env,check,o,r){
     await advanceResources343(env);
     check('ambiguous creation is terminal without another POST, assignment, room or destructive cleanup',
       JSON.parse(await read(lost.id)).state==='unknown'&&(await provider()).writes.length===1&&!(await lost.act('view')).actions.length);
+    const old=JSON.parse(await read(lost.id));
+    old.retain=at-1;
+    old.seal=await sign(env.COOKIE_SECRET,'raid-resources343',
+      JSON.stringify([OLYMPUS_FOREVER_ID,VERIFY_APP_ID,lost.id,{...old,seal:undefined}]));
+    await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(old),key(lost.id)).run();
+    await advanceResources343(env);
+    check('an extended event retains its uncertain receipt beyond the original retention boundary',
+      JSON.parse(await read(lost.id)).state==='unknown'&&!(await lost.act('view')).actions.length);
+    await db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(lost.id).run();
+    await db.prepare('DELETE FROM community_events WHERE id=?').bind(lost.id).run();
+    await advanceResources343(env);
+    const tombstone=JSON.parse(await read(lost.id));
+    check('retiring an unresolved event keeps a moderator receipt without participant proofs',
+      tombstone.state==='review'&&!!tombstone.name&&!tombstone.grants&&!tombstone.owner);
   }finally{
     await provider('off');
     if(ids.length)await db.batch(ids.flatMap(id=>[

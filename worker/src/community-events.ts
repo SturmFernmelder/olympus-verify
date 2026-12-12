@@ -1,4 +1,5 @@
 import {ownRecordedConfig339} from './raid-attendance-copy339';
+import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 import {cutoffSql332} from './raid-signup-deadline332';
@@ -535,7 +536,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
  * session fence at ?2/?3/?14, or the Discord member fence at ?2). Every later statement requires the nonce.
  */
 export interface RsvpWrite { importPreference?:string; teamScope?: string; eventId: string; me: string; status: RsvpStatus; character: { name: string; key: string } | null; raidRole: RaidRole | null; keepChar: boolean; keepRole: boolean; revision: number; anyRevision: boolean; eventRevision: number; nonce: string; newRef: string; at: number; limit: number; fence: string; sessionVersion: number; expiresAt: number; remindMention: 0 | 1 | null }
-export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
+export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D1PreparedStatement[] {
   // A same-start yes reserves its place through a temporary verification or subgroup hold.
   // Answer changes and actual team departure release it. Moving the raid requires a fresh confirmation.
   const currentStart = w.teamScope ? " AND o.rsvp_starts_at=e.starts_at" : "";
@@ -577,6 +578,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
       [restoreWithdrawnHold335(env,w.eventId,w.me,w.nonce),...guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)]),
     ...(!w.teamScope&&w.status==='yes'?[recordAttending335(env,w.eventId,w.me,w.nonce)]:[]),
     ...(!w.teamScope?[pruneSeatRecords335(env,w.eventId,w.me,w.nonce)]:[]),
+    ...(!w.teamScope&&!w.importPreference?[retireReserve343(env,w.eventId,w.me,w.nonce,w.reserveKey)]:[]),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
@@ -624,6 +626,7 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const nonce = randomToken(), newRef = randomToken();
     const limit = scanLimit(env);
     const out = await admitted(env, ctx, rsvpStatements(env, {
+      reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
       eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision: 0, nonce, newRef, at: t, limit, remindMention,
       fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
     }));

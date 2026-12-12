@@ -75,7 +75,13 @@ export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until
  WHERE e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND s.revision=?4 AND COALESCE(d.revision,0)=?5 AND ?9>${DB_NOW} AND ${future}${unlock}
  ON CONFLICT(event_id,discord_id) DO UPDATE SET ${col},revision=raid_signup_details333.revision+1 WHERE raid_signup_details333.revision=?5`).
  bind(e.id,e.revision,a.id,sr,dr,choice&&c.cls?c.cls:null,choice&&c.spec?c.spec:null,!choice&&c.note?c.note:null,until);
- return (await guildActorBatch219(env,a,[write,...(recalculate?guildSeatStatements335(env,e.id,a.id,'','maintain',dr+1):[])]))[0]?.meta.changes===1;
+ // Retire a reserve on a successful class switch, never on a spec or note edit.
+ // Run after seat policy consumes changes() from the admitted class write.
+ const invalidate=choice?[env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2
+    AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]')='reserve343' AND json_extract(fields,'$[3]') IS NOT ?3 END
+    AND EXISTS(SELECT 1 FROM raid_signup_details333 d WHERE d.event_id=?1 AND d.discord_id=?2
+      AND d.class_name IS ?3 AND d.revision=?4)`).bind(e.id,a.id,c.cls||null,dr+1)]:[];
+ return (await guildActorBatch219(env,a,[write,...(recalculate?guildSeatStatements335(env,e.id,a.id,'','maintain',dr+1):[]),...invalidate]))[0]?.meta.changes===1;
 }
 export type OfficerRow333={name:string;class_name:string|null;spec:string|null;note:string|null;decision:string|null};
 export async function assignedClasses333(env:Env,a:GuildActor219,e:CalendarEvent219){

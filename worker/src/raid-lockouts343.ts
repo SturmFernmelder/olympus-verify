@@ -17,7 +17,7 @@ const instances=new Map([
   ['MC','Molten Core'],['ONY',"Onyxia's Lair"],['BWL','Blackwing Lair'],['ZG',"Zul'Gurub"],
   ['AQ20',"Ruins of Ahn'Qiraj"],['AQ40',"Temple of Ahn'Qiraj"],['NAXX','Naxxramas'],
   ['KARA','Karazhan'],['GRUUL',"Gruul's Lair"],['MAG',"Magtheridon's Lair"],['SSC','Serpentshrine Cavern'],
-  ['TK','Tempest Keep'],['HYJAL','Mount Hyjal'],['BT','Black Temple'],['ZA',"Zul'Aman"],['SWP','Sunwell Plateau'],
+  ['TK','Tempest Keep'],['HYJAL','Mount Hyjal'],['BD','Barrows Deep'],['BT','Black Temple'],['ZA',"Zul'Aman"],['SWP','Sunwell Plateau'],
   ['UBRS','Upper Blackrock Spire']
 ]);
 export const lockoutsForm343:OpsForm343={title:'Set an instance reset',fields:[
@@ -39,7 +39,7 @@ const distinctClaim=(c:'c'|'d',s:'s'|'x')=>`LEFT JOIN characters ${c} ON ${c}.di
 function parse(input:Record<string,string>,e:CalendarEvent219){
   const text=input.instance?.trim().toUpperCase();
   const instance=[...instances].find(([code,name])=>text===code||text===name.toUpperCase())?.[0];
-  if(!instance)throw new OpsInput343('Choose a listed instance code, e.g. MC, ONY or HYJAL.');
+  if(!instance)throw new OpsInput343('Choose a listed instance code, e.g. MC, BD or HYJAL.');
   const iso=input.reset?.replace(' ','T')+':00.000Z',reset=Date.parse(iso)/1000;
   if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(iso)||!Number.isSafeInteger(reset)||
       new Date(reset*1000).toISOString()!==iso||reset<=Math.max(now(),e.starts_at)||reset>e.starts_at+14*86400||reset>e.retain_until)

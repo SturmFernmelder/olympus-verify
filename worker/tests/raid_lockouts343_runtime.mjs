@@ -22,6 +22,8 @@ export async function checkLockouts343(env,check,o,r){
   };
   try{
     const one=await create('One',1),two=await create('Two',2);
+    check('the two current Forever instances support both their names and short codes',
+      await one.approve('Barrows Deep')===await one.approve('BD')&&await one.approve('Mount Hyjal')===await one.approve('HYJAL'));
     const consent=await one.approve();
     check('lockout preview is read-only, rejects invalid UTC or unknown instances and is restricted to the original organizer',
       !await raw(one.id)&&await denied(()=>one.approve('MC','2028-02-30 00:00'))&&await denied(()=>one.approve(o.id))&&

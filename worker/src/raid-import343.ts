@@ -69,7 +69,13 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
     return {title,lines,actions,form:active&&ref.manager};
  }
  if(value.startsWith('c'))await ref.assert('c',id);
- const external=await source(env,a,e,id);
+ let external:Awaited<ReturnType<typeof source>>;
+ try{external=await source(env,a,e,id);}
+ catch(err){
+   if(value!=='view')throw err;
+   return {title,lines:[...lines,'The source is unavailable. Check the original thread, access and start time. Transfers are held.'],
+     ...(ref.manager?{form:true,actions}:{})};
+ }
  if(setup){
    if(value==='form')return {title,lines:[...lines,external.name+' → '+safeDiscordText219(e.title,80),new Date(e.starts_at*1000).toISOString(),
      external.usable+' unique supported responses · '+external.skipped+' held. Connecting enables private confirmation only.'],

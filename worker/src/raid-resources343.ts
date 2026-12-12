@@ -14,7 +14,7 @@ const prefix='raid-resources343:',idPattern=/^[A-Za-z0-9_-]{22}$/;
 const maxSeats=40,batch=4;
 type State='claimed'|'active'|'closed'|'unknown'|'held';
 type Entry=Owned343&{state:State;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
-  retain:number;cursor:number;seal?:string};
+  retain:number;cursor:number;unmatched?:number;seal?:string};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;revision:number;starts:number;
   ends:number;retain:number;status:string;closed:number;accepted:number};
 type Seat={id:string;eligible:number;birth:string|null;generation:string|null};
@@ -138,10 +138,31 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       await effect343(env,q,'retireRole');
       q.state='closed';q.next=0;
     }else{
-      if(q.voice&&!q.room||q.grants.some(hash=>!seats.has(hash)))throw changed();
+      if(q.voice&&!q.room)throw changed();
+      // Account erasure can remove a signup before its Discord assignment.
+      // A grant receipt never identifies a missing member. Continue known
+      // revocations but withhold new assignments until the count reconciles.
+      const missing=q.grants.filter(hash=>!seats.has(hash));
+      if(missing.length){
+        const known=q.grants.filter(hash=>seats.has(hash));
+        const count=await inventory343(env,q);
+        if(count===known.length){
+          let matches=0;
+          for(let offset=0;offset<known.length;offset+=batch){
+            const found=await Promise.all(known.slice(offset,offset+batch).map(async h=>
+              (await foreverMember343(env,seats.get(h)!.id))?.roles.includes(q.role!)));
+            matches+=found.filter(Boolean).length;
+          }
+          if(matches===count&&await inventory343(env,q)===count){
+            q.grants=known;
+            missing.length=0;
+          }
+        }
+      }
+      q.unmatched=missing.length;
       const candidates=[...seats].filter(([hash,s])=>s.eligible||q.grants.includes(hash));
       const revoke=candidates.filter(([_,s])=>!s.eligible);
-      const rest=candidates.filter(([_,s])=>s.eligible);
+      const rest=candidates.filter(([hash,s])=>s.eligible&&(!missing.length||q.grants.includes(hash)));
       const cursor=q.cursor%Math.max(1,rest.length);
       const page=[...revoke,...rest.slice(cursor),...rest.slice(0,cursor)].slice(0,batch);
       await guard();
@@ -152,6 +173,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
         const has=!!member?.roles.includes(q.role);
         if(has&&!had)throw changed();
         const grant=!!s.eligible&&!!member?.ok&&await sourceAccess343(env,s.id);
+        if(grant&&!has&&missing.length)continue;
         if(grant!==has){
           if(grant&&(count!==q.grants.length||q.grants.length>=maxSeats))throw changed();
           await guard();
@@ -165,7 +187,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
         }
       }
       q.cursor=rest.length?(cursor+Math.max(0,page.length-revoke.length))%rest.length:0;
-      q.state='active';q.next=Math.min(q.expires,now()+60);
+      q.state=missing.length?'held':'active';q.next=Math.min(q.expires,now()+60);
     }
   }catch(err){
     // Even a successful remote write followed by a failed settlement may
@@ -178,7 +200,9 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
 
 export const resourcesDue343=`key GLOB 'raid-resources343:*' AND CASE WHEN json_valid(value) THEN
   (json_extract(value,'$.state') IN('active','held') AND json_extract(value,'$.next') BETWEEN 1 AND unixepoch())
-  OR (json_extract(value,'$.state') IN('closed','held','unknown','claimed') AND json_extract(value,'$.retain')<=unixepoch()) END`;
+  OR (json_extract(value,'$.state') IN('closed','held','unknown','claimed') AND json_extract(value,'$.retain')<=unixepoch()
+    AND NOT EXISTS(SELECT 1 FROM community_events event343 WHERE event343.id=substr(site_settings.key,length('raid-resources343:')+1)
+      AND event343.retain_until>unixepoch())) END`;
 
 export async function advanceResources343(env:Env){
   if(!enabled(env))return 'disabled';
@@ -194,8 +218,15 @@ export async function advanceResources343(env:Env){
     return 'held';
   }
   if(q.state==='closed'||q.retain<=now()&&q.state!=='active'){
-    await env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(row.key,row.value).run();
-    return 'retired';
+    // A move can extend retention beyond the original signed dates. Never
+    // release the creation lock on a retained event. After expiry discard
+    // personal proofs, keeping only the IDs and label for moderator cleanup.
+    const unresolved=q.state!=='closed'&&(q.role||q.state==='unknown'||q.state==='claimed');
+    const retired=JSON.stringify({state:'review',name:q.name,room:q.room,role:q.role});
+    const result=await env.DB.prepare((unresolved?'UPDATE site_settings SET value=?4,updated_at=unixepoch()':'DELETE FROM site_settings')+
+      ' WHERE key=?1 AND value=?2 AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND retain_until>unixepoch())')
+      .bind(row.key,row.value,id,...(unresolved?[retired]:[])).run();
+    return result.meta.changes!==1?'held':unresolved?'review':'retired';
   }
   const e=await env.DB.prepare('SELECT status,starts_at,ends_at FROM community_events WHERE id=?1')
     .bind(id).first<{status:string;starts_at:number;ends_at:number}>();
@@ -229,6 +260,7 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   const expiry=s.ends+900;
   if(q){
     lines.push(q.name+' · '+q.grants.length+' recorded assignments.',status[q.state]);
+    if(q.unmatched&&q.state!=='closed')lines.push(q.unmatched+' unmatched assignments. Have a moderator compare this role’s holders with accepted seats in Discord and remove only confirmed stale assignments. Then review seat sync or cleanup. Known revocations continue.');
     if(q.role&&(q.state==='active'||q.state==='held'&&q.next>0))lines.push('Cleanup scheduled after <t:'+q.expires+':F> or if the raid is cancelled or moved.');
   }
   if(fresh){

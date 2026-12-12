@@ -34,6 +34,10 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    await fixture('ok');
    await press(o,save.custom_id,token);
    check('pairing is once-only and writes no response',await count()===0&&await refused(()=>call(o,'transfer',token)));
+   await fixture('failed');
+   const unavailable=await call(o,'transfer');
+   check('source downtime preserves disconnect and repair controls without enabling imports',
+    unavailable.form&&unavailable.actions?.length===1&&unavailable.actions[0].label==='Disconnect this source'&&!(await call(r,'transfer')).actions);
    await fixture('duplicate');
    check('duplicate provider IDs never select a response',!(await call(r,'transfer')).actions?.length);
    await fixture('ok');
