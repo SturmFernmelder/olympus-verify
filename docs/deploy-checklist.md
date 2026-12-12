@@ -9196,3 +9196,7 @@ No schema, binding, command registration or cron changes. Preserve the .344 rele
 ## 12 December 2026 — Build .346 Forever raid room checks
 
 No schema, binding, schedule, command or Discord permission change. Check the original signed pilot with the additional Wick Quarantine deny rule, then compare its accepted seat with its one recorded assignment. Confirm closure through the scheduler and verify both IDs are gone. Keep new grants, changed rules, unexpected holders, content and uncertain writes on hold. Round-trip an accepted reserve and confirm the hidden flag before importing. Regenerate older exports and avoid importing older blocks. Run the bounded gate and raidPlanner with both browser widths. Follow the usual backup and deployment checks. Returning to .345 holds rooms with Wick’s deny rule again. Preserve all receipts and review held resources before resuming. See [organizer instructions](raid-operations343.md).
+
+## 12 December 2026 — Build .347 Temporary seat status
+
+No schema, binding, permission, schedule or command change. Keep the .346 gate. Check held, expired and malformed Discord timeouts in both membership reads, ensure the original organizer alone can check their own access, and compare an accepted test seat to its temporary role and cleanup receipt. Verify no role was issued while restricted. An older release can hold expired timestamps and revoke an affected temporary seat on the next scheduled check. Preserve all receipts and review that impact before restoring it.

@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".347", date: "2026-12-12", lines: [
+    "Temporary raid roles now recognize expired Discord timeouts. Organizers can check their own access and see how many seats in the last batch are waiting.",
+  ]},
   {build: ".346", date: "2026-12-12", lines: [
     "New Gargul exports request hidden reserves. Check your item IDs and Gargul announcement settings before importing.",
     "Temporary raid rooms now recognize Wick’s Quarantine restrictions. If something else changes, open Temporary role & voice to see what needs review.",

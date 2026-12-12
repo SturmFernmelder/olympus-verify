@@ -1,9 +1,10 @@
 import {resources343,resourcesDue343,advanceResources343} from '../src/raid-resources343';
+import {foreverMember343,sourceAccess343} from '../src/raid-resources343-provider';
 import {readCalendar219} from '../src/guild-calendar219';
 import {sign} from '../src/site-core';
 import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 
-const provider=async mode=>(await fetch('https://discord.com/__fixture/resources343',{method:'POST',body:JSON.stringify({mode})})).json();
+const provider=async (mode,timeouts)=>(await fetch('https://discord.com/__fixture/resources343',{method:'POST',body:JSON.stringify({mode,timeouts})})).json();
 const refused=async f=>{try{await f();return false;}catch{return true;}};
 export async function checkRaidResources343(env,check,o,r){
   const db=env.DB,at=Math.floor(Date.now()/1000),ids=[];
@@ -137,6 +138,57 @@ export async function checkRaidResources343(env,check,o,r){
     check('timer cleanup accepts the exact Wick deny on list, direct read and DELETE and retires only owned objects',
       JSON.parse(await read(wick.id)).state==='closed'&&!retired.seat&&!retired.room&&!retired.role&&retired.writes.length===5&&
       retired.writes[3][1]==='/channels/'+provisioned.room&&retired.writes[4][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/roles/'+provisioned.role);
+    const timed=await create('timeouts');
+    const pastZ='2024-02-29T10:45:32.123456Z',pastOffset='2024-02-29T10:45:32.999999+00:00';
+    const future='2099-07-31T23:59:59.123456+00:00';
+    const awaiting=async()=> (await timed.act('view')).lines.some(line=>line.includes('1 accepted seat awaiting access'));
+    await provider('timeouts',{source:future,forever:null});
+    await timed.consent('voice');
+    const mine=await timed.act('mine');
+    check('organizer can privately inspect their own server access but cannot select another participant',
+      (await timed.act('view')).actions.some(a=>a.value==='mine')&&mine.lines.length===3&&
+      !mine.lines.join(' ').includes(r.id)&&!mine.lines.join(' ').includes(future)&&
+      await refused(()=>timed.act('mine',r))&&await refused(()=>timed.act('mine:'+r.id)));
+    const original=await provider();
+    check('a current source timeout permits initial role and room creation but reports one accepted seat awaiting access',
+      !!original.role&&!!original.room&&!original.seat&&original.writes.length===2&&
+      original.writes.every(([verb])=>verb==='POST')&&await awaiting());
+    for(const [reason,state] of [
+      ['Forever timeout',{forever:future,source:pastZ}],
+      ['invalid source calendar date',{source:'2025-02-29T00:00:00Z'}],
+      ['malformed Forever time',{forever:'yesterday'}],
+      ['source blocking role',{source:pastOffset,blocked:true}],
+      ['Forever quarantine',{forever:pastZ,quarantined:true}]
+    ]){
+      await provider('timeouts',state);await timed.consent('sync');
+      const blocked=await provider();
+      check('the original role and room grant no seat on '+reason,
+        !blocked.seat&&blocked.writes.length===2&&blocked.role.id===original.role.id&&blocked.room.id===original.room.id);
+    }
+    for(const invalid of ['2024-02-29T24:00:00Z','2024-02-29T00:00:00.1234567Z','2024-02-29T00:00:00+01:00','2024-02-29T00:00:00',0]){
+      await provider('timeouts',{source:invalid,forever:invalid});
+      check('both membership reads hold invalid Discord timeout '+invalid,
+        !await sourceAccess343(env,r.id)&&!(await foreverMember343(env,r.id)).ok);
+    }
+    await provider('timeouts',{source:pastZ,forever:null});
+    check('past source timeout and null Forever timeout both allow the current seat',
+      await sourceAccess343(env,r.id)&&(await foreverMember343(env,r.id)).ok);
+    await provider('timeouts',{forever:pastOffset});
+    check('past Forever timeout and absent source timeout both allow the current seat',
+      await sourceAccess343(env,r.id)&&(await foreverMember343(env,r.id)).ok);
+    await provider('timeouts',{source:'2024-02-29T10:45:32+00:00',forever:'2024-02-29T10:45:32.1Z'});
+    check('whole seconds and single fractional digits are valid past UTC timestamps',
+      await sourceAccess343(env,r.id)&&(await foreverMember343(env,r.id)).ok);
+    await provider('timeouts',{source:pastOffset,forever:pastZ});
+    await timed.consent('sync');
+    const granted=await provider();
+    const detail=(await timed.act('view')).lines.join(' ');
+    check('expired timeouts on both servers grant exactly once and clear the pending seat without exposing the member’s history',
+      granted.seat&&granted.role.id===original.role.id&&granted.room.id===original.room.id&&granted.writes.length===3&&
+      granted.writes[2][0]==='PUT'&&granted.writes[2][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/members/'+r.id+'/roles/'+original.role.id&&
+      JSON.parse(await read(timed.id)).grants.length===1&&!detail.includes('1 accepted seat awaiting access')&&
+      ![r.id,pastOffset,pastZ,'A past timeout has expired.'].some(value=>detail.includes(value)));
+    await timed.consent('end');
     const missing=await create('missing');
     await missing.consent('role');
     await db.prepare('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(missing.id,r.id).run();
