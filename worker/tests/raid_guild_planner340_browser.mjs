@@ -29,6 +29,9 @@ export async function checkGuildPlanner340(root,check){
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
   if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
    const {value,tool,fields}=data;
+   if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
+   if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
+   if(tool==='draw')return {title:'Dice & seat draw',lines:['Private dice only']};
    if(tool==='readiness'&&organizer&&value==='view')return {title:'Forever raid readiness',lines:['Signup forum · Ready to post.'],actions:[{label:'Check again',value:'view'}]};
    if(tool==='unsigned'&&organizer)return value==='view'?{title:'Missing replies',lines:['Choose your earlier date.'],
       definition:{title:'Compare another raid',fields:[['source','Other Olympus calendar event ID',22,true]]}}:
@@ -171,12 +174,40 @@ export async function checkGuildPlanner340(root,check){
    check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
  }finally{window.confirm=originalConfirm;}
  operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'},
-   {key:'readiness',label:'Check raid readiness'},{key:'unsigned',label:'Missing replies'}];
+   {key:'readiness',label:'Check raid readiness'},{key:'unsigned',label:'Missing replies'},
+   {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
  read('Raid operations').click();
  check('the operations menu is local and displays organizer controls without a write',
    postCount===beforeOperations&&!!read('Advanced templates')&&!!read(transfer));
+ check('raid tools group participant and organizer controls without horizontal overflow',
+   root.textContent.includes('Your raid')&&root.textContent.includes('Roster and attendance')&&root.textContent.includes('Planning and publication')&&
+   ['Raid timers','Raid history & CSV','Dice & seat draw'].every(s=>read(s).getBoundingClientRect().right<=innerWidth+1));
+ read('Raid timers').click();await until(()=>read('Select export'));
+ const stamps=root.querySelectorAll('time');
+ check('timer shows local and relative times while preserving Discord syntax for export',
+   stamps.length>=2&&stamps[stamps.length-1].textContent!==stamps[stamps.length-2].textContent&&input('Export').value==='<t:1797107400:F>');
+ read('All raid operations').click();read('Raid history & CSV').click();await until(()=>read('Download this page (.csv)'));
+ check('only a history export offers CSV and displays the returned data',input('Export').readOnly&&input('Export').value.endsWith('2026-12-12,1'));
+ const anchorClick=HTMLAnchorElement.prototype.click,makeURL=URL.createObjectURL;
+ let downloaded,blob;
+ try{
+   URL.createObjectURL=file=>{blob=file;return makeURL.call(URL,file);};
+   HTMLAnchorElement.prototype.click=function(){downloaded={url:this.href,name:this.download};};
+   read('Download this page (.csv)').click();
+   const file=blob;
+   check('a local CSV download carries just the current page of counts',
+     downloaded.name==='olympus-raid-history.csv'&&downloaded.url.startsWith('blob:')&&file.type.startsWith('text/csv')&&
+     await file.text()==='UTC,Yes\r\n2026-12-12,1');
+ }finally{
+   URL.createObjectURL=makeURL;
+   HTMLAnchorElement.prototype.click=anchorClick;
+   if(downloaded)URL.revokeObjectURL(downloaded.url);
+ }
+ read('All raid operations').click();read('Dice & seat draw').click();await until(()=>root.textContent.includes('Private dice only'));
+ check('draw tool opens without submitting a roll',last.value==='view'&&!read('Download this page (.csv)'));
+ read('All raid operations').click();
  read('Check raid readiness').click();await until(()=>read('Check again'));
  check('raid readiness looks up this event without provisioning',last.value==='view'&&last.event===id&&root.textContent.includes('Ready to post.'));
  read('All raid operations').click();read('Missing replies').click();await until(()=>input('Other Olympus calendar event ID'));

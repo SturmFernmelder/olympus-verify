@@ -168,7 +168,10 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(p.action==='raidops'){
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
      const choices=tools343.map((t,j)=>!t.staff||manager?button(t.label,cid(a,'opsview',ev,j+1)):null).filter((x):x is Button222=>x!==null);
-     const groups=[];for(let j=0;j<choices.length;j+=3)groups.push(row(...choices.slice(j,j+3)));
+     // Reserve the fifth component row for navigation. Keep the original tool
+     // indices on every button so existing private controls still resolve.
+     const width=Math.max(3,Math.ceil(choices.length/4));
+     const groups=[];for(let j=0;j<choices.length;j+=width)groups.push(row(...choices.slice(j,j+width)));
      return {embeds:[{title:'Raid operations',description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\nChoose a tool to see the current record.'}],
        components:[...groups,row(button('Back to raid',cid(a,'roster',ev)),back)]};
    }

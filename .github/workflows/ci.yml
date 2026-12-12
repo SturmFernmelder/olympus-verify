@@ -174,7 +174,6 @@ jobs:
           node tests/role_baseline285_workerd_test.cjs --release-bundle "$RUNNER_TEMP/baseline-release/index.js"
           node tests/directive_rank280_workerd_test.cjs --selection --steward --v1 --release-bundle "$RUNNER_TEMP/baseline-release/index.js" --out "$RUNNER_TEMP/v1-knight293"
           node tests/role_put_refusal285_workerd_test.cjs --out "$RUNNER_TEMP/put-refusal285"
-          node tests/site_role_put_refusal_retry285_workerd_test.cjs --out "$RUNNER_TEMP/attended-put285"
           node tests/role_delete_refusal280_workerd_test.cjs --only transition-put-refusal403,transition-put-refusal404,transition-put-refusal429,transition-put-unknown500 --out "$RUNNER_TEMP/put-writer285"
           node tests/linked_proof_refresh285_workerd_test.cjs --out "$RUNNER_TEMP/fresh-proof285"
           node tests/verified_discord_names306_runtime.mjs
@@ -220,8 +219,13 @@ jobs:
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
         working-directory: worker
-      # The original real-clock assertion is unchanged. Its wait has a separate
-      # job from the expanding recovery cases; neither deadline is increased.
+      # Keep the required names, gates and five-minute job limits. Run this
+      # independent Workerd case on the less loaded runner so the addon's
+      # selected result can reach the final Watcher and Lua checks.
+      - name: Attended PUT refusal and retry evidence
+        working-directory: worker
+        run: node tests/site_role_put_refusal_retry285_workerd_test.cjs --out "$RUNNER_TEMP/attended-put285"
+      # Keep the original real-clock assertion and deadline unchanged.
       - name: Never-sent DELETE custody survives expiry and a later fresh pass
         timeout-minutes: 3
         working-directory: worker
