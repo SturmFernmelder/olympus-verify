@@ -1,8 +1,16 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .344 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+12 December 2026 · Olympus Forever · Through Build .345 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Changes in Build .345
+
+| Raid-Helper workflow | Olympus Forever and website | Scope |
+| --- | --- | --- |
+| Timer creation, overview and timestamps | **Raid timers** previews seven Discord formats, saves six shared milestones with replace and remove controls, and shows a live countdown. | The creator manages the raid’s timers. Private arbitrary time previews require no post. No background pings. |
+| Roll and roll generator | **Dice & seat draw** has private dice expressions and one confirmed, recorded draw per start from eligible accepted seats. | The original d100 rounds remain available. A seat draw never assigns loot or access. Voice membership draws remain outside this tool. |
+| Statistics and export | **Raid history & CSV** pages through an organizer’s own completed guild dates. The website downloads the current page and Discord provides the CSV to copy. | Counts exclude pending erasures and unqualified records. No member list, permanent archive or private team data. |
 
 ## Changes in Build .344
 

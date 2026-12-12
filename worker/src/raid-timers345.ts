@@ -1,0 +1,114 @@
+/** .345 · 12 December 2026. Discord renders these relative timestamps itself.
+ * Shared timers are fixed milestones, never a scheduled message or signup. */
+import type {Env} from './env';
+import type {CalendarEvent219} from './guild-calendar219';
+import {now} from './db';
+import {communityFeatures,randomToken} from './community-context';
+import {destination} from './community-event-delivery';
+import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
+import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
+import {sign,verify} from './site-core';
+import {weeklyRaidStarts316} from './raid-team-calendar316';
+import {canonicalZone316} from './raid-team-times316';
+import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
+
+export const timersForm345:OpsForm343={title:'Preview a Discord timestamp',fields:[
+  ['when','Date and time (YYYY-MM-DD HH:mm) or +15m',16,true],
+  ['zone','Time zone, e.g. America/Chicago (default UTC)',64,false]
+]};
+const slots=['Invites','Ready check','Pull','Break','Resume','Loot'];
+const title='Raid timers',purpose='raid-timer345',back={label:'Back to timers',value:'view'};
+const stale=()=>new OpsInput343('The raid, timers or your access changed. Open Raid timers again.');
+const stamp=(at:number)=>'<t:'+at+':F> · <t:'+at+':R>';
+const current=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.ends_at=?4 AND e.status='scheduled'
+  AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
+  AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
+
+function instant(fields:Record<string,string>):number{
+  const minutes=/^\+([1-9]\d{0,3})m$/i.exec(fields.when??'');
+  if(minutes&&Number(minutes[1])<=1440)return now()+Number(minutes[1])*60;
+  try{
+    const zone=canonicalZone316(fields.zone||'UTC');
+    const at=weeklyRaidStarts316(fields.when!.replace(' ','T'),zone,1)[0]!;
+    if(Number.isSafeInteger(at)&&at>=0)return at;
+  }catch{/* Never echo arbitrary text from the form. */}
+  throw new OpsInput343('Enter a real date from 1970 and an IANA time zone, or +1m to +1440m. Use UTC for a skipped or repeated local hour.');
+}
+
+type Saved={starts:number;revision:number;retain:number;nonce:string;times:(number|null)[]};
+function previous(raw:string|null,e:CalendarEvent219,retain:number):(number|null)[]{
+  const empty=()=>slots.map(()=>null);
+  if(raw===null)return empty();
+  let q:Saved;
+  try{q=JSON.parse(raw);}catch{throw stale();}
+  if(!q||!Number.isSafeInteger(q.starts)||!Number.isSafeInteger(q.revision)||!Number.isSafeInteger(q.retain)||typeof q.nonce!=='string'||
+    !/^[\w-]{22}$/.test(q.nonce)||!Array.isArray(q.times)||q.times.length!==slots.length||
+    q.times.some(t=>t!==null&&(!Number.isSafeInteger(t)||t<=0||t>q.retain)))throw stale();
+  // Moving the event never carries an old countdown to its new date.
+  return q.starts===e.starts_at&&q.revision===e.revision&&q.retain===retain&&retain>now()?q.times:empty();
+}
+
+export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||destination(env)?.guild!==a.guild||
+     !communityFeatures(env).has('events')||!/^[\w-]{22}$/.test(e.id))throw stale();
+  const key='raid-tools343:timers:'+e.id,args=[e.id,e.revision,e.starts_at,e.starts_at+60*e.duration_min,a.id,key] as const;
+  const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.created_by=?5 own,
+    MIN(e.ends_at,e.retain_until) AS retain,(SELECT value FROM site_settings WHERE key=?6) raw
+    FROM community_events e WHERE ${current}`).bind(...args)]);
+  const row=result?.results[0] as {own:number;retain:number;raw:string|null}|undefined;
+  if(!row)throw stale();
+  const times=previous(row.raw,e,row.retain),actions:NonNullable<OpsView343['actions']>=[];
+  const manages=row.own===1&&row.retain>now()&&await guildStaffNow219(env,a);
+  const data=(op:string)=>JSON.stringify([...args,a.birth,a.version,a.generation,row.raw,op]);
+  const option=async(label:string,verb:string,index:number,at:number)=>{
+    const op=[verb,index,at,now()+180].join(':');
+    actions.push({label,value:op+':'+await sign(env.COOKIE_SECRET,purpose,data(op))});
+  };
+
+  if(value==='view'){
+    const lines=['Raid starts · '+stamp(e.starts_at)],copy=[...lines];
+    const list=times.flatMap((t,i)=>t===null?[]:[{t,i}]).sort((a,b)=>a.t-b.t);
+    for(const {t,i} of list){
+      const line=slots[i]+' · '+stamp(t);
+      lines.push(line);copy.push(line);
+      if(manages)await option('Review removal · '+slots[i],'review',i,t);
+    }
+    lines.push('Preview any time to copy Discord formatting. Relative times update in Discord. No alerts are sent.');
+    if(manages)lines.push('To share a countdown here, preview a future time up to the raid end and choose a milestone. Editing the event clears its timers.');
+    return {title,lines,actions,copy:copy.join('\n'),form:true};
+  }
+  if(value==='form'){
+    const at=instant(fields),lines=[stamp(at),new Date(at*1000).toISOString().slice(0,19).replace('T',' ')+' UTC',
+      'Copy a format below for Discord. The last one updates automatically. Nothing has been saved or posted.'];
+    if(manages&&at>now()&&at<=row.retain){
+      lines.push('Choose a milestone to share this time with everyone who can view this raid.');
+      for(const [i,label] of slots.entries()){
+        if(times[i]!==null)lines.push(label+' currently · '+stamp(times[i]!));
+        await option((times[i]===null?'Save · ':'Replace · ')+label,'save',i,at);
+      }
+    }
+    return {title:'Discord time preview',lines,actions:[...actions,back],form:true,
+      copy:['t','T','d','D','f','F','R'].map(code=>'<t:'+at+':'+code+'>').join('\n')};
+  }
+
+  const op=/^(save|review|drop):(\d):(\d{10}):(\d{10}):([\w-]{43})$/.exec(value);
+  if(!manages||!op||Number(op[2])>=slots.length||Number(op[4])<=now()||Number(op[4])>now()+180||
+    !await verify(env.COOKIE_SECRET,purpose,data(value.slice(0,-44)),op[5]!))throw stale();
+  const i=Number(op[2]),at=Number(op[3]),until=Number(op[4]),save=op[1]==='save';
+  if(save?at<=now()||at>row.retain:times[i]!==at)throw stale();
+  if(op[1]==='review'){
+    await option('Remove · '+slots[i],'drop',i,at);
+    return {title,lines:['Remove '+slots[i]+' · '+stamp(at)+' for this raid? Copied timestamps will stay in existing messages.'],actions:[...actions,back]};
+  }
+  times[i]=save?at:null;
+  // Keep a fresh version even on last removal so an old save cannot reappear.
+  const next:Saved={starts:e.starts_at,revision:e.revision,retain:row.retain,nonce:randomToken(),times};
+  const [changed]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+    SELECT ?6,?7,unixepoch() FROM community_events e WHERE ${current} AND e.created_by=?5
+      AND MIN(e.ends_at,e.retain_until)=?8 AND unixepoch()<MIN(?8,?9,?10)
+      AND (SELECT value FROM site_settings WHERE key=?6) IS ?11
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?11`)
+    .bind(...args,JSON.stringify(next),row.retain,until,save?at:row.retain,row.raw)]);
+  if(changed?.meta.changes!==1)throw stale();
+  return timers345(env,a,e,'view',{});
+}

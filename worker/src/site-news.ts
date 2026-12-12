@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".345", date: "2026-12-12", lines: [
+    "Open Raid operations on the website or in Forever’s /raid hub for timers, custom dice and a draw from eligible accepted seats. A draw never changes the roster or awards loot.",
+    "Organizers can compare their retained guild raids and export attendance and role totals without member names.",
+  ]},
   {build: ".344", date: "2026-12-12", lines: [
     "Organizers can open Raid operations on the website or in Olympus Forever’s /raid hub. Check raid readiness shows posting permissions, scheduled delivery, temporary access and any receipts that need review.",
     "Use Missing replies to compare your own raid dates. Bring my Raid-Helper RSVP now shows organizers how many responses still need confirmation. Your answers and seats stay under your control.",

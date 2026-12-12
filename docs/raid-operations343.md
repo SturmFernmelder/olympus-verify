@@ -2,6 +2,12 @@
 
 Open **/raid hub** in Olympus Forever and choose the guild raid, or open it on the [Olympus calendar](https://olympus.roachcouncil.com/#/community/calendar) and expand **Signup, roster and organizer tools**. Choose **Raid operations**. The date and signups are shared. Private team events use their charter’s own permissions.
 
+## Run a raid from either surface
+
+- **Raid timers** accepts a date such as `2026-12-18 19:00` with `America/Chicago`, or a duration such as `+15m`. Use UTC if the clock changes make a local time ambiguous. Copy a Discord timestamp to share the time in each reader’s zone. The original organizer can choose **Save** or **Replace** for Invites, Ready check, Pull, Break, Resume or Loot. Review a removal before confirming it. Editing the event clears the timers. They expire at raid end and never send a reminder.
+- **Dice & seat draw** accepts `2d6+3`, `4d6kh3` (keep the highest three) or `2d20kl1` (keep the lowest). Rolls are private. For an organizer draw, review the accepted Yes roster first. Choose up to ten winners from at most 100 eligible seats and confirm once. The result is locked for that start time. A changed eligible roster can hide the result. Check the receipt before acting. No seats, points or loot change.
+- **Raid history & CSV** groups eight of your completed guild raids per page, latest first. Use **Download this page (.csv)** on the website or copy the export in Discord. Times in the file are UTC. Role counts reflect accepted Yes seats. Recorded attendance includes walk-ins, including late arrivals and early departures. An unrecorded seat stays separate from an absence. Reopen the report if a page expires.
+
 ## Check the date before posting
 
 In Build .344 the organizer can open **Check raid readiness** on either surface. This reads the current event, delivery receipts and Discord permissions. It never posts, assigns roles or enables automatic delivery.

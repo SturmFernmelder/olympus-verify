@@ -384,3 +384,13 @@ condition = "AND"
 paths = ['''^worker/src/raid-points339\.ts$''']
 regexTarget = "match"
 regexes = ['''^env\.COOKIE_SECRET,'raid-points339'$''']
+
+
+# The complete match is a binding reference followed by a public signature purpose.
+[[allowlists]]
+description = "Exact public purpose argument for the raid seat draw confirmation"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-draw345\.ts$''']
+regexTarget = "match"
+regexes = ['''^env\.COOKIE_SECRET,'raid-draw-consent345'$''']

@@ -32,6 +32,38 @@ function form(box,label,fields,run){
  });box.append(f);
 }
 function heading(box,title){box.append(node("h3",title));}
+
+// Discord resolves timestamps in the reader’s local zone. Keep the original
+// syntax in the export while updating only the visible countdown in the page.
+function operationLines345(box,lines,current){
+ const relative=new Intl.RelativeTimeFormat(undefined,{numeric:"always"});
+ const clocks=[];
+ for(const line of lines){
+   const p=node("p");let offset=0;
+   for(const m of line.matchAll(/<t:(\d{1,12})(?::([tTdDfFR]))?>/g)){
+     p.append(line.slice(offset,m.index));offset=m.index+m[0].length;
+     const ms=Number(m[1])*1000,date=new Date(ms),time=node("time");
+     time.dateTime=date.toISOString();
+     if(m[2]==="R")clocks.push({time,ms});else time.textContent=date.toLocaleString();
+     p.append(time);
+   }
+   p.append(line.slice(offset));box.append(p);
+ }
+ function tick(){
+   if(!current()||!clocks[0].time.isConnected)return;
+   const now=Date.now();
+   let delay=15000;
+   for(const {time,ms} of clocks){
+     const seconds=(ms-now)/1000,n=Math.abs(seconds);
+     const [unit,factor]=n>=86400?["day",86400]:n>=3600?["hour",3600]:n>=60?["minute",60]:["second",1];
+     if(n<90)delay=1000;
+     const value=relative.format(Math.round(seconds/factor),unit);
+     if(time.textContent!==value)time.textContent=value;
+   }
+   setTimeout(tick,delay);
+ }
+ if(clocks.length)tick();
+}
 const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
 const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
 const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
@@ -121,13 +153,27 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    if(!key){
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
-     const links=node("div",undefined,"btn-row");
-     for(const t of tools)links.append(button(t.label,()=>operations(t.key)));
-     body.append(links);return;
+     const sections=[
+       ["Your raid",["transfer","timers","lockouts","links","reserves","draw"]],
+       ["Roster and attendance",["unsigned","compare","history","rooms"]],
+       ["Planning and publication",["readiness","posts","board","presets"]]
+     ];
+     const grouped=new Set(sections.flatMap(([,keys])=>keys));
+     sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
+     for(const [title,keys] of sections){
+       const links=node("div",undefined,"btn-row");
+       for(const key of keys){
+         const t=tools.find(item=>item.key===key);
+         if(t)links.append(button(t.label,()=>operations(t.key)));
+       }
+       if(links.childElementCount)body.append(node("h4",title),links);
+     }
+     return;
    }
    return write({action:"operation343",tool:key,value,fields,revision:current.revision},"signup",v=>{
      nav();body.replaceChildren();status.textContent="";heading(body,v.title);
-     for(const line of v.lines)body.append(node("p",line.replace(/<t:(\d{10})(?::[tTdDfFR])?>/g,(_,s)=>new Date(Number(s)*1000).toLocaleString())));
+     const loaded=seq;
+     operationLines345(body,v.lines,()=>active(loaded));
      const row=node("div",undefined,"btn-row");
      for(const link of v.links||[]){
        if(!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
@@ -138,6 +184,12 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      if(v.copy){
        const output=field("Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=6;
        body.append(output.box,button("Select export",()=>{output.c.focus();output.c.select();}));
+       if(key==="history")body.append(button("Download this page (.csv)",()=>{
+         if(!active(loaded)||!output.c.isConnected)return;
+         const link=node("a"),url=URL.createObjectURL(new Blob([v.copy],{type:"text/csv;charset=utf-8"}));
+         link.download="olympus-raid-history.csv";link.href=url;
+         try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
+       }));
      }
      const def=v.definition;
      if(def){

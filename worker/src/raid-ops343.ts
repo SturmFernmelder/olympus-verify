@@ -15,6 +15,9 @@ import {signupImport343,signupImportForm343} from './raid-import343';
 import {connections343,connectionsForm343,exchange343,exchangeForm343} from './raid-loot343';
 import {reserve343,reserveForm343} from './raid-reserves343';
 
+import {timers345,timersForm345} from './raid-timers345';
+import {history345} from './raid-history345';
+import {draw345,drawForm345} from './raid-draw345';
 import {readiness344} from './raid-readiness344';
 import {unsigned344,unsignedForm344} from './raid-unsigned344';
 
@@ -31,7 +34,10 @@ export const tools343:Tool[]=[
  {key:'presets',label:'Advanced templates',run:templates343,staff:true,form:templatesForm343},
  {key:'compare',label:'Compare external roster',run:exchange343,staff:true,form:exchangeForm343},
  {key:'readiness',label:'Check raid readiness',run:readiness344,staff:true},
- {key:'unsigned',label:'Missing replies',run:unsigned344,staff:true,form:unsignedForm344}
+ {key:'unsigned',label:'Missing replies',run:unsigned344,staff:true,form:unsignedForm344},
+ {key:'timers',label:'Raid timers',run:timers345,form:timersForm345},
+ {key:'history',label:'Raid history & CSV',run:history345,staff:true},
+ {key:'draw',label:'Dice & seat draw',run:draw345,form:drawForm345}
 ];
 function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
 export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){
