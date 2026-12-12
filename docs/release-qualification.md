@@ -183,7 +183,11 @@ export receipt, not inferred by this local checker.
 Measured on the shared Windows host (Node 24.22.1, Python 3.14, Lupa 2.8) on the
 docs-gate lane head. These are single runs, so read each figure as "about": the
 same command varies by tens of percent with host load, and CI runners differ. The
-180-second cap applies to the whole qualification command.
+180-second cap applies to the whole qualification command. From Build .341,
+the isolated Workerd fixture runs alongside typechecking followed by the
+ban fixture. Both must finish successfully before the production-scale
+promotion probe runs alone. The shared deadline includes both lanes and
+the promotion probe. Each stage keeps its own logs and exit status.
 
 | Command | Result | Seconds (about) |
 |---|---|---|
