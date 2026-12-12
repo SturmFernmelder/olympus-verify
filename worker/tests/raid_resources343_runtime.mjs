@@ -1,0 +1,113 @@
+import {resources343,resourcesDue343,advanceResources343} from '../src/raid-resources343';
+import {readCalendar219} from '../src/guild-calendar219';
+import {sign} from '../src/site-core';
+import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
+
+const provider=async mode=>(await fetch('https://discord.com/__fixture/resources343',{method:'POST',body:JSON.stringify({mode})})).json();
+const refused=async f=>{try{await f();return false;}catch{return true;}};
+export async function checkRaidResources343(env,check,o,r){
+  const db=env.DB,at=Math.floor(Date.now()/1000),ids=[];
+  const key=id=>'raid-resources343:'+id;
+  const read=id=>db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(id)).first('value');
+  const create=async suffix=>{
+    await provider('reset');
+    const id=('resource343'+suffix).padEnd(22,'x');
+    await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
+      VALUES(?1,?1,'Resource fixture',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,at+7200,o.id,at).run();
+    ids.push(id);
+    await db.prepare(`INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at)
+      VALUES(?1,?2,'yes','accepted',?3,?4),(?1,?5,'yes','bench',?3,?4)`).bind(id,r.id,at+7200,at,o.id).run();
+    const [e]=await readCalendar219(env,o,id);
+    const act=(v,actor=o)=>resources343(env,actor,e,v,{});
+    const preview=async v=>(await act(v)).actions[0].value;
+    const consent=async v=>act(await preview(v));
+    return {id,e,act,preview,consent};
+  };
+  // Advance only this signed synthetic test receipt. No wall-clock or D1 method override.
+  const due=async(id,tamper=false)=>{
+    const row=JSON.parse(await read(id));
+    row.next=at-1;
+    if(!tamper)row.seal=await sign(env.COOKIE_SECRET,'raid-resources343',
+      JSON.stringify([OLYMPUS_FOREVER_ID,VERIFY_APP_ID,id,{...row,seal:undefined}]));
+    await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(row),key(id)).run();
+    if(!await db.prepare('SELECT 1 FROM site_settings WHERE key=? AND '+resourcesDue343).bind(key(id)).first())throw Error('missing resource tick');
+    await advanceResources343(env);
+  };
+  try{
+    const {id,act,preview,consent}=await create('primary');
+    const offered=await act('view'),approve=await preview('voice');
+    check('only the current creator can confirm a specific role and room, with no effect on preview or forged inputs',
+      offered.actions.length===2&&await refused(()=>act(approve,r))&&await refused(()=>act(approve.replace('voice','role')))&&
+      !(await read(id))&&!(await provider()).writes.length);
+    await Promise.allSettled([act(approve),act(approve)]);
+    const first=await provider(),wire=await read(id),receipt=JSON.parse(wire);
+    check('concurrent consent provisions one zero-permission role, one private voice room and only a confirmed seat',
+      receipt.state==='active'&&first.writes.length===3&&first.seat&&first.role.permissions==='0'&&first.role.mentionable===false&&
+      first.room.type===2&&first.room.permission_overwrites.length===3&&first.room.permission_overwrites.some(x=>x.id===first.role.id&&x.type===0)&&
+      first.room.permission_overwrites.some(x=>x.id===OLYMPUS_FOREVER_ID&&(BigInt(x.deny)&1024n)!==0n)&&
+      !wire.includes(o.id)&&!wire.includes(r.id)&&await refused(()=>act(approve)));
+    const change=v=>db.prepare('UPDATE community_event_signups SET decision=? WHERE event_id=? AND discord_id=?').bind(v,id,r.id).run();
+    await change('bench');await due(id);
+    check('a benched player loses only the owned temporary role on the next tick',
+      !(await provider()).seat&&(await provider()).writes.length===4&&JSON.parse(await read(id)).grants.length===0);
+    await change('accepted');await provider('left');await consent('sync');
+    check('an accepted signup alone cannot grant without current membership of both servers',!(await provider()).seat);
+    await provider('ok');await consent('sync');
+    const ready=await provider();
+    check('a current accepted member is restored to the same temporary role',
+      ready.seat&&ready.role.id===first.role.id&&ready.writes.length===5);
+    for(const mode of ['extra','opened','edited','reused','discussion','bitrate','hiddenChat','quarantine']){
+      await provider(mode);
+      await consent('end');
+      check('cleanup holds without deleting anything on '+mode,
+        (await provider()).writes.length===5&&JSON.parse(await read(id)).state==='held');
+    }
+    await provider('ok');
+    await db.prepare("UPDATE community_events SET status='cancelled' WHERE id=?").bind(id).run();
+    await due(id);
+    const done=await provider();
+    check('cancelled raid cleans the owned room then its role, reads both back and leaves no assignments',
+      !done.room&&!done.role&&!done.seat&&done.writes.length===7&&done.writes[5][1]==='/channels/'+first.room.id&&
+      done.writes[6][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/roles/'+first.role.id&&JSON.parse(await read(id)).state==='closed');
+    const missing=await create('missing');
+    await missing.consent('role');
+    await db.prepare('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(missing.id,r.id).run();
+    await due(missing.id);
+    check('an erased signup cannot identify a holder for removal and prompts moderator review',
+      (await missing.act('view')).lines.some(x=>x.includes('unmatched assignments'))&&(await provider()).seat);
+    const roleOnly=await create('roleOnly');
+    await provider('low');await roleOnly.consent('role');
+    check('missing bot permissions refuse creation without touching Discord',
+      !(await provider()).writes.length&&JSON.parse(await read(roleOnly.id)).state==='held');
+    await provider('ok');await roleOnly.consent('role');
+    await due(roleOnly.id,true);
+    check('role-only mode creates no room and a damaged settlement can never authorize further writes',
+      !(await provider()).room&&(await provider()).writes.length===2&&JSON.parse(await read(roleOnly.id)).state==='damaged');
+    const lost=await create('lost');
+    await provider('unknown');await lost.consent('voice');
+    await advanceResources343(env);
+    check('ambiguous creation is terminal without another POST, assignment, room or destructive cleanup',
+      JSON.parse(await read(lost.id)).state==='unknown'&&(await provider()).writes.length===1&&!(await lost.act('view')).actions.length);
+    const old=JSON.parse(await read(lost.id));
+    old.retain=at-1;
+    old.seal=await sign(env.COOKIE_SECRET,'raid-resources343',
+      JSON.stringify([OLYMPUS_FOREVER_ID,VERIFY_APP_ID,lost.id,{...old,seal:undefined}]));
+    await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(old),key(lost.id)).run();
+    await advanceResources343(env);
+    check('an extended event retains its uncertain receipt beyond the original retention boundary',
+      JSON.parse(await read(lost.id)).state==='unknown'&&!(await lost.act('view')).actions.length);
+    await db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(lost.id).run();
+    await db.prepare('DELETE FROM community_events WHERE id=?').bind(lost.id).run();
+    await advanceResources343(env);
+    const tombstone=JSON.parse(await read(lost.id));
+    check('retiring an unresolved event keeps a moderator receipt without participant proofs',
+      tombstone.state==='review'&&!!tombstone.name&&!tombstone.grants&&!tombstone.owner);
+  }finally{
+    await provider('off');
+    if(ids.length)await db.batch(ids.flatMap(id=>[
+      db.prepare('DELETE FROM site_settings WHERE key=?').bind(key(id)),
+      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
+      db.prepare('DELETE FROM community_events WHERE id=?').bind(id)
+    ]));
+  }
+}

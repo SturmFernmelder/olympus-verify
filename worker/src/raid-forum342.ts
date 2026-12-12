@@ -1,5 +1,5 @@
-/** Explicit consent for one guild event. No synthetic session, personal data in
- * the timer, private charter posting, recurring opt-in or announcement writes.
+/** Explicit consent for one guild event, or a signed rule on a guild series.
+ * No synthetic session, personal data in the timer or private charter posting.
  * A durable claim is terminal for posting, including a crash after the claim. */
 import type {Env} from './env';
 import {now} from './db';
@@ -17,7 +17,7 @@ const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{
 type Source=ForumEvent342&{status:string;cutoff:number;retain:number;closed:number;actor:string;birth:string;version:number;generation:string|null};
 type Identity=Pick<Source,'actor'|'birth'|'version'|'generation'>;
 type State='none'|'queued'|'stale'|'claimed'|'posted'|'unknown'|'refused';
-type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string};
+type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string};
 type Operation={action:'forumPreview'|'forumSchedule'|'forumCancel';due?:number;token?:string};
 type View={state:State;due?:number;url?:string;token:string;name:string;content:string};
 export class ForumInput342 extends Error {}
@@ -36,9 +36,11 @@ const parse=(s:string):Entry=>{
  return v;
 };
 const consent=(env:Env,id:string,x:Identity,v:Entry)=>sign(env.COOKIE_SECRET,'raid-forum342',
- JSON.stringify([id,x.actor,x.birth,x.generation,x.version,v.revision,v.starts,v.due,v.nonce,v.token]));
-const payload=(env:Env,e:Source)=>sign(env.COOKIE_SECRET,'raid-forum-payload342',
+ JSON.stringify([id,x.actor,x.birth,x.generation,x.version,v.revision,v.starts,v.due,v.nonce,v.token,
+   ...(v.series===undefined?[]:[v.series,v.seal])]));
+const payload=(env:Env,e:ForumEvent342&{retain:number})=>sign(env.COOKIE_SECRET,'raid-forum-payload342',
   JSON.stringify([e.id,e.revision,e.starts_at,e.retain,FOREVER_RAID_SIGNUPS,forumPreview342(e)]));
+export const forumPayload342=payload;
 const eligible=(e:Source,q:Entry)=>pending(e)&&q.revision===e.revision&&q.starts===e.starts_at&&q.retain===e.retain&&
  q.due<e.cutoff&&q.due<=e.starts_at-300&&now()-q.due<1800;
 const stillValid=async(env:Env,e:Source,q:Entry)=>{
@@ -96,6 +98,22 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  return {...preview,token:await confirm(JSON.stringify(entry),null),state:entry.state,...(schedule?{due:entry.due}:{})};
 }
 
+/** Called only inside a signed series advance. Bind to the new occurrence's
+ * random nonce in the same D1 batch, so a losing advance cannot queue anything.
+ * Never replace an existing receipt, including a cancelled or uncertain send. */
+export async function queueSeriesPost343(env:Env,e:ForumEvent342&Identity&{retain:number},nonce:string,
+  series:string,seal:string,due:number){
+ const row:Entry={state:'queued',starts:e.starts_at,revision:e.revision,due,retain:e.retain,nonce:randomToken(),
+   series,seal,token:await payload(env,e),proof:''};
+ row.proof=await consent(env,e.id,e,row);
+ return env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+   SELECT ?1,?2,unixepoch() WHERE EXISTS (SELECT 1 FROM community_events e WHERE e.id=?3 AND e.nonce=?4
+     AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.publication_closed=0
+     AND ?5>=unixepoch()+300 AND e.starts_at>=?5+300 AND ${cutoffSql332()}>?5)
+     AND EXISTS (SELECT 1 FROM site_settings WHERE key=?6 AND json_extract(value,'$.publication.seal')=?7)
+   ON CONFLICT DO NOTHING`).bind(prefix+e.id,JSON.stringify(row),e.id,nonce,due,'raid-series336:'+series,seal);
+}
+
 // Shared with the single existing signed five-minute hint. Expiry also runs
 // for a cancelled or uncertain delivery. Neither the hint nor expiry can post.
 export const forumDue342=`key GLOB 'raid-forum342:*' AND CASE WHEN json_valid(value) THEN
@@ -137,7 +155,13 @@ export async function advanceForum342(env:Env){
  }
  const claimed:Entry={...entry,state:'claimed'},wire=JSON.stringify(claimed);
  const fence=discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID));
- const guard=`${fence} AND EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=?4 AND u.session_version=?5)
+ // A changed, stopped or held rule must invalidate an automatic post even
+ // between the durable claim and the last preflight before the Discord write.
+ const publication=entry.series===undefined?'1':`EXISTS(SELECT 1 FROM site_settings s
+   WHERE s.key='raid-series336:'||json_extract(?7,'$.series') AND json_valid(s.value)
+     AND json_extract(s.value,'$.publication.seal')=json_extract(?7,'$.seal')
+     AND json_extract(s.value,'$.status')='active')`;
+ const guard=`${publication} AND ${fence} AND EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=?4 AND u.session_version=?5)
    AND unixepoch() BETWEEN ?3 AND ?3+1799 AND ${whereEvent(4)}${future}`;
  const args=[id,e.revision,entry.due,e.actor,e.version,raw.key] as const;
  const claim=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()

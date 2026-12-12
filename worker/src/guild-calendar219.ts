@@ -1,7 +1,7 @@
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {browserEventId340,originalWebRaidPlanner340} from './raid-web-authority340';
-import {pausedAt341,scheduledCutoff341} from './raid-signup-deadline332';
+import {cutoffSql332,pausedAt341,scheduledCutoff341} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
  * families, but never calls the browser writer with a fabricated session. */
@@ -118,12 +118,19 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  }
  const event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('The created event readback is held. Check /raid list.');return event;
 }
-export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string):Promise<boolean> {
+export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string):Promise<boolean> {
  if(!communityFeatures(env).has('events')||!(RSVP_CHOICES_219 as readonly string[]).includes(choice))throw Error('Choose Tank, Healer, Melee, Ranged, Tentative, Bench or Absent.');
  const pick=choice as RsvpChoice219,status=pick==='absent'?'no':['tentative','bench'].includes(pick)?'tentative':'yes';
  const raidRole=pick==='tank'?'tank':pick==='healer'?'healer':['melee','ranged'].includes(pick)?'damage':null;
  const nonce=randomToken(),at=now(),event=eventId219(id),success=`EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2 AND write_nonce=?3)`;
- const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:true,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2),sessionVersion:a.version,expiresAt:a.deadline,remindMention:null});
+ // An external RSVP is a new preference ONLY. Never replace an existing
+ // response or apply a seat decision. The source must still be connected.
+ if(importNonce!==undefined&&!/^[A-Za-z0-9_-]{22}$/.test(importNonce))return false;
+ const source=importNonce?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
+   AND EXISTS(SELECT 1 FROM site_settings WHERE key='raid-tools343:transfer:'||?1
+     AND json_extract(value,'$.nonce')=?18 AND json_extract(value,'$.starts')=e.starts_at AND json_extract(value,'$.retain')>unixepoch())
+   AND ${cutoffSql332()}>unixepoch()`:'';
+ const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:importNonce,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:a.deadline,remindMention:null});
  const result=await guildActorBatch219(env,a,[...statements,
   env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2 AND ${markerPrefix219('rsvp219')} AND ${success}`).bind(event,a.id,nonce),
   env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,?4,?5 WHERE ${success}`).bind(event,a.id,nonce,at,JSON.stringify(['rsvp219',pick,nonce]))]);

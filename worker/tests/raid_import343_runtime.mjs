@@ -1,0 +1,75 @@
+import {raidHub222,raidModal222} from '../src/raid-hub222';
+import {assertGuildAnswer219} from '../src/guild-commands219';
+import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
+import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
+import {operations343} from '../src/raid-ops343';
+
+export async function checkImport343(env,check,api,officerCookie,regularCookie,o,r){
+ const db=env.DB,id='transfer343'.padEnd(22,'t'),source='800000000000034315',at=Math.floor(Date.now()/1000),start=at+86400;
+ const fixture=async mode=>{await fetch('https://discord.com/__fixture/import343',{method:'POST',body:JSON.stringify(mode?{mode,startTime:start,userId:r.id}:null)});};
+ const run=async(a,i)=>{const out=await raidHub222(env,a,{...i,guild_id:OLYMPUS_FOREVER_ID});assertGuildAnswer219(out);return out;};
+ const press=(a,custom_id,value)=>run(a,{type:3,data:{custom_id,component_type:value?3:2,...(value?{values:[value]}:{})}});
+ const item=(answer,label)=>answer.components.flatMap(row=>row.components).find(c=>c.label===label||c.placeholder===label);
+ const menu=async a=>press(a,item(await press(a,['r222',a.id,a.deadline,'event',id,1,1].join(':')),'Raid operations').custom_id);
+ const count=async()=>db.prepare('SELECT count(*) n FROM community_event_signups WHERE event_id=?').bind(id).first('n');
+ const refused=async task=>{try{await task();return false;}catch{return true;}};
+ await db.prepare("INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,'Imported raid','Held notes',?2,60,?2+3600,?3,?4,?4,?2+86400)").bind(id,start,o.id,at).run();
+ try{
+   await fixture('ok');
+   const e=(await readCalendar219(env,o,id))[0],call=(a,key,value='view',f={})=>operations343(env,a,e,key,value,f);
+   const om=await menu(o),rm=await menu(r);
+   check('raid operations use the current member or organizer menu',item(om,'Recurring signup posts')&&!item(rm,'Recurring signup posts')&&!!item(rm,'Instance lockouts'));
+   const control=item(om,'Bring my Raid-Helper RSVP'),view=await press(o,control.custom_id);
+   const modal=raidModal222({type:3,data:{custom_id:item(view,'Preview Raid-Helper connection').custom_id}},o);
+   const preview=await run(o,{type:5,data:{custom_id:modal.data.custom_id,components:[{type:1,components:[{type:4,custom_id:'id',value:source}]}]}});
+   const save=item(preview,'Choose an action');
+   if(!save)throw Error('No preview options '+preview.embeds[0].description);
+   const token=save.options[0].value;
+   check('organizer previews only aggregate counts on the allowed forum and private preferences stay private',
+     !JSON.stringify(preview).includes('Name never')&&await count()===0&&await refused(()=>call(r,'transfer',token)));
+   for(const mode of ['denied','wrong','moved','failed']){
+     await fixture(mode);
+     check('no source consent on '+mode,await refused(()=>call(o,'transfer',token)));
+   }
+   await fixture('ok');
+   await press(o,save.custom_id,token);
+   check('pairing is once-only and writes no response',await count()===0&&await refused(()=>call(o,'transfer',token)));
+   await fixture('failed');
+   const unavailable=await call(o,'transfer');
+   check('source downtime preserves disconnect and repair controls without enabling imports',
+    unavailable.form&&unavailable.actions?.length===1&&unavailable.actions[0].label==='Disconnect this source'&&!(await call(r,'transfer')).actions);
+   await fixture('duplicate');
+   check('duplicate provider IDs never select a response',!(await call(r,'transfer')).actions?.length);
+   await fixture('ok');
+   const get=async cookie=>(await api(cookie,'/raid-planning?view=signup&event='+id,null,'GET',env)).data;
+   const member=await get(regularCookie),owner=await get(officerCookie);
+   check('web tool catalog is role-specific',member.tools.length===4&&owner.tools.length===9);
+   const post=(value)=>api(regularCookie,'/raid-planning',{viewer:member.viewer,action:'operation343',event:id,revision:1,tool:'transfer',value,fields:{}},'POST',env);
+   const choice=(await post('view')).data.actions[0].value;
+   await fixture('changed');
+   check('fresh upstream read invalidates a changed preference', (await post(choice)).status!==200&&await count()===0);
+   await fixture('ok');
+   const both=await Promise.all([post(choice),post(choice)]);
+   const row=await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,r.id).first();
+   check('racing confirmations create one unassigned personal RSVP with no character or reminder',
+     both.filter(x=>x.status===200).length===1&&row?.revision===1&&row.status==='yes'&&row.raid_role==='damage'&&!row.decision&&!row.remind_mention&&!row.character_name);
+   await rsvpCalendar219(env,r,id,1,'absent');
+   check('a later withdrawal wins even with a valid earlier import confirmation',(await post(choice)).status!==200&&
+      (await db.prepare('SELECT status FROM community_event_signups WHERE event_id=?').bind(id).first('status'))==='no');
+   const pre=await call(o,'links','form',{soft:'https://softres.it/raid/a1b2c3',logs:'https://www.warcraftlogs.com/reports/aBcDefGH12345678'});
+   const commit=pre.actions[0].value;
+   check('link preview, untrusted URLs, credentials and member edits stay private',
+     !(await call(r,'links')).links.length&&await refused(()=>call(r,'links',commit))&&
+     await refused(()=>call(o,'links','form',{soft:'https://softres.it/raid/a1b2c3?key=x',logs:''})));
+   await call(o,'links',commit);
+   check('only approved canonical URLs round trip and stale confirmation fails',(await call(r,'links')).links.length===2&&await refused(()=>call(o,'links',commit)));
+   const fields={format:'SOFTRES',rows:'ItemId,Name,Class,Note,Plus\n19364,Sample Mage,mage,MS,0',more:'',end:''};
+   check('CSV and Logs are comparison only, require organizer and reject ambiguous formatting',
+    (await call(o,'compare','form',fields)).lines[0].includes('1 distinct items')&&await refused(()=>call(r,'compare','form',fields))&&
+    (await call(o,'compare','form',{...fields,format:'LOGS',rows:'Sample Mage'})).lines[0].includes('0 unique matches')&&await count()===1);
+ }finally{
+   await fixture(null);
+   await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN('raid-tools343:loot:'||?1,'raid-tools343:transfer:'||?1)").bind(id),
+     db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
+ }
+}

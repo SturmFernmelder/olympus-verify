@@ -1,0 +1,71 @@
+'use strict';
+const assert=require('node:assert/strict');
+
+// Only Miniflare's outbound service sees this synthetic control surface.
+module.exports=()=>{
+  const g='1578862258392408185',bot='1550176895671341076',botRole='800000000000034301',quarantine='1579159787281850475';
+  const user='800000000000000762',owner='800000000000000761',memberRole='1552077551839617104';
+  const path='/guilds/'+g,appRole=path+'/roles',channels=path+'/channels';
+  let role,room,seat,mode='off',writes=[],counter=0;
+  const forbidden=()=>Response.json({},{status:403});
+  const absent=()=>Response.json({},{status:404});
+  const empty=()=>new Response(null,{status:204});
+  return async(request,u,p)=>{
+    if(u.origin==='https://discord.com'&&p==='/__fixture/resources343'){
+      const input=await request.json();
+      if(input.mode==='reset'){role=null;room=null;seat=false;mode='ok';writes=[];}
+      else if(input.mode)mode=input.mode;
+      return Response.json({role,room,seat,writes});
+    }
+    if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
+    assert.equal(u.origin,'https://discord.com');
+    const method=request.method;
+    if(method==='GET'){
+      if(p===path){
+        const roles=[{id:g,position:0,permissions:'1024'},{id:botRole,position:10,permissions:mode==='low'?'1024':'8'},
+          {id:quarantine,position:4,permissions:'0'},{id:memberRole,position:2,permissions:'0'}];
+        if(role)roles.push(mode==='edited'?{...role,permissions:'8'}:role);
+        return Response.json({id:g,roles});
+      }
+      if(p===path+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[botRole,quarantine]:[botRole]});
+      if(p===path+'/members/'+user||p===path+'/members/'+owner){
+        const id=p.split('/').at(-1);
+        return Response.json({user:{id,username:'fixture'},roles:id===user&&seat?[memberRole,role.id]:[memberRole]});
+      }
+      if(p==='/guilds/236932545793490944/members/'+user&&mode==='left')return absent();
+      if(p===channels){
+        const other={id:'800000000000034305',guild_id:g,name:'Permanent room',type:2,permission_overwrites:[]};
+        if(role&&mode==='reused')other.permission_overwrites.push({id:role.id,allow:'1024',type:0,deny:'0'});
+        const list=[other];
+        if(room)list.push(mode==='bitrate'?{...room,bitrate:128000}:mode==='discussion'?{...room,last_message_id:user}:mode==='opened'?{...room,permission_overwrites:[]}:room);
+        return Response.json(list);
+      }
+      if(p===appRole+'/member-counts'&&role)return Response.json({[role.id]:Number(seat)+Number(mode==='extra')});
+      if(room&&p==='/channels/'+room.id+'/messages')return Response.json(mode==='hiddenChat'?[{id:user}]:[]);
+      if(p.startsWith('/channels/'))return room&&p==='/channels/'+room.id?Response.json(room):absent();
+      if(p.startsWith(appRole+'/'))return role&&p===appRole+'/'+role.id?Response.json(role):absent();
+      return null;
+    }
+    writes.push([method,p]);
+    if(p===appRole&&method==='POST'&&!role){
+      const body=await request.json();
+      role={...body,id:String(800000000000034350n+BigInt(counter++)),position:1,managed:false};
+      return mode==='unknown'?Response.json({}, {status:503}):Response.json(role);
+    }
+    if(p===channels&&method==='POST'&&role&&!room){
+      const body=await request.json();
+      room={...body,id:String(800000000000034450n+BigInt(counter++)),guild_id:g,parent_id:null,last_message_id:null,bitrate:64000};
+      return Response.json(room,{status:201});
+    }
+    if(role&&p===path+'/members/'+user+'/roles/'+role.id&&(method==='PUT'||method==='DELETE')){
+      seat=method==='PUT';return empty();
+    }
+    if(room&&p==='/channels/'+room.id&&method==='DELETE'){
+      const old=room;room=null;return Response.json(old);
+    }
+    if(role&&!room&&p===appRole+'/'+role.id&&method==='DELETE'){
+      role=null;seat=false;return empty();
+    }
+    return forbidden();
+  };
+};

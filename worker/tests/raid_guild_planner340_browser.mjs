@@ -3,6 +3,9 @@ export async function checkGuildPlanner340(root,check){
  let viewer='example-account-A',saved=null,last=null,postCount=0,getCount=0,drop=true,stalePage=false,declared='Old note';
  let organizer=false,paused=false,revision=1,expired=false;
  let forumOwner=false,posting=null,uncertain=false;
+ let transferred=false,linked=false,operations=[];
+ const transfer='Bring my Raid-Helper RSVP',forumField='Event ID in the Forever signup forum';
+ const testForum='800000000000000343',preset='OLY1 90 10 2 2 6\nauto\nlimit priest/holy=1';
  const forumStart=new Date(2033,4,22,20).getTime()/1000;
  const slot={slot:'farm',revision:1,settings:{minutes:90,capacity:10,roleTargets:{tank:1,healer:2,damage:7}}};
  const read=(name,base=root)=>[...base.querySelectorAll('button,a')].find(c=>c.textContent===name);
@@ -14,7 +17,7 @@ export async function checkGuildPlanner340(root,check){
     getCount++;const view=new URL(url,location.href).searchParams.get('view');
     if(view==='templates')return {viewer,organizer:true,slots:[slot]};
     if(view==='operation')return {viewer,event:saved};
-    if(view==='signup')return {viewer,eventId:id,revision,starts:forumOwner?forumStart:2000000000,signupCutoff:forumOwner?forumStart:paused?1900000000:1999998200,closed:false,manager:organizer,canForum:forumOwner,
+    if(view==='signup')return {viewer,eventId:id,revision,tools:operations,starts:forumOwner?forumStart:2000000000,signupCutoff:forumOwner?forumStart:paused?1900000000:1999998200,closed:false,manager:organizer,canForum:forumOwner,
       copy:organizer?{title:'Original raid',minutes:120,capacity:20}:null,
       signupPaused:paused,signupDeadline:1999998200,signupOpen:!paused&&!expired,canChangeWindow:organizer&&!expired,
       classes:{priest:[{key:'holy',label:'Holy'}]},targets:[],assigned:[],policy:null,questions:[],labels:null,
@@ -24,6 +27,39 @@ export async function checkGuildPlanner340(root,check){
   postCount++;last=data;
   if(stalePage)throw Object.assign(Error('updated'),{status:409,data:{error:'reload'}});
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
+  if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
+   const {value,tool,fields}=data;
+   if(tool==='transfer'){
+    const title='Raid-Helper · Private RSVP transfer';
+    if(value==='view'&&organizer)return {title,lines:['Connect a matching guild event.'],
+      definition:{title:'Preview Raid-Helper connection',fields:[['id',forumField,20,true]]}};
+    if(value==='form'&&organizer&&fields.id===testForum)return {title,lines:['Sample <img src=x> → Current event'],
+      actions:[{label:'Connect this event for private confirmation',value:'connect-reviewed'}]};
+    if(value==='connect-reviewed'&&organizer){linked=true;return {title,lines:['No signups were written.']};}
+    if(value==='view'&&linked&&!organizer&&transferred)return {title,lines:['You already responded in Olympus. Your current response takes priority.']};
+    if(value==='view'&&linked&&!organizer)return {title,lines:['Your response is healer.'],
+      actions:[{label:'Confirm my healer RSVP',value:'self-reviewed'}]};
+    if(value==='self-reviewed'&&linked&&!organizer&&!transferred){
+      transferred=true;throw Error('Lost transfer response');
+    }
+   }
+   if(tool==='posts'&&organizer){
+    const title='Recurring signup posts';
+    if(value==='view')return {title,lines:['Automatic publication is off.'],definition:{
+      title:'Preview recurring signup posts',fields:[['days','Days before each raid (1–14)',2,true],['time','Chicago time (HH:mm, 24-hour clock)',5,true]]}};
+    if(value==='form'&&fields.days==='2'&&fields.time==='12:30')return {title,lines:['Preview · 2 days before in Chicago'],
+      actions:[{label:'Confirm posts for new dates',value:'approve-rule'}]};
+   }
+   if(tool==='presets'&&organizer){
+    const title='Guild signup templates';
+    if(value==='view')return {title,lines:['Export this preset.'],copy:preset,definition:{
+      title:'Preview a guild template',fields:[['slot','Slot (progression, farm or pickup)',11,true],['template','OLY1 template · first 500 characters',500,true],
+        ['more','More complete lines (optional)',500,false],['extra','More complete lines (optional)',500,false],['last','Final lines (optional)',500,false]]}};
+    if(value==='form'&&fields.template===preset&&fields.slot==='farm'&&fields.more===''&&fields.extra===''&&fields.last==='')
+      return {title,lines:['Preview only.'],actions:[{label:'Save shared farm template',value:'replace-preview'}]};
+   }
+   throw Error('Unreviewed raid tool mutation');
+  }
   if(forumOwner&&data.event===id&&data.revision===revision&&data.action.startsWith('forum')){
    if(data.action==='forumSchedule'&&data.token==='r'.repeat(43)&&data.due===new Date(2033,4,15,12).getTime()/1000){
     posting=data.due;
@@ -130,4 +166,48 @@ export async function checkGuildPlanner340(root,check){
    window.confirm=()=>true;read('Cancel scheduled post').click();await until(()=>read('Use previous Sunday at noon'));
    check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
  }finally{window.confirm=originalConfirm;}
+ operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'}];
+ await mount(id);
+ const beforeOperations=postCount;
+ read('Raid operations').click();
+ check('the operations menu is local and displays organizer controls without a write',
+   postCount===beforeOperations&&!!read('Advanced templates')&&!!read(transfer));
+ read(transfer).click();await until(()=>input(forumField));
+ const forum=input(forumField);
+ check('the private transfer requires the reviewed event ID and has a bounded field',forum.required&&forum.maxLength===20&&!linked&&!transferred);
+ forum.value=testForum;read('Preview Raid-Helper connection').click();
+ await until(()=>read('Connect this event for private confirmation'));
+ check('connection preview is event and revision bound, renders untrusted markup literally and transfers nobody',
+   last.value==='form'&&last.fields.id===testForum&&last.viewer===viewer&&!linked&&!transferred&&
+   !root.querySelector('img')&&root.textContent.includes('Sample <img src=x>'));
+ read('Connect this event for private confirmation').click();await until(()=>root.textContent.includes('No signups were written.'));
+ check('connecting the organizer preview leaves the RSVP empty',linked&&!transferred&&last.value==='connect-reviewed');
+ read('All raid operations').click();read('Recurring signup posts').click();
+ await until(()=>input('Days before each raid (1–14)'));
+ input('Days before each raid (1–14)').value='2';input('Chicago time (HH:mm, 24-hour clock)').value='12:30';
+ read('Preview recurring signup posts').click();await until(()=>read('Confirm posts for new dates'));
+ check('custom Chicago timing produces a second confirmation step without enrolling',
+   last.value==='form'&&last.fields.days==='2'&&last.fields.time==='12:30'&&root.textContent.includes('2 days before'));
+ read('All raid operations').click();read('Advanced templates').click();await until(()=>read('Select export'));
+ const exported=input('Export'),imported=input('OLY1 template · first 500 characters');
+ read('Select export').click();
+ check('export is selectable and read-only, and the multiline import fits the viewport',
+   exported.readOnly&&exported.selectionEnd===preset.length&&exported.selectionStart===0&&imported.tagName==='TEXTAREA'&&
+   imported.maxLength===500&&imported.getBoundingClientRect().right<=innerWidth+1);
+ input('Slot (progression, farm or pickup)').value='farm';imported.value=exported.value;
+ read('Preview a guild template').click();await until(()=>read('Save shared farm template'));
+ check('all five fields reach the review without changing the shared template',last.value==='form'&&
+   last.fields.template===preset&&Object.keys(last.fields).length===5&&!Object.keys(sessionStorage).some(k=>sessionStorage[k].includes('priest/holy=1')));
+ organizer=false;forumOwner=false;viewer='example-account-C';operations=operations.slice(0,1);
+ await mount(id);read('Raid operations').click();
+ check('ordinary attendees cannot open organizer tools from the operations menu',!!read(transfer)&&!read('Advanced templates')&&!read('Recurring signup posts'));
+ read(transfer).click();await until(()=>read('Confirm my healer RSVP'));
+ check('a member sees their own transfer confirmation without the organizer connection form',!input(forumField)&&!transferred);
+ const mine=read('Confirm my healer RSVP'),beforeTransfer=postCount;
+ mine.click();mine.click();await until(()=>read('Check this tool again'));
+ check('a lost RSVP reply offers a status check and repeated clicks never replay it',
+   transferred&&postCount===beforeTransfer+1&&!read('Confirm my healer RSVP')&&last.value==='self-reviewed');
+ read('Check this tool again').click();await until(()=>root.textContent.includes('You already responded in Olympus.'));
+ check('the current RSVP readback does not offer a second transfer',postCount===beforeTransfer+2&&
+   last.value==='view'&&last.tool==='transfer'&&!read('Confirm my healer RSVP'));
 }

@@ -1,0 +1,166 @@
+/** Self-service, one item per confirmed RSVP. No third-party credential or
+ * remote write. The raid's organizer can copy an accepted-roster snapshot. */
+import type {Env} from './env';
+import type {CalendarEvent219} from './guild-calendar219';
+import {guildActorBatch219,guildActorFence219,currentGuildActor219,type GuildActor219} from './guild-command-authority219';
+import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {eventParticipantSql226} from './guild-event-owner226';
+import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
+import {communityFeatures} from './community-context';
+import {validateName} from './community-names';
+import {OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
+import {sign} from './site-core';
+import {cutoffSql332} from './raid-signup-deadline332';
+import {ownReserve343} from './raid-reserve-data343';
+import {reserveKey343} from './raid-reserve-intent343';
+import {now} from './db';
+
+export const reserveForm343:OpsForm343={title:'Reserve one raid item',fields:[
+  ['item','Item ID (numbers only)',7,true],
+  ['character','Verified character if absent from RSVP',40,false]
+]};
+const title='Item reserves';
+const changed=()=>new OpsInput343('Your signup or reserve changed. Open the current raid and review your item.');
+const marker="json_extract(h.fields,'$[0]')='reserve343'";
+const current=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.op_id NOT LIKE 'team316:%'
+  AND e.status='scheduled' AND e.retain_until>unixepoch() AND e.ends_at>unixepoch()`;
+const yes=`s.status='yes' AND s.rsvp_starts_at=e.starts_at AND d.class_name IS NOT NULL`;
+const character=`c.discord_id=s.discord_id AND c.status='member' AND c.verified_at>0
+  AND NOT EXISTS(SELECT 1 FROM characters other WHERE other.guid=c.guid AND other.discord_id<>s.discord_id)`;
+type Row={player:string;sr:number;starts:number;label:string|null;key:string|null;write:string|null;cls:string;
+  name:string;proofKey:string;guid:string|null;bound:number;verified:number;fields:string|null;decision:string|null};
+
+// Never persist a character name, Discord ID or GUID in the event metadata.
+// Re-prove the exact character from the actor's current keeper rows on export.
+function valid(r:Row){
+  if(!r.name)return false;
+  const name=validateName(r.name);
+  if(!name.ok||name.proofKey!==r.proofKey)return false;
+  if(r.label===null)return r.key===null;
+  const signup=validateName(r.label);
+  return signup.ok&&signup.key===r.key&&r.key===name.key;
+}
+async function receipt(env:Env,e:CalendarEvent219,r:Row,item:number){
+  const intent=await reserveKey343(env,e.id,r.player,r.key);
+  const proof=await sign(env.COOKIE_SECRET,'raid-reserve343',JSON.stringify([e.id,r.player,intent,r.starts,r.cls,
+    r.name,r.guid,r.bound,r.verified,item]));
+  return JSON.stringify(['reserve343',intent,r.starts,r.cls,item,proof]);
+}
+async function matches(env:Env,e:CalendarEvent219,row:Row){
+  const record=ownReserve343(row.fields);
+  return record&&valid(row)&&row.fields===await receipt(env,e,row,record.itemId)?record.itemId:null;
+}
+
+async function candidates(env:Env,a:GuildActor219,e:CalendarEvent219,exporting:boolean){
+  const manager=exporting?await retainedRaidOrganizer331(env,a,e,6):null;
+  if(exporting&&!manager)throw new OpsInput343('Only this raid’s current organizers can export accepted reserves.');
+  // Preserve a count of held accepted choices even if the class, character,
+  // start or verification no longer matches. No held character is exported.
+  const filter=manager?`s.status='yes' AND s.decision='accepted' AND h.id IS NOT NULL AND (${manager.sql})`:'s.discord_id=?5 AND c.name IS NOT NULL';
+  const [data]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.discord_id player,s.revision sr,s.rsvp_starts_at starts,
+     s.character_name label,s.character_key AS key,s.write_nonce AS "write",d.class_name cls,c.name,c.name_key proofKey,
+     c.guid,c.bound_at bound,c.verified_at verified,h.fields,s.decision
+   FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+   LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
+   LEFT JOIN characters c ON ${character} AND ${yes} AND ${eventParticipantSql226(env,'s.discord_id')}
+   LEFT JOIN community_event_changes h ON h.event_id=e.id AND h.actor=s.discord_id AND ${marker}
+   WHERE ${current} AND ?4>unixepoch() AND ${guildActorFence219(env,a,5)} AND ${filter}
+   ORDER BY s.discord_id,c.name_key LIMIT 501`)
+    .bind(e.id,e.revision,e.starts_at,a.deadline,a.id,...(manager?.values??[]))]);
+  if(!data||data.results.length>500)throw new OpsInput343('Too many character matches to confirm this list. No partial export was made.');
+  return data.results as Row[];
+}
+
+async function insert(env:Env,a:GuildActor219,e:CalendarEvent219,rows:Row[],fields:Record<string,string>){
+  if(!/^[1-9]\d{0,6}$/.test(fields.item??''))throw new OpsInput343('Enter a positive item ID of up to seven digits.');
+  const name=validateName(fields.character?.trim()||rows[0]?.label);
+  if(!name.ok)throw new OpsInput343('Enter the full verified name of your raid character.');
+  const r=rows.find(x=>x.proofKey===name.proofKey&&valid(x)&&validateName(x.name).ok&&x.name.normalize('NFC').toLowerCase()===name.name.toLowerCase());
+  if(!r)throw new OpsInput343('Match the verified guild character on your Yes signup and declare its class before reserving.');
+  const data=await receipt(env,e,r,Number(fields.item));
+  if(!ownReserve343(data))throw changed();
+  const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
+     SELECT e.id,s.discord_id,'updated',unixepoch(),?5 FROM community_events e
+     JOIN community_event_signups s ON s.event_id=e.id AND s.discord_id=?4
+     JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id JOIN characters c ON ${character}
+     WHERE ${current} AND ${yes} AND ${cutoffSql332()}>unixepoch() AND ${guildActorFence219(env,a,4)}
+       AND s.revision=?6 AND s.write_nonce IS ?7 AND s.character_name IS ?8 AND s.character_key IS ?9 AND d.class_name=?10
+       AND c.name_key=?11 AND c.name=?12 AND c.verified_at=?13 AND c.bound_at=?14 AND c.guid IS ?15
+       AND NOT EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=e.id AND h.actor=s.discord_id AND ${marker})`)
+    .bind(e.id,e.revision,e.starts_at,a.id,data,r.sr,r.write,r.label,r.key,r.cls,r.proofKey,r.name,r.verified,r.bound,r.guid)]);
+  if(write?.meta.changes!==1)throw changed();
+}
+
+// Gargul Classes/SoftRes.lua (662adb14): standard base64 of zlib JSON.
+// hardreserves must be present even when empty. No other guild data leaves here.
+async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
+  const rows=await candidates(env,a,e,true),softreserves=[];
+  const seen=new Set<string>(),names=new Set<string>();
+  for(const r of rows){
+    const id=await matches(env,e,r);
+    if(!id)continue;
+    const key=r.name.normalize('NFC').toLowerCase();
+    if(seen.has(r.player)||names.has(key))throw new OpsInput343('Resolve duplicate character matches before exporting.');
+    seen.add(r.player);names.add(key);
+    softreserves.push({name:r.name,class:r.cls,items:[{id}],plusOnes:0,note:''});
+  }
+  const refresh={label:'Review item reserves',value:'view'};
+  const held=new Set(rows.map(r=>r.player)).size-seen.size;
+  const warning=held?[held+' accepted reserve'+(held===1?' is':'s are')+' held and excluded. Review signup time, class, character and guild verification before importing.']:[];
+  if(!softreserves.length)return {title,lines:[...warning,'No current reserves match accepted Yes signups.'],actions:[refresh]};
+  const data=JSON.stringify({metadata:{id:'olympus-'+e.id,url:'https://discord.com/channels/'+a.guild+'/'+FOREVER_RAID_CHANNEL,
+    discordUrl:'',raidStartsAt:e.starts_at},softreserves,hardreserves:[]});
+  const packed=await new Response(new Response(data).body!.pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
+  const encoded=btoa(String.fromCharCode(...new Uint8Array(packed)));
+  const page=3200,total=Math.ceil(encoded.length/page),part=value==='export'?1:Number(value.slice(1,3));
+  const stamp=await sign(env.COOKIE_SECRET,'reserve-pages343',JSON.stringify([a.id,e.id,e.revision,encoded]));
+  const token=(n:number)=>'p'+String(n).padStart(2,'0')+stamp;
+  if(total>99||part<1||part>total||!Number.isSafeInteger(part)||value!=='export'&&value!==token(part)||!await currentGuildActor219(env,a))
+    throw new OpsInput343('The export changed. Start a new export and discard the earlier parts.');
+  return {title:'Gargul export · '+part+' of '+total,lines:[
+    ...warning,softreserves.length+' accepted reserves. Keep this data with the raid organizer.',
+    (total>1?'Join all parts in order without spaces or line breaks. ':'')+'Paste into /gl sr and check the names before importing.',
+    'Use a fresh list. Hard reserves are empty and plus-one values are zero. Keep any existing plus-ones when prompted.'
+  ],copy:encoded.slice((part-1)*page,part*page),actions:[...(part<total?[{label:'Copy next part',value:token(part+1)}]:[]),refresh]};
+}
+
+export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL||
+    !communityFeatures(env).has('events'))throw changed();
+  if(value==='export'||value.startsWith('p'))return gargul(env,a,e,value);
+  const rows=await candidates(env,a,e,false);
+  const [data]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT h.id,h.fields FROM community_event_changes h
+      JOIN community_events e ON e.id=h.event_id WHERE ${current} AND h.actor=?4 AND ${marker} LIMIT 2`)
+    .bind(e.id,e.revision,e.starts_at,a.id)]);
+  if(!data||data.results.length>1)throw changed();
+  const old=data.results[0] as {id:number;fields:string}|undefined;
+  const clear=old?'clear'+await sign(env.COOKIE_SECRET,'clear-reserve343',JSON.stringify([a.id,e.id,e.revision,old.id,old.fields])):null;
+  const back=[{label:'Review item reserves',value:'view'}];
+  if(value==='form'&&!old){
+    await insert(env,a,e,rows,fields);
+    return {title,lines:['Your item was saved. This does not assign loot. Export requires an accepted Yes signup.'],actions:back};
+  }
+  if(old&&value===clear){
+    const [removed]=await guildActorBatch219(env,a,[env.DB.prepare(`DELETE FROM community_event_changes AS h
+       WHERE h.id=?5 AND h.actor=?4 AND h.fields=?6 AND ${marker} AND ${guildActorFence219(env,a,4)}
+       AND EXISTS(SELECT 1 FROM community_events e WHERE ${current} AND e.id=h.event_id)`)
+      .bind(e.id,e.revision,e.starts_at,a.id,old.id,old.fields)]);
+    if(removed?.meta.changes!==1)throw changed();
+    return {title,lines:['Your item reserve was cleared. Your signup is unchanged.'],actions:back};
+  }
+  if(value!=='view')throw changed();
+  const actions:NonNullable<OpsView343['actions']>=[];
+  const lines=['One item per character signup. Your verified name, class and item can be exported to Gargul by this raid’s organizers after acceptance.'];
+  const form=!old&&rows.some(valid)&&e.signup_cutoff>now();
+  if(old&&clear){
+    let active='';
+    for(const r of rows){
+      const item=await matches(env,e,r);
+      if(item&&r.fields===old.fields)active=r.name+' · Item '+item+' · '+(r.decision==='accepted'?'Accepted':'Awaiting an accepted seat');
+    }
+    lines.push(active||'This choice is no longer active. Clear it and check your signup before reserving again.');
+    actions.push({label:'Clear my reserve',value:clear});
+  }else if(!form)lines.push(e.signup_cutoff<=now()?'The deadline has passed.':'Choose Yes for this raid and declare a class for your verified guild character.');
+  if(await retainedRaidOrganizer331(env,a,e,6))actions.push({label:'Export accepted reserves for Gargul',value:'export'});
+  return {title,lines,actions,form};
+}
