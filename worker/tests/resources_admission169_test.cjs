@@ -62,6 +62,7 @@ function graph(state) {
     if (!compiled.has(name)) compiled.set(name, ts.transpileModule(fs.readFileSync(path.join(root, 'src', name + '.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
     vm.runInContext('(function(require,module,exports){' + compiled.get(name) + '\n})', context, { filename: name })(q => {
       if (q === 'node:async_hooks') return require(q);
+      if (q === '../public/static/raid-utilities341.js') return require(q);
       if (!q.startsWith('./')) throw Error('external source dependency refused');
       return load(q.slice(2));
     }, module, module.exports);

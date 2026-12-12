@@ -4,6 +4,7 @@ import { readRaidTemplate340,commitRaidTemplate340,type RaidTemplateSlot340 } fr
 import { currentEmoji338,parseForm338 } from './raid-signup-form-data338';
 import { parseSeatLimits335 } from './raid-seat-policy335';
 import { createCalendar219 } from './guild-calendar219';
+import { eventSettings } from './raid-extra330';
 
 export const presetSlots340=['progression','farm','pickup'] as const;
 export class PlannerInput340 extends Error {}
@@ -31,6 +32,15 @@ export async function websitePresets340(env:Env,a:GuildActor219){
 }
 export async function changePreset340(env:Env,a:GuildActor219,b:PlannerBody340){
  if(!await guildStaffNow219(env,a))return null;
+ if(b.action==='copySetup'){
+   const source=string340(b.event,22),revision=integer340(b.revision,1);
+   if(!/^[A-Za-z0-9_-]{22}$/.test(source))throw new PlannerInput340('Choose a guild raid to copy.');
+   const saved=await eventSettings(env,a,source);
+   if(saved.revision!==revision)return null;
+   const result=await createCalendar219(env,a,{...saved.settings,title:string340(b.title,80),details:string340(b.details,500),starts:string340(b.starts,38)},
+     {webOperation:string340(b.operation,36),source:{event:source,revision}});
+   return {eventId:result.id,revision:result.revision};
+ }
  if(b.action==='scheduleBasic'){
    const minutes=integer340(b.minutes,15,720),capacity=b.capacity===null?null:integer340(b.capacity,1,100);
    const event=await createCalendar219(env,a,{minutes,capacity,title:string340(b.title,80),details:string340(b.details,500),starts:string340(b.starts,38)},

@@ -5,6 +5,7 @@ import { DB_NOW, FENCE_REFUSED, fenceSql, randomToken } from './community-contex
 import { weeklyWindows316, canonicalZone316, validClock316, clock316, localStartRanges316, overlapDetector316, type WeeklyWindow316 } from './raid-team-times316';
 import { apiJson } from './site-core';
 import { privacySubjectWritableSql } from './privacy-serving-authority';
+import { divisionRosters341, PRIME_CHARTER341, type DivisionSeat341 } from './raid-divisions341';
 
 const BASE = '/api/community/raid-teams';
 export const RAID_TEAM_ID316 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -160,13 +161,25 @@ async function listing(request: Request, env: Env, ctx: RaidTeamContext) {
     profile:result[3]!.results[0]??null,myTeams:result[4]!.results,nextTeams:result[0]!.results.length>PAGE?teamPage+1:null,nextPlayers:result[1]!.results.length>PAGE?playerPage+1:null});
 }
 async function detail(request: Request, env: Env, ctx: RaidTeamContext, id: string) {
-  const me=ctx.subject!.discordId;
+  const original=ctx.subject!,me=original.discordId;
+  let voice:Map<string,string>|undefined;
+  if(id===PRIME_CHARTER341&&new URL(request.url).searchParams.get('voice')==='1'){
+    // Check membership before any Discord request. The ordinary read below
+    // rechecks the original session and current team seat after all network I/O.
+    const access=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT 1 FROM raid_teams316 t
+      WHERE t.id=?1 AND t.capacity=40 AND ${raidTeamMemberSql316('t.id','?2')}`).bind(id,me)]);
+    if(access===FENCE_REFUSED)return teamRefusal(env,request,'confirmedGuildData',ctx);
+    if(access[0]?.results.length)voice=await (await import('./raid-voice341')).readPrimeVoice341(env,me);
+    if(ctx.subject!==original||original.discordId!==me)return teamRefusal(env,request,'confirmedGuildData',ctx);
+  }
   const from=`FROM raid_team_seats316 s JOIN characters k ON k.guid=s.character_guid AND k.discord_id=s.discord_id
     WHERE s.team_id=?1 AND ${seatCurrent('s')}`;
   const result=await teamRead(env,ctx,'confirmedGuildData',[
     env.DB.prepare(`SELECT ${teamProjection()},${raidTeamManagerSql316('t.id','?2')} AS canManage,${isLeader('t.id','?2')} AS isLeader,${raidTeamMemberSql316('t.id','?2')} AS canViewRoster,
       (t.leader_id=?2 AND t.leader_birth=?3) AS ownsCharter FROM raid_teams316 t WHERE t.id=?1`).bind(id,me,ctx.subject!.accountIncarnation),
-    env.DB.prepare(`SELECT ${seatProjection} ${from} AND s.state IN ${ACTIVE} AND ${raidTeamMemberSql316('s.team_id','?2')} ORDER BY s.state,s.group_number,k.name COLLATE NOCASE`).bind(id,me),
+    env.DB.prepare(`SELECT ${seatProjection}, EXISTS(SELECT 1 FROM raid_teams316 lead WHERE lead.id=s.team_id AND lead.leader_id=s.discord_id
+      AND lead.leader_birth=s.account_birth AND lead.leader_guid=s.character_guid) AS isLeader
+      ${from} AND s.state IN ${ACTIVE} AND ${raidTeamMemberSql316('s.team_id','?2')} ORDER BY s.state,s.group_number,k.name COLLATE NOCASE`).bind(id,me),
     env.DB.prepare(`SELECT ${seatProjection},s.note ${from} AND s.state IN ${OPEN} AND ${raidTeamManagerSql316('s.team_id','?2')}
       ORDER BY s.created_at,s.id`).bind(id,me),
     env.DB.prepare(`SELECT s.id,s.state,s.revision,s.note,s.role,s.group_number AS groupNumber,s.is_officer AS isOfficer,s.charter_revision AS charterRevision,
@@ -178,7 +191,9 @@ async function detail(request: Request, env: Env, ctx: RaidTeamContext, id: stri
   const team=result[0]!.results[0] as Record<string,unknown>|undefined;
   if (!team) return apiJson({error:'not_found',message:'This raid team could not be found.'},404);
   const {canManage,isLeader:leader,ownsCharter,canViewRoster,...summary}=team;
-  return apiJson({team:teamDto(summary),canManage:!!canManage,isLeader:!!leader,ownsCharter:!!ownsCharter,canViewRoster:!!canViewRoster,members:result[1]!.results,applications:result[2]!.results,mine:result[3]!.results[0]??null,characters:result[4]!.results});
+  const members=result[1]!.results as unknown as DivisionSeat341[];
+  const divisions=canViewRoster&&summary.capacity===40?divisionRosters341(id,members,voice):[];
+  return apiJson({team:teamDto(summary),canManage:!!canManage,isLeader:!!leader,ownsCharter:!!ownsCharter,canViewRoster:!!canViewRoster,members,divisions,applications:result[2]!.results,mine:result[3]!.results[0]??null,characters:result[4]!.results});
 }
 
 type SqlValue = string|number|null;

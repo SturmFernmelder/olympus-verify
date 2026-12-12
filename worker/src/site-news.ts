@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".341", date: "2026-12-12", lines: [
+    "Open the PRIME main raid to find your 40, 20 or 10-player group, its leads and its schedule. The same seats feed every view.",
+    "Organizers can pause and reopen signups before the deadline or copy raid settings into a new event with an empty roster.",
+    "Download your next seven days with optional calendar reminders. You choose the lead time and your calendar app handles the alerts.",
+  ]},
   {build: ".340", date: "2026-12-10", lines: [
     "Open Raid planner from the website to browse the Olympus calendar by month, find open roster places, or go straight to Forever raid signups and the guild’s Raid-Helper calendar.",
     "Use the event page for signup and planning tools. Private team invitations, schedules and roster decisions stay in the team calendar.",

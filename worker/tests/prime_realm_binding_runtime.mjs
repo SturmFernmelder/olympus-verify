@@ -50,6 +50,12 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
   const app=standingEnv(env,'synthetic-member-lookup-desktop-scale'), headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
   const response=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v3',{headers}),app,ctx);
   const display=await response.json(), witnesses=new Map((display.verified??[]).map(row=>[row.guid,row.bindingWitness]));
+  const current=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v4',{headers}),app,ctx);
+  const timed=await current.json();
+  check('Only v4 publishes current verification seconds and retains the exact standing witnesses at roster scale',
+    current.status===200 && timed.protocol==='launch-roster-display-v4' && timed.verified.length===999 &&
+    timed.verified.every(row=>row.verifiedAt===stamp-30 && row.bindingWitness===witnesses.get(row.guid)) &&
+    [...timed.unverified,...timed.unknown,...display.verified].every(row=>!('verifiedAt' in row)));
   check('Genuine strict display produces 999 distinct linked Member witnesses next to 9,000 historical rows',
     response.status===200&&history.n===9000&&witnesses.size===999&&new Set(witnesses.values()).size===999);
   const targets=team.slice(1,6).map(({guid})=>({guid,bindingWitness:witnesses.get(guid)}));

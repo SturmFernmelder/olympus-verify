@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.60" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.61" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -1827,10 +1827,13 @@ local function SignGuildLine(msg)
   -- be signed link and all, and the watcher would relay a "name" no roster has.
   msg = Presence.Visible(msg)
   local joined = string.match(msg, JOINED_PATTERN)
-  if joined then SignJoin(Presence.ShownName(joined)) return "joined" end
   local left = string.match(msg, LEFT_PATTERN)
-  if left then SignDeparture(Presence.ShownName(left), "left") return "left" end
   local victim = string.match(msg, Unverified.kickedPattern)
+  if (joined or left or victim) and OlympusVerifyGuild and OlympusVerifyGuild.ReminderMembershipChange then
+    pcall(OlympusVerifyGuild.ReminderMembershipChange,Presence.ShownName(joined or left or victim))
+  end
+  if joined then SignJoin(Presence.ShownName(joined)) return "joined" end
+  if left then SignDeparture(Presence.ShownName(left), "left") return "left" end
   if victim then
     local base = Presence.ShownName(victim)
     local reason = Unverified.aim[L.normalizeCharacter(base or "")]

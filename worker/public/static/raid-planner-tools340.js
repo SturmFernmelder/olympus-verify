@@ -1,3 +1,4 @@
+import {mountPrivateTools341} from "./raid-utilities341.js";
 const endpoint = "/api/community/raid-planner/tools";
 const eventIdPattern = /^[A-Za-z0-9_-]{22}$/;
 const date = seconds => new Date(seconds * 1000).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"});
@@ -117,7 +118,17 @@ export function mountRaidPlannerTools340(container, options) {
   panel("Raid availability polls", "polls", "Show poll results");
   panel("My schedule conflicts", "conflicts", "Check for overlaps");
   const calendar = make("section");
-  calendar.append(make("h3", "My calendar"), link("Download the next seven days (.ics)", endpoint + "?view=calendar", true));
+  const alerts = make("select"), label = make("label","Remind me before each raid ");
+  for (const [option, caption] of [["calendar","No alerts"],["day","1 day"],["hour","1 hour"],["early","15 minutes"],["both","1 day, 1 hour and 15 minutes"]]) {
+    const item=make("option",caption);
+    item.value=option;
+    alerts.append(item);
+  }
+  label.append(alerts);
+  const download=link("Download the next seven days (.ics)", endpoint + "?view=calendar", true);
+  alerts.addEventListener("change",()=>{download.href=endpoint+"?view=calendar&alerts="+encodeURIComponent(alerts.value);});
+  calendar.append(make("h3", "My calendar"),label,make("p","Import the file into your calendar app. Alerts depend on its settings. Download again after schedule changes."),download);
   container.append(calendar);
+  mountPrivateTools341(container, make, live);
   panel("Raid preparation", "preparation", "Browse preparation items");
 }

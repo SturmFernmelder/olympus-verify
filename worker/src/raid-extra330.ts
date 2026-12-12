@@ -28,6 +28,7 @@ const button=(label:string,custom_id:string,style=2):Button=>({type:2,label,styl
 const row=(...components:Button[]):HubRow222=>({type:1,components});
 const home=(a:GuildActor219)=>row(button('Organizer tools',id(a,'home')),button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')));
 export const extraRaidButton330=(a:GuildActor219)=>button('Organizer tools',id(a,'home'),1);
+export const copyRaidButton341=(a:GuildActor219,source:string,revision:number)=>button('Copy raid setup',id(a,'previewevent',source,revision));
 export const isExtraRaid330=(i:Interaction)=>i.data?.custom_id?.split(':')[3]==='x330';
 function parse(i:Interaction,a:GuildActor219){
  const p=/^r222:(\d{17,20}):(\d{10}):x330:([a-z]{2,16}):([A-Za-z0-9_-]{1,22}):([0-9a-z]{1,7})$/.exec(i.data?.custom_id??'');
@@ -111,7 +112,7 @@ function integers(f:Record<string,string>){
  const n=(k:string)=>{const v=f[k];if(typeof v!=='string'||!/^\d{1,3}$/.test(v))throw Error('Use whole numbers for duration, capacity and role slots.');return Number(v);};
  return checked({minutes:n('minutes'),capacity:f.capacity?n('capacity'):null,roleTargets:{tank:n('tank'),healer:n('healer'),damage:n('damage')}});
 }
-async function eventSettings(env:Env,a:GuildActor219,event:string){
+export async function eventSettings(env:Env,a:GuildActor219,event:string){
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT revision,title,duration_min AS minutes,capacity,role_targets,${seatPolicySql335('community_events.id')} AS policy,${formSql338('community_events.id')} AS form FROM community_events
    WHERE id=? AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW}`).bind(eventId219(event))]);
  const v=rows[0]!.results[0] as {minutes:number;capacity:number|null;role_targets:string|null;revision:number;title:string;policy:string|null;form:string|null}|undefined;
@@ -136,12 +137,16 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    return {content:'**Guild attendance totals**\n'+total+' retained guild events have started.\n'+(recorded.join('\n')||'No qualifying attendance records.')+
      '\nCounts cover recorded attendance only. Members without an entry are unrecorded.',components:[home(a)]};
  }
- if(p.action==='preview'||p.action==='copied'){
-   const preview=p.action==='preview',f=values(i,forms[preview?'lookup':'useevent']!),source=preview?f.event!:p.ref;
+ if(p.action==='preview'||p.action==='previewevent'||p.action==='copied'){
+   const direct=p.action==='previewevent',preview=p.action!=='copied';
+   if(direct&&(i.type!==3||i.data?.component_type!==2||a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild||!validForeverInstall(env)))
+     throw Error('Open a guild event in Olympus Forever.');
+   const f:Record<string,string>=direct?{}:values(i,forms[preview?'lookup':'useevent']!),source=p.action==='preview'?f.event!:p.ref;
    const v=await eventSettings(env,a,source);
+   if((direct||!preview)&&v.revision!==p.revision)throw Error('The source event changed. Preview its setup again.');
    if(preview)return {content:'**Copy raid setup**\n'+safeDiscordText219(v.title,80)+'\n'+summary(v.settings)+
-     '\nThe new raid starts with empty signups and attendance.',components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
-   if(v.revision!==p.revision)throw Error('The source event changed. Preview its setup again.');
+     '\nChoose a new title, start and notes. The new raid starts with empty signups and attendance. Signups close at the start. No series, reminders or announcements carry over.',
+     components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
    const event=await createCalendar219(env,a,{...f,...v.settings},{interaction:i.id,source:{event:source,revision:v.revision}});
    return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
  }

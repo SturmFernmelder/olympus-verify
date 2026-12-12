@@ -167,6 +167,8 @@ globalThis.fetch = (...args) => originalTestFetch(...args);
 const stubs = {}, cache = {};
 function load(name) {
   if (name === 'node:async_hooks') return require(name);
+  // The same pure ES module serves both the browser and the raid hub.
+  if (name === '../public/static/raid-utilities341.js') return require(name);
   const key = name.replace(/^\.\.\//, "./");
   if (stubs[key]) return stubs[key];
   const file = path.join(root, "src", name.replace(/^\.\//, "").replace(/^\.\.\//, "") + ".ts");

@@ -22,6 +22,30 @@ export async function checkPlannerTools340(root,check){
   mountRaidPlannerTools340(root,{api,live:()=>live});
   check('member tools open without automatically requesting Discord or copying a calendar',
     requests.length===0&&!!root.querySelector('a[download][href*="view=calendar"]'));
+  const alertChoice=root.querySelector('option[value="hour"]').parentElement;
+  alertChoice.value="both";alertChoice.dispatchEvent(new Event('change'));
+  check('calendar alerts are optional and selecting all three changes only the download URL',
+    requests.length===0&&!!root.querySelector('a[download][href*="view=calendar&alerts=both"]'));
+  const tool=title=>{const item=find('summary',title).parentElement;item.open=true;return item;};
+  const stamp=tool('Discord timestamp');
+  const set=(item,key,value)=>{const input=item.querySelector('[name="'+key+'"]');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+  set(stamp,'date','2028-02-29');set(stamp,'time','00:15');set(stamp,'offset','+05:45');
+  find('button','Make timestamp').click();
+  const epoch=Date.UTC(2028,1,28,18,30)/1000;
+  check('planner shares a Discord time from a chosen day and UTC offset without a server request',
+    stamp.querySelector('input[readonly]').value==='<t:'+epoch+':F> <t:'+epoch+':R>'&&!requests.length);
+  set(stamp,'offset','+18:00');find('button','Make timestamp').click();
+  check('a changed, invalid offset clears stale copy text and explains the allowed range',!stamp.querySelector('input[readonly]')&&stamp.textContent.includes('+14:00'));
+  const timer=tool('Countdown');
+  set(timer,'duration','1m 10s');find('button','Start countdown').click();
+  check('a private ticking countdown has shareable Discord text',timer.textContent.includes('remaining')&&timer.querySelector('input[readonly]').value.includes(':R>'));
+  find('button','Clear countdown').click();
+  check('clearing a timer removes share text locally',!timer.querySelector('input[readonly]')&&!requests.length);
+  const dice=tool('Roll dice');
+  set(dice,'count','3');set(dice,'sides','6');find('button','Roll now').click();
+  check('private dice show each die and the total with no raid write',/3d6 · [1-6] \+ [1-6] \+ [1-6] = \d+/.test(dice.textContent)&&!requests.length);
+  set(dice,'count','21');find('button','Roll now').click();
+  check('excessive dice are refused and the tools fit the viewport',dice.textContent.includes('Choose 1–20')&&root.scrollWidth<=root.clientWidth+1&&!requests.length);
   find('button','Show poll results').click();await wait(()=>root.textContent.includes('Vote count unavailable'));
   check('closed polls with unknown totals and empty tracks are explained separately',
     root.textContent.includes('Voting has closed. Final results are pending.')&&root.textContent.includes('No current poll.'));

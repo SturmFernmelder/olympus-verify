@@ -67,12 +67,20 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
    await db.batch(removals);
    for(const c of old.results)await db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid).run();
  }
+ const checkAlerts=async first=>{
+   const personal=await click(officer,buttons(first).find(b=>b.label==='1 hour').custom_id);
+   const step=buttons(personal).find(b=>b.label==='Next export page');
+   check('Discord calendar alerts are opt-in and survive continuation without leaking into the default file',
+     !extract(first).includes('VALARM')&&extract(personal).includes('TRIGGER:-PT60M')&&step&&
+     extract(await click(officer,step.custom_id)).includes('TRIGGER:-PT60M'));
+ };
  if(web){
    const nativeTeamFile=async format=>{
      const roster=await open(member,'team',teamEvent);
      return extract(format==='roster'?roster:await click(member,buttons(roster).find(b=>b.label==='Export attendance (.csv)').custom_id));
    };
    try {
+     await checkAlerts(await open(officer,'calendar'));
      await checkWebPlannerTools340(env,check,{...web,organizer,attendee,source,teamEvent,overlapId:eid(2),overlapWith:eid(1),nativeTeamFile});
    } finally { await cleanup(); }
    return;
@@ -110,6 +118,7 @@ export async function checkExports331(base,check,organizer,attendee,teamEvent,we
  assertGuildAnswer219(hub);
  const first=await click(officer,buttons(hub).find(b=>b.label==='My calendar (.ics)').custom_id),initialNext=buttons(first).find(b=>b.label==='Next export page');
  let part=first,files=[],next;
+ await checkAlerts(first);
  do{
    files.push(extract(part));next=buttons(part).find(b=>b.label==='Next export page');
    if(next){if(files.length>20)throw Error('Export continuation did not terminate');part=await click(officer,next.custom_id);}

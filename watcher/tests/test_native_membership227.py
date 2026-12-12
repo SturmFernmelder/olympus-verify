@@ -434,7 +434,7 @@ class NativeMembershipTests(unittest.TestCase):
             self.assertEqual(okay, wanted)
             request = transport.call_args.args[0]
             self.assertEqual(request.full_url, 'https://test.invalid' + watcher.STRICT_DISPLAY_PATH)
-            self.assertTrue(request.full_url.endswith('?keyVersion=launch-roster-display-v3'))
+            self.assertTrue(request.full_url.endswith('?keyVersion=launch-roster-display-v4'))
             self.assertIsNone(request.data)
 
 if __name__ == '__main__':

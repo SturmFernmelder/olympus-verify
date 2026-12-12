@@ -8,7 +8,7 @@ local panel, listRows, ui, openParent
 local scope, snapshot, selection, review
 local rosterGeneration = 0
 local cutoff, search, page, message, unavailable = 0, "", 1, nil, nil
-local initiateWeek, classes = false, nil
+local initiateWeek, classes, reminderReview = false, nil, false
 local dirty, elapsed = false, 0
 local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
 local version = metadata and metadata(ADDON, "Version")
@@ -71,7 +71,7 @@ local function minimumDays(row)
   return math.max(cutoff, row.need)
 end
 
-local function readSnapshot()
+local function readSnapshot(remindersOnly)
   local owner = nativeScope()
   if not owner then return nil, "Current guild and native removal permission are required. Check again out of combat." end
   if not canReadOfficerNotes(owner) then
@@ -82,9 +82,19 @@ local function readSnapshot()
   if type(count) ~= "number" or count ~= math.floor(count) or count < 1 or count > 1000 then
     return nil, "Waiting for the full guild roster."
   end
-  local ranks = owner.observer and OlympusVerifyNativeRanks.Observe()
-  if owner.observer and not OlympusVerifyNativeRanks.Qualified(ranks) then
+  local ranks = (owner.observer or remindersOnly) and OlympusVerifyNativeRanks.Observe()
+  if (owner.observer or remindersOnly) and not OlympusVerifyNativeRanks.Qualified(ranks) then
     return nil, "WoW must confirm the enrolled guild master's native rank table."
+  end
+  local expired
+  if remindersOnly then
+    local roster = OlympusVerifyAPI.Roster
+    if owner.rank ~= 0 or not primeGuild(owner) or not roster or not roster.ExpiredReminderReview then
+      return nil, "Use the enrolled PRIME guild master to review overdue reminders."
+    end
+    local why
+    expired, why = roster.ExpiredReminderReview()
+    if not expired then return nil, why end
   end
   local data = {owner = owner, members = {}, names = {}, eligible = {}, rows = {}, classes = {}}
   local leaders = 0
@@ -100,15 +110,18 @@ local function readSnapshot()
     token = classKey(token)
     if token then data.classes[token] = true end
     if slot == 0 then leaders = leaders + 1 end
-    if online == false and guid ~= owner.actor and slot > owner.rank and not native.ProtectedRank(slot)
+    local warning = expired and expired[guid]
+    local overdue = warning and warning.name == name and slot == 9 and title == "Initiate"
+      and type(online) == "boolean" and type(warning.deadline) == "number" and warning.deadline < time()
+    if (overdue or not remindersOnly and online == false) and guid ~= owner.actor and slot > owner.rank and not native.ProtectedRank(slot)
       and type(level) == "number" and level >= 1 and level <= 255 and level == math.floor(level) then
       note, officerNote = native.ReadText(note), native.ReadText(officerNote)
-      local days, need = native.DaysOffline(i, false), native.RequiredDays(level)
+      local days, need = overdue and 0 or native.DaysOffline(i, false), native.RequiredDays(level)
       local weekEligible = slot == 9 and title == "Initiate" and primeGuild(owner)
       if note and officerNote and not native.HeldNote(note) and not native.HeldNote(officerNote)
-        and type(days) == "number" and days < math.huge and (days >= need or (weekEligible and days >= 7)) then
+        and type(days) == "number" and days < math.huge and (overdue or days >= need or (weekEligible and days >= 7)) then
         local row = {guid = guid, name = name, rank = title, slot = slot, class = token, days = days, need = need,
-          level = level, index = i, weekEligible = weekEligible}
+          level = level, index = i, weekEligible = weekEligible, deadline = warning and warning.deadline}
         data.eligible[guid], data.rows[#data.rows + 1] = row, row
       end
     end
@@ -126,21 +139,21 @@ local function readSnapshot()
   return data
 end
 
-local function observe()
-  local ok, data, reason = pcall(readSnapshot)
+local function observe(remindersOnly)
+  local ok, data, reason = pcall(readSnapshot,remindersOnly)
   if not ok then return nil, "The client could not read the complete native guild roster." end
   return data, reason
 end
 
 local function matches(row)
-  return row.days >= minimumDays(row) and (not classes or classes[row.class])
+  return (reminderReview and row.deadline ~= nil or not reminderReview and not row.deadline and row.days >= minimumDays(row)) and (not classes or classes[row.class])
     and (search == "" or row.name:lower():find(search, 1, true))
 end
 
 local function stillEligible(original, data)
   local row = data and data.eligible[original.guid]
   return row and row.name == original.name and row.slot == original.slot and row.rank == original.rank
-    and row.level == original.level and row.class == original.class and matches(row)
+    and row.level == original.level and row.class == original.class and row.deadline == original.deadline and matches(row)
 end
 
 local function disarm()
@@ -236,7 +249,7 @@ local function confirmDepartures(data)
 end
 
 local function refresh()
-  local data, why = observe()
+  local data, why = observe(reminderReview)
   unavailable = why
   if data and initiateWeek and not primeGuild(data.owner) then
     initiateWeek, cutoff = false, 0
@@ -293,9 +306,12 @@ local function paint()
   ui.prev:SetEnabled(page > 1); ui.next:SetEnabled(page < pages)
   ui.search:SetShown(not review)
   ui.hint:SetShown(not review and search == "")
-  for _, item in ipairs(ui.filters) do item:SetEnabled(not review and (initiateWeek or cutoff ~= item.days)) end
+  for _, item in ipairs(ui.filters) do item:SetEnabled(not review and (reminderReview or initiateWeek or cutoff ~= item.days)) end
   ui.initiate:SetEnabled(not review and not initiateWeek and primeGuild(scope))
-  ui.help:SetText(initiateWeek and "PRIME Initiates offline at least 7 days at any level. Protected ranks and hold notes are excluded."
+  ui.heading:SetText(reminderReview and "Overdue verification warnings" or "Inactive members")
+  ui.threshold:SetText(reminderReview and "DEADLINE (LOCAL)" or "OFFLINE / MINIMUM")
+  ui.help:SetText(reminderReview and "PRIME Initiates still unverified after a confirmed one-hour warning. Read replies in Whisper history before removing anyone."
+    or initiateWeek and "PRIME Initiates offline at least 7 days at any level. Protected ranks and hold notes are excluded."
     or "Eligible offline members by level policy. Protected ranks and hold notes are excluded.")
   local count, only = 0, nil
   for token in pairs(classes or {}) do count, only = count + 1, token end
@@ -325,7 +341,7 @@ local function paint()
       widget.name:SetText(row.name)
       widget.rank:SetText(row.rank)
       widget.class:SetText(className(row.class))
-      widget.days:SetText(string.format("%dd / %dd", math.floor(row.days), minimumDays(row)))
+      widget.days:SetText(row.deadline and date("%d %b %H:%M",row.deadline) or string.format("%dd / %dd", math.floor(row.days), minimumDays(row)))
       local status = review and (review.confirmed[row.guid] and "Left guild" or review.pending[row.guid] and "Awaiting receipt" or index == review.index and "Current" or "Reviewed") or (held(row.guid) and "Held" or "")
       widget.mark:SetText(status)
     end
@@ -342,7 +358,7 @@ local function freezeSelection()
   for _, row in ipairs(filtered()) do
     if selection[row.guid] and not held(row.guid) and commandName(row.name) then
       targets[#targets + 1] = {guid = row.guid, name = row.name, rank = row.rank, slot = row.slot,
-        class = row.class, level = row.level, days = row.days, need = row.need, weekEligible = row.weekEligible}
+        class = row.class, level = row.level, days = row.days, need = row.need, weekEligible = row.weekEligible, deadline = row.deadline}
     end
   end
   if #targets > 0 then beginReview(targets, false) end
@@ -449,8 +465,7 @@ local function build(parent)
   panel = CreateFrame("Frame", nil, parent)
   panel:SetAllPoints(parent)
   listRows, ui = {}, {filters = {}, classOptions = {}}
-  local heading = label(panel, "GameFontNormalLarge", 22, -16)
-  heading:SetText("Inactive members")
+  ui.heading = label(panel, "GameFontNormalLarge", 22, -16)
   ui.help = label(panel, "GameFontHighlightSmall", 22, -43)
   ui.search = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
   ui.search:SetSize(168, 24); ui.search:SetPoint("TOPLEFT", 26, -72); ui.search:SetAutoFocus(false)
@@ -465,6 +480,7 @@ local function build(parent)
     local b = button(panel, days == 0 and "Policy" or days .. "d+", 210 + (i - 1) * 67, -72, 63, function()
       if review then return end
       initiateWeek, cutoff, page, selection, message = false, days, 1, {}, nil
+      if reminderReview then reminderReview=false; refresh() end
       ui.classMenu:Hide(); paint()
     end)
     b.days = days; ui.filters[#ui.filters + 1] = b
@@ -472,6 +488,7 @@ local function build(parent)
   ui.initiate = button(panel, "Initiates 7d+", 618, -72, 115, function()
     if review or not primeGuild(scope) then return end
     initiateWeek, page, selection, message = true, 1, {}, nil
+    if reminderReview then reminderReview=false; refresh() end
     ui.classMenu:Hide(); paint()
   end)
   ui.classes = button(panel, "All classes v", 741, -72, 150, toggleClassMenu)
@@ -486,7 +503,7 @@ local function build(parent)
   label(panel, "GameFontNormalSmall", 59, -153):SetText("CHARACTER")
   label(panel, "GameFontNormalSmall", 350, -153):SetText("CLASS")
   label(panel, "GameFontNormalSmall", 510, -153):SetText("RANK")
-  label(panel, "GameFontNormalSmall", 685, -153):SetText("OFFLINE / MINIMUM")
+  ui.threshold = label(panel, "GameFontNormalSmall", 685, -153)
   local pageHeight = parent:GetHeight() or 0
   local maxRows = math.max(4, math.min(20, math.floor(((pageHeight > 0 and pageHeight or 600) - 253) / 24)))
   for i = 1, maxRows do
@@ -579,7 +596,7 @@ function D.Show(parent)
   if parent == openParent and panel and panel:IsVisible() then return end
   if not panel then build(parent) end
   if panel:GetParent() ~= parent then panel:SetParent(parent); panel:SetAllPoints(parent) end
-  cancel(); scope, snapshot = nil, nil
+  cancel(); scope, snapshot, reminderReview = nil, nil, false
   openParent = parent
   panel:Show()
   if InCombatLockdown and InCombatLockdown() == false and not (OlympusVerifyUI and OlympusVerifyUI.preview) then native.RequestRoster() end
@@ -594,26 +611,27 @@ end
 
 local function deskEligible(row, mode)
   return row and not held(row.guid) and commandName(row.name)
-    and (mode=="policy" and row.days>=row.need or mode=="initiate7" and row.weekEligible and row.days>=7)
+    and (mode=="reminded" and row.deadline or not row.deadline and
+      (mode=="policy" and row.days>=row.need or mode=="initiate7" and row.weekEligible and row.days>=7))
 end
 
 local listing
 function D.CandidatesForDesk(mode)
-  if mode~="policy" and mode~="initiate7" then return nil,"Unknown inactivity filter." end
+  if mode~="policy" and mode~="initiate7" and mode~="reminded" then return nil,"Unknown inactivity filter." end
   local owner, now, generation = nativeScope(), time(), native.RosterGeneration()
   if not owner or not canReadOfficerNotes(owner) or not native.VisibilityCurrent() or blockedRoute() then
     listing=nil;return nil,"The complete native guild roster and removal permission are required."
   end
-  if not listing or not sameScope(owner,listing.owner) or listing.generation~=generation
+  if not listing or listing.mode~=mode or not sameScope(owner,listing.owner) or listing.generation~=generation
     or now<listing.at or now-listing.at>=5 then
-    local data,why=observe()
+    local data,why=observe(mode=="reminded")
     if not data then listing=nil;return nil,why end
-    listing={data=data,owner=data.owner,at=now,generation=generation}
+    listing={data=data,owner=data.owner,at=now,generation=generation,mode=mode}
   end
   local found={}
   for _,row in ipairs(listing.data.rows) do
     if deskEligible(row,mode) then
-      found[row.guid]={name=row.name,days=row.days,need=mode=="initiate7" and 7 or row.need,class=row.class}
+      found[row.guid]={name=row.name,days=row.days,need=mode=="initiate7" and 7 or row.need,class=row.class,deadline=row.deadline}
     end
   end
   local checked=listing.owner
@@ -622,7 +640,7 @@ end
 
 function D.ReviewDeskSelection(targets,mode,expectedOwner)
   if InCombatLockdown()~=false then return false,"Leave combat before reviewing removals." end
-  if mode~="policy" and mode~="initiate7" or type(targets)~="table" or getmetatable(targets)
+  if mode~="policy" and mode~="initiate7" and mode~="reminded" or type(targets)~="table" or getmetatable(targets)
     or #targets<1 or #targets>1000 then return false,"Select at least one eligible inactive character in the officer desk." end
   local count=0
   for i in pairs(targets) do
@@ -630,7 +648,7 @@ function D.ReviewDeskSelection(targets,mode,expectedOwner)
     count=count+1
   end
   if count~=#targets then return false,"Incomplete removal selection." end
-  local data,why=observe()
+  local data,why=observe(mode=="reminded")
   if not data then return false,why end
   if expectedOwner~=nil and (type(expectedOwner)~="table" or getmetatable(expectedOwner) or not sameScope(expectedOwner,data.owner)) then
     return false,"The officer or native guild changed. Review the current roster again."
@@ -641,11 +659,11 @@ function D.ReviewDeskSelection(targets,mode,expectedOwner)
   local frozen,seen={},{}
   for _,picked in ipairs(targets) do
     local row=type(picked)=="table" and getmetatable(picked)==nil and data.eligible[picked.guid]
-    if not deskEligible(row,mode) or picked.name~=row.name or seen[row.guid] then return false,"A selected name or its eligibility changed. Review the list again." end
+    if not deskEligible(row,mode) or picked.name~=row.name or picked.deadline~=row.deadline or seen[row.guid] then return false,"A selected name or its eligibility changed. Review the list again." end
     frozen[#frozen+1],seen[row.guid]=row,true
   end
   if not OlympusVerifyWorkspace or not OlympusVerifyWorkspace.OpenInactive() or not sameScope(data.owner,scope) then return false,"The native review window is unavailable." end
-  initiateWeek, classes, cutoff, search = mode=="initiate7",nil,0,""
+  initiateWeek, classes, cutoff, search, reminderReview = mode=="initiate7",nil,0,"",mode=="reminded"
   ui.search:SetText("")
   beginReview(frozen,true);refresh();paint()
   return review~=nil,unavailable

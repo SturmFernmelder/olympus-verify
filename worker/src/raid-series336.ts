@@ -8,7 +8,7 @@ import {discordCommandOwner225} from './discord-command-owner225';
 import {sign} from './site-core';
 import {EVENT_RETENTION_S,opHash,parseField} from './community-events';
 import {weeklyRaidStarts316} from './raid-team-calendar316';
-import {cutoffSql332,deadlineRows332} from './raid-signup-deadline332';
+import {scheduledCutoff341,deadlineRows332} from './raid-signup-deadline332';
 import {checkedSeatPolicy335,saveSeatSnapshot335} from './raid-seat-policy335';
 import {parseTargets333} from './raid-signup-details333';
 
@@ -96,7 +96,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  const r=seriesRule336(op.zone,op.wall,op.weeks),at=now();
  const key=raw?.key??(prefix+randomToken()),id=key.slice(prefix.length),anchor=s?.anchor??event;
  const source=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title,e.details,e.duration_min duration,e.capacity,e.role_targets targets,
-    ${formSql338('e.id')} form,CAST((e.starts_at-${cutoffSql332()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
+    ${formSql338('e.id')} form,CAST((e.starts_at-${scheduledCutoff341()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','seatPolicy335')}) seat,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','compositionTargets333')}) composition
     FROM community_events e WHERE e.id=?1 AND e.created_by=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`).bind(anchor,a.id)]);

@@ -1,5 +1,15 @@
 # Olympus Discord raids and Raid-Helper
 
+See the [12 December command and feature inventory](raid-helper-command-matrix.md) for the Build .340 comparison across Discord and the website. It covers 91 indexed command actions, 95 advanced options, 12 premium features and 23 documented API operations. Live event acceptance and paid entitlement require separate checks.
+
+## Build .341 guild event controls
+
+In **Olympus Forever → /raid hub**, open an upcoming guild event. On the website, open the same event and expand its planning tools. A current organizer can choose **Close signups now** or **Reopen signups**. The choice applies to that occurrence. Existing signups stay on the roster and members can withdraw before the raid. Reopening is unavailable after the scheduled deadline, cancellation or start. Changing the scheduled deadline while the event is paused leaves the pause in place. Check any armed reminder and update the published notice after a change. As with other event edits, the original reminder is cancelled.
+
+In **Composition & history**, choose **Copy raid setup** to preview the source settings without looking up its ID. Enter a new title, time and preparation notes. The new occurrence reuses the duration, capacity, role targets, automatic seat policy, questions and RSVP icons. It opens with empty signups and attendance, with the deadline set to the start. No announcement, reminder, recurring schedule or manual closure carries over.
+
+## Build .340 comparison
+
 Comparison reviewed 10 December 2026 against the current Olympus source and Raid-Helper’s public documentation. “Native” means the player or organizer can perform the action with Discord controls. A website API or a URL in an embed alone does not earn that label. The guild calendar and private raid-team calendar are distinct. Team participation requires its own invitation or management rights.
 
 | Workflow | Olympus Discord | Raid-Helper comparison |

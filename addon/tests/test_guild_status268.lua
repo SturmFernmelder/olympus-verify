@@ -775,4 +775,136 @@ do
   f.reload();f.now=f.now+86401;f.fresh()
   check("bounded history survives reload and retires an eligible old row",f.send() and #f.g.ReminderHistory()==2000 and #f.history()==2)
 end
+do
+  local f=reminderClient(false)
+  local edit={text=""}
+  function edit:GetText() return self.text end
+  function edit:SetText(text) self.text=text end
+  function edit:SetTellTarget(name) self.target=name end
+  function edit:GetTellTarget() return self.target end
+  function edit:SetChatType(kind) self.kind=kind end
+  function edit:GetChatType() return self.kind end
+  f.e.ChatFrameUtil={ChooseBoxForSend=function() return edit end,OpenChat=function() end,GetActiveWindow=function() return edit end}
+  local function draft() edit.text="";return f.g.OpenWhisper(f.member.name,f.member.guid) end
+  local function sent(body) f.chat("CHAT_MSG_WHISPER_INFORM",body,f.member.name,f.actor.guid) end
+  check("an editable Guild whisper is not a send",draft() and #f.history()==0 and #f.calls==0)
+  sent("unrelated");check("changed draft cannot establish an officer warning",#f.history()==0)
+  sent(edit.text)
+  check("exact manual send counts and other entry points honor the cooldown",f.history()[1].sentCount==1 and not draft() and not f.send())
+  f.now=f.now+86401;f.fresh()
+  check("the next eligible Guild draft includes the hour",draft() and edit.text:find("1 hour",1,true))
+  sent(edit.text)
+  check("only the echoed warning starts the window",f.history()[2].deadline==f.now+3600 and f.history()[2].sentCount==2)
+  f.chat("CHAT_MSG_WHISPER","|Hitem:1|h[Synthetic]|h",f.member.name,f.member.guid)
+  check("a plain response containing an item link counts without becoming GOT IT",f.history()[2].repliedAt==f.now and not f.history()[2].acknowledgedAt)
+  local corrupt=f.e.OlympusVerifyDB.initiateReminderHistory.attempts[2]
+  corrupt.observedAt="bad";corrupt.verifiedAt=f.now
+  f.reload()
+  check("a damaged verification clock cannot authorize removal or crash the viewer",#f.history()==0 and not next(f.g.ExpiredReminderReview()))
+end
+local function warned(blank)
+  local f=reminderClient(blank)
+  assert(f.send());f.echo()
+  f.now=f.now+86401;f.fresh()
+  assert(f.send())
+  return f
+end
+do
+  local f=warned(true)
+  local first,second=f.calls[1].body,f.calls[2].body
+  check("both messages fit one whisper and direct players to the right Discord channel and command",
+    #first<=255 and #second<=255 and first:find("discord.gg/Asmongold",1,true) and second:find("discord.gg/Asmongold",1,true)
+    and first:find("#olympus-verify (not #verified)",1,true) and second:find("#olympus-verify (not #verified)",1,true)
+    and first:find("!verify YOURCODE",1,true) and second:find("!verify YOURCODE",1,true))
+  check("only a follow-up warns of the one hour limit",not first:find("1 hour",1,true) and second:find("1 hour",1,true)
+    and second:find("Asmongold's official Discord",1,true) and not second:find("[^ -~]"))
+  f.chat("CHAT_MSG_WHISPER_INFORM",first,f.member.name,f.actor.guid)
+  check("wrong echo never starts the clock or increments the count",f.history()[2].sentCount==1 and not f.history()[2].deadline)
+  f.now=f.now+5;f.echo();f.echo()
+  local deadline=f.now+3600
+  check("exact echo starts a single hour at the confirmation time",f.history()[2].sentCount==2 and f.history()[2].deadline==deadline)
+  f.now=f.now+1
+  f.chat("CHAT_MSG_WHISPER","How do I do this?",f.member.name,f.member.guid)
+  check("ordinary reply time without GOT IT is recognized",f.history()[2].repliedAt==f.now and not f.history()[2].acknowledgedAt)
+  f.now=f.now+1;f.ack();f.reload()
+  check("first reply and explicit acknowledgment survive reload",f.history()[2].repliedAt==f.now-1 and f.history()[2].acknowledgedAt==f.now)
+  f.now=deadline;f.fresh()
+  check("deadline is inclusive and cannot be shortened",not next(f.g.ExpiredReminderReview()))
+  f.now=deadline+1
+  check("old roster cannot establish a missed deadline",not next(f.g.ExpiredReminderReview()))
+  f.fresh()
+  check("post-deadline negative on a complete roster enters review only",f.g.ExpiredReminderReview()[f.member.guid].deadline==deadline and #f.calls==2)
+  f.q.unverified.members[1].pending=true
+  check("pending request removes a name from review",not next(f.g.ExpiredReminderReview()))
+  f.q.unverified.members[1].pending=false
+  f.now=f.now+600
+  check("ten-minute-old source cannot authorize review",not f.g.ExpiredReminderReview())
+  f.fresh();f.member.rankIndex=8
+  check("promotion vetoes overdue review",not next(f.g.ExpiredReminderReview()))
+  f.member.rankIndex=9
+  f.chat("CHAT_MSG_WHISPER","!verify TESTONLY",f.member.name,f.member.guid)
+  local saved=f.e.OlympusVerifyDB.initiateReminderHistory.attempts[2]
+  local private=true
+  for _,v in pairs(saved) do if tostring(v):find("TESTONLY",1,true) then private=false end end
+  check("a verification attempt holds review even after the deadline, logging time only",private and saved.codeAt==f.now and not next(f.g.ExpiredReminderReview()))
+end
+for _,delta in ipairs({0,3599,3600,3601,false}) do
+  local f=warned(false);f.echo();local sent=f.now
+  f.now=f.now+4200;f.fresh()
+  f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member",verifiedAt=delta and sent+delta or nil}
+  f.q.unverified.members={}
+  f.reload()
+  local row=f.history()[2]
+  check("current server verification time preserved independently of the later reload "..tostring(delta),
+    row.observedAt==f.now and row.verifiedAt==(delta and sent+delta or nil) and not next(f.g.ExpiredReminderReview()))
+  f.now=f.now+1;f.fresh()
+  check("a later negative cannot undo verified history "..tostring(delta),not next(f.g.ExpiredReminderReview()))
+end
+do
+  local f=reminderClient(false);assert(f.send());f.now=f.now+86401;f.fresh();assert(f.send());f.echo()
+  check("unconfirmed attempt cannot turn next message into a warning",f.calls[1].body==f.calls[2].body and f.history()[2].sentCount==1 and not f.history()[2].deadline)
+  local old=f.e.OlympusVerifyDB.initiateReminderHistory.attempts[2]
+  old.sentCount=nil;f.reload()
+  check("legacy send counts without inventing a deadline",f.history()[2].sentCount==1 and not f.history()[2].deadline)
+end
+do
+  local f=warned(false);f.echo();local sent=f.now
+  f.now=sent+86399;f.fresh()
+  check("a fresh post-deadline review remains available within its original day",f.g.ExpiredReminderReview()[f.member.guid])
+  f.now=sent+86400;f.fresh();f.reload()
+  check("an expired warning cannot authorize removal even with a fresh roster and restart",
+    not next(f.g.ExpiredReminderReview()) and f.history()[2].deadline==sent+3600)
+end
+for _,kind in ipairs({"join","quit","remove","roster","journal"}) do
+  local f=warned(true);f.echo();local sent=f.now
+  local e=f.e
+  f.now=sent+3601;f.fresh()
+  check("valid before membership interruption "..kind,f.g.ExpiredReminderReview()[f.member.guid])
+  if kind=="roster" then
+    setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyGuildJournal.lua")),e)("OlympusVerify",{})
+    local roster=e.OlympusVerifyDB.roster
+    roster.members,roster.total={{guid=f.actor.guid}},1
+    e.OlympusVerifyGuildJournal.ObserveRoster()
+  elseif kind=="journal" then
+    e.OlympusVerifyDB.guildJournal={version=1,realm=f.q.realm,first={},events={{kind="join",target=f.member.name,fromAt=sent+1,untilAt=f.now}}}
+  else
+    local lines={join=" has joined the guild.",quit=" has left the guild.",remove=" has been kicked out of the guild by Fern Melder."}
+    e.OlympusVerifyFrame:GetScript("OnEvent")(e.OlympusVerifyFrame,"CHAT_MSG_SYSTEM",f.member.name..lines[kind])
+  end
+  f.now=f.now+1;f.fresh();f.reload()
+  check("same GUID and name on rejoin cannot inherit prior warning "..kind,
+    not next(f.g.ExpiredReminderReview()) and f.history()[2].membershipChanged and f.history()[2].deadline==sent+3600)
+  f.now=sent+86401;f.fresh()
+  assert(f.send());f.echo()
+  check("returning member gets a first reminder while preserving lifetime sends "..kind,
+    f.history()[3].sentCount==3 and not f.history()[3].deadline and not f.calls[#f.calls].body:find("1 hour",1,true))
+end
+do
+  local f=warned(false);f.echo();local sent=f.now
+  f.now=sent+3601;f.fresh()
+  f.e.OlympusVerifyDB.intake242={entries={{type="verify",status="pending",guid=f.member.guid,locallyValid=true,observedAt=sent+1}}}
+  check("an earlier pending request cannot be removed while waiting for verification",not next(f.g.ExpiredReminderReview()))
+  f.now=sent+86401;f.fresh()
+  check("a request waiting for confirmation also holds a new warning",not f.send() and #f.history()==2)
+end
 print("guild_status268: "..passed.." passed, 0 failed")

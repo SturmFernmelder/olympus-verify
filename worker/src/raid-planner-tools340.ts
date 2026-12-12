@@ -6,7 +6,7 @@ import { captureWebRaidPlanner340, originalWebRaidPlanner340 } from './raid-web-
 import { plannerPolls340 } from './raid-availability331';
 import { personalConflicts340 } from './raid-conflicts330';
 import { preparationCatalog340 } from './guild-utilities219';
-import { plannerFile340 } from './raid-exports331';
+import { plannerFile340,calendarKind341 } from './raid-exports331';
 
 const path = '/api/community/raid-planner/tools';
 const eventId = /^[a-zA-Z0-9_-]{22}$/;
@@ -35,7 +35,9 @@ export async function handleRaidPlannerTools340(request:Request, env:Env, ctx:Co
   if(!ctx.features.has('events')) return apiJson({error:'feature_disabled'},503);
   if(!ctx.capabilities.confirmedGuildData || !ctx.subject) return refusal(env,request,'confirmedGuildData');
   const view=params.get('view');
-  const fields=view==='roster'?['view','event','format','scope']:['view'];
+  const fields=view==='roster'?['view','event','format','scope']:view==='calendar'&&params.has('alerts')?['view','alerts']:['view'];
+  const calendarMode=params.get('alerts')??'calendar';
+  if(!calendarKind341(calendarMode))return invalid();
   if(Array.from(params.keys()).some(k=>!fields.includes(k)) || fields.some(k=>params.getAll(k).length!==1) ||
      !view || !['polls','conflicts','preparation','calendar','roster'].includes(view)) return invalid();
   const roster=view==='roster'?rosterRequest(params):null;
@@ -52,7 +54,7 @@ export async function handleRaidPlannerTools340(request:Request, env:Env, ctx:Co
       const csv=await plannerFile340(env,actor,ctx,roster.kind,roster.event);
       response=download(csv,'olympus-'+params.get('scope')+'-'+params.get('format')+'-'+roster.event+'.csv','text/csv');
     } else if(view==='calendar') {
-      response=download(await plannerFile340(env,actor,ctx,'calendar','-'),'olympus-my-raids.ics','text/calendar');
+      response=download(await plannerFile340(env,actor,ctx,calendarMode,'-'),'olympus-my-raids.ics','text/calendar');
     } else if(view==='polls') {
       response=apiJson(await plannerPolls340(env,actor));
     } else if(view==='conflicts') {

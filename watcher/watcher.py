@@ -121,9 +121,9 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.56"
+WATCHER_VERSION = "0.6.57"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
-STRICT_DISPLAY_BOUND = "launch-roster-display-v3"
+STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
 STRICT_DISPLAY_MAX_BYTES = 512 * 1024
 PRIME_REALM_LABEL = launch_operations229.PRIME_REALM_LABEL
@@ -3481,12 +3481,13 @@ class Watcher:
             verified=response.get('verified')
             if (not isinstance(verified,list) or len(verified)>1000 or any(not isinstance(row,dict)
                     or 'bindingWitness' in row and not promotion_observations322.binding_witness(row['bindingWitness'])
+                    or 'verifiedAt' in row and 'bindingWitness' not in row
                     for row in verified)):
                 return
             bindings=[row.get('bindingWitness') for row in verified]
             response={**response,'protocol':STRICT_DISPLAY_PROTOCOL,
                       'verified':[{k:v for k,v in row.items() if k!='bindingWitness'} for row in verified]}
-        body = self.render_strict_display(response, int(time.time())) if ok else None
+        body = self.render_strict_display(response, int(time.time()), linked_times=bound) if ok else None
         if body is None:
             log("strict roster display unavailable; any previous lists keep their original dates")
             return
@@ -3567,7 +3568,7 @@ class Watcher:
                 pass
 
     @staticmethod
-    def render_strict_display(report: Any, at: int) -> str | None:
+    def render_strict_display(report: Any, at: int, *, linked_times: bool = False) -> str | None:
         def text(value: Any, limit: int) -> bool:
             return isinstance(value, str) and 0 < len(value.encode("utf-8", errors="surrogatepass")) <= limit and not re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", value)
 
@@ -3605,7 +3606,12 @@ class Watcher:
             fields = ("status", "username", "displayName") if label == "verified" else ("pending",) if label == "unverified" else ("reason",)
             lines.append(f"  {label} = {{ fetchedAt = {fetched}, snapshotAt = {snapshot}, members = {{")
             for row in members:
-                if not isinstance(row, dict) or set(row) != {"name", "guid", *fields}:
+                row_fields = fields
+                if linked_times and v2 and label == "verified" and isinstance(row, dict) and "verifiedAt" in row:
+                    if type(row["verifiedAt"]) is not int or not 0 < row["verifiedAt"] <= fetched:
+                        return None
+                    row_fields = (*fields, "verifiedAt")
+                if not isinstance(row, dict) or set(row) != {"name", "guid", *row_fields}:
                     return None
                 name, guid = row["name"], row["guid"]
                 if not text(name, 100) or "|" in name or not text(guid, 40) or not re.fullmatch(r"Player-[0-9]+-[0-9a-fA-F]+", guid) or guid in guids:
@@ -3619,7 +3625,7 @@ class Watcher:
                     return None
                 elif label == "unknown" and row["reason"] not in ("linked_before_cutoff", "link_review"):
                     return None
-                values = [f"{key} = {json.dumps(row[key], ensure_ascii=False)}" for key in ("name", "guid", *fields) if row[key] is not None]
+                values = [f"{key} = {json.dumps(row[key], ensure_ascii=False)}" for key in ("name", "guid", *row_fields) if row[key] is not None]
                 lines.append("    { " + ", ".join(values) + " },")
             lines.append("  } },")
         return "\n".join([*lines, "}", ""])

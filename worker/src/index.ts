@@ -35,7 +35,7 @@ import { TREASURY_PLAN_ASSETS, treasuryAfterMemberGate } from "./site-treasury-a
 import { captureLaunchVerification,launchVerificationEnv } from './launch-verification227';
 import type { Env } from "./env";
 import {nativeErasureMode,nativeServingEnvironment} from './privacy-native-mode';
-import { STRICT_ROSTER_DISPLAY_PROTOCOL, STRICT_ROSTER_DISPLAY_PROTOCOL_V2, STRICT_ROSTER_DISPLAY_PROTOCOL_V3, strictRosterDisplay, unverifiedReport } from "./unverified";
+import { STRICT_ROSTER_DISPLAY_PROTOCOL, STRICT_ROSTER_DISPLAY_PROTOCOL_V2, STRICT_ROSTER_DISPLAY_PROTOCOL_V3, STRICT_ROSTER_DISPLAY_PROTOCOL_V4, strictRosterDisplay, unverifiedReport } from "./unverified";
 import { handleLaunchOperations229,handleDiscoveryOperations235 } from './site-launch229';
 import { handleInteraction, USER_MENU_LOOKUP } from "./interactions";
 import { DiscordError, INTERACTION_FAILED, json, readInteractionBody, reply, verifyInteraction, type Interaction } from "./discord";
@@ -773,7 +773,7 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
       if(request.method==='GET'&&path==='/queue/launch-operations'&&versions.length===1&&versions[0]==='officer-operations-v234')return handleLaunchOperations229(request,env,true);
       if(request.method==='GET'&&path==='/queue/launch-operations'&&versions.length===1&&versions[0]==='officer-operations-v235')return handleDiscoveryOperations235(request,env,true);
       if(request.method==='POST'&&path==='/ingest/officer-invite'&&versions.length===1&&versions[0]==='officer-operations-v233'&&query.size===1&&body!==null&&!('keyVersion'in body))return postOfficerInvite233(env,body);
-      if (versions.length === 1 && (versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V2 || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V3)
+      if (versions.length === 1 && (versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V2 || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V3 || versions[0] === STRICT_ROSTER_DISPLAY_PROTOCOL_V4)
           && request.method === "GET" && path === "/queue/unverified" && query.size === 1) {
         const report = await strictRosterDisplay(env, captureLaunchVerification(env), versions[0]);
         return new Response(JSON.stringify(report ?? { error: "strict_roster_display_unavailable" }), {
@@ -874,7 +874,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-10.340 Forever raid planner";
+const BUILD = "2026-12-12.341 PRIME raid groups and verification reminders";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

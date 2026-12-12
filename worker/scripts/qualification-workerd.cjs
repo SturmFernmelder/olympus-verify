@@ -41,6 +41,22 @@ async function run(){
         if(request.headers.get('Authorization')==='Bot synthetic-signup-deadline'){
           assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
           if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});
+          if(p==='/guilds/1578862258392408185')return Response.json({id:'1578862258392408185',owner_id:'800000000000034199',
+            roles:[{id:'1578862258392408185',permissions:'1024'},{id:'1552077551839617104',permissions:'1048576'}]});
+          if(p==='/guilds/1578862258392408185/channels'){
+            const row={guild_id:'1578862258392408185',type:2,parent_id:'800000000000034100',permission_overwrites:[]};
+            return Response.json([
+              {...row,id:row.parent_id,name:'Division I — Mount Olympus',type:4,parent_id:null},
+              {...row,id:'800000000000034101',name:'OLYMPUS PRIME Main Raid (40)'},
+              {...row,id:'800000000000034102',name:'OLYMPUS PRIME Raid A (20)',permission_overwrites:[{id:'800000000000000762',type:1,allow:'0',deny:'1024'}]},
+              {...row,id:'800000000000034103',name:'OLYMPUS PRIME Raid B (20)',permission_overwrites:[{id:'1552077551839617104',type:0,allow:'0',deny:'1048576'}]},
+              {...row,id:'800000000000034104',name:'OLYMPUS PRIME Raid A1 (10)',parent_id:'800000000000034198'},
+              {...row,id:'800000000000034105',name:'OLYMPUS PRIME Raid A2 (10)',type:0},
+              {...row,id:'800000000000034106',name:'OLYMPUS PRIME Raid B1 (10)'},
+              {...row,id:'800000000000034107',name:'OLYMPUS PRIME Raid B1 (10)'},
+              {...row,id:'800000000000034108',name:'OLYMPUS PRIME Raid B2 (10)'},
+            ]);
+          }
           if(p==='/guilds/1578862258392408185/emojis')return Response.json([{id:'800000000000000991',name:'shield',roles:[],available:true},{id:'800000000000000993',name:'bow',roles:[],available:true}]);
           if(p==='/guilds/1578862258392408185/emojis/800000000000000991')return Response.json({id:'800000000000000991',name:'shield',roles:[],animated:false,available:true});
           if(p==='/guilds/1578862258392408185/emojis/800000000000000992')return Response.json({id:'800000000000000992',name:'reserved',roles:['800000000000000003'],available:true});

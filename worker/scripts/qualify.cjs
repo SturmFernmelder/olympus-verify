@@ -43,10 +43,19 @@ function stage(name,args){return new Promise((resolve,reject)=>{
 });}
 (async()=>{let complete=false,error=null;
   try{
-    await stage('typecheck',[require.resolve('typescript/bin/tsc'),'--noEmit']);
-    await stage('workerd',[path.join(__dirname,'qualification-workerd.cjs'),output,...targets.filter(target=>target!=='promotions')]);
-    // Owner ruling 12 Nov 2026: a ban removes every Olympus rank role at once. Always part of the default gate.
-    await stage('ban',[path.join(root,'tests/evergreen1112_ban_workerd_test.cjs')]);
+    // Separate databases, child processes and local Discord fixtures. Wait for
+    // both lanes even on failure so no worker can outlive its qualification.
+    // The latency-sensitive promotion probe retains the host to itself.
+    const lanes=await Promise.allSettled([
+      stage('workerd',[path.join(__dirname,'qualification-workerd.cjs'),output,...targets.filter(target=>target!=='promotions')]),
+      (async()=>{
+        await stage('typecheck',[require.resolve('typescript/bin/tsc'),'--noEmit']);
+        // A ban removes every Olympus rank role at once. Required even on the baseline.
+        await stage('ban',[path.join(root,'tests/evergreen1112_ban_workerd_test.cjs')]);
+      })()
+    ]);
+    const errors=lanes.filter(lane=>lane.status==='rejected').map(lane=>String(lane.reason));
+    if(errors.length)throw Error(errors.join(' / '));
     if(targets.includes('promotions'))await stage('promotions',[path.join(root,'tests/launch_roster_pacing271_workerd_test.cjs')]);
     complete=true;
   }catch(failure){error=String(failure);console.error(error);process.exitCode=1;}

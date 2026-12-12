@@ -246,6 +246,20 @@ do
   check("an explicit receipt replaces Sent with acknowledgment status",plain(w.reminderDetail:GetText()):find("Acknowledged",1,true) and plain(row.cells.display:GetText()):find("Ack",1,true))
   f.sort("display")
   check("last reminder sorts tracked recipients before blank cells",w.view.sort=="reminder" and f.names()=="Unlinked,Alpha,Pending")
+  attempts[1].sentCount=2
+  attempts[1].repliedAt=f.e.NOW+2
+  attempts[1].deadline=attempts[1].sentAt+3600
+  attempts[1].observedAt=attempts[1].deadline+75
+  attempts[1].verifiedAt=attempts[1].deadline
+  w.historyButton:Click()
+  local line=w.historyBox.rows[1][6]
+  check("history tracks confirmations, any reply, and verification at the exact deadline",line:GetText():find("2 sent",1,true)
+    and line:GetText():find("First reply",1,true) and line:GetText():find("Verified in time",1,true))
+  attempts[1].verifiedAt=attempts[1].deadline+1;w.Refresh()
+  check("late link distinguished from timely verification",line:GetText():find("Verified after deadline",1,true))
+  attempts[1].verifiedAt=nil;w.Refresh()
+  check("older Watcher link preserves unknown verification time",line:GetText():find("time unknown",1,true))
+  w.historyBox:Hide()
   target.online=false
   w.refreshButton:Click()
   check("online view drops members who went offline without erasing their prior reminder",f.names()=="Alpha,Pending" and not w.reminderButton:IsEnabled() and #recorded(target.guid)==1)
@@ -732,6 +746,27 @@ do
     setfenv(assert(loadfile("../OlympusVerify/"..module..".lua")),e)("OlympusVerify")
   end
   local w=e.OlympusVerifyRoster
+  w.ShowRoster()
+  local due=e.NOW-15
+  local recipient=e.ROSTER[6]
+  local wasOnline=recipient.online
+  recipient.online=true
+  e.OlympusVerifyAPI.Roster.ExpiredReminderReview=function()
+    return {[recipient.guid]={name=recipient.name.."-Forever",deadline=due}}
+  end
+  w.historyButton:Click();w.historyBox.review:Click()
+  check("history shortcut shows online expired warning separately, with no names selected",
+    w.rows[1].member and w.rows[1].member.guid==recipient.guid and not w.rows[2].member and not w.removalQueue:IsEnabled())
+  w.rows[1].pick:Click()
+  check("specific officer pick enables review and no game action",w.removalQueue:IsEnabled() and f.removals==0)
+  w.removalQueue:Click()
+  check("expired warning reaches named secure review",e.OlympusVerifyWorkspace.active=="inactive" and f.removals==0)
+  e.OlympusVerifyAPI.Roster.ExpiredReminderReview=function() return {} end
+  local named
+  for _,b in ipairs(e.FRAMES) do if b:GetText()=="Remove "..recipient.name.."-Forever" then named=b end end
+  if named then named:Click() end
+  check("verification while reviewing disarms the button before native removal",named and not named:GetAttribute("macrotext1") and not e.OlympusVerifyDB.inactiveRemovalAttempts and f.removals==0)
+  recipient.online=wasOnline
   w.ShowRoster();w.search:SetText("nobody");w.search:GetScript("OnTextChanged")(w.search)
   w.inactiveInitiatesButton:Click()
   local byName={}
