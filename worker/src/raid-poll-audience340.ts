@@ -33,7 +33,7 @@ export function raidPublisherAllows342(g:unknown,m:unknown,c:unknown):boolean{
  return memberAllows(VERIFY_APP_ID,g,m,c,read|(1n<<11n));
 }
 
-function memberAllows(id:string,g:unknown,m:unknown,c:unknown,required:bigint):boolean{
+export function memberAllows(id:string,g:unknown,m:unknown,c:unknown,required:bigint):boolean{
  if(!snow(id)||required<=0n)return false;
  if(!record(g)||g.id!==OLYMPUS_FOREVER_ID||!snow(g.owner_id)||!Array.isArray(g.roles)||g.roles.length>250||
   !record(m)||!record(m.user)||m.user.id!==id||(m.pending!==undefined&&m.pending!==false)||

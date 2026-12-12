@@ -534,7 +534,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
  * capacity and calendar room are judged in the statement, and `fence` is the caller's admission predicate (the site's
  * session fence at ?2/?3/?14, or the Discord member fence at ?2). Every later statement requires the nonce.
  */
-export interface RsvpWrite { teamScope?: string; eventId: string; me: string; status: RsvpStatus; character: { name: string; key: string } | null; raidRole: RaidRole | null; keepChar: boolean; keepRole: boolean; revision: number; anyRevision: boolean; eventRevision: number; nonce: string; newRef: string; at: number; limit: number; fence: string; sessionVersion: number; expiresAt: number; remindMention: 0 | 1 | null }
+export interface RsvpWrite { importPreference?:string; teamScope?: string; eventId: string; me: string; status: RsvpStatus; character: { name: string; key: string } | null; raidRole: RaidRole | null; keepChar: boolean; keepRole: boolean; revision: number; anyRevision: boolean; eventRevision: number; nonce: string; newRef: string; at: number; limit: number; fence: string; sessionVersion: number; expiresAt: number; remindMention: 0 | 1 | null }
 export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
   // A same-start yes reserves its place through a temporary verification or subgroup hold.
   // Answer changes and actual team departure release it. Moving the raid requires a fresh confirmation.
@@ -557,7 +557,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
          AND (?4='no' OR ${cutoffSql332()} > ${DB_NOW})
          AND (?15 = 1 OR ?9 = 0 OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.revision = ?9))
          AND (?4 <> 'yes' OR e.capacity IS NULL OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.status = 'yes'${currentStart}) OR ${heldPlaces} < e.capacity
-              OR ${seatPolicySql335('e.id')} IS NOT NULL)
+              OR ${w.importPreference?'0':seatPolicySql335('e.id')+' IS NOT NULL'})
          AND ${calendarRoom("json_array(?2)", "?13")}
          AND ${w.fence}
        ON CONFLICT(event_id, discord_id) DO UPDATE SET
@@ -572,8 +572,8 @@ export function rsvpStatements(env: Env, w: RsvpWrite): D1PreparedStatement[] {
          decision_revision = CASE WHEN excluded.status = 'no' AND (community_event_signups.status <> 'no' OR community_event_signups.decision IS NOT NULL) THEN community_event_signups.decision_revision + 1 ELSE community_event_signups.decision_revision END,
          revision = community_event_signups.revision + 1, rsvp_starts_at = excluded.rsvp_starts_at, updated_at = excluded.updated_at, write_nonce = excluded.write_nonce
        WHERE ?15 = 1 OR community_event_signups.revision = ?9 RETURNING write_nonce AS confirmed_nonce`,
-    ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.teamScope ? [w.teamScope] : [])),
-    ...(w.teamScope?[]:w.status==='no'?[...captureWithdrawnHold335(env,w.eventId,w.me,w.nonce),forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:
+    ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.importPreference ? [w.importPreference] : []), ...(w.teamScope ? [w.teamScope] : [])),
+    ...(w.teamScope||w.importPreference?[]:w.status==='no'?[...captureWithdrawnHold335(env,w.eventId,w.me,w.nonce),forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:
       [restoreWithdrawnHold335(env,w.eventId,w.me,w.nonce),...guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)]),
     ...(!w.teamScope&&w.status==='yes'?[recordAttending335(env,w.eventId,w.me,w.nonce)]:[]),
     ...(!w.teamScope?[pruneSeatRecords335(env,w.eventId,w.me,w.nonce)]:[]),
@@ -1254,7 +1254,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
       AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),

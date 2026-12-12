@@ -2,6 +2,7 @@ import {erasedReceiptMarkerSql280} from './tithe-erased-replay280';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import {ownAttendanceLabels339,type OwnAttendanceLabels339} from './raid-attendance-copy339';
 import { metadataFields219 } from './guild-calendar-metadata219';
+import {ownReserve343} from './raid-reserve-data343';
 import {ownRaidRoll337,type OwnRaidRoll337} from './raid-roll-record337';
 import {assertOriginalSiteSessionRead,type OriginalSiteSession} from './privacy-site-session-incarnation';
 import './privacy-access-data';
@@ -166,7 +167,7 @@ export const EVENT_CHANGE_CURSOR_LIMIT = 140;
 const EVENT_CHANGE_CURSOR = /^1\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.(0|[1-9]\d{0,11})\.([A-Za-z0-9_-]{43})$/;
 export const eventChangeCursorShape = (raw: string): boolean => raw.length <= EVENT_CHANGE_CURSOR_LIMIT && EVENT_CHANGE_CURSOR.test(raw);
 export interface OwnEventChangePage {
-  entries: { eventId: string; action: "created" | "updated" | "cancelled"; at: string; changedFieldNames: string[];raidRoll?:OwnRaidRoll337;attendanceLabels?:OwnAttendanceLabels339 }[];
+  entries: { eventId: string; action: "created" | "updated" | "cancelled"; at: string; changedFieldNames: string[];raidRoll?:OwnRaidRoll337;attendanceLabels?:OwnAttendanceLabels339;raidReserve?:NonNullable<ReturnType<typeof ownReserve343>> }[];
   truncated: boolean; currentCursor: string; nextCursor: string | null;
   capture: { kind: "retained_event_change_range"; at: string; count: number; delivered: number; remaining: number; complete: boolean };
 }
@@ -237,7 +238,8 @@ async function finishEventChanges(env: Env, s: CommunitySubject, plan: HistoryPl
       last = previous;
       const ownLabels=metadata219?.[0]==='attendanceLabels'?ownAttendanceLabels339(r.fields):null;
       const ownRoll=metadata219?.[0]==='raidRoll'?ownRaidRoll337(r.fields):null;
-      projected.push({ eventId: r.event_id, action: r.action, at: secondsToIso(r.at), changedFieldNames: fields as string[],...(ownLabels?{attendanceLabels:ownLabels}:{}),...(ownRoll?{raidRoll:ownRoll}:{}) });
+      const ownReserve=metadata219?.[0]==='raidReserve'?ownReserve343(r.fields):null;
+      projected.push({ eventId: r.event_id, action: r.action, at: secondsToIso(r.at), changedFieldNames: fields as string[],...(ownLabels?{attendanceLabels:ownLabels}:{}),...(ownRoll?{raidRoll:ownRoll}:{}),...(ownReserve?{raidReserve:ownReserve}:{}) });
     }
   }
   const delivered = initial.seen + projected.length, remaining = initial.total - delivered;

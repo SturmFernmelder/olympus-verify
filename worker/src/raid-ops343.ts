@@ -1,0 +1,50 @@
+import type {Env} from './env';
+import {now} from './db';
+import {communityFeatures} from './community-context';
+import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
+import {currentGuildActor219,type GuildActor219} from './guild-command-authority219';
+import type {CalendarEvent219} from './guild-calendar219';
+import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
+import {board343,boardForm343} from './raid-board343';
+import {resources343} from './raid-resources343';
+import {recurring343,recurringForm343} from './raid-recurring343';
+import {templates343,templatesForm343} from './raid-templates343';
+import {lockouts343,lockoutsForm343} from './raid-lockouts343';
+import {signupImport343,signupImportForm343} from './raid-import343';
+import {connections343,connectionsForm343,exchange343,exchangeForm343} from './raid-loot343';
+import {reserve343,reserveForm343} from './raid-reserves343';
+
+type Tool={key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
+// Append-only indices. Discord returns the tool index on actor-bound private controls.
+export const tools343:Tool[]=[
+ {key:'transfer',label:'Bring my Raid-Helper RSVP',run:signupImport343,form:signupImportForm343},
+ {key:'lockouts',label:'Instance lockouts',run:lockouts343,form:lockoutsForm343},
+ {key:'links',label:'SoftRes & Warcraft Logs',run:connections343,form:connectionsForm343},
+ {key:'reserves',label:'Reserves & Gargul',run:reserve343,form:reserveForm343},
+ {key:'posts',label:'Recurring signup posts',run:recurring343,staff:true,form:recurringForm343},
+ {key:'board',label:'Upcoming raids board',run:board343,staff:true,form:boardForm343},
+ {key:'rooms',label:'Temporary role & voice',run:resources343,staff:true},
+ {key:'presets',label:'Advanced templates',run:templates343,staff:true,form:templatesForm343},
+ {key:'compare',label:'Compare external roster',run:exchange343,staff:true,form:exchangeForm343}
+];
+function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
+export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){
+ if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events')||
+    e.retain_until<=now()||!await currentGuildActor219(env,a))invalid();
+ const t=tools343.find(x=>x.key===key);
+ if(!t||typeof value!=='string'||!value||value.length>100||!input||typeof input!=='object'||Array.isArray(input))invalid();
+ if(t.staff&&!await retainedRaidOrganizer331(env,a,e,6))throw new OpsInput343('Only a current organizer can manage these controls.');
+ const fields:Record<string,string>={};
+ if(value==='form'){
+   if(!t.form||Object.keys(input).length!==t.form.fields.length)invalid();
+   for(const [id,label,n,required] of t.form.fields){
+     const v=(input as Record<string,unknown>)[id];
+     if(!Object.hasOwn(input,id)||typeof v!=='string'||v.length>n||required&&!v.trim())throw new OpsInput343('Check this field and its length — '+label);
+     fields[id]=v.trim();
+   }
+ }else if(Object.keys(input).length)invalid();
+ const v:OpsView343=await t.run(env,a,e,value,fields);
+ if(!await currentGuildActor219(env,a))invalid();
+ return {...v,definition:v.form?t.form:undefined};
+}

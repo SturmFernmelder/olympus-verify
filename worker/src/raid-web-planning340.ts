@@ -19,9 +19,11 @@ import {webEventPoints340,webWallet340,writeWebPoints340} from './raid-web-point
 import {now} from './db';
 import {forumOperation342,forumEnabled342,ForumInput342} from './raid-forum342';
 
+import {operations343,tools343} from './raid-ops343';
+import {OpsInput343} from './raid-ops-types343';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
-const edits=['template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
+const edits=['operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
 async function eventRead(env:Env,a:GuildActor219,id:unknown){
  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
  return (await readCalendar219(env,a,id))[0];
@@ -35,6 +37,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
      signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
      canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,
      canForum:staff&&e.own===1&&forumEnabled342(env),
+     tools:tools343.filter(t=>staff||!t.staff).map(({key,label})=>({key,label})),
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
      questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
@@ -60,6 +63,7 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
  if(e.revision!==integer340(b.revision,1))return null;
  const revision=()=>integer340(b.signupRevision,1),detail=()=>integer340(b.detailRevision,0);
  switch(b.action){
+  case 'operation343':return operations343(env,a,e,b.tool,b.value,b.fields);
   case 'forumPreview':case 'forumSchedule':case 'forumCancel':
     return forumOperation342(env,a,e.id,e.revision,{action:b.action,
       ...(b.due!==undefined?{due:integer340(b.due,1)}:{}),...(b.token!==undefined?{token:string340(b.token,60)}:{})});
@@ -126,7 +130,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
    if(!data||!await currentGuildActor219(env,actor))return conflict();
    return apiJson(write?data:{...data as Record<string,unknown>,viewer:await webPlannerScope340(env,actor)});
  }catch(e){
-   if(e instanceof PlannerInput340||e instanceof ForumInput342)return apiJson({error:'invalid_planner_request',message:e.message},400);
+   if(e instanceof OpsInput343||e instanceof PlannerInput340||e instanceof ForumInput342)return apiJson({error:'invalid_planner_request',message:e.message},400);
    return conflict();
  }
 }

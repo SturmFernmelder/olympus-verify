@@ -2,7 +2,16 @@
 
 12 December 2026 · Olympus Verify [Build .340, commit 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171) · Olympus Forever
 
-**Keep Raid-Helper available.** Olympus has core signup, scheduling and roster workflows. Recurring publication, channel management, persistent overview posts, role automation, integrations and several organizer controls still have gaps. Follow the [organizer acceptance plan](raid-helper-comparison.md#organizer-acceptance) before moving any active signup.
+**Keep the two current Raid-Helper schedules available during acceptance.** See the [Build .343 organizer guide](raid-operations343.md) for the website and Discord controls that supersede the baseline below.
+
+## Changes in Build .343
+
+- A guild event’s **Raid operations** menu in the planner and **/raid hub** shares one set of permissions and records.
+- Organizers can authorize recurring signup posts, maintain one upcoming board, check instance reset conflicts, review a temporary role and optional voice room, and import or export shared signup presets.
+- Participants can bring a response from an exact matching Forever forum event. Olympus asks each matching Discord account to confirm. Existing responses take priority. A transfer cannot assign a seat.
+- Native item reserves export to Gargul. Organizers can share public SoftRes and Warcraft Logs pages and compare a SoftRes CSV or Logs character list privately. The private seven-day calendar export and alerts remain available.
+
+[Organizer acceptance](raid-helper-comparison.md#organizer-acceptance) still applies. These controls do not transfer provider history, administrative credentials, payments, cross-server mirrors or direct messages. No vendor subscription change is part of a code release.
 
 ## Changes in Build .342
 

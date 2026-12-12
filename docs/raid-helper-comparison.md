@@ -2,6 +2,10 @@
 
 See the [12 December command and feature inventory](raid-helper-command-matrix.md) for the Build .340 comparison across Discord and the website. It covers 91 indexed command actions, 95 advanced options, 12 premium features and 23 documented API operations. Live event acceptance and paid entitlement require separate checks.
 
+## Build .343 replacement workflows
+
+Use the [raid operations guide](raid-operations343.md) for the current recurring publisher, overview board, lockout planning, temporary resources, templates, RSVP transfer and loot tools. The earlier comparison below describes the baseline. Treat live acceptance separately from feature availability.
+
 ## Build .341 guild event controls
 
 In **Olympus Forever → /raid hub**, open an upcoming guild event. On the website, open the same event and expand its planning tools. A current organizer can choose **Close signups now** or **Reopen signups**. The choice applies to that occurrence. Existing signups stay on the roster and members can withdraw before the raid. Reopening is unavailable after the scheduled deadline, cancellation or start. Changing the scheduled deadline while the event is paused leaves the pause in place. Check any armed reminder and update the published notice after a change. As with other event edits, the original reminder is cancelled.

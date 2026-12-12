@@ -14,19 +14,21 @@ import {parseTargets333} from './raid-signup-details333';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 import {forumDue342,advanceForum342} from './raid-forum342';
+import {opsDue343,advanceOps343} from './raid-background343';
+import {cancelQueued343,prepareSeriesPost343,type Publication343} from './raid-recurring343';
 import {errorRef} from './log';
 
 const prefix='raid-series336:', tag='seriesTemplate336', alias='seriesMember336';
 const uid=/^[A-Za-z0-9_-]{22}$/,day=86400, ahead=21*day;
 const shape=(h:string,mode:string)=>`CASE WHEN json_valid(${h}.fields) THEN json_extract(${h}.fields,'$[0]') END='${mode}'`;
 type Source={title:string;details:string;duration:number;capacity:number|null;targets:string|null;cutoff:number;seat:string|null;composition:string|null;form?:string|null};
-type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;due:number;check:number;status:'active'|'held'};
+type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;due:number;check:number;status:'active'|'held';publication?:Publication343};
 type Raw={key:string;value:string;at:number};
-type Origin={actor:string;signature:string;profile:string;birth:string;generation:string|null};
+type Origin={actor:string;signature:string;profile:string;birth:string;version:number;generation:string|null};
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') LIMIT 1').first();
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') LIMIT 1').first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export function seriesRule336(zone:string,wall:string,weeks:number){
@@ -89,7 +91,8 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
      AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.revision=?5 AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' AND (e.created_by=?2 OR ?6=1))`)
      .bind(raw.key,a.id,raw.value,event,eventRevision,admin?1:0),
      env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,unixepoch(),json_array('seriesEnrollment336','stop') WHERE changes()=1`).bind(event,a.id),
-     env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE event_id=?1 AND ${shape('h',tag)} AND changes()=1`).bind(s!.anchor)]);
+     env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE event_id=?1 AND ${shape('h',tag)} AND changes()=1`).bind(s!.anchor),
+     ...cancelQueued343(env,raw.key,s?.publication)]);
    if(!stopped[0]?.meta.changes)throw Error('The series changed. Reopen the organizer panel.');
    return;
  }
@@ -135,16 +138,24 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
      env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,unixepoch(),json_array(?2,?3) WHERE changes()=1`).bind(anchor,alias,id));
  }
  rows.push(env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,unixepoch(),json_array('seriesEnrollment336','schedule') WHERE changes()=1`).bind(event,a.id));
+ // Timing changes require a fresh publishing decision. Existing one-shot
+ // approvals and terminal receipts retain their original occurrence identity.
+ rows.push(...cancelQueued343(env,key,s?.publication));
  const result=await guildActorBatch219(env,a,rows);
  if(!result[0]?.meta.changes)throw Error('The series changed or the guild has reached its 48 active series limit.');
 }
 
-/** Each independently signed tick advances at most one scheduled signup post and
- * one series. Creating a recurring date never opts it into publication. */
+/** Each independently signed tick advances at most one signup post and one series.
+ * Creating a series does not enroll it in publication. */
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
  // One opt-in forum post per signed tick. Never starve recurrence or repeat an uncertain POST.
  try{await advanceForum342(env);}catch(error){console.error('raid_forum_schedule_held',errorRef(error));}
+ // Persist date generation ahead of potentially slow role and voice checks.
+ try{return await advanceNextDate343(env);}
+ finally{try{await advanceOps343(env);}catch(error){console.error('raid_ops_held',errorRef(error));}}
+}
+async function advanceNextDate343(env:Env){
  const raw=await env.DB.prepare('SELECT key,value,updated_at at FROM site_settings WHERE '+dueSeries+' ORDER BY updated_at,key LIMIT 1').first<Raw>();
  if(!raw)return 'idle';
  if(raw.key.startsWith('team-series338:'))return (await import('./raid-team-series338')).advanceTeamSeries338(env,raw);
@@ -164,7 +175,7 @@ export async function advanceSeries336(env:Env){
      .bind(raw.key,JSON.stringify({...s,status,check:at+seconds}),raw.value).run();return status;
  };
  const parent=await env.DB.prepare(`SELECT e.created_by actor,json_extract(h.fields,'$[1]') signature,json_extract(h.fields,'$[2]') profile,
-    u.account_incarnation birth,p.generation FROM community_events e JOIN community_event_changes h ON h.event_id=e.id AND ${shape('h',tag)}
+    u.account_incarnation birth,u.session_version version,p.generation FROM community_events e JOIN community_event_changes h ON h.event_id=e.id AND ${shape('h',tag)}
     LEFT JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
     WHERE e.id=?1 AND h.actor IS NULL AND e.created_by IS NOT NULL AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' LIMIT 1`).bind(s.anchor).first<Origin>();
  if(!parent?.birth){
@@ -208,6 +219,12 @@ export async function advanceSeries336(env:Env){
      .bind(newId,nonce,profile.composition,seats));
  }
  rows.push(env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.event_created',?2,NULL FROM community_events WHERE id=?2 AND nonce=?3`).bind(parent.actor,newId,nonce));
+ if(s.publication){
+   const post=await prepareSeriesPost343(env,id,s,parent,profile,{
+     id:newId,nonce,starts:occurrence.at,retain:end+EVENT_RETENTION_S
+   });
+   if(post)rows.push(post);
+ }
  // A disabled account or changed policy cannot permanently starve another
  // series. A concurrent winner invalidates the old pointer for this deferral.
  return (await env.DB.batch(rows))[0]?.meta.changes?'created':delay('held',300);

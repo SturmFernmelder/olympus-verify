@@ -58,6 +58,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    navigation.replaceChildren();
    if(eventId){action("My signup","signup");action("Raid rolls","rolls");action("Raid points","points");
     if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}
+    if(current?.tools?.length&&current.viewer===viewer)navigation.append(button("Raid operations",()=>operations()));
     if(current?.canForum&&current.viewer===viewer)navigation.append(button("Signup post",()=>forum()));}
    else action("Signup templates","templates");
    action("My points history","wallet");
@@ -86,7 +87,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   if(busy||!live())return;
   busy=true;const n=++seq;
   for(const control of details.querySelectorAll("button,input,textarea,select"))control.disabled=true;
-  status.textContent=data.action==="forumPreview"?"Checking the signup post…":"Saving…";
+  status.textContent=data.action==="operation343"?"Checking raid operations…":data.action==="forumPreview"?"Checking the signup post…":"Saving…";
   try{
    const v=await api("POST",path,{...data,viewer,...(eventId?{event:eventId}:{})},{live});
    if(!active(n))return;
@@ -113,6 +114,43 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    body.replaceChildren();nav();status.textContent=errText(e);
    if(onError)onError();else body.append(button("Check the saved result",()=>load(view,lastPage,lastRound)));
   }finally{busy=false;}
+ }
+ function operations(key,value="view",fields={}){
+   if(busy||!live()||!current?.revision||current.viewer!==viewer)return;
+   const tools=current.tools;
+   if(!key){
+     ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
+     body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
+     const links=node("div",undefined,"btn-row");
+     for(const t of tools)links.append(button(t.label,()=>operations(t.key)));
+     body.append(links);return;
+   }
+   return write({action:"operation343",tool:key,value,fields,revision:current.revision},"signup",v=>{
+     nav();body.replaceChildren();status.textContent="";heading(body,v.title);
+     for(const line of v.lines)body.append(node("p",line.replace(/<t:(\d{10})(?::[tTdDfFR])?>/g,(_,s)=>new Date(Number(s)*1000).toLocaleString())));
+     const row=node("div",undefined,"btn-row");
+     for(const link of v.links||[]){
+       if(!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
+       const a=node("a",link.label,"btn");a.href=link.url;a.rel="noopener noreferrer";a.target="_blank";row.append(a);
+     }
+     for(const item of v.actions||[])row.append(button(item.label,()=>operations(key,item.value)));
+     if(row.childElementCount)body.append(row);
+     if(v.copy){
+       const output=field("Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=6;
+       body.append(output.box,button("Select export",()=>{output.c.focus();output.c.select();}));
+     }
+     const def=v.definition;
+     if(def){
+       const input=def.fields.map(([id,label,limit,required])=>{
+         const f=field(label,"",limit>100?"textarea":"text",limit);
+         f.c.required=required;f.c.autocomplete="off";return {...f,id};
+       });
+       form(body,def.title,input,()=>operations(key,"form",Object.fromEntries(input.map(({id,c})=>[id,c.value]))));
+     }
+     const footer=node("div",undefined,"btn-row");
+     footer.append(button("Refresh this tool",()=>operations(key)),button("All raid operations",()=>operations()));
+     body.append(footer);
+   },()=>body.append(button("Check this tool again",()=>operations(key)),button("Refresh raid",()=>load("signup"))));
  }
  function sub(title){const b=node("details",undefined,"stack");b.append(node("summary",title));body.append(b);return b;}
  function forum(request={action:"forumPreview"}){

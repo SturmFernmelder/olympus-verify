@@ -35,6 +35,8 @@ import {attendanceLabel339,attendanceLabels339,outcomes339} from './raid-attenda
 import {saveAttendanceLabels339} from './raid-attendance-labels339';
 import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 
+import {operations343,tools343} from './raid-ops343';
+import {OpsInput343} from './raid-ops-types343';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
 export type HubRow222={type:1;components:(Button222|Select222)[]};
@@ -88,6 +90,11 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
   editlabels:{title:'Attendance labels',fields:[['labels','Outcome=label per line (blank resets all)',280,false]]},
   lock:{title:'Finalize recorded attendance',fields:[['confirm','Type LOCK; unrecorded stays unrecorded',4,true]]}
  };
+ if(p.action==='opsform'&&a.guild===OLYMPUS_FOREVER_ID&&p.revision&&p.id!=='-'){
+   const f=tools343[p.page-1]?.form;if(!f)throw Error('Choose a current tool.');
+   return {type:9,data:{custom_id:['r222',a.id,p.until,'opssave',p.id,p.revision,p.page].join(':'),title:f.title,
+     components:f.fields.map(([custom_id,label,max_length,required])=>({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required}]}))}};
+ }
  const def=definitions[p.action];if(!def)return null;
  const submit:Record<string,string>={editlabels:'savelabels',create:'save',find:'open',remind:'send',lock:'final',edit:'saveedit',deadline:'setcutoff',cancel:'savecancel',pubmatch:'pubcheck',forumtime:'forumwhen'};
  const id=p.action==='forumtime'?['r222',a.id,p.until,submit[p.action],p.id,p.revision,1].join(':'):
@@ -156,6 +163,33 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(!event&&p.id!=='-')event=(await readCalendar219(env,a,p.id))[0];
  if(p.id!=='-'&&!event)throw Error('This event is unavailable. Open the raid hub to check the current calendar.');
  if(event&&p.revision&&p.revision!==event.revision)throw Error('This event changed. Open a fresh hub before acting.');
+ if(event&&p.revision&&a.guild===OLYMPUS_FOREVER_ID&&['raidops','opsview','opschoose','opssave'].includes(p.action)){
+   const ev=event,back=button('Raid hub',cid(a,'hub'));
+   if(p.action==='raidops'){
+     const manager=await retainedRaidOrganizer331(env,a,ev,6);
+     const choices=tools343.map((t,j)=>!t.staff||manager?button(t.label,cid(a,'opsview',ev,j+1)):null).filter((x):x is Button222=>x!==null);
+     const groups=[];for(let j=0;j<choices.length;j+=3)groups.push(row(...choices.slice(j,j+3)));
+     return {embeds:[{title:'Raid operations',description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\nChoose a tool to see the current record.'}],
+       components:[...groups,row(button('Back to raid',cid(a,'roster',ev)),back)]};
+   }
+   const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
+   const value=p.action==='opsview'?'view':p.action==='opssave'?'form':selected(i);
+   if(p.action==='opschoose'&&value==='form')throw Error('Choose a current action.');
+   const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[]):{};
+   const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
+   const v=await operations343(env,a,ev,t.key,value,fields).catch(err=>{
+     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,actions:undefined,links:undefined,copy:undefined};
+     throw err;
+   });
+   const rows:HubRow222[]=[];
+   if(v.actions?.length)rows.push(row({type:3,custom_id:cid(a,'opschoose',ev,p.page),placeholder:'Choose an action',min_values:1,max_values:1,options:v.actions}));
+   if(v.definition)rows.push(row(button(v.definition.title,cid(a,'opsform',ev,p.page),1)));
+   if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
+   rows.push(nav);
+   const description=v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
+   if(description.length>4096)throw Error('Narrow the result and retry.');
+   return {embeds:[{title:v.title,description}],components:rows};
+ }
  if(event&&['forum','forumwhen','forumqueue','forumclear'].includes(p.action)){
   if(i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||event.own!==1||event.revision!==p.revision)throw Error('Only the organizer of this Forever raid can schedule its signup post.');
   if(p.action==='forum'&&(i.type!==3||i.data?.component_type!==2)||p.action==='forumwhen'&&i.type!==5)throw Error('Reopen Signup post on this event.');
@@ -327,6 +361,17 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const forum=button('Signup post',cid(a,'forum',event));
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(forum);else components.push(row(forum));
+  }
+  if(a.guild===OLYMPUS_FOREVER_ID){
+    const op=button('Raid operations',cid(a,'raidops',event),1);
+    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
+    if(spare)spare.components.push(op);
+    else if(components.length<5)components.push(row(op));
+    else {
+      // On a full card, keep hub navigation one click inside Raid operations.
+      const detailRow=components.find(r=>r.components.includes(details[0]!))!;
+      detailRow.components[details.length-1]=op;
+    }
   }
  }else{
   if(events.length)components.push(row({type:3,custom_id:cid(a,'choose',undefined,p.page),placeholder:'Choose a raid or guild event',min_values:1,max_values:1,options:events.slice(0,5).map(e=>({label:plainDiscordLabel280(e.title,80),value:e.id,description:new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z · '+e.duration_min+' minutes'}))}));
