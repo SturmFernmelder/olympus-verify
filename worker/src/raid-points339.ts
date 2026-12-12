@@ -8,6 +8,7 @@ import {communityFeatures} from './community-context';
 import {validForeverInstall,OLYMPUS_FOREVER_ID} from './forever-discord';
 import {sign} from './site-core';
 import {now} from './db';
+import {adjustmentLabel348} from './raid-points-label348';
 
 type Operation='award'|'spend'|'reverse';
 const snow=/^[1-9]\d{16,19}$/,token=/^[A-Za-z0-9_-]{22}$/;
@@ -38,7 +39,11 @@ export async function pointWallet339(env:Env,a:GuildActor219,until:number,before
    env.DB.prepare('SELECT COALESCE(SUM(amount),0) balance FROM raid_points339 WHERE subject=?').bind(a.id),
    env.DB.prepare('SELECT id,'+pointCopyColumns339+' FROM raid_points339 WHERE subject=?1 AND (?2 IS NULL OR id<?2) ORDER BY id DESC LIMIT 11').bind(a.id,before)
  ]);
- return {balance:(out[0]!.results[0] as {balance:number}).balance,rows:out[1]!.results as unknown as (PointEntry339&{id:number})[]};
+ const rows=out[1]!.results as unknown as (PointEntry339&{id:number})[];
+ return {balance:(out[0]!.results[0] as {balance:number}).balance,rows:rows.map(row=>{
+   const label=adjustmentLabel348(row.event_id);
+   return label&&row.receipt.startsWith('DKP')?{...row,kind:(row.kind==='reverse'?'Undo DKP ':'DKP ')+label,lot:0}:row;
+ })};
 }
 
 const eventScope="e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at<=unixepoch() AND e.retain_until>unixepoch() AND unixepoch()<?4";

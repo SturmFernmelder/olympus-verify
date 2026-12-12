@@ -5,6 +5,7 @@ import type {Env} from './env';
 import {nativeErasureMode} from './privacy-native-mode';
 import {currentUser,readSession,apiJson,isSiteAdmin,SESSION_COOKIE,ON_BOARD,ROLE_OF_FIRST,type SiteUser} from './site-core';
 import {meDataInOriginalOrder,meSeatsData} from './site-api';
+import {SITE_STATE_SQL} from './site-data';
 // The full view is read through meDataInOriginalOrder: one read at a time in the order groups() lists (14 Nov 2026).
 import {ownPublicationReadSql} from './site-appointed-identities';
 import {ensureSchema} from './schema';
@@ -126,7 +127,7 @@ async function child<T>(o:Origin,parent:ServingContext,label:string,plans:readon
 }
 function groups(o:Origin):readonly Group[]{const id=o.session!.u,p=(sql:string,bind=true)=>payload(sql,bind?[id]:null),g=(label:string,method:Group['method'],plans:Plan[]):Group=>Object.freeze({label,method,plans:Object.freeze(plans)});
  const out=o.seatsOnly?[]:[
-  g('settings','all',[p("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'nickname233:' OR key >= 'nickname233;')",false)]),
+  g('settings','all',[p(SITE_STATE_SQL,false)]),
   g('application','first',[p('SELECT * FROM site_applications WHERE discord_id = ?1')]),
   g('votes','all',[p('SELECT ballot, slot, nominee_kind AS kind, nominee_key AS key, nominee_label AS label, reason FROM site_votes WHERE voter_id = ?1 ORDER BY ballot, slot')]),
   g('friends','all',[p('SELECT friend_kind AS kind, friend_key AS key, friend_label AS label, note FROM site_friends WHERE owner_id = ?1 ORDER BY created_at, friend_label')]),

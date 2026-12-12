@@ -110,6 +110,15 @@ async function setup(db,caseId){
       .bind(num.padEnd(22,'_'),subject,who,event,now-30,kind,lot,amount,now);
    await db.batch([entry('OwnAward',ID,OTHER,'award',100,0),entry('OwnSpend',ID,ID,'spend',-5,1),
       entry('RecordedForOther',OTHER,ID,'award',60,0),entry('ForeignSpend',OTHER,OTHER,'spend',-10,1)]);
+   if(caseId==='points339-aggregate'){
+     const settings=(owner,key,data)=>db.prepare('INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,?,?,?)')
+       .bind('raid-tools343:'+key+':PRIVATE_DIGEST_'+owner,JSON.stringify({...data,retain:now+7200}),now,owner);
+     await db.batch([ID,OTHER].flatMap(owner=>{
+       const scope=owner===ID?'api':'ics';
+       return [settings(owner,'feed348:'+scope,{scope,state:'active',proof:'PRIVATE_FEED_PROOF'}),
+         settings(owner,'prefs348',{zone:owner===ID?'America/Chicago':'Asia/Tokyo',lang:'en',date:'iso',clock:'24',nonce:'PRIVATE_PREFS_NONCE'})];
+     }));
+   }
    if(caseId.endsWith('badaggregate')||caseId.endsWith('badhistory')){
      const malformed=entry('Private Raw Text',ID,ID,'spend',-1,2);
      let refused=false;try{await malformed.run();}catch{refused=true;}

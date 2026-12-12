@@ -21,7 +21,15 @@ import {draw345,drawForm345} from './raid-draw345';
 import {readiness344} from './raid-readiness344';
 import {unsigned344,unsignedForm344} from './raid-unsigned344';
 
-type Tool={key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
+import {webhooks348} from './raid-webhooks348';
+import {dkp348,dkpForm348} from './raid-points-dkp348';
+import {feeds348} from './raid-feeds348';
+import {prefs348,prefsForm348,defaults348,defaultsForm348} from './raid-preferences348';
+import {discordCommandOwner225} from './discord-command-owner225';
+import {brand348} from './raid-brand348';
+import {layout348,layoutForm348} from './raid-layout348';
+import {explorer348} from './raid-explorer348';
+type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
  {key:'transfer',label:'Bring my Raid-Helper RSVP',run:signupImport343,form:signupImportForm343},
@@ -37,14 +45,24 @@ export const tools343:Tool[]=[
  {key:'unsigned',label:'Missing replies',run:unsigned344,staff:true,form:unsignedForm344},
  {key:'timers',label:'Raid timers',run:timers345,form:timersForm345},
  {key:'history',label:'Raid history & CSV',run:history345,staff:true},
- {key:'draw',label:'Dice & seat draw',run:draw345,form:drawForm345}
+ {key:'draw',label:'Dice & seat draw',run:draw345,form:drawForm345},
+ {key:'dkp',label:'DKP adjustments',run:dkp348,form:dkpForm348,staff:true},
+ {key:'feeds',label:'Calendar & API keys',run:feeds348},
+ {key:'webhook',label:'Signed raid webhook',run:webhooks348,staff:true},
+ {key:'prefs',label:'My raid preferences',run:prefs348,form:prefsForm348},
+ {key:'settings',label:'Forever raid defaults',run:defaults348,form:defaultsForm348,staff:true,owner:true},
+ {key:'brand',label:'Forever bot appearance',run:brand348,staff:true,owner:true},
+ {key:'explorer',label:'Roster explorer',run:explorer348,staff:true},
+ {key:'layout',label:'Raid card designer',run:layout348,form:layoutForm348,staff:true}
 ];
+export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
+  (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));
 function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
 export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events')||
     e.retain_until<=now()||!await currentGuildActor219(env,a))invalid();
  const t=tools343.find(x=>x.key===key);
- if(!t||typeof value!=='string'||!value||value.length>100||!input||typeof input!=='object'||Array.isArray(input))invalid();
+ if(!t||!visible348(env,a,t,true)||typeof value!=='string'||!value||value.length>100||!input||typeof input!=='object'||Array.isArray(input))invalid();
  if(t.staff&&!await retainedRaidOrganizer331(env,a,e,6))throw new OpsInput343('Only a current organizer can manage these controls.');
  const fields:Record<string,string>={};
  if(value==='form'){

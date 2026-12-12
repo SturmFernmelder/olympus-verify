@@ -19,7 +19,7 @@ import {webEventPoints340,webWallet340,writeWebPoints340} from './raid-web-point
 import {now} from './db';
 import {forumOperation342,forumEnabled342,ForumInput342} from './raid-forum342';
 
-import {operations343,tools343} from './raid-ops343';
+import {operations343,tools343,visible348} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
@@ -37,7 +37,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
      signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
      canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,
      canForum:staff&&e.own===1&&forumEnabled342(env),
-     tools:tools343.filter(t=>staff||!t.staff).map(({key,label})=>({key,label})),
+     tools:tools343.filter(t=>visible348(env,a,t,staff)).map(({key,label})=>({key,label})),
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
      questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,

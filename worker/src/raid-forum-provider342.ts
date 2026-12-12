@@ -53,6 +53,11 @@ function activeThread(t:Record<string,unknown>,name:string):boolean {
     t.thread_metadata.archived===false && t.thread_metadata.locked===false;
 }
 
+export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown){
+  const preview=forumPreview342(e);
+  return threadIdentity(t)&&t.id===id&&activeThread(t,preview.name)&&
+    starter(m,id,preview.content,componentsOf(e.id,e.revision,forum.host,false,true));
+}
 function starter(m:unknown,id:string,content:string,buttons:ActionRow[]):boolean {
   if(!isObject(m) || m.id!==id || (m.guild_id!==undefined && m.guild_id!==forum.guild) ||
     (m.application_id!=null && m.application_id!==VERIFY_APP_ID) || m.mention_everyone!==false ||
@@ -66,7 +71,7 @@ function starter(m:unknown,id:string,content:string,buttons:ActionRow[]):boolean
 /** One claimed operation, one POST, no automatic retry. A forum thread and
  * its first message have the same snowflake. Discord doesn't guarantee nonce
  * deduplication on this endpoint. Never turn an ambiguous send into a refusal. */
-export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Promise<boolean>):Promise<Result> {
+export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Promise<{idle:number|undefined}|null>):Promise<Result> {
   const refused:Result={state:'refused'};
   let outcome:Result=refused;
   try {
@@ -80,19 +85,22 @@ export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Pr
       .map(p=>discord(env,'GET',p)));
     if([self,guild,member,room].some(r=>r.status!==200) || !isObject(self.value) || self.value.id!==VERIFY_APP_ID || self.value.bot!==true ||
       !usableForum(room.value) || !raidPublisherAllows342(guild.value,member.value,room.value))return refused;
-    if(await beforeSend()!==true || !allowed(env,e))return refused;
+    const admission=await beforeSend();
+    if(!admission||!allowed(env,e))return refused;
+    const {idle}=admission;
+    const matchesIdle=(t:Record<string,unknown>)=>idle===undefined||isObject(t.thread_metadata)&&t.thread_metadata.auto_archive_duration===idle;
     outcome={state:'unknown'};
-    const sent=await discord(env,'POST',channel+'/threads',{name,applied_tags:[],message:{content,components,allowed_mentions:{parse:[]}}});
+    const sent=await discord(env,'POST',channel+'/threads',{name,...(idle===undefined?{}:{auto_archive_duration:idle}),applied_tags:[],message:{content,components,allowed_mentions:{parse:[]}}});
     // The common transport intentionally discards error bodies, so a status
     // alone cannot release this claim for another send, even on a 429.
     const thread=sent.value;
     if(![200,201].includes(sent.status)||!threadIdentity(thread))return outcome;
     const threadId=thread.id;
     outcome={state:'unknown',threadId,messageId:threadId};
-    if(!activeThread(thread,name)||!starter(thread.message,threadId,content,components))return outcome;
+    if(!matchesIdle(thread)||!activeThread(thread,name)||!starter(thread.message,threadId,content,components))return outcome;
     const resource='/channels/'+threadId;
     const [actual,message]=await Promise.all([discord(env,'GET',resource),discord(env,'GET',resource+'/messages/'+threadId)]);
-    if(actual.status!==200||!threadIdentity(actual.value)||actual.value.id!==threadId||!activeThread(actual.value,name)||
+    if(actual.status!==200||!threadIdentity(actual.value)||actual.value.id!==threadId||!matchesIdle(actual.value)||!activeThread(actual.value,name)||
        message.status!==200||!starter(message.value,threadId,content,components))return outcome;
     return {state:'posted',threadId,messageId:threadId};
   } catch { return outcome; }

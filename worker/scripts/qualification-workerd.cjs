@@ -20,6 +20,8 @@ const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
 const forum342=require('../tests/raid_forum_provider342.cjs')();
 const import343=require('../tests/raid_import343_provider.cjs')();
 const board343=require('../tests/raid_board343_provider.cjs')();
+const brand348=require('../tests/raid_brand348_provider.cjs')();
+const hooks348=require('../tests/raid_webhooks348_provider.cjs')();
 const raidResources343=require('../tests/raid_resources343_provider.cjs')();
 const raidCutover330=require('../tests/raid_cutover_provider330.cjs')();
 const availability331=require('../tests/raid_availability_provider331.cjs')();
@@ -42,6 +44,8 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        const brandReply=await brand348(request,u,p);if(brandReply)return brandReply;
+        const hookReply=await hooks348(request,u);if(hookReply)return hookReply;
         const raidResources343Reply=await raidResources343(request,u,p);if(raidResources343Reply)return raidResources343Reply;
         const board343Reply=await board343(request,u,p);if(board343Reply)return board343Reply;
         const import343Reply=await import343(request,u,p);if(import343Reply)return import343Reply;

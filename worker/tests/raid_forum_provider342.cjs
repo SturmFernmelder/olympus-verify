@@ -36,7 +36,7 @@ module.exports=()=>{
     if(mode==='refused')return Response.json({}, {status:403});
     if(mode==='malformed')return Response.json({}, {status:201});
     const body=await request.json(),id=String(800000000000034250n+BigInt(posts));
-    thread={id,type:11,name:body.name,parent_id:forum,guild_id:g,owner_id:bot,applied_tags:[],thread_metadata:{archived:false,locked:false}};
+    thread={id,type:11,name:body.name,parent_id:forum,guild_id:g,owner_id:bot,applied_tags:[],thread_metadata:{archived:false,locked:false,auto_archive_duration:body.auto_archive_duration??1440}};
     message={...body.message,id,channel_id:id,author:{id:bot,bot:true},type:0,embeds:[],attachments:[],
       mention_everyone:false,mention_roles:[],mentions:[]};
     return Response.json({...thread,message},{status:201});

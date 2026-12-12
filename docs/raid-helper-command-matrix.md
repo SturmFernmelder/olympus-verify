@@ -1,8 +1,12 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .345 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+12 December 2026 · Olympus Forever · Through Build .348 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Changes in Build .348
+
+[Forever raid controls](raid-operations348.md) describes personal calendar subscriptions and read-only API keys, event DKP adjustments, private raid card presets, organizer roster filters, reaction opt-in to temporary event roles, scoped profile presets, date preferences and reminder defaults. Signed outgoing webhook delivery stays off. Routing stays fixed to #raid-signups and #raid-announcements. The existing verified organizer rules still apply. These scoped equivalents leave the vendor’s commercial and installation controls with Raid-Helper.
 
 ## Changes in Build .345
 

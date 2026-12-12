@@ -13,7 +13,7 @@ import { ROYAL_WRIT_POLICY } from './royal-writs199';
 import { NATIVE_RANKS_199 } from './governance-offices';
 import { FOREVER_SCHEDULE } from './site-data';
 
-export interface GuildEmbed219 { title:string;description?:string;url?:string;fields?:{name:string;value:string;inline?:boolean}[];footer?:{text:string} }
+export interface GuildEmbed219 { title:string;color?:number;description?:string;url?:string;fields?:{name:string;value:string;inline?:boolean}[];footer?:{text:string} }
 export const safeDiscordText219=(input:unknown,max=1000)=>String(input??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/[@`*_~|<>\\]/g,c=>'\\'+c).slice(0,max);
 /** Discord option labels are plain text, not Markdown. Keep literal punctuation
  * while bounding UTF16 units without splitting a surrogate pair. */

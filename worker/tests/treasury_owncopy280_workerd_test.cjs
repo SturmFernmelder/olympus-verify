@@ -133,6 +133,20 @@ let mf;
           continue;
         }
         check('both actual privacy routes returned copies '+kind,normal.status===200&&identified.status===200);
+        if(kind==='points339-aggregate'){
+          const records=[normalRaw,identifiedRaw].map(raw=>JSON.parse(raw).community.raid_teams.records);
+          const only=(rows,key)=>rows.find(row=>row.entry===key)?.value;
+          check('both OAuth copies show own feed scope and lifetime without proof, digest or foreign grants',records.every(rows=>{
+            const feed=only(rows,'raidFeeds');
+            return feed?.length===1&&feed[0].scope==='api'&&feed[0].status==='active'&&feed[0].expiresAt-feed[0].changedAt===7200&&
+              !/PRIVATE_DIGEST_|PRIVATE_FEED_PROOF/.test(JSON.stringify(rows));
+          }));
+          check('both OAuth copies show own display preferences without nonce or foreign settings',records.every(rows=>{
+            const prefs=only(rows,'raidPreferences');
+            return prefs?.length===1&&prefs[0].zone==='America/Chicago'&&prefs[0].language==='en'&&prefs[0].date==='iso'&&
+              prefs[0].clock==='24'&&Number.isSafeInteger(prefs[0].expiresAt)&&!/PRIVATE_PREFS_NONCE|Asia\/Tokyo/.test(JSON.stringify(rows));
+          }));
+        }
         const summary=raw=>JSON.parse(raw).community.raid_teams.records.find(r=>r.entry==='raidPoints')?.value;
         const own=summary(normalRaw),expected=['OwnAward','OwnSpend','RecordedForOther'].map(v=>v.padEnd(22,'_'));
         const portable=kind==='points339-aggregate'?summary(identifiedRaw)?.preview:JSON.parse(identifiedRaw).history?.entries;

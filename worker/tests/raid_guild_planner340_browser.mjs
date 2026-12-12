@@ -31,6 +31,8 @@ export async function checkGuildPlanner340(root,check){
    const {value,tool,fields}=data;
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
+   if(tool==='layout'&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
+   if(tool==='feeds')return {title:'My feeds',lines:['Do not share'],copy:'test-only'};
    if(tool==='draw')return {title:'Dice & seat draw',lines:['Private dice only']};
    if(tool==='readiness'&&organizer&&value==='view')return {title:'Forever raid readiness',lines:['Signup forum · Ready to post.'],actions:[{label:'Check again',value:'view'}]};
    if(tool==='unsigned'&&organizer)return value==='view'?{title:'Missing replies',lines:['Choose your earlier date.'],
@@ -175,6 +177,9 @@ export async function checkGuildPlanner340(root,check){
  }finally{window.confirm=originalConfirm;}
  operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'},
    {key:'readiness',label:'Check raid readiness'},{key:'unsigned',label:'Missing replies'},
+   {key:'feeds',label:'Calendar & API keys'},{key:'layout',label:'Raid card designer'},
+   {key:'explorer',label:'Roster explorer'},{key:'prefs',label:'My raid preferences'},{key:'dkp',label:'DKP adjustments'},
+   {key:'webhook',label:'Signed raid webhook'},{key:'brand',label:'Forever bot appearance'},{key:'settings',label:'Forever raid defaults'},
    {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
@@ -184,7 +189,21 @@ export async function checkGuildPlanner340(root,check){
  check('raid tools group participant and organizer controls without horizontal overflow',
    root.textContent.includes('Your raid')&&root.textContent.includes('Roster and attendance')&&root.textContent.includes('Planning and publication')&&
    ['Raid timers','Raid history & CSV','Dice & seat draw'].every(s=>read(s).getBoundingClientRect().right<=innerWidth+1));
- read('Raid timers').click();await until(()=>read('Select export'));
+ check('new tools fit and keep owner controls separate',root.textContent.includes('Server settings')&&operations.every(t=>read(t.label).getBoundingClientRect().right<=innerWidth+1));
+ read('Calendar & API keys').click();await until(()=>read('Select private key'));
+ const secret=input('Private key · shown once');
+ check('feed is read-only without autocomplete and never offers a CSV download',secret.value==='test-only'&&secret.readOnly&&secret.autocomplete==='off'&&!read('Download this page (.csv)'));
+ read('Hide now').click();
+ check('immediate hide clears the private value',secret.disabled&&secret.value==='');
+ read('Raid operations').click();await until(()=>read('Calendar & API keys'));
+ read('Calendar & API keys').click();await until(()=>read('Select private key'));
+ const cached=input('Private key · shown once');
+ window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+ check('the browser cannot restore an issued key from a cached page',cached.disabled&&cached.value==='');
+ read('All raid operations').click();read('Raid card designer').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
+ const card=root.querySelector('[aria-label="Raid card preview"]');
+ check('raid card shows literal text, color and local date',card.textContent.includes('Roster <test>')&&card.style.borderLeftColor==='rgb(17, 102, 51)'&&card.querySelector('time')?.textContent.length>0&&!card.querySelector('test'));
+ read('All raid operations').click();read('Raid timers').click();await until(()=>read('Select export'));
  const stamps=root.querySelectorAll('time');
  check('timer shows local and relative times while preserving Discord syntax for export',
    stamps.length>=2&&stamps[stamps.length-1].textContent!==stamps[stamps.length-2].textContent&&input('Export').value==='<t:1797107400:F>');

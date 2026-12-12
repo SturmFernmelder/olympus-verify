@@ -1,7 +1,7 @@
+import {clearSettingsAttribution348} from './raid-feeds-data348';
 import {erasedReceiptMarkerSql280} from './tithe-erased-replay280';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import {captureBetaRoleDispatch,type BetaRoleDispatch} from './beta-reset-policy';
-import { NICKNAME_SETTINGS_FILTER233 } from './member-nickname-data233';
 /**
  * The guild site's admin API (build .41, .43, .45): SITE_ADMINS only, checked by site-api.ts on every call before it
  * gets here. This is the only code that ever counts votes.
@@ -34,7 +34,7 @@ import type { Env } from "./env";
 import { audit, likeArg, now } from "./db";
 import { normalizeCharacter } from "./codes";
 import { apiJson, appOut, avatarUrl, BOARD_COUNTS, choicesOf, forgetBoardCounts, isSiteAdmin, labelOf, ON_BOARD, onBoardSql, readJson, readSession, rateLimited, sameOrigin, PAGE_VERSION, ROLE_OF_FIRST, searchMembers, shownName, UNDER_ROLE, type AppRow, type SiteUser } from "./site-core";
-import { AVAIL_HOURS, availBits, BALLOTS, ballotOf, cleanAppointed, cleanNoVote, cleanText, fitFromBits, loadSettings, parseTime, POSITION_KEYS, professionOf, raidFit, roleLabel, settingsFrom, type SiteSettings } from "./site-data";
+import { AVAIL_HOURS, availBits, BALLOTS, ballotOf, cleanAppointed, cleanNoVote, cleanText, fitFromBits, loadSettings, parseTime, POSITION_KEYS, professionOf, raidFit, roleLabel, settingsFrom, SITE_STATE_SQL, type SiteSettings } from "./site-data";
 import { queueReserved, releaseReserved, releaseReservedStatements } from "./site-queue";
 import { guildSeats } from "./guild-seats";
 import { handleLaunchOperations229 } from './site-launch229';
@@ -289,7 +289,7 @@ async function appointedAccounts(env: Env, appointed: Record<string, string>) {
 }
 
 async function saveSettings(env: Env, actor: string, body: Record<string, unknown>): Promise<Response> {
-  const read = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
+  const read = await env.DB.prepare(SITE_STATE_SQL).all<{ key: string; value: string }>();
   const cur = settingsFrom(env, read.results);
   const storedValues = new Map(read.results.map((r) => [r.key, r.value]));
   const next: Partial<Record<keyof SiteSettings, string>> = {};
@@ -675,7 +675,7 @@ export async function deleteSiteData(env: Env, id: string, actor: string, mentio
     // .71: the account's identity as a staff actor on the site's own tables goes too (the audit log keeps actor ids: the dated log the privacy text names)
     env.DB.prepare("UPDATE site_applications SET reviewed_by = NULL WHERE reviewed_by = ?1").bind(id),
     env.DB.prepare("UPDATE site_reserved SET approved_by = CASE WHEN approved_by = ?1 THEN NULL ELSE approved_by END, released_by = CASE WHEN released_by = ?1 THEN 'erased' ELSE released_by END WHERE ?1 IN (approved_by, released_by)").bind(id),
-    env.DB.prepare("UPDATE site_settings SET updated_by = NULL WHERE updated_by = ?1").bind(id),
+    clearSettingsAttribution348(env,id),
     env.DB.prepare("UPDATE site_users SET denied_by = NULL WHERE denied_by = ?1").bind(id),
     // .74: and on the bot's invite queue (the approving officer, the watcher's claim); the queue row itself is the bot's and stays
     env.DB.prepare("UPDATE invite_queue SET approved_by = NULL WHERE approved_by = ?1").bind(id),

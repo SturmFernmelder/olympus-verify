@@ -154,9 +154,10 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
-       ["Your raid",["transfer","timers","lockouts","links","reserves","draw"]],
-       ["Roster and attendance",["unsigned","compare","history","rooms"]],
-       ["Planning and publication",["readiness","posts","board","presets"]]
+       ["Your raid",["transfer","timers","lockouts","links","reserves","draw","prefs","feeds"]],
+       ["Roster and attendance",["explorer","unsigned","compare","history","rooms","dkp"]],
+       ["Planning and publication",["readiness","posts","board","layout","presets","webhook"]],
+       ["Server settings",["brand","settings"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
      sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
@@ -174,6 +175,14 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      nav();body.replaceChildren();status.textContent="";heading(body,v.title);
      const loaded=seq;
      operationLines345(body,v.lines,()=>active(loaded));
+     if(key==="layout"&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
+       const card=node("section",undefined,"panel stack");
+       card.setAttribute("aria-label","Raid card preview");
+       card.style.borderLeft="5px solid #"+v.card.color.toString(16).padStart(6,"0");
+       card.append(node("h4",v.card.title));
+       body.append(card);
+       operationLines345(card,v.card.lines,()=>active(loaded));
+     }
      const row=node("div",undefined,"btn-row");
      for(const link of v.links||[]){
        if(!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
@@ -182,8 +191,26 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      for(const item of v.actions||[])row.append(button(item.label,()=>operations(key,item.value)));
      if(row.childElementCount)body.append(row);
      if(v.copy){
-       const output=field("Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=6;
-       body.append(output.box,button("Select export",()=>{output.c.focus();output.c.select();}));
+       const secret=key==="feeds";
+       const output=field(secret?"Private key · shown once":"Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=secret?3:6;
+       if(secret){
+         output.c.autocomplete="off";output.c.spellcheck=false;
+         v.copy="";
+         const expires=Date.now()+60000;
+         const checkAge=()=>{if(Date.now()>=expires)hide();};
+         const hide=()=>{
+           output.c.value="";output.c.disabled=true;
+           window.removeEventListener("pagehide",hide);
+           document.removeEventListener("visibilitychange",checkAge);
+           window.removeEventListener("hashchange",hide);
+         };
+         window.addEventListener("pagehide",hide);
+         document.addEventListener("visibilitychange",checkAge);
+         window.addEventListener("hashchange",hide);
+         body.append(node("p","Store this privately. Anyone with the key can read its feed. It clears here after one minute.","muted small"),button("Hide now",hide));
+         setTimeout(hide,60000);
+       }
+       body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
        if(key==="history")body.append(button("Download this page (.csv)",()=>{
          if(!active(loaded)||!output.c.isConnected)return;
          const link=node("a"),url=URL.createObjectURL(new Blob([v.copy],{type:"text/csv;charset=utf-8"}));
