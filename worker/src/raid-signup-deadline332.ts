@@ -15,10 +15,30 @@ export function signupLead332(value:string):number {
 
 /** No setting uses the event start. An ambiguous/invalid marker closes writes
  * early, so a lost or conflicting policy cannot silently reopen signups. */
-export function cutoffSql332(alias:'e'|'p'='e'):string {
+export function scheduledCutoff341(alias:'e'|'p'='e'):string {
   return '(SELECT CASE WHEN COUNT(*)=0 THEN '+alias+'.starts_at WHEN COUNT(*)=1 AND json_array_length(fields)=2 '+
     "AND json_type(fields,'$[1]')='integer' AND json_extract(fields,'$[1]') BETWEEN 1 AND "+MAX_SIGNUP_LEAD+
     " THEN "+alias+".starts_at-60*json_extract(fields,'$[1]') ELSE 0 END FROM community_event_changes WHERE event_id="+alias+'.id AND '+marker+')';
+}
+
+// A manual pause belongs to one occurrence. Never convert its timestamp to a
+// lead time for a recurring series or overwrite the configured automatic cutoff.
+const pauseMarker="json_extract(fields,'$[0]')='signupPause341'";
+export function pausedAt341(alias:'e'|'p'='e'):string {
+  return `(SELECT CASE WHEN COUNT(*)=0 THEN NULL
+    WHEN COUNT(*)=1 AND actor IS NULL AND action='updated' AND json_array_length(fields)=1
+      AND typeof(at)='integer' AND at BETWEEN 1 AND ${DB_NOW} THEN at ELSE 0 END
+    FROM community_event_changes WHERE event_id=${alias}.id AND ${pauseMarker})`;
+}
+export function cutoffSql332(alias:'e'|'p'='e'):string {
+  return `COALESCE(${pausedAt341(alias)},${scheduledCutoff341(alias)})`;
+}
+export function pauseRow341(env:Env,event:string,nonce:string,pause:boolean):D1PreparedStatement {
+  const changed='EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)';
+  return env.DB.prepare(pause?
+    `INSERT INTO community_event_changes(event_id,action,actor,at,fields)
+     SELECT ?1,'updated',NULL,${DB_NOW},json_array('signupPause341') WHERE ${changed}`:
+    `DELETE FROM community_event_changes WHERE event_id=?1 AND ${pauseMarker} AND ${changed}`).bind(event,nonce);
 }
 
 export function deadlineRows332(env:Env,event:string,nonce:string,lead:number):D1PreparedStatement[] {

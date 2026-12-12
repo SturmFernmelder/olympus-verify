@@ -14,6 +14,7 @@ import { apiJson } from './site-core';
 import { calendarRoom, EVENT_LIMITS, EVENT_RETENTION_S, rsvpStatements, type RsvpStatus } from './community-events';
 import { scanLimit } from './community-directory';
 import { attendanceUnlocked219 } from './guild-calendar-metadata219';
+import { divisions341 } from './raid-divisions341';
 import { raidIncludesGroup316 as includesGroup, raidTeamInvitationSql316 as linkedInvitation, raidTeamManagerSql316, raidTeamMemberSql316, raidTeamOccurrenceVisible316 } from './raid-teams316';
 
 const BASE = '/api/community/raid-teams/';
@@ -199,6 +200,8 @@ async function mine(request:Request,env:Env,ctx:RaidTeamContext) {
 async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
   const db=env.DB,me=ctx.subject!.discordId,query=new URL(request.url).searchParams,selected=query.get('eventId'),after=query.get('after');
   if(selected&&!ID.test(selected))return missing();
+  const division=divisions341(team).find(d=>d.key===query.get('division'));
+  if(query.has('division')&&(!division||selected||query.getAll('division').length!==1))return missing();
   const cursor=after?/^(\d{1,12})\.([A-Za-z0-9_-]{22})$/.exec(after):null;
   if(after&&!cursor)throw new CalendarInput('Open the team calendar again to reload the page.');
   const allow=manager('x.team_id','?2'),attendanceEnabled=ctx.features.has('attendance');
@@ -210,8 +213,9 @@ async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
     LEFT JOIN raid_team_invites316 i ON i.event_id=x.event_id AND i.seat_id=s.id AND i.character_guid=s.character_guid
     LEFT JOIN community_event_signups r ON r.event_id=x.event_id AND r.discord_id=?2
     WHERE x.team_id=?1 AND e.retain_until>${DB_NOW} AND (?3 IS NULL OR e.id=?3)
+    AND (?6 IS NULL OR (t.capacity=40 AND x.group_mask=?6))
     AND ${raidTeamOccurrenceVisible316('e.id','x.team_id','?2')}
-    AND (?4=0 OR (e.starts_at,e.id)>(?4,?5)) ORDER BY e.starts_at,e.id LIMIT 51`).bind(team,me,selected,cursor?Number(cursor[1]):0,cursor?.[2]??'')];
+    AND (?4=0 OR (e.starts_at,e.id)>(?4,?5)) ORDER BY e.starts_at,e.id LIMIT 51`).bind(team,me,selected,cursor?Number(cursor[1]):0,cursor?.[2]??'',division?.mask??null)];
   const attendanceFields=attendanceEnabled?", CASE WHEN a.recorded_at>=e.starts_at THEN a.state END attendance, CASE WHEN a.recorded_at>=e.starts_at AND a.state='present' AND a.reason_code IN('late','left_early') THEN a.reason_code END attendanceReason, COALESCE(a.revision,0) attendanceRevision":'';
   const attendanceJoin=attendanceEnabled?'LEFT JOIN community_event_attendance a ON a.event_id=e.id AND a.discord_id=s.discord_id':'';
   if(selected)sql.push(db.prepare(`SELECT s.id seatId,k.name,s.role,i.group_number groupNumber,${answerColumns}${attendanceFields},

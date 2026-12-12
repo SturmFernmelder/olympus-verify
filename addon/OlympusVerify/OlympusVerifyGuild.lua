@@ -10,7 +10,9 @@ local NAV_GUTTER, SCREEN_MARGIN = 48, 8
 local STATUS_WIDTH, NAME_WIDTH = 100, 112
 local CHECK_VETERAN = "Check Veteran"
 local ACTION_MIN_WIDTH, ACTION_PADDING = 104, 20
-local REMINDER = "Hi! In Asmongold's Discord, use Get my code in #⚡olympus-verify. Follow the bot's instructions to whisper the code from this character in game."
+local REMINDER = [[Hi! Olympus shows this character as unverified. To avoid guild removal, join Asmongold's official Discord at discord.gg/Asmongold. Open #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT to acknowledge.]]
+local FOLLOWUP = [[Reminder: Olympus shows you as unverified. Verify within 1 hour or face guild removal. Open Asmongold's official Discord (discord.gg/Asmongold), go to #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT.]]
+local DraftReminder
 local LABEL = { verified = "Verified", unverified = "Not verified", pending = "Verifying", unknown = "Unknown", stale = "Stale list" }
 local COLOR = { verified = "|cff8ac69a", unverified = "|cffe57572", pending = "|cffe8be65", unknown = "|cff9ea3ad", stale = "|cffe8be65" }
 local nativeNames, nativeGuids, nativeAliases, nativeAt, loadedIdentity, changedGuild = {}, {}, {}, nil, nil, false
@@ -264,6 +266,7 @@ local function Verification(name, guid)
   end
   if matched and matched.status == "member" then
     return { status = "verified", reason = "Exact live GUID matched the watcher's linked-member list; this is a dated display snapshot, not current Discord role authority.", at = v.fetchedAt, snapshotAt = v.snapshotAt, guid = m.guid, name = m.name,
+      verifiedAt=q==OlympusVerifyLists and OriginalTime(matched.verifiedAt,v.fetchedAt) and matched.verifiedAt or nil,
       discordUsername=DiscordText(matched.username),discordDisplayName=DiscordText(matched.displayName) }
   end
   if review then
@@ -306,6 +309,8 @@ function G.OpenWhisper(name, guid)
   sourceIndex = nil
   local r = G.Verification(name, guid)
   if r.status ~= "unverified" or not r.online then return false, "Only an online character currently shown as not verified can receive this editable reminder." end
+  local body,draft=DraftReminder(r.name,r.guid)
+  if not body then return false,draft end
   local util = ChatFrameUtil
   local choose = util and util.ChooseBoxForSend or ChatEdit_ChooseBoxForSend
   local open = util and util.OpenChat or ChatFrame_OpenChat
@@ -324,7 +329,8 @@ function G.OpenWhisper(name, guid)
     or not edit.GetChatType or edit:GetChatType() ~= "WHISPER" then
     return false, "The game's whisper editor or target changed. No reminder was inserted."
   end
-  edit:SetText(REMINDER)
+  edit:SetText(body)
+  if draft then draft() end
   if edit.HighlightText then edit:HighlightText() end
   return true -- deliberately no SendChatMessage / Enter / queued send
 end
@@ -332,11 +338,16 @@ API.Roster.OpenWhisper = G.OpenWhisper
 
 -- These are local observations of one officer's attended reminder. A chat API
 -- return is not an outgoing echo, and an outgoing echo is not a member reply.
-local REMINDER_TEXT="Hi! Olympus currently shows this character as unverified. To avoid possible guild removal, use Get my code in Asmongold's Discord #⚡olympus-verify and follow the instructions. Please reply GOT IT to acknowledge this reminder."
+local WINDOW = 3600
 local REMINDER_LIMIT, REMINDER_COOLDOWN, ECHO_WINDOW = 2000, 86400, 60
 local reminderBook,remindersByGuid
 local reminderRevision=0
-local outgoing={}
+local outgoing,drafts={},{}
+local lastReport,lastBook,historyCheckAt
+local function SentCount(group)
+  local latest=group and group[#group]
+  return latest and latest.sentCount or 0
+end
 
 -- WoW can omit the local realm in whispers. Preserve distinct explicit realms.
 local function SameWhisperRecipient(a,b,realm)
@@ -396,12 +407,102 @@ local function ReminderStore(actor,scope,create)
       or row.acknowledgedAt~=nil and (not row.sentAt or not OriginalTime(row.acknowledgedAt,9007199254740991)
         or row.acknowledgedAt<row.sentAt or row.acknowledgedAt-row.sentAt>REMINDER_COOLDOWN) then return end
     local group=index[row.guid] or {}
+    -- Preserve v1 history. Earlier reminders never included an hour warning.
+    local prior=SentCount(group)
+    local count=row.sentCount or prior+(row.sentAt and 1 or 0)
+    if type(count)~="number" or count~=math.floor(count) or count<prior+(row.sentAt and 1 or 0) or count>9007199254740991
+      or row.deadline and (not row.sentAt or count<2 or row.deadline~=row.sentAt+WINDOW)
+      or row.membershipChanged~=nil and row.membershipChanged~=true
+      or row.observedAt~=nil and (not row.sentAt or not OriginalTime(row.observedAt,9007199254740991) or row.observedAt<row.sentAt)
+      or row.verifiedAt~=nil and (not row.observedAt or not OriginalTime(row.verifiedAt,row.observedAt))
+      or row.codeAt and (not row.sentAt or not OriginalTime(row.codeAt,9007199254740991)
+        or row.codeAt<row.sentAt or row.codeAt-row.sentAt>REMINDER_COOLDOWN)
+      or row.repliedAt and (not row.sentAt or not OriginalTime(row.repliedAt,9007199254740991)
+        or row.repliedAt<row.sentAt or row.repliedAt-row.sentAt>REMINDER_COOLDOWN) then return end
+    row.sentCount=count
+    row.repliedAt=row.repliedAt or row.acknowledgedAt
     group[#group+1]=row
     index[row.guid]=group
   end
   reminderBook,remindersByGuid=book,index
   reminderRevision=reminderRevision+1
   return book
+end
+
+-- A GUID survives a departure. Keep the lifetime count and evidence, but an old
+-- membership must never supply the warning or the removal for a new one.
+local function RetireMembership(group)
+  for i=#group,1,-1 do
+    local row=group[i]
+    if row.membershipChanged then break end
+    row.membershipChanged=true
+    reminderRevision=reminderRevision+1
+    local key=WatcherKey(row.name)
+    if key then outgoing[key],drafts[key]=nil,nil end
+  end
+end
+local function PriorSend(group)
+  for i=group and #group or 0,1,-1 do
+    if group[i].membershipChanged or group[i].observedAt then break end
+    if group[i].sentAt then return true end
+  end
+  return false
+end
+function G.ReminderMembershipChange(name)
+  local key=WatcherKey(name)
+  if not key then return end
+  outgoing[key],drafts[key]=nil,nil
+  local actor,scope=ReminderOfficer(true)
+  if not actor or not ReminderStore(actor,scope,false) then return end
+  for _,group in pairs(remindersByGuid) do
+    if WatcherKey(group[#group].name)==key then RetireMembership(group) end
+  end
+end
+function G.ReminderMembershipEvidence(realm,roster,at,events)
+  local actor,scope,_,currentRealm=ReminderOfficer(true)
+  if not actor or currentRealm~=realm or not ReminderStore(actor,scope,false) then return end
+  local changes={}
+  for _,e in ipairs(events or {}) do
+    if e.kind=="join" or e.kind=="quit" or e.kind=="remove" then
+      local key=WatcherKey(e.target)
+      -- Guild journal times are approximate. An overlapping event can only
+      -- withhold a review, never establish an invitation, send or deadline.
+      if key and type(e.untilAt)=="number" then changes[key]=math.max(changes[key] or 0,e.untilAt) end
+    end
+  end
+  for guid,group in pairs(remindersByGuid) do
+    local last=group[#group]
+    if not last.membershipChanged and ((roster and at>=last.at and not roster[guid])
+      or (changes[WatcherKey(last.name)] or 0)>=last.at) then RetireMembership(group) end
+  end
+end
+
+-- Only the current server-backed link supplies a verification timestamp.
+-- A legacy display can establish observed verification, never its exact time.
+local function RecordVerification(book)
+  local q=OlympusVerifyLists
+  if not q or q==lastReport and book==lastBook or q.version~=2 or API.Roster.DisplaySource()~=q then return end
+  if not ArraySize(q.verified.members) or not ArraySize(q.unverified.members) or not ArraySize(q.unknown.members) then return end
+  if not nativeAt or time()-nativeAt>5 then Scan() end
+  if not completeForReminder then return end
+  for _,member in ipairs(q.verified.members) do
+    local group=remindersByGuid[member.guid]
+    local native=nativeGuids[member.guid]
+    if group and native then
+      local current=G.Verification(native.name,member.guid)
+      if current.status=="verified" then
+        for _,row in ipairs(group) do
+          if not row.membershipChanged and row.sentAt and current.at>=row.sentAt and (not row.observedAt
+            or not row.verifiedAt and current.verifiedAt and current.verifiedAt<=row.observedAt) then
+            row.observedAt=row.observedAt or current.at
+            row.verifiedAt=current.verifiedAt
+            reminderRevision=reminderRevision+1
+          end
+        end
+      end
+    end
+  end
+  lastReport,lastBook=q,book
 end
 
 function G.ReminderHistory(guid,sinceRevision)
@@ -413,19 +514,50 @@ function G.ReminderHistory(guid,sinceRevision)
     if sinceRevision==0 then return nil,nil,0 end
     return {},nil,0
   end
+  pcall(RecordVerification,book)
   if sinceRevision==reminderRevision then return nil,nil,reminderRevision end
   local rows=guid and remindersByGuid[guid] or nil
   if not guid then rows=book.attempts end
   local result={}
   for i,row in ipairs(rows or {}) do
-    result[i]={guid=row.guid,name=row.name,officer=row.officer,at=row.at,sentAt=row.sentAt,failedAt=row.failedAt,acknowledgedAt=row.acknowledgedAt}
+    result[i]={guid=row.guid,name=row.name,officer=row.officer,at=row.at,sentAt=row.sentAt,failedAt=row.failedAt,acknowledgedAt=row.acknowledgedAt,
+      repliedAt=row.repliedAt,sentCount=row.sentCount,deadline=row.deadline,verifiedAt=row.verifiedAt,observedAt=row.observedAt,codeAt=row.codeAt,
+      membershipChanged=row.membershipChanged}
   end
   return result,nil,reminderRevision
 end
 
+-- Build once per review, including older pending intake which could still
+-- validate this character. Never rescan the entire local inbox per candidate.
+local function Submitted(db,snapshotAt,includeIntake,review,realm)
+  local held={}
+  local function hold(guid,name,reason)
+    if not guid then
+      local key=WatcherKey(name)
+      local hit=key and nativeAliases[key]
+      if hit and SameWhisperRecipient(name,hit.name,realm) then guid=hit.guid end
+    end
+    if guid then held[guid]=reason end
+  end
+  for _,e in ipairs(db and db.events or {}) do
+    if (e.type=="whisper" or e.type=="mail") and e.ok==true and type(e.ts)=="number" and e.ts>=snapshotAt then
+      hold(e.guid,e.target or e.name,"This Initiate has submitted a verification request since the loaded roster.")
+    end
+  end
+  if includeIntake and db and db.intake242 then
+    for _,r in pairs(db.intake242.entries) do
+      if type(r)=="table" and r.type=="verify" and r.status=="pending" and (review or type(r.observedAt)=="number" and r.observedAt>=snapshotAt)
+        and (r.locallyValid==true or r.source=="self-addon243" or r.source=="addon-bridge242") then
+        hold(r.guid,r.character,"This Initiate already has a pending local verification request.")
+      end
+    end
+  end
+  return held
+end
+
 -- Comparing the two sources on a click prevents a recycled row, a newly
 -- entered code or an incomplete offline roster from contacting another player.
-local function ReminderTarget(name,guid,rescan)
+local function ReminderTarget(name,guid,rescan,expired)
   if not Text(guid,40) or not guid:match("^Player%-%d+%-%x+$") or not Text(name) then return nil,"Select an identifiable native guild character." end
   local lockdown
   if type(InCombatLockdown)=="function" then lockdown=InCombatLockdown() end
@@ -439,7 +571,7 @@ local function ReminderTarget(name,guid,rescan)
   local nativeOfficer=nativeGuids[actor]
   if not API.Roster.VisibilityCurrent or not API.Roster.VisibilityCurrent() then return nil,"Enable Show Offline Members and let the full guild roster populate." end
   if not completeForReminder or not nativeOfficer or nativeOfficer.rankIndex~=0 or WatcherKey(nativeOfficer.name)~=WatcherKey(officer)
-    or not member or not member.onlineConfirmed or not nativeRankScheme
+    or not member or (not expired and not member.onlineConfirmed) or not nativeRankScheme
     or member.rankIndex~=nativeRankScheme.initiate or member.rankName~=nativeRankScheme.names[nativeRankScheme.initiate+1] then
     return nil,"Only an online Initiate in the complete current guild roster can be reminded."
   end
@@ -459,43 +591,69 @@ local function ReminderTarget(name,guid,rescan)
   local notices=db and db.primeInitiateNotices
   local recent=type(notices)=="table" and notices.actor==actor and type(notices.whispers)=="table" and notices.whispers[guid]
   if recent and OriginalTime(recent,now) and now-recent<=3600 then return nil,"This Initiate recently submitted a verification whisper." end
-  for _,e in ipairs(db and db.events or {}) do
-    if (e.type=="whisper" or e.type=="mail") and e.ok==true and type(e.ts)=="number" and e.ts>=verified.snapshotAt
-      and (e.guid==guid or not e.guid and SameWhisperRecipient(e.target or e.name,name,realm)) then
-      return nil,"This Initiate has submitted a verification request since the loaded roster."
-    end
-  end
-  if rescan and db and db.intake242 then
-    for _,r in pairs(db.intake242.entries) do
-      if type(r)=="table" and r.type=="verify" and r.status=="pending" and type(r.observedAt)=="number" and r.observedAt>=verified.snapshotAt
-        and (r.locallyValid==true or r.source=="self-addon243" or r.source=="addon-bridge242")
-        and (r.guid==guid or not r.guid and SameWhisperRecipient(r.character,name,realm)) then
-        return nil,"This Initiate already has a pending local verification request."
-      end
-    end
-  end
+  local held=expired or Submitted(db,verified.snapshotAt,rescan,true,realm)
+  if held[guid] then return nil,held[guid] end
   local book=ReminderStore(actor,scope,false)
   if not db or db.initiateReminderHistory~=nil and not book then return nil,"The local reminder history is unavailable." end
+  if rescan and book and db.guildJournal and db.guildJournal.realm==realm then
+    G.ReminderMembershipEvidence(realm,nil,nil,db.guildJournal.events)
+  end
   local group=book and remindersByGuid[guid]
   local last=group and group[#group]
+  if expired then
+    if not last or last.membershipChanged or not last.deadline or last.deadline>=now or last.observedAt or last.codeAt
+      or now-last.sentAt>=REMINDER_COOLDOWN
+      or verified.snapshotAt<=last.deadline or verified.at<verified.snapshotAt or now-verified.at>=600 then return end
+    return last.deadline
+  end
   if last and not last.failedAt and now-last.at<REMINDER_COOLDOWN then return nil,"A reminder was already attempted for this character in the last 24 hours." end
-  return {member=member,actor=actor,scope=scope,officer=officer,realm=realm},nil
+  return {member=member,actor=actor,scope=scope,officer=officer,realm=realm,count=SentCount(group),followup=PriorSend(group)},nil
 end
+
+-- A separate, named officer review only. Do not weaken the normal
+-- inactivity policy or enable removals from elapsed time alone.
+function G.ExpiredReminderReview()
+  local actor,scope,_,realm=ReminderOfficer()
+  if not actor then return nil,"Use the enrolled PRIME guild master with a current roster." end
+  local book=ReminderStore(actor,scope,false)
+  if not book then return {} end
+  local q=API.Roster.DisplaySource()
+  local now=time()
+  if not q or q~=OlympusVerifyLists or q.version~=2 or now-q.verified.snapshotAt>=600 then
+    return nil,"Sync a complete roster after the hour ends. Load the updated Watcher list to review."
+  end
+  if not ArraySize(q.verified.members) or not ArraySize(q.unverified.members) or not ArraySize(q.unknown.members) then
+    return nil,"Refresh the full Watcher list before reviewing warnings."
+  end
+  local found={}
+  Scan();sourceIndex=nil
+  if not completeForReminder or not API.Roster.VisibilityCurrent() then return nil,"Load the complete native guild roster first." end
+  local journal=OlympusVerifyDB.guildJournal
+  G.ReminderMembershipEvidence(realm,nativeGuids,now,journal and journal.realm==realm and journal.events or nil)
+  RecordVerification(book)
+  local held=Submitted(OlympusVerifyDB,q.verified.snapshotAt,true,true,realm)
+  for guid,group in pairs(remindersByGuid) do
+    local row=group[#group]
+    if row.deadline and now>row.deadline and now-row.sentAt<REMINDER_COOLDOWN
+      and not row.membershipChanged and not row.observedAt and not row.codeAt then
+      local deadline=ReminderTarget(row.name,guid,false,held)
+      if deadline then found[guid]={name=row.name,deadline=deadline} end
+    end
+  end
+  return found
+end
+API.Roster.ExpiredReminderReview=G.ExpiredReminderReview
 
 function G.ReminderEligibility(name,guid)
   local ok,subject,why=pcall(ReminderTarget,name,guid,false)
   if not ok then return false,"The native reminder controls are unavailable." end
-  return subject~=nil,why
+  return subject~=nil,why,subject and subject.followup and subject.count or 0
 end
 
-function G.SendInitiateReminder(name,guid)
-  local ok,subject,why=pcall(ReminderTarget,name,guid,true)
-  if not ok or not subject then return false,why or "The native reminder controls are unavailable." end
-  local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
-  if type(send)~="function" then return false,"This client cannot send an addressed whisper." end
+local function BeginAttempt(subject,now)
+  local guid=subject.member.guid
   local book=ReminderStore(subject.actor,subject.scope,true)
   if not book then return false,"The reminder history could not record this attempt." end
-  local now=time()
   if #book.attempts==REMINDER_LIMIT then
     local discard
     for i,old in ipairs(book.attempts) do
@@ -508,16 +666,51 @@ function G.SendInitiateReminder(name,guid)
     for i,item in ipairs(group) do if item==old then table.remove(group,i);break end end
     if #group==0 then remindersByGuid[old.guid]=nil end
   end
-  local row={name=subject.member.name,guid=guid,officer=subject.officer,at=now}
+  local row={name=subject.member.name,guid=guid,officer=subject.officer,at=now,sentCount=subject.count}
   book.attempts[#book.attempts+1]=row
   local group=remindersByGuid[guid] or {};group[#group+1]=row;remindersByGuid[guid]=group
   reminderRevision=reminderRevision+1
+  return row,book
+end
+
+-- A draft isn't an attempt. Only attribute the unchanged message if WoW
+-- confirms its exact recipient and text shortly after an eligible draft.
+DraftReminder=function(name,guid)
+  local ok,subject,why=pcall(ReminderTarget,name,guid,true)
+  if not ok then return nil,"The native reminder controls are unavailable." end
+  if not subject then
+    -- Keep the generic editor for other guilds and ranks. A tracked
+    -- Initiate must also pass the cooldown when using the native Guild tab.
+    local member=Live(name,guid)
+    if member and member.rankIndex==9 and ReminderOfficer(true) then return nil,why end
+    return REMINDER
+  end
+  local now=time()
+  local body=subject.followup and FOLLOWUP or REMINDER
+  return body,function()
+    for key,item in pairs(drafts) do if item.at>now or now-item.at>ECHO_WINDOW then drafts[key]=nil end end
+    local key=WatcherKey(name)
+    outgoing[key]=nil
+    drafts[key]={subject=subject,body=body,at=now}
+  end
+end
+
+function G.SendInitiateReminder(name,guid)
+  local ok,subject,why=pcall(ReminderTarget,name,guid,true)
+  if not ok or not subject then return false,why or "The native reminder controls are unavailable." end
+  local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+  if type(send)~="function" then return false,"This client cannot send an addressed whisper." end
+  local now=time()
+  local row,book=BeginAttempt(subject,now)
+  if not row then return false,book end
   for key,entry in pairs(outgoing) do if entry.row.at>now or now-entry.row.at>ECHO_WINDOW then outgoing[key]=nil end end
   local key=WatcherKey(row.name)
-  outgoing[key]={row=row,book=book}
+  local body=subject.followup and FOLLOWUP or REMINDER
+  drafts[key]=nil
+  outgoing[key]={row=row,book=book,body=body}
   -- Claim before invoking the client. An exception can follow an actual
   -- dispatch, so never invoke a fallback sender or retry automatically.
-  local called,result=pcall(send,REMINDER_TEXT,"WHISPER",nil,row.name)
+  local called,result=pcall(send,body,"WHISPER",nil,row.name)
   if called and result==false and not row.sentAt then
     row.failedAt=now;outgoing[key]=nil
     reminderRevision=reminderRevision+1
@@ -527,18 +720,23 @@ function G.SendInitiateReminder(name,guid)
 end
 
 local function RecordReminderChat(event,message,name,guid)
-  local msg=Text(message,255)
   local echo=event=="CHAT_MSG_WHISPER_INFORM"
-  if echo and msg~=REMINDER_TEXT or not echo and msg~="GOT IT" or not Text(name) then return end
+  -- A normal reply can contain a WoW item link. Do not display or store its contents.
+  if type(issecretvalue)=="function" and issecretvalue(message) then return end
+  local msg=type(message)=="string" and #message>0 and #message<=255 and message
+  if not msg or echo and msg~=REMINDER and msg~=FOLLOWUP or not Text(name) then return end
   local actor,scope,_,realm=ReminderOfficer(true)
-  local book=actor and ReminderStore(actor,scope,false)
-  if not book then return end
+  if not actor then return end
+  local book=ReminderStore(actor,scope,false)
   local now=time()
   if echo then
     local key=WatcherKey(name)
-    local claim=outgoing[key]
-    local row=claim and claim.book==book and claim.row
-    if not row or row.sentAt or row.failedAt or not OriginalTime(row.at,now) or now-row.at>ECHO_WINDOW
+    local claim,draft=outgoing[key],drafts[key]
+    local row=claim and claim.book==book and claim.body==msg and claim.row
+    if not claim and draft and draft.body==msg and draft.subject.actor==actor and draft.subject.scope==scope then
+      row={name=draft.subject.member.name,guid=draft.subject.member.guid,at=draft.at}
+    end
+    if not row or row.membershipChanged or row.sentAt or row.failedAt or not OriginalTime(row.at,now) or now-row.at>ECHO_WINDOW
       or not SameWhisperRecipient(name,row.name,realm) then return end
     if guid~=nil and guid~="" and Text(guid,40)~=actor and Text(guid,40)~=row.guid then return end
     if guid~=row.guid then
@@ -546,13 +744,28 @@ local function RecordReminderChat(event,message,name,guid)
       local native=Live(row.name,row.guid)
       if not completeForReminder or not native or nativeAliases[key]~=native then return end
     end
+    if not claim then
+      drafts[key]=nil
+      local subject=ReminderTarget(row.name,row.guid,true)
+      if not subject or subject.count~=draft.subject.count or subject.followup~=draft.subject.followup then return end
+      row=BeginAttempt(subject,now)
+      if not row then return end
+    end
     row.sentAt=now;outgoing[key]=nil
+    row.sentCount=row.sentCount+1
+    if msg==FOLLOWUP then row.deadline=now+WINDOW end
   else
     local id=Text(guid,40)
-    local group=id and remindersByGuid[id];local row=group and group[#group]
-    if not row or not row.sentAt or row.acknowledgedAt or not OriginalTime(row.sentAt,now) or now-row.sentAt>REMINDER_COOLDOWN then return end
+    local group=book and id and remindersByGuid[id];local row=group and group[#group]
+    if not row or row.membershipChanged or not row.sentAt or not OriginalTime(row.sentAt,now) or now-row.sentAt>REMINDER_COOLDOWN then return end
     if not SameWhisperRecipient(name,row.name,realm) then return end
-    row.acknowledgedAt=now
+    -- Keep timing only. Never persist reply text or the member's code here.
+    local ack=msg=="GOT IT" and not row.acknowledgedAt
+    local code=msg:lower():match("^%s*!verify%s+") and not row.codeAt
+    if row.repliedAt and not ack and not code then return end
+    row.repliedAt=row.repliedAt or now
+    if ack then row.acknowledgedAt=now end
+    if code then row.codeAt=now end
   end
   reminderRevision=reminderRevision+1
 end
@@ -927,7 +1140,9 @@ events:SetScript("OnEvent", function(_, event, unit,...)
     pcall(RecordReminderChat,event,unit,select(1,...),select(11,...))
     return
   end
-  if event == "PLAYER_LOGIN" then loadedIdentity = Identity()
+  if event == "PLAYER_LOGIN" then
+    loadedIdentity = Identity()
+    historyCheckAt=0
   elseif event == "PLAYER_GUILD_UPDATE" then
     -- The event also names other units; they cannot invalidate this player's guild scope.
     if unit ~= nil and unit ~= "player" then return end
@@ -947,7 +1162,15 @@ end)
 events:SetScript("OnUpdate", function(_, dt)
   elapsed, discoveryElapsed = elapsed + dt, discoveryElapsed + dt
   if elapsed < 0.25 then return end; elapsed = 0
-  if discoveryElapsed >= 2 then discoveryElapsed = 0; pcall(Discover) end
+  if discoveryElapsed >= 2 then
+    discoveryElapsed = 0; pcall(Discover)
+    local history=OlympusVerifyDB and OlympusVerifyDB.initiateReminderHistory
+    if history and OlympusVerifyLists and OlympusVerifyLists~=lastReport and historyCheckAt and time()>=historyCheckAt then
+      -- Loading the world can precede the first complete native roster.
+      historyCheckAt=time()+30
+      pcall(G.ReminderHistory)
+    end
+  end
   if #hosts == 0 then return end
   local ok = pcall(Paint); if not ok then HideAll() end -- unreadable/unsupported client data never invents a status
 end)

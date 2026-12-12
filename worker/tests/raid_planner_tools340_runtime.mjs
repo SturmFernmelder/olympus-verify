@@ -39,6 +39,12 @@ export async function checkWebPlannerTools340(base,check,fixture) {
    uids.length>=12&&new Set(uids).size===uids.length&&ics.includes('UID:'+teamEvent+'@')&&
    !['OUTSIDE-WEEK','DECLINED-PRIVATE','RESCHEDULED-PRIVATE','@example.test',organizer,attendee].some(x=>ics.includes(x)),{status:file.status});
  const other=await (await request(attendeeCookie,'view=calendar')).text();
+ const alerts=await (await request(organizerCookie,'view=calendar&alerts=both')).text();
+ check('optional reminders stay in the private calendar and reject invalid or ambiguous choices',
+   !ics.includes('VALARM')&&[15,60,1440].every(m=>alerts.split('TRIGGER:-PT'+m+'M\r\n').length===uids.length+1)&&
+   alerts.replace(/BEGIN:VALARM\r\n[^]*?END:VALARM\r\n/g,'')===ics&&
+   (await request(organizerCookie,'view=calendar&alerts=hour&alerts=day')).status===400&&
+   (await request(organizerCookie,'view=calendar&alerts=team')).status===400);
  check('a different signed-in member’s calendar excludes a private raid outside their assigned subgroup',!other.includes('UID:'+teamEvent+'@'));
  const roster=(scope,event,format='roster')=>new URLSearchParams({view:'roster',scope,event,format}).toString();
  const csv=await request(organizerCookie,roster('guild',source)),content=await csv.text();

@@ -2,12 +2,12 @@ import type {Env} from './env';
 import type {CommunityContext} from './community-context';
 import {browserEventId340,captureWebRaidPlanner340,webPlannerScope340} from './raid-web-authority340';
 import {apiJson,PAGE_VERSION,readJson,sameOrigin} from './site-core';
-import {type GuildActor219,guildActorBatch219,currentGuildActor219} from './guild-command-authority219';
+import {type GuildActor219,guildActorBatch219,currentGuildActor219,guildStaffNow219} from './guild-command-authority219';
 import {readCalendar219,type CalendarEvent219} from './guild-calendar219';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {change333,own333,saveTargets333,assignedClasses333,targets333,officer333} from './raid-signup-details333';
-import {setGuildSignupDeadline332} from './raid-event-edit330';
+import {setGuildSignupDeadline332,setGuildSignupPause341} from './raid-event-edit330';
 import {eventForm338,ownAnswers338,answersForForm338,organizerAnswers338,writeAnswers338} from './raid-signup-answers338';
 import {configureSeries336,seriesView336} from './raid-series336';
 import {eventRolls337,type RollAction337} from './raid-rolls337';
@@ -20,7 +20,7 @@ import {now} from './db';
 
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
-const edits=['template','schedule','scheduleBasic','class','note','answers','targets','deadline','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse'];
+const edits=['template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse'];
 async function eventRead(env:Env,a:GuildActor219,id:unknown){
  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
  return (await readCalendar219(env,a,id))[0];
@@ -29,7 +29,10 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
  if(view==='signup'){
    const staff=!!await retainedRaidOrganizer331(env,a,e,6),form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
-   return {eventId:e.id,revision:e.revision,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
+   const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
+   return {eventId:e.id,revision:e.revision,copy,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
+     signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
+     canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
      questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
@@ -57,6 +60,8 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
  switch(b.action){
   case 'targets': return await saveTargets333(env,a,e,a.deadline,string340(b.targets,600))?{saved:true}:null;
   case 'deadline': return await setGuildSignupDeadline332(env,a,e,a.deadline,String(integer340(b.minutes,0,43200)))?{saved:true}:null;
+  case 'closeSignup':case 'reopenSignup':
+    return await setGuildSignupPause341(env,a,e,a.deadline,b.action==='closeSignup')?{saved:true}:null;
   case 'class':return await change333(env,a,e,a.deadline,revision(),detail(),{cls:string340(b.cls,25),spec:string340(b.spec,32)})?{saved:true}:null;
   case 'note':return await change333(env,a,e,a.deadline,revision(),detail(),{note:string340(b.note,180)})?{saved:true}:null;
   case 'answers':{
@@ -98,7 +103,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
     const b=await readJson(request);
     if(u.search||!b||typeof b.action!=='string'||!edits.includes(b.action))throw new PlannerInput340('Choose an action from this planner.');
     if(b.viewer!==await webPlannerScope340(env,actor))return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the raid planner.'},403);
-    if(b.action==='template'||b.action==='schedule'||b.action==='scheduleBasic')data=await changePreset340(env,actor,b);
+    if(b.action==='template'||b.action==='schedule'||b.action==='scheduleBasic'||b.action==='copySetup')data=await changePreset340(env,actor,b);
     else{const e=await eventRead(env,actor,b.event);if(!e)return conflict();data=await writeEvent340(env,actor,e,b);}
    }else{
     const view=u.searchParams.get('view')??'templates',p=u.searchParams.get('page')??'1',r=u.searchParams.get('round')??'0';

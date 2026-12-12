@@ -69,6 +69,7 @@ export async function renderRaidPlanner(body, options) {
   filters.addEventListener("change", () => { filter = filters.value; draw(); });
   const actionRow = h("nav", { class: "btn-row", "aria-label": "Raid destinations" }, schedule,
     options.canUseTools && link("Raid teams", "#/community/raid-teams"),
+    options.canUseTools && link("Mount Olympus rosters", "#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
     link("Forever #raid-signups", signups, true), link("Forever #raid-announcements", announcements, true),
     link("Forever Raid-Helper calendar", raidHelper, true));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

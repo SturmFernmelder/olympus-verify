@@ -16,6 +16,7 @@ import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import { discordRaidContext, teamRead } from './raid-team-authority330';
 import { raidTeams316, writeRaidTeam316, raidTeamOccurrenceVisible316, raidTeamManagerSql316, RAID_TEAM_ID316 } from './raid-teams316';
 import { handleRaidTeamCalendar316, writeRaidTeamCalendar316 } from './raid-team-calendar316';
+import { divisions341, PRIME_CHARTER341, type DivisionRoster341 } from './raid-divisions341';
 
 type Button = Extract<HubRow222['components'][number],{type:2}>;
 type Option = {label:string;value:string;description?:string};
@@ -89,10 +90,14 @@ export function raidTeamModal330(i:Interaction,a:GuildActor219,tagValue?:string)
   if(i.type!==3)return null;
   const c=parse(a,i);if(!Object.hasOwn(forms,c.action)||c.action==='edittags'&&tagValue===undefined)return null;
   const form=forms[c.action]!;
-  return {type:9,data:{custom_id:controlId(a,{...c,action:form.save}),title:form.title,
+  const division=c.page>1&&['schedule','ruledraid','formraid'].includes(c.action)?divisions341(c.id).find(d=>d.mask===c.page-1):undefined;
+  return {type:9,data:{custom_id:controlId(a,{...c,action:form.save}),title:division?'Schedule '+division.label:form.title,
     components:form.fields.map(([custom_id,label,max_length,optional])=>({type:1,
-      components:[{type:4,custom_id,style:max_length>100?2:1,label,max_length,required:!optional,...(custom_id==='labels'&&tagValue!==undefined?{value:tagValue}:{}),
-        ...(custom_id==='repeat'?{placeholder:'1; all; 40; 15   or   4; 1,3; 10; 5'}:custom_id==='timing'?{placeholder:'120; 4; all; 40; 15'}:
+      components:[{type:4,custom_id,style:max_length>100?2:1,max_length,required:!optional,...(custom_id==='labels'&&tagValue!==undefined?{value:tagValue}:{}),
+        label:division&&custom_id==='repeat'?'Weeks and assembly minutes':division&&custom_id==='timing'?'Minutes, weeks and assembly minutes':label,
+        ...(division&&custom_id==='repeat'?{value:'1; 15'}:
+          division&&custom_id==='timing'?{value:'120; 1; 15'}:
+          custom_id==='repeat'?{placeholder:'1; all; 40; 15   or   4; 1,3; 10; 5'}:custom_id==='timing'?{placeholder:'120; 4; all; 40; 15'}:
           custom_id==='rules'?{placeholder:'role/healer=4, priest=3, priest/holy=2, or reuse'}:{})}]}))}};
 }
 export async function raidTeamAttendanceModal339(env:Env,i:Interaction,a:GuildActor219){
@@ -122,10 +127,10 @@ function fields(i:Interaction,action:string) {
   return result;
 }
 interface Team {id:string;name:string;schedule:string;status:string;capacity:number;primaryOccupied:number;timezone:string;loot:string;expectations:string;needs:string;revision:number;roleNeeds:string[];philosophy:string;weeklyWindows:unknown[]}
-interface Seat {id:string;character:string;state:string;role:string;revision:number;groupNumber:number|null;isOfficer:number;note?:string}
+interface Seat {id:string;character:string;state:string;role:string;revision:number;groupNumber:number|null;isOfficer:number;isLeader?:number;note?:string}
 interface Profile {character:string;role:string;playerClass:string;spec:string;availability:string;notes:string;guid?:string;listed?:number;revision?:number}
 interface Directory { teams:Team[];players:Profile[];profile:Profile|null;characters:{name:string;guid:string}[];nextTeams:number|null;nextPlayers:number|null }
-interface Detail {team:Team;canManage:boolean;canViewRoster:boolean;isLeader:boolean;mine:Seat|null;characters:{name:string;guid:string}[];members:Seat[];applications:Seat[]}
+interface Detail {team:Team;canManage:boolean;canViewRoster:boolean;isLeader:boolean;mine:Seat|null;characters:{name:string;guid:string}[];members:Seat[];applications:Seat[];divisions:DivisionRoster341[]}
 interface Occurrence {eventId:string;title:string;teamName:string;revision:number;durationMin:number;startsAt:number;signupClosesAt:number;timezone:string;status:string;loot:string;preparation:string;expectations:string;groupLabel:string;canRespond:number;canManage:number;answer:string|null;rsvpRevision:number;assemblyMinutes:number;seatPolicy:string|null;signupForm:string|null;attendanceMutable?:number;attendanceLabels?:string[]}
 interface Calendar {events:Occurrence[];next:string|null;attendanceEnabled:boolean;roster:{seatId:string;name:string;role:string;groupNumber:number;answer:string|null;attendance?:string|null;attendanceReason?:'late'|'left_early'|null;attendanceLabel?:string|null;attendanceRevision?:number;signupRevision:number|null;decisionRevision:number|null;requestedSeat:number}[]}
 async function data<T>(response:Response):Promise<T> {
@@ -148,9 +153,15 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
   const select=(title:string,action:string,options:Option[],id='-',rev=0)=>row({type:3,custom_id:cid(action,id,rev),placeholder:title,min_values:1,max_values:1,options});
   const back=row(button('All raid teams','teams'),{type:2,style:2,label:'Raid hub',custom_id:['r222',a.id,c.until,'hub','-',0,1].join(':')});
   const locate=(id:string)=>new Request(base+'/'+id);
-  const getTeam=(id:string)=>raidTeams316(locate(id),env,ctx).then(data<Detail>);
-  const getCalendar=(team:string,event?:string,after?:string)=>handleRaidTeamCalendar316(new Request(base+'/'+team+'/calendar'+
-    (event?'?eventId='+encodeURIComponent(event):after?'?after='+encodeURIComponent(after):'')),env,ctx).then(data<Calendar>);
+  const getTeam=(id:string)=>raidTeams316(foreverAttendance&&id===PRIME_CHARTER341&&['division','divisionpage'].includes(c.action)?
+    new Request(base+'/'+id+'?voice=1'):locate(id),env,ctx).then(data<Detail>);
+  const getCalendar=(team:string,event?:string,after?:string,division?:string)=>{
+    const url=new URL(base+'/'+team+'/calendar');
+    if(event)url.searchParams.set('eventId',event);
+    if(after)url.searchParams.set('after',after);
+    if(division)url.searchParams.set('division',division);
+    return handleRaidTeamCalendar316(new Request(url),env,ctx).then(data<Calendar>);
+  };
   const components:HubRow222[]=[];
   const controls=(hasMore:boolean,action:string,id:string,rev=0)=>{
     const nav:Button[]=[];
@@ -231,11 +242,19 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     return {embeds:[{title:'Raid team directory',description:listing.teams.length?'Choose a team to read its charter, apply, or open your private invitations.':'No raid teams on this page.'}],components};
   }
   const decisions:Record<string,string>={primary:'offered_primary',reserve:'offered_reserve',waitlist:'waitlisted',decline:'declined'};
-  const teamVerb=/^(assign|do|ok)(primary|reserve|waitlist|decline|group[0-8]|deputy|revoke|transfer|remove)$/;
-  if(['team','calendar','members','saveapply','saveschedule','saveruled','saveformraid','saveteamedit','savedetails','apps','manage','accept','withdraw','overconfirm','leave','forget','confirmleave','confirmforget'].includes(action)||
+  const teamVerb=/^(assign|do|ok)(primary|reserve|waitlist|decline|group[0-8]|lead[1-8]|deputy|revoke|transfer|remove)$/;
+  if(['team','calendar','members','division','divisionpage','picklead','saveapply','saveschedule','saveruled','saveformraid','saveteamedit','savedetails','apps','manage','accept','withdraw','overconfirm','leave','forget','confirmleave','confirmforget'].includes(action)||
     teamVerb.test(action)){
     if(!RAID_TEAM_ID316.test(id))throw Error('Choose a current raid team.');
     let d=await getTeam(id);
+    const unassignedLead=(s:Seat)=>s.state==='primary'&&!s.groupNumber&&(s.isLeader===1||s.isOfficer===1);
+    if(action==='picklead'){
+      const split=d.divisions.find(v=>v.mask===c.page-1);
+      if(!foreverAttendance||!d.canManage||!split||c.rev!==d.team.revision||!d.members.some(unassignedLead))throw Error('Open the current roster to check its leadership.');
+      return {content:'Choose a group, then seat an unassigned charter leader or team officer. No new permissions are granted.',
+        components:[select('Choose a group for a leader','manage',split.groups.map(g=>({label:'Group '+g,value:'lead'+g})),id),
+          row(button('Team charter','team',id))]};
+    }
     if(action==='savedetails'){
       const f=fields(i,action),days=['mon','tue','wed','thu','fri','sat','sun'];
       const windows=(f.windows||'').split(/[,\n]/).map(w=>w.trim()).filter(Boolean).map(w=>{
@@ -261,14 +280,15 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     const management=teamVerb.exec(action);
     if(management){
       if(!d.canManage)throw Error('This action requires a current team manager.');
-      const [,step,verb]=management,group=verb!.startsWith('group');
+      const [,step,verb]=management,lead=verb!.startsWith('lead'),group=lead||verb!.startsWith('group');
+      if(lead&&(!foreverAttendance||!d.divisions.length))throw Error('Open the current 40-player team in Olympus Forever.');
       const officerAction=['deputy','revoke','transfer'].includes(verb!);
       if(officerAction&&!d.isLeader)throw Error('Only the current charter leader may change team leadership.');
-      const seats=group?d.members.filter(s=>s.state==='primary'):Object.hasOwn(decisions,verb!)?d.applications:
+      const seats=lead?d.members.filter(unassignedLead):group?d.members.filter(s=>s.state==='primary'):Object.hasOwn(decisions,verb!)?d.applications:
         d.members.filter(s=>s.id!==d.mine?.id&&(verb!=='deputy'||!s.isOfficer)&&(verb!=='revoke'||s.isOfficer));
       if(step==='assign'){
         const page=seats.slice((c.page-1)*25,c.page*25);
-        if(page.length)components.push(select('Choose a character for '+verb,'do'+verb,page.map(s=>({label:label(s.character),value:s.id+':'+s.revision,
+        if(page.length)components.push(select(lead?'Seat a leader in group '+verb!.slice(-1):'Choose a character for '+verb,'do'+verb,page.map(s=>({label:label(s.character),value:s.id+':'+s.revision,
           description:label(s.state+' · '+s.role+(group?' · group '+(s.groupNumber??'unassigned'):''))})),id,d.team.revision));
         controls(c.page*25<seats.length,action,id);components.push(row(button('Team charter','team',id)));
         return {embeds:[{title:'Team roster · '+verb,description:page.length?'Select one person to record this decision.':'Nobody is eligible on this page.'}],components};
@@ -284,7 +304,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       }
       const receipt=confirm&&i.id&&/^\d{17,20}$/.test(i.id)?i.id.padStart(22,'d'):undefined;
       if(confirm&&!receipt)throw Error('Open a new team decision to record this confirmation.');
-      const body=group?{action:'group',groupNumber:Number(verb![5])||null}:
+      const body=group?{action:'group',groupNumber:Number(verb!.slice(-1))||null}:
         Object.hasOwn(decisions,verb!)?{action:'decide',state:decisions[verb!],operationId:receipt}:
         ['deputy','revoke'].includes(verb!)?{action:'officer',enabled:verb==='deputy'}:
         {action:verb,operationId:receipt,charterRevision:c.rev};
@@ -331,6 +351,14 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       if((ruled||withForm)&&(a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild))throw Error('Open the Olympus Forever team calendar.');
       const options=(ruled||withForm?f.timing!:(f.repeat||'1')).split(';').map(v=>v.trim());
       const duration=ruled||withForm?options.shift():f.duration;
+      if(c.page>1){
+        // The chosen split is immutable in this modal. Never fall back to whole-team
+        // scheduling if the charter changed, the seat list is empty or text is cleared.
+        const split=d.divisions.find(v=>v.mask===c.page-1);
+        if(!foreverAttendance||!split?.seatIds.length||!d.canManage||c.rev!==d.team.revision)throw Error('Reopen the current raid roster and check its assigned groups.');
+        if(options.length>2)throw Error('Enter the number of weeks and assembly minutes, separated by a semicolon.');
+        options.splice(1,0,split.groups.join(','),String(split.size));
+      }
       if(options.length>4)throw Error('Use weeks; groups; capacity; assembly minutes.');
       const [weeks='1',group='all',capacity=String(d.team.capacity),assembly='0']=options;
       const groups=group.toLowerCase()==='all'?[]:group.split(',').map(n=>numberField(n.trim()));
@@ -342,9 +370,43 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     }
     if(outcome)d=await getTeam(id);
     const t=d.team;
+    const splitMenu=()=>{
+      if(foreverAttendance&&d.canViewRoster&&d.divisions.length)components.push(select('40 / 20 / 10 rosters and schedules','division',d.divisions.map(v=>({
+        label:v.label,value:v.key,description:v.seatIds.length+' assigned · Groups '+v.groups.join(', '),
+      })),id));
+    };
+    if(action==='division'||action==='divisionpage'){
+      if(!foreverAttendance||!d.canViewRoster)throw Error('Open the team roster as a current member in Olympus Forever.');
+      const key=action==='division'?choice(i):null;
+      const split=d.divisions.find(v=>key!==null?v.key===key:v.mask===c.rev);
+      if(!split||c.page>3)throw Error('Choose a current raid roster.');
+      const first=await getCalendar(id,undefined,undefined,split.key);
+      const events=first.next&&c.page>2?[...first.events,...(await getCalendar(id,undefined,first.next,split.key)).events]:first.events;
+      const page=events.slice((c.page-1)*25,c.page*25);
+      const seats=d.members.filter(m=>split.seatIds.includes(m.id));
+      const fields=split.groups.map(g=>{
+        const members=seats.filter(s=>s.groupNumber===g);
+        return {name:'Group '+g+' · '+members.length+'/5',value:members.map(s=>txt(s.character,64)+' · '+txt(s.role,12)+(split.leads.includes(s.character)?' · lead':'')).join('\n')||'Unassigned'};
+      });
+      splitMenu();
+      if(page.length)components.push(select('Open a raid on this schedule','eventchoice',page.map(e=>({label:label(e.title),value:e.eventId,
+        description:label(new Date(e.startsAt*1000).toISOString().slice(0,16)+' UTC · '+e.status)}))));
+      controls(c.page*25<events.length||!!first.next&&c.page===2,'divisionpage',id,split.mask);
+      if(d.canManage&&seats.length&&t.status!=='inactive')components.push(row(button('Schedule this roster…','schedule',id,t.revision,split.mask+1),
+        button('With seat limits…','ruledraid',id,t.revision,split.mask+1),button('With signup form…','formraid',id,t.revision,split.mask+1)));
+      components.push(row(...(d.canManage&&d.members.some(unassignedLead)?[button('Seat a raid leader…','picklead',id,t.revision,split.mask+1)]:[]),
+        button('Team roster','members',id),button('Team calendar','calendar',id),button('Team charter','team',id),
+        ...(split.voiceUrl?[{type:2 as const,style:5,label:'Open voice room',url:split.voiceUrl}]:[])));
+      const lead=split.key==='main'?'Charter leader':'Leader and officers in these groups';
+      return {embeds:[{title:txt(t.name,72)+' · '+split.label,description:seats.length+'/'+split.size+' assigned · '+lead+' — '+
+        (split.leads.length?txt(split.leads.join(', '),440):'Unassigned')+'\n'+
+        (page.length?'Open a scheduled raid below for details.':'No visible raids for this roster on this page.')+
+        (!seats.length&&d.canManage?' Use Team charter → Team roster actions to assign primary seats.':''),fields}],components};
+    }
     if(action==='members'){
       if(!d.canViewRoster)throw Error('This roster is available to current team members.');
       const page=d.members.slice((c.page-1)*20,c.page*20);
+      splitMenu();
       controls(c.page*20<d.members.length,'members',id);components.push(row(button('Team charter','team',id)));
       return {embeds:[{title:txt(t.name,75)+' · team roster',description:page.map(s=>txt(s.character,70)+' · '+txt(s.role,16)+' · '+txt(s.state,16)+(s.groupNumber?' · group '+s.groupNumber:'')).join('\n')||'No current seats.'}],components};
     }
@@ -356,6 +418,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       if(page.length)components.push(select('Choose a private occurrence','eventchoice',page.map(e=>({label:label(e.title),value:e.eventId,
         description:label(new Date(e.startsAt*1000).toISOString().slice(0,16)+' UTC · '+e.groupLabel+' · '+e.status)}))));
       controls(c.page*25<events.length||!!first.next&&c.page===2,'calendar',id);
+      splitMenu();
       if(d.canManage)components.push(row(button('Schedule team raids…','schedule',id,t.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule with seat limits…','ruledraid',id,t.revision),button('Schedule with signup form…','formraid',id,t.revision)]:[])));
       components.push(row(button('Team charter','team',id)));
       return {embeds:[{title:txt(t.name,75)+' · team raids',description:page.length?'Choose an occurrence for preparation, invitations and RSVP.':'You have no visible occurrences on this page.'}],components};
@@ -380,9 +443,11 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       components.push(row(button('Read applications','apps',id),button('Edit charter…','teamedit',id,d.team.revision),button('Recruitment details…','details',id,d.team.revision)),
         select('Team roster actions','manage',items.map(([label,value])=>({label:label!,value:value!})),id));
     }
+    if(components.length<4)splitMenu();
     components.push(back);
     return {content:outcome||undefined,embeds:[{title:txt(t.name,80),description:txt(t.schedule,250)+' · '+txt(t.timezone,70)+'\n'+txt(t.status,20)+' · '+Math.max(0,t.capacity-t.primaryOccupied)+' open primary places',
-      fields:[{name:'Loot rules',value:txt(t.loot,990)},{name:'Expectations',value:txt(t.expectations,990)},{name:'Recruiting',value:txt([t.needs,...t.roleNeeds].filter(Boolean).join(' · '),240)},
+      fields:[...(id===PRIME_CHARTER341&&t.capacity===40?[{name:'Division I · Mount Olympus',value:'PRIME 40 · A and B 20 · A1, A2, B1 and B2 10. A manager assigns each primary seat to a group of five.'}]:[]),
+      {name:'Loot rules',value:txt(t.loot,990)},{name:'Expectations',value:txt(t.expectations,990)},{name:'Recruiting',value:txt([t.needs,...t.roleNeeds].filter(Boolean).join(' · '),240)},
       {name:'Your application / seat',value:txt(d.mine?.state??'No application',40)},{name:'Your verified characters',value:txt(d.characters.map(k=>k.name).join(', '),900)}]}],components};
   }
 

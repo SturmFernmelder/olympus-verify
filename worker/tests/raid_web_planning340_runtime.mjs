@@ -49,6 +49,20 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  check('lost or concurrent browser schedule returns one real native raid, scoped operation readback and immutable form; changed draft cannot duplicate it',id===b.data.eventId&&original.data.event.id===id&&foreign.data.event===null&&other.status===409&&eventForm338(e).questions[0]===edit.questions&&e.capacity===10);
  const enrolled=await api(regularCookie,'/events/rsvp',{eventId:id,revision:0,status:'yes',raidRole:'healer'},'PUT',env),own=(await member('signup',ex)).data;
  if(enrolled.status!==200||!own.own)throw Error('web RSVP '+enrolled.status+' '+JSON.stringify(enrolled.data.error));
+ {
+ const preview=(await organizer('signup',ex)).data;
+ const copy={action:'copySetup',event:id,revision:preview.revision,operation:crypto.randomUUID(),title:'Another run',details:'',starts:body.starts};
+ const duplicate=await post(officerCookie,copy),again=await post(officerCookie,copy);
+ const target=duplicate.data.eventId;
+ const [cloned]=target?await readCalendar219(env,m,target):[];
+ check('officer copies a guild setup once with fresh seats, no inherited notes and no membership escalation',
+   !!preview.copy&&!own.copy&&duplicate.status===200&&again.data.eventId===target&&target!==id&&cloned.capacity===10&&
+   eventForm338(cloned).questions[0]===edit.questions&&!cloned.details&&
+   await db.prepare("SELECT COUNT(*) FROM community_event_signups WHERE event_id=?").bind(target).first('COUNT(*)')===0&&
+   (await post(regularCookie,{...copy,operation:crypto.randomUUID()})).status>=400&&
+   (await post(officerCookie,{...copy,revision:preview.revision+1,operation:crypto.randomUUID()})).status===409);
+ if(target&&target!==id)await db.prepare('DELETE FROM community_events WHERE id=?').bind(target).run();
+ }
  const self={event:id,revision:own.revision,signupRevision:own.own.signupRevision,detailRevision:0};
  const cls=await post(regularCookie,{...self,action:'class',cls:'priest',spec:'holy'}),note=await post(regularCookie,{...self,action:'note',detailRevision:1,note:'Private officer note'}),ans=await post(regularCookie,{...self,action:'answers',answerRevision:0,answers:['Tuesday only']});
  const mine=await member('signup',ex),privateNotes=await organizer('roster',ex),privateAnswers=await organizer('responses',ex);

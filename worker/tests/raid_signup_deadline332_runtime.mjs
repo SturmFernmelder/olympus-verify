@@ -2,6 +2,8 @@ import {cutoffSql332} from '../src/raid-signup-deadline332';
 import {checkAttendanceLabels339} from './raid_attendance_labels339_runtime.mjs';
 import {checkPoints339} from './raid_points339_runtime.mjs';
 import {checkWebPlanning340} from './raid_web_planning340_runtime.mjs';
+import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
+import {checkRaidDivisions341} from './raid_divisions341_runtime.mjs';
 import {checkQuestions338} from './raid_signup_questions338_runtime.mjs';
 import {checkSeries336} from './raid_series336_runtime.mjs';
 import {checkSignupDetails333} from './raid_signup_details333_runtime.mjs';
@@ -10,6 +12,7 @@ import {checkTeamSeats335} from './raid_team_seats335_runtime.mjs';
 import {checkTeamQuestions338} from './raid_team_questions338_runtime.mjs';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
+import {checkPrivateTools341} from './raid_private_utilities341_runtime.mjs';
 import {handleRaidComponent} from '../src/community-event-buttons';
 import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands219';
 import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from '../src/forever-discord';
@@ -30,8 +33,13 @@ async function verifiedRaidActors(base,officer,regular){
 export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
  const {env,o,r,restore}=await verifiedRaidActors(base,officer,regular);
  try{
+   const home=await raidHub222(env,o,{type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}});
+   assertGuildAnswer219(home);
+   await checkPrivateTools341(env,check,o,r,home);
    await checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,r);
+   await checkSignupPause341(env,check,api,officerCookie,regularCookie,o,r);
    await checkTeamSeats335(env,check,api,officerCookie,regularCookie,o,r,team,teamForm,true);
+   await checkRaidDivisions341(env,check,api,officerCookie,regularCookie,o,r,team,teamForm);
  }finally{await restore();}
 }
 export async function checkSignupDeadline332(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
@@ -50,6 +58,7 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  for(const e of upcoming.results)await db.prepare("UPDATE community_events SET status='cancelled' WHERE id=?").bind(e.id).run();
  const fullHub={type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}};
  const empty=await raidHub222(env,o,fullHub);assertGuildAnswer219(empty);
+ await checkPrivateTools341(env,check,o,r,empty);
  const list=await executeGuildCommand219(env,o,{...fullHub,data:{name:'event',options:[{type:1,name:'list'}]}});assertGuildAnswer219(list);
  const original=await captureGuildActor219(base,{guild_id:base.GUILD_ID,member:{user:{id:officer}}},at,at);
  const source=await raidHub222(base,original,{...fullHub,guild_id:base.GUILD_ID});assertGuildAnswer219(source);

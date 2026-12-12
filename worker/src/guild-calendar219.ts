@@ -1,7 +1,7 @@
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {browserEventId340,originalWebRaidPlanner340} from './raid-web-authority340';
-import {cutoffSql332} from './raid-signup-deadline332';
+import {pausedAt341,scheduledCutoff341} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
  * families, but never calls the browser writer with a fabricated session. */
@@ -18,7 +18,7 @@ import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 
-export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
+export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false):Promise<CalendarEvent219[]> {
@@ -27,14 +27,15 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
    SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation
-     FROM community_events WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
+     ,${pausedAt341()} signup_paused_at,${scheduledCutoff341()} signup_deadline
+     FROM community_events AS e WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
      ORDER BY starts_at ${order},id ${order} LIMIT 6 OFFSET ?2
   ), signups AS (
    SELECT s.event_id,SUM(s.status='yes') AS yes,SUM(s.decision='accepted') AS accepted,SUM(s.decision='bench') AS bench
      FROM page p JOIN community_event_signups s ON s.event_id=p.id
      WHERE ${eventParticipantSql226(env,'s.discord_id')} GROUP BY s.event_id
   )
-  SELECT p.*,${seatPolicySql335('p.id')} seat_policy,${cutoffSql332('p')} signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
+  SELECT p.*,${seatPolicySql335('p.id')} seat_policy,COALESCE(p.signup_paused_at,p.signup_deadline) signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
     p.attendance_generation=0 AND p.status='scheduled' AND ?4=1 AND ${attendanceUnlocked219('p.id')} AND NOT EXISTS(SELECT 1 FROM community_event_attendance recorded WHERE recorded.event_id=p.id) AS attendance_editable,a.state AS own_attendance,a.reason_code AS own_reason,${labelSql339('p')} attendance_labels,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
     LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND a.recorded_at>=p.starts_at AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);
@@ -43,7 +44,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
 export function raidCapacityText(e:CalendarEvent219):string {
  const open=e.status==='scheduled'&&e.starts_at>now();
  const places=(count:number,label:string)=>`${Math.max(0,count)} ${label} place${count===1?'':'s'}`;
- const capacity=e.capacity===null?'No fixed capacity':open
+ const capacity=e.capacity===null?'No fixed capacity':open&&e.signup_cutoff>now()
   ?`${places(e.capacity-e.yes,'open signup')} · ${places(e.capacity-e.accepted,'unassigned roster')}`
   :`Capacity ${e.capacity}`;
  return `${capacity} · ${e.accepted} accepted · ${e.bench} on the officer waitlist`;

@@ -21,7 +21,7 @@ const expected = ['Bindings.xml','Config.example.lua','Libs/OlympusHmac.lua','Li
   'OlympusVerifyLocalPrivacy280.lua',
   'OlympusVerifyAutoSync.lua','OlympusVerifyBrowser.lua','OlympusVerifyCensus.lua','OlympusVerifyGuild.lua','OlympusVerifyLaunch229.lua','OlympusVerifyLive242.lua',
   'OlympusVerifyOfficerInvites233.lua','OlympusVerifyGuildJournal.lua','OlympusVerifyInactiveDesk.lua','OlympusVerifyWorkspace.lua',
-  'OlympusVerifyPreview.lua','OlympusVerifyRanks.lua','OlympusVerifyRoster.lua','OlympusVerifyRosterModel.lua','OlympusVerifyTreasury.lua','OlympusVerifyUI.lua'];
+  'OlympusVerifyPreview.lua','OlympusVerifyRanks.lua','OlympusVerifyRoster.lua','OlympusVerifyRosterModel.lua','OlympusVerifyTreasury.lua','OlympusVerifyUI.lua','OlympusVerifyRaidSchedule.lua'];
 check('archive allowlist contains exactly the permitted public files', () => {
   assert.deepEqual(pack.FILES, expected); assert.deepEqual(manifest.files.map(row => row.path), expected.map(file => 'OlympusVerify/' + file));
 });

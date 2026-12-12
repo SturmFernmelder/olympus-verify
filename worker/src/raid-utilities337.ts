@@ -6,6 +6,8 @@ import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {guideLookup219,safeDiscordText219} from './guild-utilities219';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {eventRolls337,type RollAction337} from './raid-rolls337';
+import {isPrivateTool341,privateToolModal341,privateToolResult341} from './raid-private-utilities341';
+export {raidTimeTools341} from './raid-private-utilities341';
 
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 type Action='item'|'search'|RollAction337;
@@ -22,12 +24,14 @@ function control(i:Interaction,a:GuildActor219){
  return {action:m[3] as Action,until:Number(m[2]),event:m[4]!,rev:Number(m[5]),round:Number(m[6]),page:Number(m[7])};
 }
 export function utilityModal337(i:Interaction,a:GuildActor219){
+ if(isPrivateTool341(i))return privateToolModal341(i,a);
  const p=control(i,a);
  if(p.action!=='item'||i.type!==3||i.data?.component_type!==2)return null;
  return {type:9,data:{custom_id:code(a,'search'),title:'Find a preparation item',components:[{type:1,components:[
    {type:4,style:1,custom_id:'query',label:'Item name or part of its name',min_length:2,max_length:60,required:true}]}]}};
 }
 export async function utility337(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isPrivateTool341(i))return privateToolResult341(i,a);
  const p=control(i,a),home=button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':'));
  if(p.action==='search'){
    const rows=i.data?.components,field=rows?.[0]?.components?.[0];

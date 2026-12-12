@@ -62,6 +62,7 @@ export async function checkPlannerLanding340(h,root,check){
     check('Forever Discord, Raid-Helper and teams link to their actual destinations',
       link('Forever #raid-signups').href==='https://discord.com/channels/1578862258392408185/1578862259348832438'&&
       link('Forever Raid-Helper calendar').href==='https://raid-helper.dev/calendar/1578862258392408185'&&link('Raid teams').hash==='#/community/raid-teams'&&
+      link('Mount Olympus rosters').hash==='#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5'&&
       link('Forever #raid-announcements').href==='https://discord.com/channels/1578862258392408185/1578863624179548270');
     const route=location.hash;schedule().click();await wait(()=>root.querySelector('details[data-create-raid]')?.open);
     check('a current Forever organizer opens the inline basic form with zero saved templates',location.hash===route&&!!by('button','Create raid')&&!!root.querySelector('input[type=datetime-local]'));
@@ -89,7 +90,7 @@ export async function checkPlannerLanding340(h,root,check){
     by('summary','Guild raid templates and points').click();await wait(()=>by('button','Check current access'));
     check('failed Forever authority leaves scheduling hidden while calendar browsing works',cards().length===4&&schedule().hidden);
     scenario='normal';const priorReads=authorityReads;await mount(false);
-    check('a read-only member sees calendar and Forever links with protected schedule and charter tools unavailable',schedule().hidden&&!link('Raid teams')&&!root.querySelector('details.planner-tools')&&cards().length===4&&authorityReads===priorReads);
+    check('a read-only member sees calendar and Forever links with protected schedule and charter tools unavailable',schedule().hidden&&!link('Raid teams')&&!link('Mount Olympus rosters')&&!root.querySelector('details.planner-tools')&&cards().length===4&&authorityReads===priorReads);
     scenario='suspended';release=null;const before=mount();await wait(()=>release);
     by('button','Next month').click();await wait(()=>cards().includes('August raid'));release();await before;
     check('a late request from the previous month leaves the selected month intact',cards().join()==='August raid'&&schedule().hidden);

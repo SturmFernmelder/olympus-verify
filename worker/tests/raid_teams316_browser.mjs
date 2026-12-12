@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {browserRun,readBrowserScenario} from './raid_browser_process.mjs';
+import {divisionRosters341,PRIME_CHARTER341} from '../src/raid-divisions341.ts';
 
 async function browserScenario(progress) {
   const {renderRaidTeams,personalTeamAttendanceLabel}=await import('/static/raid-teams.js');
@@ -415,6 +416,50 @@ async function browserScenario(progress) {
   await checkPlannerTools340(root,assert);
   const {checkGuildPlanner340}=await import('/fixture-guild-planner.js');
   await checkGuildPlanner340(root,assert);
+  const data=await fetch('/fixture-divisions.json').then(r=>r.json());
+  const groupId=data.id,mutations=[],reads=[];
+  const splitOwner={};
+  const divisionView=async(parts,manager=true)=>{
+    const api=async(method,path,b)=>{
+      if(method==='POST'){
+        mutations.push(b);
+        return b.action==='schedule'?{eventIds:[eventId]}:{ok:true};
+      }
+      reads.push(path);
+      if(path.includes('/calendar'))return {events:[]};
+      return {team:{...team,id:groupId,capacity:40,leader:data.members[0].character,primaryCount:3},mine:data.members[0],
+        characters:[],members:data.members,applications:[],canViewRoster:true,canManage:manager,isLeader:manager,divisions:data.divisions};
+    };
+    await renderRaidTeams(root,[groupId,...parts],{h,frame,api,owner:splitOwner,live:()=>true,explain:e=>e.message});
+  };
+  await divisionView([]);
+  const tabs=root.querySelector('[aria-label="Choose raid roster"]');
+  assert('seven 40/20/10 roster selectors fit a PRIME charter with an unassigned leader',tabs?.children.length===7&&fits());
+  by('button','OLYMPUS PRIME Raid B1 (10)').click();
+  const splitCard=tabs.nextElementSibling;
+  assert('B1 shows groups 5 and 6, excludes A1 and opens only its own calendar',
+    splitCard.textContent.includes('Fixture Five')&&!splitCard.textContent.includes('Fixture One')&&
+    splitCard.querySelector('a').hash.endsWith('/calendar/b1')&&splitCard.textContent.includes('Group 6')&&fits());
+  assert('the seat holder gets only the permitted Forever voice link in a separate tab',
+    reads.some(u=>u.endsWith(groupId+'?voice=1'))&&by('a','Open voice room')?.href==='https://discord.com/channels/1578862258392408185/800000000000034105'&&
+    by('a','Open voice room').rel.includes('noreferrer'));
+  by('summary','Seat a raid leader').click();
+  by('button','Assign leader to group').click();
+  await until(()=>root.textContent.includes('Leader seated.'));
+  assert('seating an existing leader assigns a group without adding officer permissions',mutations[0].action==='group'&&
+    mutations[0].groupNumber===5&&mutations[0].seatId==='founder'&&!Object.hasOwn(mutations[0],'enabled'));
+  await divisionView(['calendar','b1']);
+  by('summary','Schedule a raid').click();
+  const splitForm=root.querySelector('form[aria-label="Schedule a team raid"]');
+  splitForm.elements.title.value='Private B1';
+  splitForm.elements.localStart.value='2027-01-15T19:00';
+  assert('dedicated calendar reads the chosen split and keeps the invitees fixed',
+    reads.some(u=>u.endsWith('/calendar?division=b1'))&&!splitForm.elements.audience&&!splitForm.elements.groups&&fits());
+  splitForm.requestSubmit();
+  await until(()=>root.textContent.includes('Raid schedule saved.'));
+  assert('the B1 form sends only groups 5 and 6 and ten seats',mutations[1].capacity===10&&mutations[1].groups.join()==='5,6');
+  await divisionView(['calendar','b1'],false);
+  assert('ordinary team members see their roster calendar without manager controls',root.textContent.includes('Fixture Five')&&!by('summary','Schedule a raid')&&fits());
   return {width:innerWidth,checks};
 }
 
@@ -474,12 +519,18 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; font-src 'none'; img-src 'none'");
     res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><main class="container"></main><script type="module" src="/scenario.js"></script>');return;
   }
+  if(req.url==='/fixture-divisions.json'){
+    const members=[['founder','Fixture Founder',null],['one','Fixture One',1],['five','Fixture Five',5]].map(([id,character,groupNumber])=>({
+      id,character,groupNumber,isLeader:Number(id==='founder'),isOfficer:0,state:'primary',revision:1,role:'flex'}));
+    const voice=new Map([['b1','https://discord.com/channels/1578862258392408185/800000000000034105']]);
+    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:PRIME_CHARTER341,members,divisions:divisionRosters341(PRIME_CHARTER341,members,voice)}));return;
+  }
   if(req.url==='/fixture-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner340_browser_scenario.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/static/raid-planning340.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('raid-planning340.js',assets)));return;}
   if(req.url==='/scenario.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(script);return;}
-  const name={'/static/app.css':'app.css','/static/raid-teams.js':'raid-teams.js','/static/raid-planner-tools340.js':'raid-planner-tools340.js','/static/raid-planner.js':'raid-planner.js'}[req.url];
+  const name={'/static/app.css':'app.css','/static/raid-teams.js':'raid-teams.js','/static/raid-utilities341.js':'raid-utilities341.js','/static/raid-planner-tools340.js':'raid-planner-tools340.js','/static/raid-planner.js':'raid-planner.js'}[req.url];
   if(name){try{const data=await fs.readFile(new URL(name,assets));res.setHeader('Content-Type',name.endsWith('.css')?'text/css':'text/javascript; charset=utf-8');res.end(data);}catch{res.writeHead(404);res.end();}return;}
   res.writeHead(404);res.end();
 });

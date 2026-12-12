@@ -9159,3 +9159,11 @@ In a synthetic Forever raid, exercise an organizer’s attendance labels, a late
 ## 10 December 2026 — Build .340 Forever raid planner
 
 Use the .339 migration rehearsal above when deploying from .338. The planner reuses the event, charter and points tables. Verify member, organizer and private team access with distinct sessions against local D1. Check guild scheduling, original-event readback, late replies after navigation, private roster visibility and the two external destinations. Read the live planner and confirm the signed-out API boundary after deploy. Leave real raid publication and signups to the organizers. A Worker rollback requires a schema-compatible build.
+
+## 12 December 2026 — Build .341 PRIME raid groups and verification reminders
+
+No schema migration. Back up and restore-check D1. Exercise both raid surfaces with the Workerd raidPlanner group and the isolated browser fixture at desktop and phone widths. Check subgroup and lead selection, private voice visibility, signup pause and reopen, copying a raid without participants, private calendar alerts, timestamps, countdowns and dice. Confirm the seven existing role and room names before any provisioning. Keep actual appointments, participant activity and Raid-Helper posts intact. See [comparison and remaining work](raid-helper-command-matrix.md).
+
+Deploy the Worker first. Verify the served addon package against the candidate. Update the Watcher to 0.6.57, then the addon to 0.6.61. Preserve private settings, SavedVariables and Watcher output. Verify confirmed whisper counts, replies, deadline boundaries and overdue review on synthetic characters. A reply is not a read receipt. Late or missing proof cannot authorize an automatic kick. Keep the final officer action manual.
+
+The older Worker cannot enforce manual signup pauses. Before reverting, check for active pause markers in community_event_changes and preserve their effect with a compatible forward repair. Revert the addon and Watcher together if necessary. Keep the existing v3 list contract available.

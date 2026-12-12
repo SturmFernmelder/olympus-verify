@@ -63,6 +63,9 @@ function J.ObserveRoster()
     first[guid]=j.first[guid] or roster.exportedAt
   end
   lastRoster=roster;j.first=first
+  if OlympusVerifyGuild and OlympusVerifyGuild.ReminderMembershipEvidence then
+    pcall(OlympusVerifyGuild.ReminderMembershipEvidence,r,first,roster.exportedAt)
+  end
 end
 function J.FirstSeen(guid)
   local j=book(realm());return j and j.first[guid]
@@ -119,6 +122,9 @@ local function collect()
   table.sort(kept,function(a,b) return a.untilAt>b.untilAt end)
   for i=#kept,501,-1 do kept[i]=nil end
   j.events=kept
+  if OlympusVerifyGuild and OlympusVerifyGuild.ReminderMembershipEvidence then
+    pcall(OlympusVerifyGuild.ReminderMembershipEvidence,r,nil,nil,kept)
+  end
   if J.OnChanged then J.OnChanged() end
 end
 function J.Read(search)

@@ -8310,7 +8310,7 @@
         holder.appendChild(panel);
         const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && panel.isConnected;
         import("/static/raid-planner.js").then(({ plannerSections }) => {
-          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage,
+          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, onSignupWindowChanged: reload,
             attendanceEnabled: feat("attendance") && sec(e.startsAt) <= nowSec() });
         }).catch(err => { if (live()) panel.appendChild(readFailureBox(err, "Raid planning tools could not open.", () => render())); });
       }
@@ -8466,7 +8466,7 @@
     const preview = h("pre", { class: "details pre-wrap" }); // CL2-123
     const link = h("div", { class: "btn-row" });
     add(panel, frame("Optional raid reminder", null,
-      h("p", { text: `Opt in separately for one reminder in #📅raid-schedule, with this event's title, time and calendar link. It does not ping or name attendees. It becomes due sixty minutes before the start; the ${SCHEDULER_MINUTES}-minute scheduler sends it at its next run. Outages or a busy queue can delay or prevent delivery; nothing is sent after the event starts.` }),
+      h("p", { text: `Opt in separately for one reminder in #raid-announcements on Olympus Forever with this event's title, time and calendar link. Attendees choose whether to receive a mention. It becomes due sixty minutes before the start; the ${SCHEDULER_MINUTES}-minute scheduler sends it at its next run. Outages or a busy queue can delay or prevent delivery; nothing is sent after the event starts.` }),
       status, preview, h("label", { class: "check field", for: "event-reminder-consent" }, choice, "I want one reminder for this event revision"),
       h("div", { class: "btn-row" }, arm, stop, refresh), link,
       fieldBox("event-reminder-message", "Find a reminder after a lost answer", message), h("div", { class: "btn-row" }, check, remove)));

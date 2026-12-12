@@ -16,7 +16,10 @@ import {raidTeamInvitationSql316,raidTeamManagerSql316} from './raid-teams316';
 import {handleRaidTeamCalendar316} from './raid-team-calendar316';
 import {validForeverInstall,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL} from './forever-discord';
 
-type Kind='guild'|'guildatt'|'team'|'teamatt'|'calendar';
+const alerts341={calendar:[],early:[15],hour:[60],day:[1440],both:[1440,60,15]} as const;
+export type CalendarKind341=keyof typeof alerts341;
+type Kind='guild'|'guildatt'|'team'|'teamatt'|CalendarKind341;
+export const calendarKind341=(k:string):k is CalendarKind341=>Object.hasOwn(alerts341,k);
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 type Output={pages:string[];label:string;switchTo?:Kind};
 const eid=/^[A-Za-z0-9_-]{22}$/,enc=new TextEncoder();
@@ -29,9 +32,9 @@ export function raidExportButton331(a:GuildActor219,kind:'calendar'|'guild'|'tea
 }
 export const isRaidExport331=(i:Interaction)=>i.data?.custom_id?.split(':')[3]==='e331';
 function parse(i:Interaction,a:GuildActor219){
- const match=/^r222:([1-9]\d{16,19}):(\d{10}):e331:(guild|guildatt|team|teamatt|calendar):(-|[A-Za-z0-9_-]{22}):(0|[1-9]\d{0,3}):(-|[a-f0-9]{16})$/.exec(i.data?.custom_id??'');
+ const match=/^r222:([1-9]\d{16,19}):(\d{10}):e331:(guild|guildatt|team|teamatt|calendar|early|hour|day|both):(-|[A-Za-z0-9_-]{22}):(0|[1-9]\d{0,3}):(-|[a-f0-9]{16})$/.exec(i.data?.custom_id??'');
  if(i.type!==3||i.data?.component_type!==2||!match||match[1]!==a.id||Number(match[2])<=now()||Number(match[2])>a.deadline||
-   (match[3]==='calendar')!==(match[4]==='-')||(match[6]==='-'&&Number(match[5])>0))throw Error('Open the export again from your raid hub.');
+   calendarKind341(match[3]!)!==(match[4]==='-')||(match[6]==='-'&&Number(match[5])>0))throw Error('Open the export again from your raid hub.');
  return {kind:match[3] as Kind,ref:match[4]!,page:Number(match[5]),anchor:match[6]!,until:Number(match[2])};
 }
 const cleanLabel=(value:unknown):string=>{
@@ -129,7 +132,7 @@ function fold(line:string){
  for(const ch of line){const n=enc.encode(ch).length;if(bytes+n>75){lines.push(current);current=' ';bytes=1;}current+=ch;bytes+=n;}
  lines.push(current);return lines.join('\r\n');
 }
-async function calendar(env:Env,a:GuildActor219,until:number,site?:CommunityContext):Promise<Output>{
+async function calendar(env:Env,a:GuildActor219,until:number,kind:CalendarKind341,site?:CommunityContext):Promise<Output>{
  const ctx=site??discordRaidContext(env,a,until),eligible=eventParticipantSql226(env,'?1');
  const time=`e.status='scheduled' AND e.starts_at>${DB_NOW} AND e.starts_at<=${DB_NOW}+604800 AND e.retain_until>${DB_NOW}`;
  const data=await teamRead(env,ctx,'confirmedGuildData',[env.DB.prepare(`SELECT id,title,starts_at,ends_at,updated_at FROM (
@@ -148,17 +151,20 @@ async function calendar(env:Env,a:GuildActor219,until:number,site?:CommunityCont
    if(!eid.test(r.id)||![r.starts_at,r.ends_at,r.updated_at].every(Number.isSafeInteger)||r.ends_at<=r.starts_at)throw Error('A calendar entry could not be confirmed.');
    const title=(cleanLabel(r.title)||'Olympus raid').replace(/\\/g,'\\\\').replace(/([;,])/g,'\\$1');
    const entry=['BEGIN:VEVENT','UID:'+r.id+'@olympus.roachcouncil.com','DTSTAMP:'+date(r.updated_at),'DTSTART:'+date(r.starts_at),'DTEND:'+date(r.ends_at),
-     'SUMMARY:'+title,'CLASS:PRIVATE','END:VEVENT'].map(fold).join('\r\n');
+     'SUMMARY:'+title,'CLASS:PRIVATE',...alerts341[kind].flatMap(minutes=>[
+       'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Olympus raid reminder','TRIGGER:-PT'+minutes+'M','END:VALARM'
+     ]),'END:VEVENT'].map(fold).join('\r\n');
    if(!site&&part.length+entry.length+end.length+2>1470){pages.push(part+end);part=start;}
    part+='\r\n'+entry;
  }
  pages.push(part+end);
- return {label:'My raid calendar · next seven days',pages};
+ const selected=alerts341[kind];
+ return {label:'My raid calendar · next seven days · '+(selected.length?selected.join(', ')+' min before':'no alerts'),pages};
 }
 /** Called with an original website session and its own service witness; a file contains all admitted rows. */
 export async function plannerFile340(env:Env,a:GuildActor219,ctx:CommunityContext,kind:Kind,ref:string){
  if(!ctx.subject||ctx.subject.discordId!==a.id||!ctx.capabilities.confirmedGuildData||!ctx.features.has('events')||a.guild!==OLYMPUS_FOREVER_ID)throw Error('Open your signed-in raid planner.');
- const out=kind==='calendar'?await calendar(env,a,a.deadline,ctx):kind==='team'||kind==='teamatt'?await teamCsv(env,a,kind,ref,a.deadline,ctx):await guildCsv(env,a,kind,ref,a.deadline,Infinity);
+ const out=calendarKind341(kind)?await calendar(env,a,a.deadline,kind,ctx):kind==='team'||kind==='teamatt'?await teamCsv(env,a,kind,ref,a.deadline,ctx):await guildCsv(env,a,kind,ref,a.deadline,Infinity);
  if(out.pages.length!==1||a.deadline<=now())throw Error('Open a fresh raid download.');
  return out.pages[0]!;
 }
@@ -167,7 +173,7 @@ export async function raidExport331(env:Env,a:GuildActor219,i:Interaction):Promi
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==OLYMPUS_FOREVER_ID||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL)
    throw Error('Use the raid export controls inside Olympus Forever.');
  if(!communityFeatures(env).has('events'))throw Error('The raid calendar is switched off.');
- const out=p.kind==='calendar'?await calendar(env,a,p.until):p.kind==='team'||p.kind==='teamatt'?await teamCsv(env,a,p.kind,p.ref,p.until):await guildCsv(env,a,p.kind,p.ref,p.until);
+ const out=calendarKind341(p.kind)?await calendar(env,a,p.until,p.kind):p.kind==='team'||p.kind==='teamatt'?await teamCsv(env,a,p.kind,p.ref,p.until):await guildCsv(env,a,p.kind,p.ref,p.until);
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify([p.kind,p.ref,out.pages])))).slice(0,8),v=>v.toString(16).padStart(2,'0')).join('');
  if((p.anchor!=='-'&&p.anchor!==hash)||p.page>=out.pages.length||p.until<=now())throw Error('The export changed or expired. Open a fresh export before combining pages.');
  const nav:Button[]=[];
@@ -175,9 +181,11 @@ export async function raidExport331(env:Env,a:GuildActor219,i:Interaction):Promi
  if(p.page+1<out.pages.length)nav.push(button('Next export page',control(a,p.kind,p.ref,p.page+1,hash,p.until)));
  if(out.switchTo)nav.push(button(out.switchTo.endsWith('att')?'Export attendance (.csv)':'Export roster (.csv)',control(a,out.switchTo,p.ref,0,'-',p.until)));
  nav.push(button('Raid hub',['r222',a.id,p.until,'hub','-',0,1].join(':')));
- const isCalendar=p.kind==='calendar';
+ const isCalendar=calendarKind341(p.kind);
+ const options=[['calendar','No alerts'],['day','1 day'],['hour','1 hour'],['early','15 min'],['both','All three']] as const;
+ const alerts=options.map(([k,title])=>({...button(title,control(a,k,'-',0,'-',p.until)),style:k===p.kind?1:2}));
  const hint=isCalendar?'Copy the block into a UTF-8 .ics file and import it into your calendar. Each page is a complete file.':
    'Copy into a UTF-8 .csv file. Keep only the first header when combining pages.';
  return {content:out.label+' · '+(p.page+1)+'/'+out.pages.length+'\n'+hint+'\n```'+(isCalendar?'ics':'csv')+'\n'+out.pages[p.page]+'\n```',
-   components:[{type:1,components:nav}]};
+   components:[...(isCalendar?[{type:1 as const,components:alerts}]:[]),{type:1,components:nav}]};
 }

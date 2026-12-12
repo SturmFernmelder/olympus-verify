@@ -36,7 +36,7 @@ const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
 const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
 const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
 
-export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady}){
+export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onSignupWindowChanged}){
  const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
  const status=node("p","","muted small"),navigation=node("div",undefined,"btn-row"),body=node("div",undefined,"stack");
  status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
@@ -116,22 +116,22 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    if(r.viewer!==viewer){draftKey=null;uncertainDraft=null;status.textContent="Your signed-in account changed. Reopen the planner.";return;}
    if(r.event){
     try{sessionStorage.removeItem(draftKey);}catch{}
-    status.textContent="Scheduled.";const l=node("a",r.event.title,"btn");l.href="#/community/calendar/"+encodeURIComponent(r.event.id);body.append(l,button("Back to templates",()=>load("templates")));return;
+    status.textContent="Scheduled.";const l=node("a",r.event.title,"btn");l.href="#/community/calendar/"+encodeURIComponent(r.event.id);body.append(l,button(eventId?"Back to source raid":"Back to templates",()=>load(eventId?"signup":"templates")));return;
    }
    status.textContent="No retained raid was found for this scheduling request. Use the same request to submit your intended raid.";
    if(onAbsent)body.append(button("Use my revised details for this request",onAbsent));
-   body.append(button("Return to the templates",()=>load("templates")));
+   body.append(button(eventId?"Back to source raid":"Return to the templates",()=>load(eventId?"signup":"templates")));
   }catch(e){if(active(n)){status.textContent=errText(e);body.append(button("Check original request",()=>recover(op)));}}
  }
  function scheduleButton(box,slot){
-  const name=field("Raid title","","text",80),when=field("Start in your local time","","datetime-local"),notes=field("Preparation notes","","textarea",500);
+  const name=field("Raid title",slot?.copy?.title||"","text",80),when=field("Start in your local time","","datetime-local"),notes=field("Preparation notes","","textarea",500);
   const minutes=field("Duration in minutes",120,"number"),places=field("Total places (blank for unlimited)","","number");
   minutes.c.min="15";minutes.c.max="720";minutes.c.required=true;places.c.min="1";places.c.max="100";
   name.c.required=true;when.c.required=true;
   form(box,slot?"Schedule raid":"Create raid",slot?[name,when,notes]:[name,when,minutes,places,notes],async()=>{
    const date=new Date(when.c.value);if(!Number.isFinite(date.getTime())||busy||preparingSchedule)return;
    preparingSchedule=true;
-   const data={...(slot?{action:"schedule",slot:slot.slot,revision:slot.revision}:{action:"scheduleBasic",minutes:Number(minutes.c.value),capacity:places.c.value===""?null:Number(places.c.value)}),
+   const data={...(slot?.copy?{action:"copySetup",event:eventId,revision:slot.revision}:slot?{action:"schedule",slot:slot.slot,revision:slot.revision}:{action:"scheduleBasic",minutes:Number(minutes.c.value),capacity:places.c.value===""?null:Number(places.c.value)}),
     title:name.c.value,starts:date.toISOString().replace(/\.\d{3}Z$/,"Z"),details:notes.c.value};
    try{
     const key=draftKey;if(!key)throw Error();
@@ -143,7 +143,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
     const hash=Array.from(new Uint8Array(buffer),b=>b.toString(16).padStart(2,"0")).join("");
     const send=()=>{
       try{sessionStorage.setItem(key,JSON.stringify({operation:op,hash}));}catch{status.textContent="Allow session storage to preserve the original scheduling request.";return;}
-      write({...data,operation:op},"templates",()=>recover(op),()=>body.append(button("Check original request",()=>recover(op))));
+      write({...data,operation:op},eventId?"signup":"templates",()=>recover(op),()=>body.append(button("Check original request",()=>recover(op))));
     };
     if(prior&&prior.hash!==hash){
       status.textContent="These details differ from your pending request. Check whether the original raid was scheduled.";
@@ -177,6 +177,25 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
  }
  function signup(v){
   current=v;nav();
+  if(v.copy){
+   draftKey=pendingKey+"."+v.viewer;
+   const copy=sub("Copy raid setup");
+   copy.append(node("p",v.copy.minutes+" minutes · "+(v.copy.capacity?v.copy.capacity+" places":"no signup cap")+
+    ". Keeps role targets, seat rules, questions and emoji. Choose a new start. The new raid has no signups, announcements, reminders or custom deadline."));
+   try{const raw=sessionStorage.getItem(draftKey),op=raw&&JSON.parse(raw).operation;if(op)copy.append(button("Check my last scheduling request",()=>recover(op)));}catch{}
+   scheduleButton(copy,v);
+  }
+  if(!v.closed){
+   const deadline=v.signupDeadline??v.signupCutoff;
+   const state=v.signupPaused?"An organizer closed signups.":v.signupOpen===false?"The signup deadline has passed.":"Signups are open.";
+   body.append(node("p",state+" Scheduled deadline: "+new Date(deadline*1000).toLocaleString()+"."));
+   if(v.manager&&v.canChangeWindow){
+    body.append(button(v.signupPaused?"Reopen signups":"Close signups now",()=>write({
+     action:v.signupPaused?"reopenSignup":"closeSignup",revision:v.revision
+    },"signup",onSignupWindowChanged?()=>onSignupWindowChanged():undefined)));
+    body.append(node("p","Only this raid changes. Signups stay on the roster and participants can still withdraw. An armed reminder is cancelled. Update any published announcement after the change.","muted small"));
+   }
+  }
   if(v.targets.length){heading(body,"Requested composition");for(const t of v.targets){const n=v.assigned.filter(r=>r.cls===t.cls&&(!t.spec||r.spec===t.spec)).reduce((sum,r)=>sum+r.n,0);body.append(node("p",cap(t.cls)+(t.spec?" · "+cap(t.spec):"")+" · "+n+" of "+t.seats+" seats filled"));}}
   if(v.own){const o=v.own,base={revision:v.revision,signupRevision:o.signupRevision,detailRevision:o.detailRevision};
    const b=sub("My class, specialization and organizer note"),cls=select("Class",[["","Undeclared"],...Object.keys(v.classes).map(k=>[k,cap(k)])],o.cls),
@@ -186,13 +205,13 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    const note=field("Private note for this raid’s organizers",o.note,"textarea",180);form(b,"Save organizer note",[note],()=>write({...base,action:"note",note:note.c.value.trim()}));
    if(v.questions.length){const answers=sub("My private signup answers"),fields=v.questions.map(q=>field(q,o.answers.find(r=>r.question===q)?.answer||"","textarea",160));
     form(answers,"Save answers",fields,()=>write({...base,action:"answers",answerRevision:o.answerRevision,answers:fields.map(f=>f.c.value)}));}
-  }else if(!v.closed)body.append(node("p","RSVP to this occurrence to enter your class, specialization or signup answers."));
+  }else if(!v.closed&&v.signupOpen!==false)body.append(node("p","RSVP to this occurrence to enter your class, specialization or signup answers."));
   if(v.manager&&!v.closed){
    const b=sub("Composition and signup deadline"),targets=field("Class or specialization targets",v.targets.map(t=>t.cls+(t.spec?"/"+t.spec:"")+"="+t.seats).join("\n"),"textarea",600);
    b.append(node("p","Enter one target per line, such as priest/holy=2. Clear the field to remove targets.","muted small"));
    form(b,"Save targets",[targets],()=>write({action:"targets",revision:v.revision,targets:targets.c.value.trim()||"clear"}));
-   const lead=field("Close signups this many minutes before the raid",(v.starts-v.signupCutoff)/60,"number");
-   form(b,"Save signup deadline",[lead],()=>write({action:"deadline",revision:v.revision,minutes:Number(lead.c.value)}));
+   const lead=field("Close signups this many minutes before the raid",(v.starts-(v.signupDeadline??v.signupCutoff))/60,"number");
+   form(b,"Save signup deadline",[lead],()=>write({action:"deadline",revision:v.revision,minutes:Number(lead.c.value)},"signup",onSignupWindowChanged?()=>onSignupWindowChanged():undefined));
   }
   if(v.manager&&v.labels){const b=sub("Attendance labels"),fs=outcomeNames.map((s,i)=>field(cap(s),v.labels[i],"text",24));
    form(b,"Save attendance labels",fs,()=>write({action:"labels",revision:v.revision,labels:fs.map((f,i)=>outcomeNames[i]+"="+f.c.value).join("\n")}));}

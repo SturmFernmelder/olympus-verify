@@ -14,11 +14,18 @@ export async function canReadRaidPolls340(env:Env,id:string):Promise<boolean>{
  const path='/guilds/'+OLYMPUS_FOREVER_ID;
  const [group,member,room]=await Promise.all([discord(env,'GET',path),discord(env,'GET',path+'/members/'+id),discord(env,'GET','/channels/'+FOREVER_RAID_CHANNEL)]);
  if([group,member,room].some(r=>r.status!==200))return false;
- const g=group.value,m=member.value,c=room.value;
+ const c=room.value;
+ return record(c)&&c.id===FOREVER_RAID_CHANNEL&&[0,5].includes(c.type as number)&&raidViewerAllows341(id,group.value,member.value,c,read);
+}
+
+/** Callers first bind a specific room and Discord venue. Evaluate overwrites on
+ * that exact room for the requesting account, never for the bot identity. */
+export function raidViewerAllows341(id:string,g:unknown,m:unknown,c:unknown,required:bigint):boolean{
+ if(!snow(id)||required<=0n)return false;
  if(!record(g)||g.id!==OLYMPUS_FOREVER_ID||!snow(g.owner_id)||!Array.isArray(g.roles)||g.roles.length>250||
   !record(m)||!record(m.user)||m.user.id!==id||(m.user.bot!==undefined&&m.user.bot!==false)||(m.pending!==undefined&&m.pending!==false)||
   !Array.isArray(m.roles)||m.roles.length>249||!m.roles.every(snow)||m.roles.includes(g.id)||new Set(m.roles).size!==m.roles.length||
-  !record(c)||c.id!==FOREVER_RAID_CHANNEL||c.guild_id!==g.id||![0,5].includes(c.type as number)||!Array.isArray(c.permission_overwrites)||c.permission_overwrites.length>1000)return false;
+  !record(c)||!snow(c.id)||c.guild_id!==g.id||!Array.isArray(c.permission_overwrites)||c.permission_overwrites.length>1000)return false;
  const roles=new Map<string,bigint>();
  for(const role of g.roles){if(!record(role)||!snow(role.id)||!bits(role.permissions)||roles.has(role.id))return false;roles.set(role.id,BigInt(role.permissions));}
  if(!roles.has(g.id)||m.roles.some(k=>!roles.has(k)))return false;
@@ -37,5 +44,5 @@ export async function canReadRaidPolls340(env:Env,id:string):Promise<boolean>{
  effective=(effective&~roleDeny)|roleAllow;
  const personal=grants.get(id);
  if(personal?.type===1)effective=(effective&~personal.deny)|personal.allow;
- return (effective&read)===read;
+ return (effective&required)===required;
 }

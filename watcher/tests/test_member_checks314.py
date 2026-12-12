@@ -550,7 +550,7 @@ class MemberChecks314(unittest.TestCase):
     def witness(guid, owner='original'):
         return hashlib.sha256((owner+'|'+guid).encode()).hexdigest()
 
-    def write_verified_display(self, *, bound=True, owner='original', missing=False, handle='private-fixture-handle', watcher_instance=None):
+    def write_verified_display(self, *, verified_at=None, bound=True, owner='original', missing=False, handle='private-fixture-handle', watcher_instance=None):
         active=watcher_instance or self.w
         roster=self.roster
         report=dict(protocol=watcher.STRICT_DISPLAY_PROTOCOL,guild=roster['nativeGuild'],realm=watcher.PRIME_REALM_LABEL,
@@ -564,12 +564,29 @@ class MemberChecks314(unittest.TestCase):
                     account=owner.get(row['guid'],'original') if isinstance(owner,dict) else owner
                     if account is not None:
                         row['bindingWitness']=self.witness(row['guid'],account)
+            if verified_at is not None:
+                report['verified'][0]['verifiedAt']=verified_at
             active._next_strict_display_pull=0
             with patch.object(active.worker,'call',return_value=(True,report)):
                 active.pull_strict_display()
         else:
             active.strict_display_file.write_text(watcher.Watcher.render_strict_display(report,self.f.at),encoding='utf-8')
         return [m['guid'] for m in report['verified']]
+
+    def test_bound_display_requires_valid_worker_clock_and_witness(self):
+        self.write_verified_display(verified_at=self.f.at-75)
+        path=self.w.strict_display_file
+        original=path.read_text(encoding='utf-8')
+        self.assertEqual(original.count('verifiedAt = '),1)
+        self.assertIn('verifiedAt = '+str(self.f.at-75),original)
+        self.assertNotIn('bindingWitness',original)
+        for clock in (True, '1', -1, 0, self.f.at+1, self.f.at-0.5):
+            self.write_verified_display(verified_at=clock)
+            self.assertEqual(path.read_text(encoding='utf-8'),original)
+        self.write_verified_display(verified_at=self.f.at,missing=True)
+        self.assertEqual(path.read_text(encoding='utf-8'),original)
+        self.write_verified_display()
+        self.assertNotIn('verifiedAt',path.read_text(encoding='utf-8'))
 
     def test_323_boot_recovers_only_unavailable_ordinal_despite_cleared_member_file(self):
         display_order=self.write_verified_display(bound=False)

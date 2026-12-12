@@ -373,10 +373,26 @@ local function Column(col)
 end
 
 local function ReminderResult(entry)
+  if entry.observedAt then return "Verified",entry.verifiedAt or entry.observedAt end
   if entry.acknowledgedAt then return "Acknowledged",entry.acknowledgedAt end
+  if entry.repliedAt then return "Replied",entry.repliedAt end
   if entry.failedAt then return "Failed",entry.failedAt end
   if entry.sentAt then return "Sent",entry.sentAt end
   return "Attempted",entry.at
+end
+local function ReminderWindow(entry)
+  local deadline=entry.deadline
+  if entry.observedAt then
+    if not entry.verifiedAt then return "Verified (time unknown)" end
+    local result=not deadline and "Verified" or entry.verifiedAt<entry.sentAt and "Verified before warning"
+      or entry.verifiedAt<=deadline and "Verified in time" or "Verified after deadline"
+    return result.." "..date("%d %b %H:%M",entry.verifiedAt)
+  end
+  if entry.membershipChanged then return "Membership changed, prior reminder retired" end
+  if not deadline then return entry.sentAt and "No deadline" or "No confirmed send" end
+  local label=entry.codeAt and "Verification attempted" or time()>=entry.sentAt+86400 and "Review expired"
+    or time()<=deadline and "Open" or "Time up, check status"
+  return label.." · due "..date("%d %b %H:%M",deadline)
 end
 local function IsSelected(m)
   return selected and m and m.guid==selected.guid and m.full==selected.full
@@ -594,7 +610,8 @@ function Desk.queues(list,candidates,scope,filter)
       end
       if lane and (named or not Desk.checkedOnly and lane~="Remove") then
         local rows=lanes[lane]
-        rows[#rows+1]={guid=m.guid,name=m.full,slot=m.rankIndex}
+        rows[#rows+1]={guid=m.guid,name=m.full,slot=m.rankIndex,
+          deadline=lane=="Remove" and Desk.inactiveRows[m.guid].deadline or nil}
       end
     end
   end
@@ -611,7 +628,7 @@ function Desk.review(lane)
     and fresh.mode==before.mode and #chosen==#before[lane]
   for i,m in ipairs(chosen) do
     local old=before[lane][i]
-    if not old or old.guid~=m.guid or old.name~=m.name or old.slot~=m.slot then same=false;break end
+    if not old or old.guid~=m.guid or old.name~=m.name or old.slot~=m.slot or old.deadline~=m.deadline then same=false;break end
   end
   if not same then Say("The roster or selection changed. Check the updated list and click again.");return end
   local fn
@@ -668,17 +685,18 @@ local function ShowDetail(m, visible, log)
     end
   end
   if W.reminderButton then
-    local allowed,reason
+    local allowed,reason,prior
     if visible and m and m.guid and R.ReminderEligibility and R.SendInitiateReminder then
-      allowed,reason=R.ReminderEligibility(m.full,m.guid)
+      allowed,reason,prior=R.ReminderEligibility(m.full,m.guid)
     end
     W.reminderButton.target=allowed and m or nil
+    SetButtonText(W.reminderButton,allowed and prior and prior>0 and "Send 1-hour warning" or "Whisper reminder")
     W.reminderButton:SetEnabled(allowed==true)
     local entry=m and log and log.latest[m.guid]
     local last=(log and log.reason) or "No tracked reminder."
     if entry then
       local result,at=ReminderResult(entry)
-      last=result.." "..date("%Y-%m-%d %H:%M",at)..". Officer: "..Clean(entry.officer).."."
+      last=(entry.sentCount or (entry.sentAt and 1 or 0)).." sent · "..result.." "..date("%d %b %H:%M",at).."\n"..ReminderWindow(entry)
     end
     W.reminderDetail:SetText(m and (last.."\n"..(allowed and ("Ready to whisper "..Clean(m.name)..".") or reason or "Select a visible online Initiate.")) or "Select an online Initiate to check reminder eligibility.")
   end
@@ -766,7 +784,8 @@ local function RefreshHistory(log)
   local matches=historyBox.matches
   local pages=math.max(1,math.ceil(#matches/10))
   local page=math.min(historyBox.page,pages)
-  if historyBox.drawnPage==page then return end
+  if historyBox.drawnPage==page and historyBox.drawnAt==time() then return end
+  historyBox.drawnAt=time()
   historyBox.drawnPage=page
   historyBox.page=page
   for i,row in ipairs(historyBox.rows) do
@@ -777,6 +796,9 @@ local function RefreshHistory(log)
       row[3]:SetText(date("%Y-%m-%d %H:%M:%S",event.at))
       row[4]:SetText(event.sentAt and date("%Y-%m-%d %H:%M:%S",event.sentAt) or (event.failedAt and "Failed" or "Unconfirmed"))
       row[5]:SetText(event.acknowledgedAt and date("%Y-%m-%d %H:%M:%S",event.acknowledgedAt) or "—")
+      local reply=event.repliedAt or event.acknowledgedAt
+      row[6]:SetText(string.format("%d sent to date   ·   %s   ·   %s",event.sentCount or (event.sentAt and 1 or 0),
+        reply and ("First reply "..date("%Y-%m-%d %H:%M:%S",reply)) or "No reply recorded",ReminderWindow(event)))
     else for _,cell in ipairs(row) do cell:SetText("") end end
   end
   historyBox.count:SetText(log.reason or string.format("%d recorded attempts  /  Page %d of %d",#matches,page,pages))
@@ -787,13 +809,20 @@ local function OpenHistory()
   CloseMenu()
   if not historyBox then
     local f=CreateFrame("Frame","OlympusVerifyWhisperHistory",frame,BACKDROP_TEMPLATE)
-    f:SetSize(820,386)
+    f:SetSize(820,520)
     f:SetPoint("CENTER",frame,"CENTER",0,0)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:EnableMouse(true)
     if f.SetBackdrop then f:SetBackdrop(PANEL_BACKDROP);f:SetBackdropColor(C.bg[1],C.bg[2],C.bg[3],1) end
     Label(f,"GameFontNormal","Whisper history",20,-18,720)
-    Label(f,"GameFontDisableSmall","Times are local. Sent records WoW’s outgoing whisper echo. Acknowledged records the character’s GOT IT reply.",20,-44,778)
+    Label(f,"GameFontDisableSmall","Local times. Sent = WoW echo. First reply within 24h. Acknowledged = GOT IT. No read receipts or automatic removals.",20,-44,778)
+    if OlympusVerifyWorkspace then
+      f.review=Button(f,"Review overdue warnings",211,24,function()
+        if InCombatLockdown()~=false then return end
+        f:Hide();Desk.scopeChanged=nil;W.Show(nil,"reminded")
+      end,"Review overdue warnings","Review Initiates who are still unverified on a fresh roster after a confirmed one-hour warning. No automatic removals.")
+      f.review:SetPoint("TOPRIGHT",f,"TOPRIGHT",-28,-69)
+    end
     Label(f,"GameFontHighlightSmall","Find character",20,-77,110)
     local searchBox=CreateFrame("EditBox",nil,f,BACKDROP_TEMPLATE)
     searchBox:SetSize(392,24)
@@ -814,9 +843,11 @@ local function OpenHistory()
     for j,title in ipairs(titles) do Label(f,"GameFontNormalSmall",title,xs[j],-104,widths[j]) end
     for i=1,10 do
       f.rows[i]={}
-      for j,x in ipairs(xs) do f.rows[i][j]=Label(f,"GameFontHighlightSmall","",x,-112-i*20,widths[j]) end
+      local y=-128-(i-1)*34
+      for j,x in ipairs(xs) do f.rows[i][j]=Label(f,"GameFontHighlightSmall","",x,y,widths[j]) end
+      f.rows[i][6]=Label(f,"GameFontDisableSmall","",20,y-14,778)
     end
-    f.count=Label(f,"GameFontDisableSmall","",20,-347,440)
+    f.count=Label(f,"GameFontDisableSmall","",20,-480,440)
     f.prev=Button(f,"Previous",95,24,function() f.page=math.max(1,f.page-1);RefreshHistory() end)
     f.prev:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-120,22)
     f.next=Button(f,"Next",88,24,function() f.page=f.page+1;RefreshHistory() end)
@@ -882,7 +913,7 @@ function W.Refresh(scrolling)
     W.memberQueue:SetShown(not inactive);W.veteranQueue:SetShown(not inactive);W.removalQueue:SetShown(inactive)
     SetButtonText(W.memberQueue,"Promote to Member ("..#lanes.Member..")")
     SetButtonText(W.veteranQueue,"Promote to Veteran ("..#lanes.Veteran..")")
-    SetButtonText(W.removalQueue,"Remove inactive ("..#lanes.Remove..")")
+    SetButtonText(W.removalQueue,(Desk.mode=="reminded" and "Review overdue (" or "Remove inactive (")..#lanes.Remove..")")
     W.memberQueue:SetEnabled(#lanes.Member>0);W.veteranQueue:SetEnabled(#lanes.Veteran>0)
     W.removalQueue:SetEnabled(#lanes.Remove>0)
     W.clearSelection:SetEnabled(Desk.checkedOnly)
@@ -892,7 +923,7 @@ function W.Refresh(scrolling)
     W.checkAllVeteransButton:SetShown(Desk.preset~="inactive")
     SetButtonText(W.readyInitiatesButton,(Desk.shortcut=="ready" and GOLD or WHITE).."Ready Initiates|r")
     SetButtonText(W.inactiveInitiatesButton,(Desk.shortcut=="week" and GOLD or WHITE).."Inactive Initiates (7d+)|r")
-    SetButtonText(W.modeButton,Desk.mode=="initiate7" and "Initiates 7d+ v" or "Level policy v")
+    SetButtonText(W.modeButton,Desk.mode=="reminded" and "1-hour warnings v" or Desk.mode=="initiate7" and "Initiates 7d+ v" or "Level policy v")
   end
   local selectedShown=false
   local maxOffset = math.max(0, #list - ROWS)
@@ -930,7 +961,7 @@ function W.Refresh(scrolling)
         if entry then
           local status,at=ReminderResult(entry)
           if status=="Acknowledged" then status="Ack" elseif status=="Attempted" then status="Tried" end
-          last=status.." "..date("%d %b %H:%M",at)
+          last=(entry.sentCount and (entry.sentCount.." · ") or "")..status.." "..date("%d %b %H:%M",at)
         end
         r.cells.display:SetText(last)
       else r.cells.display:SetText(m.display and (WHITE .. trunc(m.display, 18) .. "|r") or "") end
@@ -942,7 +973,7 @@ function W.Refresh(scrolling)
       r.cells.action:SetText((check or Eligible(m,candidates)) and "" or GREY..trunc(action.label or action.state,28).."|r")
       if Desk.preset=="inactive" then
         local evidence=Desk.inactiveRows and Desk.inactiveRows[m.guid]
-        r.cells.action:SetText(evidence and evidence.days and evidence.need and
+        r.cells.action:SetText(evidence and evidence.deadline and ("Due "..date("%d %b %H:%M",evidence.deadline)) or evidence and evidence.days and evidence.need and
           string.format("%dd offline / %dd required",evidence.days,evidence.need) or "Eligible for review")
       end
       r.check:SetShown(Desk.preset~="inactive" and check==true)
@@ -1063,10 +1094,11 @@ function W.Refresh(scrolling)
     if Desk.preset=="inactive" then
       queueSummary:SetText(Desk.inactiveReason or (#list.." eligible for removal review"))
       if #list==0 then
-        local empty=Desk.inactiveReason or (Desk.shortcut=="week" and "No eligible Initiates offline for seven full days match this view." or "No eligible inactive members match these filters.")
+        local empty=Desk.inactiveReason or (Desk.shortcut=="reminded" and "No overdue Initiates confirmed unverified on a post-deadline roster." or Desk.shortcut=="week" and "No eligible Initiates offline for seven full days match this view." or "No eligible inactive members match these filters.")
         W.emptyMessage:SetText(empty)
       end
-      W.sourceExplanation=Desk.inactiveReason or "WoW's complete native roster supplies the days offline. The Removal column shows the selected policy threshold. Members with a protected note are excluded."
+      W.sourceExplanation=Desk.inactiveReason or Desk.mode=="reminded" and "Use Sync after the deadline and reload the Watcher list. Check replies in Whisper history first. Select names to review, then click Remove for each."
+        or "WoW's complete native roster supplies the days offline. The Removal column shows the selected policy threshold. Members with a protected note are excluded."
       actionInfo:SetText(GREY..W.sourceExplanation.."|r")
     elseif Desk.shortcut=="ready" and #list==0 then
       local empty=not diagnostics.queueAvailable and "Promotion checks are unavailable. Open the guild roster, let offline members load, then click Sync while idle."
@@ -1337,15 +1369,17 @@ function Layout.AddDeskControls(copy)
     "Promote to Veteran","Review ready Members and intermediate ranks in this filtered list, or tick specific rows first. Keep clicking the named promotion button for one rank per click.")
   W.veteranQueue:SetPoint("LEFT",W.memberQueue,"RIGHT",6,0)
   W.removalQueue=Button(tray,"Remove inactive",170,24,function() Desk.review("Remove") end,
-    "Remove checked inactive members","Check individual names or select all eligible filtered rows. Review them, then click the named Remove button once per person.")
+    "Review checked members","Check individual names or select all eligible filtered rows. Review them, then click the named Remove button once per person.")
   W.removalQueue:SetPoint("LEFT",W.clearSelection,"RIGHT",6,0)
   W.modeButton=Button(tray,"Level policy v",145,24,function(self)
-    local options={{value="policy",label="Level-based inactivity policy"},{value="initiate7",label="PRIME Initiates offline 7+ days"}}
+    local options={{value="policy",label="Level-based inactivity policy"},{value="initiate7",label="PRIME Initiates offline 7+ days"},
+      {value="reminded",label="Overdue one-hour warnings"}}
     OpenMenu(self,"Removal policy",options,Desk.mode or "policy",function(value)
-      if Desk.shortcut=="week" and value~="initiate7" then W.ShowInactive() end
+      if value=="reminded" then Desk.scopeChanged=nil;W.Show(nil,"reminded");return end
+      if Desk.shortcut=="reminded" or Desk.shortcut=="week" and value~="initiate7" then W.ShowInactive() end
       Desk.mode=value;Desk.inactiveRows=nil;Desk.clearPicked();offset=0;W.Refresh()
     end)
-  end,"Inactivity policy","Choose the level-based limits or the PRIME Initiate seven-day rule. Protected ranks and hold notes stay excluded.")
+  end,"Removal policy","Choose level-based limits, seven days offline or overdue one-hour warnings. Protected ranks and hold notes stay excluded.")
   W.modeButton:SetPoint("LEFT",W.removalQueue,"RIGHT",6,0);W.modeButton:Hide()
   W.checkAllVeteransButton=Button(tray,"Recheck Veterans",150,24,function()
     if InCombatLockdown()~=false then return end
@@ -1488,7 +1522,7 @@ local function Build()
     W.Refresh()
   end,"Online Initiates","Show every online native Initiate. Select one character to check whether they can receive a verification reminder.")
   W.onlineInitiatesButton:SetPoint("LEFT",onlineBtn,"RIGHT",6,0)
-  W.historyButton=Button(frame,"Whisper history",120,24,OpenHistory,"Whisper history","Search local reminder attempts and acknowledgments, including characters who have left the guild.")
+  W.historyButton=Button(frame,"Whisper history",120,24,OpenHistory,"Whisper history","Search local reminder counts, replies and verification times. Review overdue one-hour warnings.")
   W.historyButton:SetPoint("LEFT",W.onlineInitiatesButton,"RIGHT",6,0)
   actionFilterBtn=Button(frame,"All readiness states v",220,24,function(self)
     local options={};for i,item in ipairs(ACTION_FILTERS) do options[#options+1]={value=i,label=item[2]} end
@@ -1540,7 +1574,7 @@ local function Build()
     local _,message=R.SendInitiateReminder(m.full,m.guid)
     if message then Say(message) end
     W.Refresh()
-  end,"Whisper verification reminder","Send one verification reminder to the selected online Initiate and ask them to reply GOT IT.")
+  end,"Whisper verification reminder","Whisper one online Initiate. After a confirmed first reminder, the next whisper warns of removal in one hour. A WoW echo starts the clock.")
   W.reminderButton:RegisterForClicks("LeftButtonUp")
   W.reminderButton:SetPoint("TOPLEFT",frame,"TOPLEFT",Layout.PAD+Layout.INNER-253,detailY)
   W.reminderButton:SetEnabled(false)
@@ -1862,7 +1896,7 @@ function W.Show(text,inactive,promotions)
   if OlympusVerifyWorkspace and not OlympusVerifyWorkspace.Activate("roster") then return end
   if W.activity then W.activity:Hide() end
   local preset=inactive and "inactive" or promotions and "promotions" or "roster"
-  local shortcut=inactive=="week" and "week" or promotions=="ready" and "ready" or nil
+  local shortcut=inactive=="reminded" and "reminded" or inactive=="week" and "week" or promotions=="ready" and "ready" or nil
   if not Desk.initialized or preset~=Desk.preset or shortcut~=Desk.shortcut or shortcut then
     if Desk.initialized and not Desk.shortcut then
       local old={};for key,value in pairs(view) do old[key]=value end
@@ -1870,7 +1904,7 @@ function W.Show(text,inactive,promotions)
       if Desk.preset=="inactive" then Desk.generalMode=Desk.mode end
     end
     Desk.preset,Desk.shortcut=preset,shortcut
-    if inactive then Desk.mode=shortcut=="week" and "initiate7" or Desk.generalMode or "policy" end
+    if inactive then Desk.mode=shortcut=="reminded" and "reminded" or shortcut=="week" and "initiate7" or Desk.generalMode or "policy" end
     Desk.clearPicked();Desk.inactiveRows=nil;Desk.lastFilter=nil
     CloseMenu();selected=nil;offset=0
     local prior=not shortcut and Desk.views[preset]
@@ -1881,7 +1915,7 @@ function W.Show(text,inactive,promotions)
       view.status,view.action,view.presence,view.initiates=1,1,1,false
       view.sort,view.desc="name",false
       if inactive then
-        view.presence,view.sort,view.desc=3,"seen",true
+        view.presence,view.sort,view.desc=shortcut=="reminded" and 1 or 3,"seen",true
         if not OlympusVerifyWorkspace then view.inactiveDays=7 end
       elseif promotions then
         view.sort="action"
@@ -1891,7 +1925,7 @@ function W.Show(text,inactive,promotions)
     end
     Desk.initialized=true;search:SetText(view.text or "")
   end
-  local title=shortcut=="ready" and "Verified Initiates ready to promote" or shortcut=="week" and "Inactive Initiates eligible for removal (7+ days)"
+  local title=shortcut=="reminded" and "Overdue verification warnings" or shortcut=="ready" and "Verified Initiates ready to promote" or shortcut=="week" and "Inactive Initiates eligible for removal (7+ days)"
     or inactive and "Inactive members" or promotions and "Promotions" or "Guild members"
   W.pageTitle:SetText(GOLD..title.."|r")
   if OlympusVerifyWorkspace then OlympusVerifyWorkspace.Highlight(preset) end
@@ -1911,7 +1945,7 @@ function W.ShowPromotions(readyOnly)
   W.Show(nil,nil,readyOnly and "ready" or "general")
 end
 function W.ReturnToRoster()
-  W.Show(nil,Desk.shortcut=="week" and "week" or Desk.preset=="inactive",Desk.shortcut=="ready" and "ready" or Desk.preset=="promotions")
+  W.Show(nil,Desk.shortcut=="reminded" and "reminded" or Desk.shortcut=="week" and "week" or Desk.preset=="inactive",Desk.shortcut=="ready" and "ready" or Desk.preset=="promotions")
 end
 function W.ShowReadyInitiates() W.ShowPromotions(true) end
 function W.ShowInactiveInitiates()

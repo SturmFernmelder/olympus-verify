@@ -1,4 +1,4 @@
-import {cutoffSql332,deadlineRows332,signupLead332} from './raid-signup-deadline332';
+import {scheduledCutoff341,pausedAt341,pauseRow341,deadlineRows332,signupLead332} from './raid-signup-deadline332';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import type { Env } from './env';
 import { now } from './db';
@@ -17,11 +17,30 @@ export async function setGuildSignupDeadline332(env:Env,actor:GuildActor219,even
   const nonce=randomToken(),at=now();
   const update=env.DB.prepare(`UPDATE community_events AS e SET revision=revision+1,nonce=?4,updated_at=${DB_NOW}
     WHERE e.id=?1 AND e.revision=?2 AND e.status='scheduled' AND e.op_id NOT LIKE 'team316:%' AND e.starts_at>${DB_NOW} AND e.retain_until>${DB_NOW}
-    AND ?3>${DB_NOW} AND ${cutoffSql332()}<>e.starts_at-?6*60 AND (${permit.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,actor,5)}`)
+    AND ?3>${DB_NOW} AND ${scheduledCutoff341()}<>e.starts_at-?6*60 AND (${permit.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,actor,5)}`)
     .bind(event.id,event.revision,until,nonce,actor.id,lead,...permit.values);
   const out=await guildActorBatch219(env,actor,[update,...deadlineRows332(env,event.id,nonce,lead),
     eventDeliveryChanged(env,event.id,nonce),eventReminderChanged(env,event.id,nonce),
     historyStatement(env,event.id,'updated',actor.id,at,['signupDeadline'],nonce)]);
+  return out[0]?.meta.changes===1;
+}
+
+/** Explicit desired state + original event revision prevents a double click or
+ * lost response from toggling admission. SQLite decides the exact last second. */
+export async function setGuildSignupPause341(env:Env,actor:GuildActor219,event:CalendarEvent219,until:number,pause:boolean):Promise<boolean>{
+  if(actor.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(until)||until>actor.deadline||until<=now())return false;
+  const permit=await raidOrganizerFence307(env,actor,event,6);
+  if(!permit)return false;
+  const nonce=randomToken();
+  const update=env.DB.prepare(`UPDATE community_events AS e SET revision=revision+1,nonce=?4,updated_at=${DB_NOW}
+    WHERE e.id=?1 AND e.revision=?2 AND e.status='scheduled' AND e.op_id NOT LIKE 'team316:%'
+    AND e.starts_at>${DB_NOW} AND e.retain_until>${DB_NOW} AND ?3>${DB_NOW}
+    AND ${scheduledCutoff341()}>${DB_NOW} AND ${pausedAt341()} ${pause?'IS NULL':'>0'}
+    AND (${permit.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,actor,5)}`)
+    .bind(event.id,event.revision,until,nonce,actor.id,...permit.values);
+  const out=await guildActorBatch219(env,actor,[update,pauseRow341(env,event.id,nonce,pause),
+    eventDeliveryChanged(env,event.id,nonce),eventReminderChanged(env,event.id,nonce),
+    historyStatement(env,event.id,'updated',actor.id,now(),['signupDeadline'],nonce)]);
   return out[0]?.meta.changes===1;
 }
 
