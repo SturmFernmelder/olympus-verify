@@ -79,6 +79,7 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".346", date: "2026-12-12", lines: [
+    "New Gargul exports request hidden reserves. Check your item IDs and Gargul announcement settings before importing.",
     "Temporary raid rooms now recognize Wick’s Quarantine restrictions. If something else changes, open Temporary role & voice to see what needs review.",
   ]},
   {build: ".345", date: "2026-12-12", lines: [
