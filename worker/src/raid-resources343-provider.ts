@@ -19,6 +19,9 @@ export class SeatRead344 extends Error {
 }
 export async function resourceRead(env:Env,p:string){
   const r=await discord(env,'GET',p).catch(()=>{throw new SeatRead344(0);});
+  // A timeout during a successful GET body read is also an unavailable read.
+  // The caller still treats all failed post-write readbacks as uncertain.
+  if(r.status===200&&r.value==null)throw new SeatRead344(0);
   if(r.status===429||r.status>=500&&r.status<=599)throw new SeatRead344(r.status);
   return r;
 }
@@ -41,11 +44,18 @@ function exactRole(q:Owned343,r:Record<string,unknown>){
 // Discord may choose the initial bitrate and region. Pin those actual settings
 // instead of guessing defaults, and refuse to retire a repurposed voice room.
 const roomShape=(c:Record<string,unknown>)=>JSON.stringify([c.bitrate,c.rtc_region,c.video_quality_mode??1,c.flags??0,c.rate_limit_per_user??0]);
+// Forever's Wick adds this one deny-only Quarantine overwrite asynchronously.
+const wickDeny=String(1n|view|send|(1n<<35n)|(1n<<36n)|(1n<<38n));
+function roomRules(q:Owned343,actual:unknown){
+  const required=roomBody(q).permission_overwrites;
+  if(!Array.isArray(actual)||actual.length<required.length||actual.length>required.length+1)return false;
+  if(!required.every(w=>actual.some(a=>obj(a)&&a.id===w.id&&a.type===w.type&&a.allow===w.allow&&a.deny===w.deny)))return false;
+  return actual.length===required.length||actual.some(a=>obj(a)&&snow343(a.id)&&holdsForeverQuarantine338([a.id])&&
+    a.type===0&&a.allow==='0'&&a.deny===wickDeny);
+}
 function exactRoom(q:Owned343,c:Record<string,unknown>){
-  const actual=c.permission_overwrites;
   return snow343(c.id)&&c.guild_id===guild&&c.type===2&&c.name===q.name&&c.parent_id==null&&c.user_limit===40&&
-    c.last_message_id==null&&c.topic==null&&c.status==null&&!c.nsfw&&(!q.room||q.roomShape===roomShape(c))&&Array.isArray(actual)&&actual.length===3&&
-    roomBody(q).permission_overwrites.every(w=>actual.some(a=>obj(a)&&a.id===w.id&&a.type===w.type&&a.allow===w.allow&&a.deny===w.deny));
+    c.last_message_id==null&&c.topic==null&&c.status==null&&!c.nsfw&&(!q.room||q.roomShape===roomShape(c))&&roomRules(q,c.permission_overwrites);
 }
 async function get(env:Env,p:string){
   const r=await resourceRead(env,p);
@@ -73,6 +83,10 @@ export async function sourceAccess343(env:Env,id:string){
   return m.ok&&!heldBlockingRole(env,m.roles)&&(hasCanonicalMemberAccess233(env,m.roles)||discordCommandOwner225(env,id,ASMONGOLD_ID));
 }
 
+export class InventoryHold346 extends Error {
+  constructor(readonly check:'role'|'voice'|'reuse'|'holders'){super('Discord inventory mismatch');}
+}
+
 // Never follow a display name to an existing object. Names are a second check
 // on the signed, bot-created IDs. Unexpected use outside this event freezes it.
 export async function inventory343(env:Env,q:Owned343){
@@ -90,26 +104,26 @@ export async function inventory343(env:Env,q:Owned343){
       highest=Math.max(highest,r.position);
       permissions|=BigInt(r.permissions);
     }
-    if(r.name===q.name&&r.id!==q.role)throw hold();
+    if(r.name===q.name&&r.id!==q.role)throw new InventoryHold346('reuse');
   }
   // GET Guild Channels omits channels hidden from the bot. Without full
   // visibility we could miss an unrelated role overwrite. Never change the
   // installation's permissions or mistake a quarantine for a missing grant.
   if(!roles.has(guild)||!actor.roles.every(r=>roles.has(r))||!(permissions&8n)||!highest)throw hold();
   const owned=q.role&&roles.get(q.role);
-  if(q.role&&(!owned||!exactRole(q,owned)||Number(owned.position)<1||Number(owned.position)>=highest))throw hold();
+  if(q.role&&(!owned||!exactRole(q,owned)||Number(owned.position)<1||Number(owned.position)>=highest))throw new InventoryHold346('role');
   const ids=new Set<string>();
   for(const c of channels){
     if(!obj(c)||!snow343(c.id)||ids.has(c.id)||c.guild_id!==guild||!Array.isArray(c.permission_overwrites))throw hold();
     ids.add(c.id);
     if(c.id===q.room){
-      if(!exactRoom(q,c))throw hold();
-    }else if(c.name===q.name||c.permission_overwrites.some(w=>!obj(w)||!snow343(w.id)||w.id===q.role))throw hold();
+      if(!exactRoom(q,c))throw new InventoryHold346('voice');
+    }else if(c.name===q.name||c.permission_overwrites.some(w=>!obj(w)||!snow343(w.id)||w.id===q.role))throw new InventoryHold346('reuse');
   }
-  if(q.room&&!ids.has(q.room))throw hold();
+  if(q.room&&!ids.has(q.room))throw new InventoryHold346('voice');
   if(!q.role)return 0;
   const counts=await get(env,path+'/roles/member-counts'),count=counts[q.role];
-  if(typeof count!=='number'||!Number.isSafeInteger(count)||count<0||count>q.grants.length)throw hold();
+  if(typeof count!=='number'||!Number.isSafeInteger(count)||count<0||count>q.grants.length)throw new InventoryHold346('holders');
   return count;
 }
 

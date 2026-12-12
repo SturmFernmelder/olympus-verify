@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".346", date: "2026-12-12", lines: [
+    "Temporary raid rooms now recognize Wick’s Quarantine restrictions. If something else changes, open Temporary role & voice to see what needs review.",
+  ]},
   {build: ".345", date: "2026-12-12", lines: [
     "Open Raid operations on the website or in Forever’s /raid hub for timers, custom dice and a draw from eligible accepted seats. A draw never changes the roster or awards loot.",
     "Organizers can compare their retained guild raids and export attendance and role totals without member names.",
