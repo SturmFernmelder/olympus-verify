@@ -4,6 +4,12 @@
 
 **Keep Raid-Helper available.** Olympus has core signup, scheduling and roster workflows. Recurring publication, channel management, persistent overview posts, role automation, integrations and several organizer controls still have gaps. Follow the [organizer acceptance plan](raid-helper-comparison.md#organizer-acceptance) before moving any active signup.
 
+## Changes in Build .342
+
+For a new guild event you organize, open **Signup post** in the planner or the event’s private **/raid hub** controls. Choose a future time and preview it. Confirm to authorize one post to **#raid-signups**. The site uses local time, with a shortcut for the preceding Sunday at noon. Discord asks for UTC. Leave at least five minutes on both sides, before signup closes. Notices remain in **#raid-announcements**. The time can be cancelled without cancelling the raid.
+
+The five-minute scheduler checks current authority and event revision before posting. A held result needs a forum check. Do not republish a claimed or uncertain post. The new controls schedule one occurrence at a time. Automatic repeating posts and changes to Raid-Helper’s existing schedules are outside this feature.
+
 ## Changes in Build .341
 
 The inventory below is the .340 baseline. These additions supersede the matching baseline rows.

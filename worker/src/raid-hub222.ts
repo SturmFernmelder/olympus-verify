@@ -7,6 +7,8 @@ import { focusedOption, option, subcommand } from './discord';
 import { now } from './db';
 import { OLYMPUS_FOREVER_ID,foreverRaidForumLink332 } from './forever-discord';
 import { guildRaidNotice330 } from './raid-notice330';
+import { forumUi342 } from './raid-forum-ui342';
+import { forumEnabled342 } from './raid-forum342';
 import { ownSignup330, changeOwnSignup330, personalRaidStats330, raidDetails330 } from './raid-event-tools330';
 import { destination } from './community-event-delivery';
 import { runEventReminders } from './community-event-reminders';
@@ -81,13 +83,16 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
   deadline:{title:'Set signup deadline',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5,true]]},
   cancel:{title:'Cancel guild event',fields:[['confirm','Type CANCEL to cancel this event',6,true]]},
   pubmatch:{title:'Check a held announcement',fields:[['op','Original operation ID from the preview',22,true],['message','Discord message ID in the raid channel',20,true]]},
+  forumtime:{title:'Preview a signup post',fields:[['due','Post in UTC (YYYY-MM-DD HH:mm)',16,true]]},
   remind:{title:'Confirm one event reminder',fields:[['mode','ARM, NOW (within one hour), or CANCEL',6,true]]},
   editlabels:{title:'Attendance labels',fields:[['labels','Outcome=label per line (blank resets all)',280,false]]},
   lock:{title:'Finalize recorded attendance',fields:[['confirm','Type LOCK; unrecorded stays unrecorded',4,true]]}
  };
  const def=definitions[p.action];if(!def)return null;
- const submit:Record<string,string>={editlabels:'savelabels',create:'save',find:'open',remind:'send',lock:'final',edit:'saveedit',deadline:'setcutoff',cancel:'savecancel',pubmatch:'pubcheck'};
- return {type:9,data:{custom_id:cid(a,submit[p.action]!,p.id==='-'?undefined:{id:p.id,revision:p.revision} as CalendarEvent219,p.page),title:def.title,components:def.fields.map(([custom_id,label,max_length,required])=>({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required,...(custom_id==='labels'&&attendancePreset?{value:attendancePreset}:{})}]}))}};
+ const submit:Record<string,string>={editlabels:'savelabels',create:'save',find:'open',remind:'send',lock:'final',edit:'saveedit',deadline:'setcutoff',cancel:'savecancel',pubmatch:'pubcheck',forumtime:'forumwhen'};
+ const id=p.action==='forumtime'?['r222',a.id,p.until,submit[p.action],p.id,p.revision,1].join(':'):
+   cid(a,submit[p.action]!,p.id==='-'?undefined:{id:p.id,revision:p.revision} as CalendarEvent219,p.page);
+ return {type:9,data:{custom_id:id,title:def.title,components:def.fields.map(([custom_id,label,max_length,required])=>({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required,...(custom_id==='labels'&&attendancePreset?{value:attendancePreset}:{})}]}))}};
 }
 export async function attendanceModal339(env:Env,i:Interaction,a:GuildActor219){
  if(isTeamControl(i))return raidTeamAttendanceModal339(env,i,a);
@@ -151,6 +156,12 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(!event&&p.id!=='-')event=(await readCalendar219(env,a,p.id))[0];
  if(p.id!=='-'&&!event)throw Error('This event is unavailable. Open the raid hub to check the current calendar.');
  if(event&&p.revision&&p.revision!==event.revision)throw Error('This event changed. Open a fresh hub before acting.');
+ if(event&&['forum','forumwhen','forumqueue','forumclear'].includes(p.action)){
+  if(i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||event.own!==1||event.revision!==p.revision)throw Error('Only the organizer of this Forever raid can schedule its signup post.');
+  if(p.action==='forum'&&(i.type!==3||i.data?.component_type!==2)||p.action==='forumwhen'&&i.type!==5)throw Error('Reopen Signup post on this event.');
+  const value=p.action==='forum'?'':p.action==='forumwhen'?modalFields(i,['due']).due!:selected(i);
+  return forumUi342(env,a,event,p.action,p.until,value);
+ }
  if(event&&['announce','pubsend','pubremove','pubcheck'].includes(p.action))return guildRaidNotice330(env,a,i,event,p.action,p.until);
  if(event&&p.action==='overview'){
   const {roles,targets,history}=await raidDetails330(env,a,event);
@@ -311,6 +322,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    // A roster with pagination already uses all five rows. Its navigation row has space.
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(toggle);else components.push(row(toggle));
+  }
+  if(a.guild===OLYMPUS_FOREVER_ID&&event.own===1&&forumEnabled342(env)&&(mayAssign||await retainedRaidOrganizer331(env,a,event,6))){
+   const forum=button('Signup post',cid(a,'forum',event));
+   const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
+   if(spare)spare.components.push(forum);else components.push(row(forum));
   }
  }else{
   if(events.length)components.push(row({type:3,custom_id:cid(a,'choose',undefined,p.page),placeholder:'Choose a raid or guild event',min_values:1,max_values:1,options:events.slice(0,5).map(e=>({label:plainDiscordLabel280(e.title,80),value:e.id,description:new Date(e.starts_at*1000).toISOString().slice(0,16)+'Z · '+e.duration_min+' minutes'}))}));

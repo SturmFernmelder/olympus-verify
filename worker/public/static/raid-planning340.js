@@ -35,6 +35,16 @@ function heading(box,title){box.append(node("h3",title));}
 const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
 const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
 const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
+function localMinute(d){
+ const two=n=>String(n).padStart(2,"0");
+ return d.getFullYear()+"-"+two(d.getMonth()+1)+"-"+two(d.getDate())+"T"+two(d.getHours())+":"+two(d.getMinutes());
+}
+function previousSunday(starts){
+ const date=new Date(starts*1000);
+ // Calendar arithmetic keeps noon local across a DST change. A Sunday raid uses the Sunday a week earlier.
+ date.setDate(date.getDate()-(date.getDay()||7));date.setHours(12,0,0,0);
+ return localMinute(date);
+}
 
 export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onSignupWindowChanged}){
  const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
@@ -47,7 +57,8 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
  function nav(){
    navigation.replaceChildren();
    if(eventId){action("My signup","signup");action("Raid rolls","rolls");action("Raid points","points");
-    if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}}
+    if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}
+    if(current?.canForum&&current.viewer===viewer)navigation.append(button("Signup post",()=>forum()));}
    else action("Signup templates","templates");
    action("My points history","wallet");
  }
@@ -75,7 +86,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   if(busy||!live())return;
   busy=true;const n=++seq;
   for(const control of details.querySelectorAll("button,input,textarea,select"))control.disabled=true;
-  status.textContent="Saving…";
+  status.textContent=data.action==="forumPreview"?"Checking the signup post…":"Saving…";
   try{
    const v=await api("POST",path,{...data,viewer,...(eventId?{event:eventId}:{})},{live});
    if(!active(n))return;
@@ -104,6 +115,70 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   }finally{busy=false;}
  }
  function sub(title){const b=node("details",undefined,"stack");b.append(node("summary",title));body.append(b);return b;}
+ function forum(request={action:"forumPreview"}){
+  if(!current?.canForum||current.viewer!==viewer)return;
+  const {revision,starts,signupCutoff,closed,signupOpen}=current;
+  const review=request.action==="forumPreview"&&request.due!==undefined;
+  const latest=60*Math.floor(Math.min(starts-300,signupCutoff-1)/60);
+  const ready=()=>latest>=Math.floor(Date.now()/1000)+300&&!closed&&signupOpen!==false;
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const stamp=at=>new Date(at*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})+
+    " ("+zone+") · "+new Date(at*1000).toISOString().slice(0,16).replace("T"," ")+" UTC";
+  const retry=()=>body.append(button("Check signup post status",()=>forum()),button("Refresh raid",()=>load("signup")));
+  return write({...request,revision},"signup",v=>{
+   body.replaceChildren();nav();
+   const messages={
+    none:review?"Preview only. Confirm below to schedule one new thread.":request.action==="forumCancel"?"Scheduled post cancelled. The raid is unchanged.":"No signup post scheduled.",
+    queued:"Scheduled for this raid only. Check back here for the result.",
+    stale:"This schedule is no longer valid. Cancel it and review this raid again before scheduling.",
+    claimed:"Posting is in progress. Check the status again before taking any action.",
+    posted:"Posted to Forever’s #raid-signups forum.",
+    refused:"Publication was refused. Check the forum permissions with a moderator.",
+    unknown:"Delivery is uncertain. Check #raid-signups with a moderator before making another post."
+   };
+   if(!v||!Object.hasOwn(messages,v.state)||typeof v.name!=="string"||typeof v.content!=="string"||
+      (["none","queued","stale"].includes(v.state)&&!/^[-_a-zA-Z0-9]{43}$/.test(v.token))||
+      (v.due!==undefined&&!Number.isSafeInteger(v.due))||request.action==="forumSchedule"&&v.state==="none"||
+      (review&&v.state==="none"&&(v.due!==request.due||!v.name||!v.content))){
+     status.textContent="Could not confirm the result. Check the saved status before taking another action.";retry();return;
+   }
+   status.textContent=messages[v.state];
+   heading(body,"Forever · #raid-signups");
+   body.append(node("p","Raid starts "+stamp(starts)));
+   const due=review&&v.state==="none"?request.due:v.due;
+   if(due)body.append(node("strong","Post time "+stamp(due)));
+   if(v.name&&v.content&&["queued","none"].includes(v.state))body.append(node("pre",v.name+"\n"+v.content,"pre-wrap"));
+   if(v.state==="posted"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/\d{17,20}(\/\d{17,20})?$/.test(v.url)){
+    const link=node("a","Open signup post","btn");link.href=v.url;link.rel="noopener noreferrer";link.target="_blank";body.append(link);
+   }
+   if(v.state==="queued"||v.state==="stale"){
+    body.append(button("Cancel scheduled post",()=>{
+     if(confirm("Cancel only this signup post? The raid and its signups will stay."))forum({action:"forumCancel",token:v.token});
+    }));
+   }
+   if(v.state==="none"&&ready()){
+    body.append(node("p","Olympus checks every five minutes. Leave five minutes from now and another five before the raid. Post before signups close. Check for a Raid-Helper post to avoid duplicates. Only this date will be scheduled.","muted small"));
+    if(review){
+     body.append(button("Confirm one signup post",()=>{
+      if(due<Math.floor(Date.now()/1000)+300){status.textContent="That post time is now less than five minutes away. Choose Change post time to preview a later slot.";return;}
+      forum({action:"forumSchedule",due,token:v.token});
+     }),button("Change post time",()=>forum()));
+    }else{
+     const when=field("Post time in "+zone,"","datetime-local");when.c.required=true;
+     body.append(button("Use previous Sunday at noon",()=>{when.c.value=previousSunday(starts);when.c.focus();}));
+     form(body,"Preview signup post",[when],()=>{
+      const date=new Date(when.c.value),time=date.getTime()/1000;
+      if(!Number.isFinite(time)||localMinute(date)!==when.c.value||time<Math.floor(Date.now()/1000)+300||time>starts-300||time>=signupCutoff){
+       status.textContent="Choose a valid local time at least five minutes from now. The latest available minute is "+stamp(latest)+".";
+       when.c.focus();return;
+      }
+      forum({action:"forumPreview",due:time});
+     });
+    }
+   }else if(v.state==="none")body.append(node("p","Posting needs open signups and five minutes on either side of the chosen time."));
+   if(v.state!=="none")body.append(button("Check signup post status",()=>forum()));
+  },retry);
+ }
  function more(v,view,page,round=0){
   if(page!==1)body.append(button("First page",()=>load(view,1,round)));
   if(v.next)body.append(button("Next page",()=>load(view,parsePage(v.next),round)));

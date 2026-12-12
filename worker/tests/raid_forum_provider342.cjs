@@ -1,0 +1,44 @@
+'use strict';
+const assert=require('node:assert/strict');
+
+// Isolated Miniflare outbound fixture. No provider write ever leaves the test runner.
+module.exports=()=>{
+  const g='1578862258392408185',bot='1550176895671341076',role='800000000000034201',forum='1578862259348832438';
+  let mode='off',posts=0,reads=0,unexpected=0,thread=null,message=null;
+  return async(request,u,p)=>{
+    if(u.origin==='https://discord.com'&&p==='/__fixture/raid-forum342'){
+      assert.equal(request.method,'POST');
+      const input=await request.json();
+      if(input.mode!==undefined){
+        assert(['off','ok','wrong','denied','tags','quarantine','unknown','refused','malformed'].includes(input.mode));
+        mode=input.mode;
+      }
+      return Response.json({posts,reads,unexpected,thread,message});
+    }
+    if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
+    assert.equal(u.origin,'https://discord.com');
+    if(request.method==='GET'){
+      if(p==='/guilds/'+g)return Response.json({id:g,owner_id:'800000000000034199',
+        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':'67584'}]});
+      if(p==='/guilds/'+g+'/members/'+bot)return Response.json({user:{id:bot,bot:true},pending:false,roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
+      if(p==='/channels/'+forum)return Response.json({id:forum,guild_id:g,type:mode==='wrong'?0:15,
+        flags:mode==='tags'?16:0,available_tags:[],permission_overwrites:mode==='denied'?[{type:0,id:role,allow:'0',deny:'2048'}]:[]});
+      if(thread&&p==='/channels/'+thread.id){reads++;return Response.json(thread);}
+      if(thread&&p==='/channels/'+thread.id+'/messages/'+thread.id){
+        reads++;return Response.json(mode==='unknown'?{...message,content:'Unexpected readback'}:message);
+      }
+      return null; // Existing current-member and bot identity fixtures.
+    }
+    if(request.method!=='POST'||p!=='/channels/'+forum+'/threads'){
+      unexpected++;return Response.json({}, {status:400});
+    }
+    posts++;
+    if(mode==='refused')return Response.json({}, {status:403});
+    if(mode==='malformed')return Response.json({}, {status:201});
+    const body=await request.json(),id=String(800000000000034250n+BigInt(posts));
+    thread={id,type:11,name:body.name,parent_id:forum,guild_id:g,owner_id:bot,applied_tags:[],thread_metadata:{archived:false,locked:false}};
+    message={...body.message,id,channel_id:id,author:{id:bot,bot:true},type:0,embeds:[],attachments:[],
+      mention_everyone:false,mention_roles:[],mentions:[]};
+    return Response.json({...thread,message},{status:201});
+  };
+};

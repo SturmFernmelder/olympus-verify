@@ -2,6 +2,8 @@ export async function checkGuildPlanner340(root,check){
  const {mountGuildPlanning340}=await import('/static/raid-planning340.js');
  let viewer='example-account-A',saved=null,last=null,postCount=0,getCount=0,drop=true,stalePage=false,declared='Old note';
  let organizer=false,paused=false,revision=1,expired=false;
+ let forumOwner=false,posting=null,uncertain=false;
+ const forumStart=new Date(2033,4,22,20).getTime()/1000;
  const slot={slot:'farm',revision:1,settings:{minutes:90,capacity:10,roleTargets:{tank:1,healer:2,damage:7}}};
  const read=(name,base=root)=>[...base.querySelectorAll('button,a')].find(c=>c.textContent===name);
  const input=(name,base=root)=>[...base.querySelectorAll('label')].find(c=>c.querySelector('span')?.textContent===name)?.querySelector('input,textarea,select');
@@ -12,7 +14,7 @@ export async function checkGuildPlanner340(root,check){
     getCount++;const view=new URL(url,location.href).searchParams.get('view');
     if(view==='templates')return {viewer,organizer:true,slots:[slot]};
     if(view==='operation')return {viewer,event:saved};
-    if(view==='signup')return {viewer,eventId:id,revision,starts:2000000000,signupCutoff:paused?1900000000:1999998200,closed:false,manager:organizer,
+    if(view==='signup')return {viewer,eventId:id,revision,starts:forumOwner?forumStart:2000000000,signupCutoff:forumOwner?forumStart:paused?1900000000:1999998200,closed:false,manager:organizer,canForum:forumOwner,
       copy:organizer?{title:'Original raid',minutes:120,capacity:20}:null,
       signupPaused:paused,signupDeadline:1999998200,signupOpen:!paused&&!expired,canChangeWindow:organizer&&!expired,
       classes:{priest:[{key:'holy',label:'Holy'}]},targets:[],assigned:[],policy:null,questions:[],labels:null,
@@ -22,6 +24,15 @@ export async function checkGuildPlanner340(root,check){
   postCount++;last=data;
   if(stalePage)throw Object.assign(Error('updated'),{status:409,data:{error:'reload'}});
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
+  if(forumOwner&&data.event===id&&data.revision===revision&&data.action.startsWith('forum')){
+   if(data.action==='forumSchedule'&&data.token==='r'.repeat(43)&&data.due===new Date(2033,4,15,12).getTime()/1000){
+    posting=data.due;
+    if(uncertain){uncertain=false;throw Error('Interrupted after commit');}
+   }else if(data.action==='forumCancel'&&data.token==='q'.repeat(43))posting=null;
+   else if(data.action!=='forumPreview')throw Error('Invalid forum submission');
+   return {name:'Sunday raid',content:'Literal <img src=x> content',state:posting?'queued':'none',due:posting||data.due,
+    token:(posting?'q':data.due?'r':'i').repeat(43)};
+  }
   if(data.action==='copySetup'&&organizer&&data.event===id&&data.revision===revision){
     saved={id:'NewGuildRaid'.padEnd(22,'y'),title:data.title,revision:1};return {eventId:saved.id,revision:1};
   }
@@ -92,4 +103,31 @@ export async function checkGuildPlanner340(root,check){
    postCount===beforeCopy+1&&last.action==='copySetup'&&last.revision===revision&&last.event===id&&
    read('My new run').getAttribute('href')==='#/community/calendar/'+saved.id&&saved.id!==id&&!last.details);
  read('Back to source raid').click();await until(()=>!!named('Copy raid setup'));
+ check('a manager without original ownership cannot see the signup post tool',!read('Signup post'));
+ forumOwner=true;expired=false;paused=false;await mount(id);
+ read('Signup post').click();await until(()=>read('Use previous Sunday at noon'));
+ const local=root.querySelector('input[type=datetime-local]'),beforePreview=postCount;
+ check('the initial forum read only previews, displaying markup as text',last.action==='forumPreview'&&!posting&&
+    !root.querySelector('img')&&root.textContent.includes('Literal <img src=x> content')&&!read('Confirm one signup post'));
+ local.value='2033-05-22T19:58';read('Preview signup post').click();
+ check('posting in the final five minutes before the event stays local',postCount===beforePreview&&!posting);
+ read('Use previous Sunday at noon').click();
+ check('Sunday events use the strictly preceding Sunday at noon in the browser time zone',local.value==='2033-05-15T12:00');
+ read('Preview signup post').click();await until(()=>read('Confirm one signup post'));
+ check('preview sends only a date, then freezes the exact local and UTC time for confirmation',
+   last.action==='forumPreview'&&last.due===new Date(2033,4,15,12).getTime()/1000&&!last.token&&!posting&&
+   !root.querySelector('input[type=datetime-local]')&&root.textContent.includes('UTC'));
+ uncertain=true;
+ const schedule=read('Confirm one signup post'),beforePost=postCount;schedule.click();schedule.click();await until(()=>read('Check signup post status'));
+ check('double-clicking issues only one signed scheduling request even after an uncertain response',
+    postCount===beforePost+1&&last.token==='r'.repeat(43)&&posting===last.due&&!read('Confirm one signup post'));
+ read('Check signup post status').click();await until(()=>read('Cancel scheduled post'));
+ check('a lost response is recovered with a preview only',last.action==='forumPreview'&&!last.token&&!last.due&&!read('Confirm one signup post'));
+ const originalConfirm=window.confirm;
+ try{
+   window.confirm=()=>false;read('Cancel scheduled post').click();
+   check('declining cancellation leaves the schedule intact',!!posting&&last.action==='forumPreview');
+   window.confirm=()=>true;read('Cancel scheduled post').click();await until(()=>read('Use previous Sunday at noon'));
+   check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
+ }finally{window.confirm=originalConfirm;}
 }

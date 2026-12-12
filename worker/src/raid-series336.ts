@@ -13,6 +13,8 @@ import {checkedSeatPolicy335,saveSeatSnapshot335} from './raid-seat-policy335';
 import {parseTargets333} from './raid-signup-details333';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+import {forumDue342,advanceForum342} from './raid-forum342';
+import {errorRef} from './log';
 
 const prefix='raid-series336:', tag='seriesTemplate336', alias='seriesMember336';
 const uid=/^[A-Za-z0-9_-]{22}$/,day=86400, ahead=21*day;
@@ -24,7 +26,7 @@ type Origin={actor:string;signature:string;profile:string;birth:string;generatio
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE '+dueSeries+' LIMIT 1').first();
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') LIMIT 1').first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export function seriesRule336(zone:string,wall:string,weeks:number){
@@ -137,10 +139,12 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  if(!result[0]?.meta.changes)throw Error('The series changed or the guild has reached its 48 active series limit.');
 }
 
-/** One bounded series per independently signed tick; never publishes to Discord.
- * The original organizer and current provider and account proofs gate each creation. */
+/** Each independently signed tick advances at most one scheduled signup post and
+ * one series. Creating a recurring date never opts it into publication. */
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
+ // One opt-in forum post per signed tick. Never starve recurrence or repeat an uncertain POST.
+ try{await advanceForum342(env);}catch(error){console.error('raid_forum_schedule_held',errorRef(error));}
  const raw=await env.DB.prepare('SELECT key,value,updated_at at FROM site_settings WHERE '+dueSeries+' ORDER BY updated_at,key LIMIT 1').first<Raw>();
  if(!raw)return 'idle';
  if(raw.key.startsWith('team-series338:'))return (await import('./raid-team-series338')).advanceTeamSeries338(env,raw);

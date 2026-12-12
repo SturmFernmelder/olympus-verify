@@ -4,7 +4,7 @@ import type { Interaction } from './discord';
 export const ASMONGOLD_ID = '236932545793490944';
 export const OLYMPUS_FOREVER_ID = '1578862258392408185';
 export const FOREVER_RAID_CHANNEL = '1578863624179548270';
-const FOREVER_RAID_SIGNUPS = '1578862259348832438';
+export const FOREVER_RAID_SIGNUPS = '1578862259348832438';
 export const foreverRaidForumLink332=(actorGuild:string,interactionGuild:string|undefined)=>
   actorGuild===OLYMPUS_FOREVER_ID&&interactionGuild===OLYMPUS_FOREVER_ID?
     'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+FOREVER_RAID_SIGNUPS:null;
