@@ -6,7 +6,7 @@ module.exports=()=>{
   const g='1578862258392408185',bot='1550176895671341076',botRole='800000000000034301',quarantine='1579159787281850475';
   const user='800000000000000762',owner='800000000000000761',memberRole='1552077551839617104';
   const path='/guilds/'+g,appRole=path+'/roles',channels=path+'/channels';
-  let role,room,seat,mode='off',writes=[],counter=0;
+  let role,room,seat,mode='off',writes=[],counter=0,timeouts={};
   // The initial room is pristine. Wick can add a deny after the creation receipt.
   const roomView=()=>{
     if(!room||!mode.startsWith('wick'))return room;
@@ -23,7 +23,8 @@ module.exports=()=>{
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/resources343'){
       const input=await request.json();
-      if(input.mode==='reset'){role=null;room=null;seat=false;mode='ok';writes=[];}
+      if(input.mode==='reset'){role=null;room=null;seat=false;mode='ok';writes=[];timeouts={};}
+      else if(input.mode==='timeouts'){mode='timeouts';timeouts=input.timeouts;}
       else if(input.mode)mode=input.mode;
       return Response.json({role,room:roomView(),seat,writes});
     }
@@ -38,6 +39,17 @@ module.exports=()=>{
         return Response.json({id:g,roles});
       }
       if(p===path+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[botRole,quarantine]:[botRole]});
+      // Only the accepted synthetic raider varies. The creator and bot retain
+      // their usual permissions, including on the role assignment readback.
+      if(mode==='timeouts'&&(p===path+'/members/'+user||p==='/guilds/236932545793490944/members/'+user)){
+        const forever=p===path+'/members/'+user;
+        const roles=[memberRole];
+        if(forever&&seat)roles.push(role.id);
+        if(forever&&timeouts.quarantined)roles.push(quarantine);
+        if(!forever&&timeouts.blocked)roles.push('800000000000000011');
+        return Response.json({user:{id:user,bot:false},pending:false,roles,
+          communication_disabled_until:forever?timeouts.forever:timeouts.source});
+      }
       if(p===path+'/members/'+user||p===path+'/members/'+owner){
         if(p===path+'/members/'+owner&&mode==='limitedOwner')return Response.json({},{status:503});
         if(p===path+'/members/'+user&&mode==='limited')return Response.json({},{status:429});

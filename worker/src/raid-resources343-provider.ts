@@ -1,4 +1,5 @@
 import type {Env} from './env';
+import {now} from './db';
 import {discord} from './community-event-delivery';
 import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot,holdsForeverQuarantine338} from './forever-discord';
 import {heldBlockingRole} from './roles';
@@ -62,10 +63,20 @@ async function get(env:Env,p:string){
   if(r.status!==200||!obj(r.value))throw hold();
   return r.value;
 }
+// Discord may keep a past timestamp after a timeout ends. Allow only
+// canonical UTC values from a fully elapsed second. Date.parse by itself
+// normalizes impossible calendar dates and accepts local times.
+function expiredTimeout(value:unknown){
+  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value))return false;
+  const seconds=value.slice(0,19),ms=Date.parse(seconds+'Z');
+  return Number.isFinite(ms)&&ms<now()*1000&&new Date(ms).toISOString().slice(0,19)===seconds;
+}
 function member(m:unknown,id:string,isBot=false){
   if(!obj(m)||!obj(m.user)||m.user.id!==id||(m.user.bot??false)!==isBot||
       !Array.isArray(m.roles)||m.roles.length>250||!m.roles.every(snow343)||!unique(m.roles))throw hold();
-  return {roles:m.roles,ok:(m.pending??false)===false&&m.communication_disabled_until==null&&!holdsForeverQuarantine338(m.roles)};
+  const expired=!isBot&&expiredTimeout(m.communication_disabled_until);
+  return {roles:m.roles,expired,ok:(m.pending??false)===false&&
+    (m.communication_disabled_until==null||expired)&&!holdsForeverQuarantine338(m.roles)};
 }
 export async function foreverMember343(env:Env,id:string){
   if(!snow343(id))throw hold();
@@ -74,13 +85,25 @@ export async function foreverMember343(env:Env,id:string){
   if(result.status!==200)throw hold();
   return member(result.value,id);
 }
-export async function sourceAccess343(env:Env,id:string){
+async function sourceSeat(env:Env,id:string){
   if(!snow343(id))throw hold();
   const result=await resourceRead(env,'/guilds/'+ASMONGOLD_ID+'/members/'+id);
-  if(result.status===404)return false;
+  if(result.status===404)return null;
   if(result.status!==200)throw hold();
   const m=member(result.value,id);
-  return m.ok&&!heldBlockingRole(env,m.roles)&&(hasCanonicalMemberAccess233(env,m.roles)||discordCommandOwner225(env,id,ASMONGOLD_ID));
+  return {expired:m.expired,ok:m.ok&&!heldBlockingRole(env,m.roles)&&(hasCanonicalMemberAccess233(env,m.roles)||discordCommandOwner225(env,id,ASMONGOLD_ID))};
+}
+export async function sourceAccess343(env:Env,id:string){
+  return (await sourceSeat(env,id))?.ok===true;
+}
+// Private to the requesting organizer. Never persist or return another
+// raider's status, role IDs, timestamp or moderation history.
+export async function ownSeatAccess347(env:Env,id:string){
+  const [forever,source]=await Promise.all([foreverMember343(env,id),sourceSeat(env,id)]);
+  return [forever,source].map((m,i)=>(i?'Asmongold':'Olympus Forever')+' · '+
+    (!m?'Membership missing. Check the signed-in Discord account.':
+      !m.ok?'Access unavailable. Check server screening, restrictions and guild access with a moderator.':
+      m.expired?'Access confirmed. A past timeout has expired.':'Access confirmed.'));
 }
 
 export class InventoryHold346 extends Error {
