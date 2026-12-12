@@ -9,7 +9,6 @@ import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
 import {plainDiscordLabel280,safeDiscordText219} from './guild-utilities219';
 import {sign,verify} from './site-core';
-import {calculateRaidTool341} from '../public/static/raid-utilities341.js';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const drawForm345:OpsForm343={title:'Roll privately',fields:[
@@ -22,19 +21,21 @@ const back={label:'Back to dice and draws',value:'view'};
 
 // Reuse the private tool's bounded rejection sampler, including for each
 // shrinking pool. A private expression never enters a recorded d100 round.
-function roll(count:number,sides:number):number[]{
+async function roll(count:number,sides:number):Promise<number[]>{
+  // Keep the browser-shared module out of unrelated verification startup.
+  const {calculateRaidTool341}=await import('../public/static/raid-utilities341.js');
   try{
     const r=calculateRaidTool341('dice',{count:String(count),sides:String(sides)},now());
     if('values' in r)return r.values;
   }catch{/* Return only the input guidance. */}
   throw badDice();
 }
-function personal(text:string):OpsView343{
+async function personal(text:string):Promise<OpsView343>{
   const m=/^([1-9]\d?)?d([1-9]\d{0,6})(?:k([hl])([1-9]\d?))?([+-](?:0|[1-9]\d{0,6}))?$/i.exec(text);
   if(!m)throw badDice();
   const count=Number(m[1]??1),keep=Number(m[4]??count),offset=Number(m[5]??0);
   if(keep>count||Math.abs(offset)>1_000_000)throw badDice();
-  const values=roll(count,Number(m[2]));
+  const values=await roll(count,Number(m[2]));
   const picked=m[3]?[...values].sort(m[3].toLowerCase()==='h'?(a,b)=>b-a:(a,b)=>a-b).slice(0,keep):values;
   const total=picked.reduce((sum,v)=>sum+v,offset);
   const lines=[text+' · total '+total,'Rolled '+values.join(', ')];
@@ -119,7 +120,7 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   if(!await verify(env.COOKIE_SECRET,'raid-draw-consent345',consent,m[3]))throw held();
 
   const indices=seats.map((_,i)=>i),picks:number[]=[];
-  while(picks.length<size)picks.push(indices.splice(indices.length===1?0:roll(1,indices.length)[0]-1,1)[0]);
+  while(picks.length<size)picks.push(indices.splice(indices.length===1?0:(await roll(1,indices.length))[0]-1,1)[0]);
   const data={at:now(),retain:e.retain_until,receipt:randomToken(),picks};
   const saved=JSON.stringify({...data,seal:await sign(env.COOKIE_SECRET,'raid-draw345',evidence(data))});
   // Compare the exact current roster again inside the one-shot insert. A
