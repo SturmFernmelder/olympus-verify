@@ -32,7 +32,7 @@ jobs:
           fetch-depth: 0
       - name: Scan repository history for secrets
         run: bash scripts/scan-secrets.sh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -158,7 +158,7 @@ jobs:
         run: python3 -m pip install --user --require-hashes --no-deps -r addon/tests/requirements-lupa.txt
       - name: Every offline Lua suite, including the 1000-member performance benchmark
         run: python3 addon/tests/run_lua_suites.py --all-offline
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -212,7 +212,7 @@ jobs:
         run: python3 scripts/check-d1-backup.py worker/schema.sql --format sql
       - name: Required CI result gate failure cases
         run: bash scripts/tests/ci-gate.test.sh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
