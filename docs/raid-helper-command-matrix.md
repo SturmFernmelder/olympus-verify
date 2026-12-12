@@ -20,6 +20,26 @@ Closing a guild raid keeps the roster and permits withdrawal. Reopening requires
 
 The signed-in Raid-Helper server selector displayed **Olympus Forever · Premium server** on December 12. The scheduled events, custom template editor and attendance views opened. Existing PRIME events stayed with their organizers. The Discord role inventory and voice search both matched all seven names. The dedicated roles had no holders at inspection. Roster placement on the website never grants a Discord role. Only currently authorized members can receive a matching voice link.
 
+## Forever command picker and live checks
+
+On 12 December 2026, Fern’s Edge session showed 122 distinct commands in 48 families under Raid-Helper in the private raid-leads channel. Of the 91 documented actions below, 90 matched. A direct search for `/item` found no Raid-Helper command there. Discord can filter commands by account and channel. Browsing an entry does not exercise it.
+
+- `/premium` reported **Lifetime** on Olympus Forever. There is no need to redeem or move a code.
+- `/schedule` showed two weekly posts in **#raid-signups**, Mount Hyjal for B and Barrows Deep for B1. Both remain with Raid-Helper. Do not start parallel recurring posts for the same dates.
+- `/permissioncheck` confirmed all required permissions in **#raid-announcements**. It reported missing posting and viewing permissions in **#prime-raid-leads**, a private coordination room. Keep its access restricted. Premium does not override channel permissions.
+- The channel directory showed one 40, two 20s and four 10s under **Division I — Mount Olympus**. The 40-player calendar includes whole-team bookings and explicit selections of all eight groups. Smaller calendars use only their exact group selections.
+
+These 32 additional installed actions extend the public command baseline.
+
+| Installed actions | Olympus coverage and outstanding work |
+| --- | --- |
+| `/createv2`, `/custom names` | The planner and native creation form cover the event. Arbitrary class and role aliases remain open. |
+| `/mydkp`, `/settings lockouts`, `/softres` | Compare the personal points ledger with the organizer’s policy. Lockout management and SoftRes integration remain open. |
+| `/permissioncheck`, `/ping`, `/premium` | Olympus checks permissions during operations. A user-facing health diagnostic remains open. Paid entitlement belongs to Raid-Helper. |
+| `/reactionrole reset`, `/timer delete` | Olympus uses RSVP controls and private countdown timestamps. It does not maintain reaction-role posts or a persistent timer registry. |
+| `/settings … reset` for archive_channel, assistant_role, date_format, dkp_channel, leader_channel, logging_channel, manager_role, notification_channel, notification_roles, notification_settings and raider_roles | Eleven server-default resets. Olympus uses fixed authority and scoped calendar settings. A reset should preview the affected future events and preserve existing commitments. |
+| `/apikey` show and refresh, `/calendarkey` show, refresh and delete, `/mirrorkey` set and show, `/webhooks` set, show, reset and refresh-key | Eleven integration controls. Olympus exports a private calendar file. Subscription feeds, mirrors and webhook administration require separate access and revocation controls. No credentials were retrieved or rotated. |
+
 ## Evidence and scope
 
 I compared the [public command index](https://raid-helper.dev/documentation/commands/), [introduction](https://raid-helper.dev/documentation/intro/), [guides](https://raid-helper.dev/documentation/guides/), [advanced options](https://raid-helper.dev/documentation/advanced/), [reference](https://raid-helper.dev/documentation/reference/), [API](https://raid-helper.dev/documentation/api/) and [premium catalog](https://raid-helper.dev/premium/) with the following Olympus sources at the linked revision.
@@ -28,7 +48,7 @@ I compared the [public command index](https://raid-helper.dev/documentation/comm
 - Website controls live in [calendar](../worker/public/static/app.js), [planner](../worker/public/static/raid-planner.js), [planning forms](../worker/public/static/raid-planning340.js), [downloads](../worker/public/static/raid-planner-tools340.js), [team pages](../worker/public/static/raid-teams.js), [authorization](../worker/src/raid-web-authority340.ts) and [writes](../worker/src/raid-web-planning340.ts).
 - The shared rules cover [seats](../worker/src/raid-seat-policy335.ts), [signup details](../worker/src/raid-signup-details333.ts), [questions](../worker/src/raid-signup-questions338.ts), [guild schedules](../worker/src/raid-series336.ts), [team dates](../worker/src/raid-team-calendar316.ts), [polls](../worker/src/raid-availability331.ts), [messages](../worker/src/raid-notice330.ts), [reminders](../worker/src/community-event-reminders.ts), [rolls](../worker/src/raid-rolls337.ts), [points](../worker/src/raid-points339.ts), [attendance](../worker/src/raid-attendance-labels339.ts) and [exports](../worker/src/raid-exports331.ts).
 
-The provider's public web app served `app.f3434118a_27.js`. Its linked command catalog listed **39 families and 91 distinct actions**, counting each leaf once. The other indexes exposed **95 advanced options, 12 paid benefits and 23 API operations**. These are document counts. This review did not invoke commands, prove paid access, inspect private event contents or test live signups. Any command referenced only in prose, such as `/mirrorkey` in the mirror instructions, falls outside the 91 indexed actions. Check the installed Discord command picker for deployment differences.
+The provider's public web app served `app.f3434118a_27.js`. Its linked command catalog listed **39 families and 91 distinct actions**, counting each leaf once. The other indexes exposed **95 advanced options, 12 paid benefits and 23 API operations**. These are document counts. Any command referenced only in prose, such as `/mirrorkey` in the mirror instructions, falls outside the 91 indexed actions. The live command checks above cover only the stated results. No real signup was made.
 
 Each cell describes the nearest source-backed behavior. **Gap** means no equivalent control was identified. **Policy** means the current Forever-only or no-DM rules limit the provider workflow. **Vendor** means Raid-Helper manages the setting. The final column identifies what an organizer still needs to compare or decide. The first column names Raid-Helper commands. Olympus uses **/raid hub** and **/event** in Forever and the [Olympus raid planner](https://olympus.roachcouncil.com/?to=community%2Fraid-planner) on the web.
 

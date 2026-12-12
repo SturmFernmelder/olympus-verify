@@ -61,6 +61,14 @@ export async function checkRaidDivisions341(env,check,api,memberCookie,leadCooki
   check('a 20-player website booking is selectable in Forever and separate from the 10-player schedule',
     fromWeb.status===201&&parts(card).some(c=>c.options?.some(o=>o.value===fromWeb.data.eventIds[0]))&&
     !(await api(memberCookie,path+'?division=b')).data.events.length);
+  const whole=await api(leadCookie,path,{...form,opId:'W'.repeat(22),groups:[],capacity:40,occurrences:1});
+  const mainDates=(await api(memberCookie,path+'?division=main')).data;
+  const mainCard=await choose(member,'main');
+  check('whole-team bookings appear on the 40-player schedule in both clients without joining smaller splits',
+    whole.status===201&&mainDates.events.some(e=>e.groupMask===0&&e.eventId===whole.data.eventIds[0])&&
+    mainDates.events.every(e=>e.groupMask===0||e.groupMask===255)&&
+    parts(mainCard).some(c=>c.options?.some(o=>o.value===whole.data.eventIds[0]))&&
+    !(await api(memberCookie,path+'?division=b1')).data.events.length);
   const founder=detail.members.find(s=>s.isLeader===1);
   const clear=await api(leadCookie,charter,{action:'group',seatId:founder.id,revision:founder.revision,groupNumber:null});
   const chosen=await choose(lead,'b1'),who=await click(lead,ctrl(chosen,'Seat a raid leader…'));

@@ -15,6 +15,7 @@ function load(name) {
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInContext('(function(require,module,exports){' + js + '\n})', context, { filename: name })((q) => {
     if (q === 'node:async_hooks') return require(q);
+    if (q === '../public/static/raid-utilities341.js') return require('../../public/static/raid-utilities341.js');
     if (!q.startsWith('./')) throw Error('external module refused');
     return load(q.slice(2));
   }, module, module.exports);

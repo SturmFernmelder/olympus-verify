@@ -213,7 +213,7 @@ async function list(request:Request,env:Env,ctx:RaidTeamContext,team:string){
     LEFT JOIN raid_team_invites316 i ON i.event_id=x.event_id AND i.seat_id=s.id AND i.character_guid=s.character_guid
     LEFT JOIN community_event_signups r ON r.event_id=x.event_id AND r.discord_id=?2
     WHERE x.team_id=?1 AND e.retain_until>${DB_NOW} AND (?3 IS NULL OR e.id=?3)
-    AND (?6 IS NULL OR (t.capacity=40 AND x.group_mask=?6))
+    AND (?6 IS NULL OR (t.capacity=40 AND (x.group_mask=?6 OR (?6=255 AND x.group_mask=0))))
     AND ${raidTeamOccurrenceVisible316('e.id','x.team_id','?2')}
     AND (?4=0 OR (e.starts_at,e.id)>(?4,?5)) ORDER BY e.starts_at,e.id LIMIT 51`).bind(team,me,selected,cursor?Number(cursor[1]):0,cursor?.[2]??'',division?.mask??null)];
   const attendanceFields=attendanceEnabled?", CASE WHEN a.recorded_at>=e.starts_at THEN a.state END attendance, CASE WHEN a.recorded_at>=e.starts_at AND a.state='present' AND a.reason_code IN('late','left_early') THEN a.reason_code END attendanceReason, COALESCE(a.revision,0) attendanceRevision":'';
