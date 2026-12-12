@@ -6,6 +6,7 @@ module.exports=()=>{
   const g='1578862258392408185',bot='1550176895671341076',botRole='800000000000034301',quarantine='1579159787281850475';
   const user='800000000000000762',owner='800000000000000761',memberRole='1552077551839617104';
   const path='/guilds/'+g,appRole=path+'/roles',channels=path+'/channels';
+  let starter348=null;
   let role,room,seat,mode='off',writes=[],counter=0,timeouts={};
   // The initial room is pristine. Wick can add a deny after the creation receipt.
   const roomView=()=>{
@@ -23,7 +24,8 @@ module.exports=()=>{
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/resources343'){
       const input=await request.json();
-      if(input.mode==='reset'){role=null;room=null;seat=false;mode='ok';writes=[];timeouts={};}
+      if(input.mode==='reactionFixture')starter348=input.timeouts;
+      if(input.mode==='reset'){starter348=null;role=null;room=null;seat=false;mode='ok';writes=[];timeouts={};}
       else if(input.mode==='timeouts'){mode='timeouts';timeouts=input.timeouts;}
       else if(input.mode)mode=input.mode;
       return Response.json({role,room:roomView(),seat,writes});
@@ -32,6 +34,18 @@ module.exports=()=>{
     assert.equal(u.origin,'https://discord.com');
     const method=request.method;
     if(method==='GET'){
+      if(starter348){
+        const {id,name,content,components}=starter348,base='/channels/'+id,msg=base+'/messages/'+id;
+        if(p===base)return Response.json({id,name,guild_id:g,type:11,parent_id:'1578862259348832438',owner_id:bot,thread_metadata:{archived:false,locked:false}});
+        if(p===msg)return Response.json({id,channel_id:id,author:{id:bot,bot:true},type:0,embeds:[],attachments:[],
+           reactions:[{emoji:{name:'✅'},count_details:{normal:mode==='noEmoji'?1:mode==='badCount'?3:2}}],
+           content:mode==='changedStarter'?'edited':content,components,mention_everyone:false,mention_roles:[],mentions:[]});
+        if(p===msg+'/reactions/%E2%9C%85'){
+          if(mode==='reaction429')return Response.json({},{status:429});
+          if(mode.startsWith('reactionPartial'))return Response.json([{id:user},{id:user}]);
+          return Response.json(mode==='noEmoji'?[{id:owner}]:[{id:owner},{id:user}]);
+        }
+      }
       if(p===path){
         const roles=[{id:g,position:0,permissions:'1024'},{id:botRole,position:10,permissions:mode==='low'?'1024':'8'},
           {id:quarantine,position:4,permissions:'0'},{id:memberRole,position:2,permissions:'0'}];
@@ -55,10 +69,12 @@ module.exports=()=>{
         if(p===path+'/members/'+user&&mode==='limited')return Response.json({},{status:429});
         const id=p.split('/').at(-1);
         if(id===user&&room&&mode==='brokenBody')return new Response('{"user":',{status:200});
+        if(id===user&&mode==='reactionPartialQuarantine')
+          return Response.json({user:{id},roles:[memberRole,quarantine,...(seat?[role.id]:[])]});
         if(id===user&&mode==='wickRecipient')return Response.json({user:{id},roles:[memberRole,quarantine]});
         return Response.json({user:{id,username:'fixture'},roles:id===user&&seat?[memberRole,role.id]:[memberRole]});
       }
-      if(p==='/guilds/236932545793490944/members/'+user&&mode==='left')return absent();
+      if(p==='/guilds/236932545793490944/members/'+user&&(mode==='left'||mode==='reactionPartialLeft'))return absent();
       if(p===channels){
         const other={id:'800000000000034305',guild_id:g,name:'Permanent room',type:2,permission_overwrites:[]};
         if(role&&mode==='reused')other.permission_overwrites.push({id:role.id,allow:'1024',type:0,deny:'0'});

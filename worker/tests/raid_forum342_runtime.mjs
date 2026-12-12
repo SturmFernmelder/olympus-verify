@@ -141,11 +141,14 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
    }
    const published=await queue('posted'),expected=await dispatch(published,{action:'forumPreview'});
    await makeDue(published);
+   await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES('raid-defaults348:forever',?,unixepoch())").bind(JSON.stringify({idle:'4320'})).run();
    const before=await fixture();
    check('the existing recurrence tick recognizes due forum work',await seriesDue336(env));
    await Promise.all([advanceSeries336(env),advanceForum342(env)]);
    await advanceForum342(env);
    const result=await read(published),stats=await fixture(),t=stats.thread.id,msg=stats.message;
+   await db.prepare("DELETE FROM site_settings WHERE key='raid-defaults348:forever'").run();
+   check('the exact new signup thread inherits the reviewed 3-day inactivity limit',stats.thread.thread_metadata.auto_archive_duration===4320);
    const live=(await web(published,'forumPreview')).data;
    check('concurrent claims create exactly one scoped thread and verify the thread and starter before returning its link',
      result.state==='posted'&&result.threadId===t&&result.messageId===t&&live.state==='posted'&&

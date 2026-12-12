@@ -2,6 +2,8 @@
 
 Open **/raid hub** in Olympus Forever and choose the guild raid, or open it on the [Olympus calendar](https://olympus.roachcouncil.com/#/community/calendar) and expand **Signup, roster and organizer tools**. Choose **Raid operations**. The date and signups are shared. Private team events use their charter’s own permissions.
 
+See [the .348 controls](raid-operations348.md) for subscription keys, temporary role opt-in, roster searches, private card design, DKP corrections and settings.
+
 ## Run a raid from either surface
 
 - **Raid timers** accepts a date such as `2026-12-18 19:00` with `America/Chicago`, or a duration such as `+15m`. Use UTC if the clock changes make a local time ambiguous. Copy a Discord timestamp to share the time in each reader’s zone. The original organizer can choose **Save** or **Replace** for Invites, Ready check, Pull, Break, Resume or Loot. Review a removal before confirming it. Editing the event clears the timers. They expire at raid end and never send a reminder.

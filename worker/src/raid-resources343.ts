@@ -10,6 +10,9 @@ import type {CalendarEvent219} from './guild-calendar219';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {ownSeatAccess347,InventoryHold346,inventory343,emptyRoom343,foreverMember343,sourceAccess343,SeatRead344,effect343,snow343,Uncertain343,type Owned343} from './raid-resources343-provider';
 
+import {reactionPost348} from './raid-forum342';
+import {ReactionUnavailable348,readReactions348} from './raid-reactions348';
+
 const prefix='raid-resources343:',idPattern=/^[A-Za-z0-9_-]{22}$/;
 const maxSeats=40,batch=4;
 type State='claimed'|'active'|'closed'|'unknown'|'held';
@@ -18,6 +21,7 @@ const stages344={
   inventory:'Check that the temporary role, room, access rules and holder count still match.',
   authority:'Check the original organizer’s current server membership and raid permissions.',
   event:'Refresh the raid and compare its time and organizer with the original approval.',
+  reaction:'Check the original #raid-signups post and its ✅ reactions. Restore read access or review the mode. Never repost a held signup.',
   roster:'Check the current signup list and any retired accounts.',
   member:'Check the accepted raider’s Forever membership and role status.',
   source:'Check the accepted raider’s current Asmongold membership and guild access.',
@@ -32,7 +36,7 @@ const inventoryNotes346={
   reuse:'Check for a duplicate resource name or another channel using this temporary role.',
   holders:'Compare the Discord role holder count with the recorded assignments.'
 };
-type Entry=Owned343&{state:State;waiting?:number;inventoryCheck?:keyof typeof inventoryNotes346;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
+type Entry=Owned343&{state:State;reaction?:string;optIns?:number;waiting?:number;inventoryCheck?:keyof typeof inventoryNotes346;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
   retain:number;cursor:number;unmatched?:number;seal?:string};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;revision:number;starts:number;
   ends:number;retain:number;status:string;closed:number;accepted:number};
@@ -42,6 +46,7 @@ const changed=()=>new OpsInput343('The raid or resource status changed. Review t
 const enabled=(env:Env)=>validForeverInstall(env)&&destination(env)?.guild===guild&&!!env.DISCORD_BOT_TOKEN&&
   env.EVENT_DISCORD_DELIVERY==='on'&&communityFeatures(env).has('events');
 const accepted=(env:Env)=>`s.decision='accepted' AND s.status='yes' AND s.rsvp_starts_at=e.starts_at
+  AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs pending348 WHERE pending348.subject_id=s.discord_id AND pending348.state<>'complete')
   AND ${eventParticipantSql226(env,'s.discord_id')}`;
 const source=(env:Env,id:string)=>env.DB.prepare(`SELECT e.id,e.created_by actor,e.revision,e.starts_at starts,
   e.ends_at ends,e.retain_until retain,e.status,e.publication_closed closed,u.account_incarnation birth,
@@ -49,6 +54,8 @@ const source=(env:Env,id:string)=>env.DB.prepare(`SELECT e.id,e.created_by actor
     WHERE s.event_id=e.id AND ${accepted(env)}) accepted
   FROM community_events e JOIN site_users u ON e.created_by=u.discord_id LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
   WHERE e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
+    AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs pending348 WHERE pending348.subject_id=e.created_by AND pending348.state<>'complete')
+    AND NOT EXISTS(SELECT 1 FROM raid_team_events316 teams348 WHERE teams348.event_id=e.id)
     AND ${eventParticipantSql226(env,'e.created_by')}`).bind(id);
 const current=(s:Source)=>s.status==='scheduled'&&!s.closed&&s.ends>now()&&s.starts<=now()+86400&&s.accepted<=maxSeats;
 const record=(env:Env,id:string)=>env.DB.prepare('SELECT value FROM site_settings WHERE key=?1').bind(prefix+id);
@@ -62,7 +69,7 @@ const tag=(env:Env,q:Entry,id:string)=>sign(env.COOKIE_SECRET,'raid-seat343',q.n
 const nameFor=(s:Source,signature:string)=>'Olympus raid '+new Date(1000*s.starts).toISOString().slice(0,16).replace('T',' ')+' UTC '+signature.slice(0,8);
 async function parse(env:Env,id:string,raw:string):Promise<Entry>{
   const q:Entry=JSON.parse(raw);
-  if(!q||!idPattern.test(id)||!idPattern.test(q.nonce)||q.seal!==await signEntry(env,id,q)||
+  if(!q||q.reaction!==undefined&&!snow343(q.reaction)||!idPattern.test(id)||!idPattern.test(q.nonce)||q.seal!==await signEntry(env,id,q)||
       q.role!==undefined&&!snow343(q.role)||q.room!==undefined&&(!q.role||!q.voice||!snow343(q.room))||
       !Array.isArray(q.grants)||q.grants.length>maxSeats||new Set(q.grants).size!==q.grants.length)throw changed();
   return q;
@@ -197,9 +204,30 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
         }
       }
       q.unmatched=missing.length;
+      // Resolve consent only for otherwise eligible seats. Process a lost seat
+      // even when Discord cannot supply a complete reaction list.
+      const mustRevoke=[...seats].some(([hash,s])=>!s.eligible&&q.grants.includes(hash));
+      let optIns:Set<string>|undefined;
+      let reactionHold:ReactionUnavailable348|SeatRead344|undefined;
+      if(q.reaction&&!mustRevoke){
+        stage='reaction';
+        await guard();
+        stage='reaction';
+        try{
+          optIns=await readReactions348(env,id,q.revision,q.reaction);
+          q.optIns=[...seats.values()].filter(s=>s.eligible&&optIns!.has(s.id)).length;
+        }catch(err){
+          // Missing reaction evidence can neither grant a seat nor prove
+          // withdrawal. Existing holders still need both guild access checks.
+          if(!(err instanceof ReactionUnavailable348||err instanceof SeatRead344))throw err;
+          reactionHold=err;
+        }
+      }
       const candidates=[...seats].filter(([hash,s])=>s.eligible||q.grants.includes(hash));
-      const revoke=candidates.filter(([_,s])=>!s.eligible);
-      const rest=candidates.filter(([hash,s])=>s.eligible&&(!missing.length||q.grants.includes(hash)));
+      const wanted=(s:Seat)=>s.eligible&&(!q.reaction||!!reactionHold||optIns?.has(s.id));
+      const revoke=candidates.filter(([hash,s])=>q.grants.includes(hash)&&(!s.eligible||!mustRevoke&&!wanted(s)));
+      const rest=mustRevoke&&q.reaction?[]:candidates.filter(([hash,s])=>wanted(s)&&
+        ((!missing.length&&!reactionHold)||q.grants.includes(hash)));
       const cursor=q.cursor%Math.max(1,rest.length);
       const page=[...revoke,...rest.slice(cursor),...rest.slice(0,cursor)].slice(0,batch);
       // Cron has no recent interactive staff check. Always establish one
@@ -218,8 +246,8 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
         const has=!!member?.roles.includes(q.role);
         if(has&&!had)throw changed();
         stage='source';
-        const grant=!!s.eligible&&!!member?.ok&&await sourceAccess343(env,s.id);
-        if(s.eligible&&!grant)waiting++;
+        const grant=!!wanted(s)&&(!reactionHold||has)&&!!member?.ok&&await sourceAccess343(env,s.id);
+        if(wanted(s)&&!grant)waiting++;
         if(grant&&!has&&missing.length)continue;
         if(grant!==has){
           if(grant&&(count!==q.grants.length||q.grants.length>=maxSeats))throw changed();
@@ -227,6 +255,13 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
           stage='seat';
           const current=await seatRows(env,id,s.id).first<Seat>();
           if(!current||current.eligible!==s.eligible||current.birth!==s.birth||current.generation!==s.generation)throw changed();
+          if(q.reaction&&s.eligible&&(grant||!wanted(s))){
+            stage='reaction';
+            if((await readReactions348(env,id,q.revision,q.reaction)).has(s.id)!==grant)throw changed();
+            await guard();
+            const last=await seatRows(env,id,s.id).first<Seat>();
+            if(!last?.eligible||last.birth!==s.birth||last.generation!==s.generation)throw changed();
+          }
           await effect343(env,q,grant?'assign':'revoke',s.id);
         }
         if(had!==grant){
@@ -236,6 +271,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
       }
       if(waiting)q.waiting=waiting;
       q.cursor=rest.length?(cursor+Math.max(0,page.length-revoke.length))%rest.length:0;
+      if(reactionHold){stage='reaction';throw reactionHold;}
       q.state=missing.length?'held':'active';q.next=Math.min(q.expires,now()+60);
     }
     delete q.readAttempts;
@@ -257,6 +293,11 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
           q.readAttempts=(q.readAttempts??0)+1;
           q.next=automaticEnd?now()+90:Math.min(q.expires,now()+90);
         }
+      }
+      // Keep checking up to four known holders per tick during an extended
+      // reaction outage. Stop at expiry or when no assignment remains.
+      if(stage==='reaction'&&q.reaction&&q.grants.length&&q.next===q.expires){
+        q.next=Math.min(q.expires,now()+180);
       }
     }
   }
@@ -327,8 +368,12 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   const lines=[s.accepted+' eligible accepted signups. Only confirmed Yes seats for this start can receive the role.'];
   const actions:{label:string;value:string}[]=[];
   const expiry=s.ends+900;
+  const post=current(s)&&(!q||q.state!=='closed')?await reactionPost348(env,e.id,e.revision).catch(()=>null):null;
+  if(q?.reaction)lines.push('Reaction mode · accepted raiders must also add ✅ to the original #raid-signups post. Removing it withdraws temporary access on the next successful check.'+
+    (q.optIns===undefined?'':' Last complete check found '+q.optIns+' opted in.'));
+  if(fresh&&!post)lines.push('For reaction opt-in, publish this raid in #raid-signups first. Then return here before creating the temporary role or room.');
   if(q){
-    lines.push(q.name+' · '+q.grants.length+' recorded assignments.',status[q.state]);
+    lines.push(q.name+' · '+q.grants.length+(q.grants.length===1?' recorded assignment.':' recorded assignments.'),status[q.state]);
     if(q.state==='held'&&q.stage){
       lines.push(q.inventoryCheck?inventoryNotes346[q.inventoryCheck]:stages344[q.stage]);
       if(q.readCode!==undefined)lines.push((q.readCode?'Discord read returned '+q.readCode:'Discord did not return the requested information')+
@@ -342,8 +387,13 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   if(fresh){
     if(!current(s))lines.push('Choose a scheduled guild raid within 24 hours of the start, with at most 40 accepted seats.');
     else actions.push({label:'Preview temporary role',value:'role'},{label:'Preview role and private voice room',value:'voice'});
+    if(post)actions.push({label:'Preview role with ✅ opt-in',value:'optrole'},{label:'Preview role and room with ✅ opt-in',value:'optvoice'});
   }else if(q.state==='active'||q.state==='held'){
     if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s))actions.push({label:'Review seat sync',value:'sync'});
+    if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s)){
+      if(q.reaction)actions.push({label:'Review reset to all accepted seats',value:'reset'});
+      else if(post)actions.push({label:'Review requiring ✅ for access',value:'optin'});
+    }
     if(q.role)actions.push({label:'Review early cleanup',value:'end'});
   }
   const selfCheck=q&&(q.state==='active'||q.state==='held'||q.state==='closed');
@@ -359,14 +409,17 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   }
   const [op,time,token,...extra]=value.split(':');
   if(extra.length||!actions.some(item=>item.value===op))throw changed();
+  const opt=op?.startsWith('opt');
   const confirm=(until:number)=>sign(env.COOKIE_SECRET,'raid-resources-confirm343',
-    JSON.stringify([guild,bot,owner,s.revision,raw,op,until,s.accepted]));
+    JSON.stringify([guild,bot,owner,s.revision,raw,op,until,s.accepted,opt?post?.thread:null]));
   if(time===undefined){
     const until=Math.min(a.deadline,now()+180);
-    const choice=op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
-    if(op==='role'||op==='voice'){
+    const choice=op==='reset'?'Give all eligible seats access':op==='optin'?'Require ✅ on this post':op==='optvoice'?'Create opt-in role and room':op==='optrole'?'Create opt-in role':op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
+    if(opt&&post)lines.push('Require ✅ on the original #raid-signups message '+post.thread+'. Only accepted Yes seats qualify. Any existing holders without that reaction will lose this temporary role.');
+    if(op==='reset')lines.push('Remove the reaction requirement. Every eligible accepted seat can now receive this role even without reacting.');
+    if(fresh){
       lines.push('Create '+name+' in Olympus Forever. The role has zero server permissions and is not mentionable.');
-      if(op==='voice')lines.push('A new 40-person voice room with this name will be visible to role holders and administrators. No existing room changes.');
+      if(op==='voice'||op==='optvoice')lines.push('A new 40-person voice room with this name will be visible to role holders and administrators. No existing room changes.');
       lines.push('Automatic cleanup after <t:'+expiry+':F> or if the raid is cancelled or moved removes the temporary role and any temporary room. This can disconnect callers.');
     }else if(op==='end')lines.push('Delete the temporary role and any room now, including current assignments. This can disconnect callers.');
     if(op!=='end')lines.push('Current members are checked in batches of four. Benched or declined seats lose this role. No direct messages.');
@@ -374,8 +427,14 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   }
   const until=Number(time);
   if(!/^\d{10}$/.test(time)||until<=now()||until>now()+180||!token||token!==await confirm(until))throw changed();
-  const job:Entry=fresh?{name,owner,issuer,voice:op==='voice',revision:s.revision,nonce:randomToken(),grants:[],cursor:0,
+  const job:Entry=fresh?{name,owner,issuer,voice:op==='voice'||op==='optvoice',revision:s.revision,nonce:randomToken(),grants:[],cursor:0,
     state:'claimed',starts:s.starts,expires:expiry,retain:s.retain,next:0}:{...q,revision:s.revision};
+  if(opt){
+    if(!post)throw changed();
+    await readReactions348(env,e.id,e.revision,post.thread).catch(()=>{throw new OpsInput343('Could not verify the original Discord post and its reactions. No mode change was saved.');});
+    job.reaction=post.thread;
+  }
+  if(op==='reset'){delete job.reaction;delete job.optIns;}
   await process(env,e.id,job,raw,fresh?'start':op==='end'?'end':'sync',a);
   return resources343(env,a,e,'view',{});
 }

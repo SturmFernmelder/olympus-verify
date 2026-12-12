@@ -1,3 +1,4 @@
+import {raidFeedRows348} from './raid-feeds-data348';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
 import {registerCommunityData, type ExportPlan} from './community-data-registry';
@@ -5,7 +6,9 @@ import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 
 // Each row belongs to the person requesting the copy. Do not add other applicants,
 // their notes, server identifiers, or the account-birth/write nonces to this projection.
-const ownRows = `
+// Keep the roster rows in a separate compound so both export paths stay within
+// D1's SELECT term ceiling without splitting the account snapshot.
+const rosterRows = `
   SELECT 'profile' AS entry,json_object('characterGuid',character_guid,'role',role,'class',class_name,'spec',spec,
     'availability',availability,'notes',notes,'listed',listed,'updatedAt',updated_at) AS value
     FROM raid_raider_profiles316 WHERE discord_id=?1
@@ -18,18 +21,24 @@ const ownRows = `
     FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id WHERE s.discord_id=?1
   UNION ALL SELECT 'invite:'||i.event_id||':'||s.id,json_object('eventId',i.event_id,'characterGuid',i.character_guid,
     'group',i.group_number,'answer',i.answer)
-    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1
+    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1`;
+const ownRows = `
+  SELECT entry,value FROM (${rosterRows})
   UNION ALL SELECT 'raidPoints',CASE WHEN MIN(COALESCE(${validPointsSql339},0))<>1 THEN json_extract('privacy_copy_unconfirmed','$') ELSE json_object('balance',COALESCE(SUM(CASE WHEN subject=?1 THEN amount ELSE 0 END),0),'entries',COUNT(*),
     'historyCollection','community.raidPoints','preview',json((SELECT json_group_array(json(value)) FROM (
      SELECT json_object('receipt',receipt,'eventId',event_id,'startsAt',starts_at,'kind',kind,'lot',lot,'amount',amount,'reverses',reversed_receipt,'at',at,
        'relationship',CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END) value
      FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 ORDER BY id DESC LIMIT 25)))) END
-    FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0`;
+    FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0
+  UNION ALL ${raidFeedRows348}
+  UNION ALL SELECT 'raidPreferences',json_group_array(json_object('zone',json_extract(value,'$.zone'),
+     'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain')))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0`;
 function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
     shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    packed:{selectSql:ownRows,maxRows:1003,shape:records=>({records})},
+    packed:{selectSql:ownRows,maxRows:1005,shape:records=>({records})},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[

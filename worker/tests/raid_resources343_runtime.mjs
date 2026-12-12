@@ -1,3 +1,6 @@
+import {componentsOf} from '../src/community-event-delivery';
+import {forumPayload342} from '../src/raid-forum342';
+import {forumPreview342} from '../src/raid-forum-provider342';
 import {resources343,resourcesDue343,advanceResources343} from '../src/raid-resources343';
 import {foreverMember343,sourceAccess343} from '../src/raid-resources343-provider';
 import {readCalendar219} from '../src/guild-calendar219';
@@ -35,6 +38,59 @@ export async function checkRaidResources343(env,check,o,r){
     await advanceResources343(env);
   };
   try{
+    {
+      const test=await create('reaction'),id=test.id,e=test.e,thread='800000000000034271';
+      const q={state:'posted',revision:e.revision,due:at-4,starts:e.starts_at,retain:e.retain_until,nonce:'r'.repeat(22),
+        threadId:thread,messageId:thread,token:await forumPayload342(env,{...e,retain:e.retain_until})};
+      q.proof=await sign(env.COOKIE_SECRET,'raid-forum342',JSON.stringify([id,o.id,o.birth,o.generation,o.version,q.revision,q.starts,q.due,q.nonce,q.token]));
+      const forumKey='raid-forum342:'+id;
+      await db.prepare('INSERT INTO site_settings(key,value,updated_at) VALUES (?,?,unixepoch())').bind(forumKey,JSON.stringify(q)).run();
+      await provider('reactionFixture',{id:thread,...forumPreview342(e),components:componentsOf(id,e.revision,'',false,true)});
+      const token=await test.preview('optrole');
+      await provider('changedStarter');
+      check('an edited starter cannot enable a reaction role',await refused(()=>test.act(token))&&!(await provider()).role);
+      await provider('noEmoji');await test.act(token);
+      check('only a reacted eligible seat can receive access, never a benched reactor',!(await provider()).seat&&JSON.parse(await read(id)).reaction===thread);
+      await provider('ok');await due(id);
+      check('a current ✅ on this exact post enables only the temporary event role',(await provider()).seat&&JSON.parse(await read(id)).optIns===1);
+      await provider('reaction429');await due(id);
+      check('reaction rate limits retain the existing grant and resume later',(await provider()).seat&&JSON.parse(await read(id)).readCode===429);
+      await provider('badCount');await due(id);
+      check('a short reaction read does not imply withdrawal',(await provider()).seat&&JSON.parse(await read(id)).state==='held');
+      await provider('reactionPartial');await due(id);
+      check('an ambiguous reaction read cannot revoke a confirmed holder',(await provider()).seat&&JSON.parse(await read(id)).state==='held');
+      const held=JSON.parse(await read(id));
+      check('known assignments retain a bounded independent access check during a prolonged reaction outage',
+        held.stage==='reaction'&&held.next>at&&held.next<held.expires&&held.next<=Math.floor(Date.now()/1000)+180);
+      for(const failure of ['reactionPartialLeft','reactionPartialQuarantine']){
+        const before=(await provider()).writes.length;
+        await provider(failure);await due(id);
+        const after=await provider(),receipt=JSON.parse(await read(id));
+        check('incomplete reaction evidence still permits revocation for independent loss of access · '+failure,
+          !after.seat&&receipt.grants.length===0&&receipt.state==='held'&&receipt.stage==='reaction'&&
+          after.writes.length===before+1&&after.writes.at(-1)[0]==='DELETE'&&after.writes.at(-1)[1].endsWith('/roles/'+after.role.id));
+        await provider('reactionPartial');await test.consent('sync');
+        check('an inconclusive reaction never restores the role after access returns · '+failure,
+          !(await provider()).seat&&(await provider()).writes.length===before+1);
+        await provider('ok');await test.consent('sync');
+        check('the exact role resumes only with confirmed consent and current access · '+failure,
+          (await provider()).seat&&(await provider()).role.id===after.role.id);
+      }
+      await provider('reactionPartial');
+      await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
+      await due(id);
+      check('a benched holder loses temporary access despite a broken reaction list',!(await provider()).seat);
+      await db.prepare("UPDATE community_event_signups SET decision='accepted' WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
+      await provider('ok');await due(id);
+      await provider('noEmoji');await test.consent('sync');
+      check('unreacting withdraws access',!(await provider()).seat);
+      await test.consent('reset');
+      check('reviewed reset restores standard accepted-seat behavior',(await provider()).seat&&!JSON.parse(await read(id)).reaction);
+      await test.consent('optin');
+      check('reviewed opt-in drops a nonreacting seat',!(await provider()).seat);
+      await test.consent('end');
+      await db.prepare('DELETE FROM site_settings WHERE key=?').bind(forumKey).run();
+    }
     const {id,act,preview,consent}=await create('primary');
     const offered=await act('view'),approve=await preview('voice');
     check('only the current creator can confirm a specific role and room, with no effect on preview or forged inputs',

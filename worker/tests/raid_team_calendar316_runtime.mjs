@@ -59,7 +59,7 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar'
     const fixture={...env,DB:db};
     await checkAvailability331(fixture,check,member,leader);
     await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
-    await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form);
+    await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form,(req,cfg)=>worker.fetch(req,{...cfg,DB:rawDB},ctx));
     return;
   }
   await checkTeamDiscord330({...env,DB:db},check,id,first,member,leader);

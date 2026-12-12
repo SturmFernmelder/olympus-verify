@@ -10,6 +10,7 @@ export interface OpsView343 {
   actions?:{label:string;value:string}[];
   form?:boolean;
   copy?:string;
+  card?:{title:string;color:number;lines:string[]};
   links?:{label:string;url:string}[];
 }
 export class OpsInput343 extends Error {}

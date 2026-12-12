@@ -65,6 +65,7 @@ import { ensureSchema } from "./schema";
 import { recordRelay, relayReportFromQuery, relayStatus, ticketsReady } from "./relays";
 import { handleIntros, INTROS, INTROS_COMMAND, parseChannels } from "./intros";
 import { handlePrimeInteraction, isPrimeInteraction } from "./prime-discord";
+import {raidFeed348} from './raid-feeds348';
 import { handleSite } from "./site";
 import { apiJson, rateLimited, siteAdmins, siteHost, siteLegacyHosts, securityHeaders } from "./site-core";
 import {botResponse280} from "./bot-response280";
@@ -170,6 +171,13 @@ export default {
     const host = classifyHost(env, url.hostname);
     if (host === "misconfigured") return json({ error: "misconfigured" }, 503);
     if (host === "unknown") return new Response("unknown host", { status: 404 });
+    // Private subscriptions are authenticated by their own revocable key.
+    // Do not redirect it across origins or attach a browser session.
+    const raidFeedPath = path === '/api/raid-calendar.ics' || path === '/api/raid-rsvps';
+    if (!raidFeedPath && url.searchParams.getAll('key').some(v=>/^[\w-]{43}$/.test(v)))
+      return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
+    if (raidFeedPath && (host !== 'site' || url.protocol !== 'https:' || url.pathname !== path))
+      return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
     if (host === "legacy") {
       // .51: a sign-in or OAuth path is never forwarded (Codex's review of .49, 1 Oct 00:04 UTC): the state cookie it
       // depends on belongs to the old host, and its query carries ?code= and ?state=. The browser is sent to start
@@ -266,7 +274,7 @@ export default {
       env=writeAdmissionEnv(env);
       // Private delivery consumes the same original serving root and admitted Native read as application work.
       // A CLOSED floor must not release guild source through an earlier raw-binding session lookup.
-      if (host === 'site') {
+      if (host === 'site' && !raidFeedPath) {
         const gate = await memberSiteGate(request, env, path);
         if (gate) return armyGateReply(request, path, gate);
         // The Worker checks exact routes before ASSETS can decode or collapse an alternate spelling.
@@ -305,6 +313,7 @@ export default {
       // The guild site has its own host. Anything it does not answer there is a 404, unless that host is also the bot's
       // public one (a site run on the workers.dev address), in which case the bot's routes below still apply.
       if (host === "site") {
+        if(raidFeedPath)return schemaReady?await raidFeed348(request,env):new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});
         if (charter && schemaReady) charter.stage = 'directory';
         const r = await handleSite(request, env, path, schemaReady, BUILD, (work) => deferOriginalServing(ctx,'site_callback',work),siteOAuthOrigin,roleDispatch);
         if (r) return memberApiTransport(path, r); // CL2-076: member JSON may be compressed by the edge
@@ -874,7 +883,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-12.347 Temporary seat status";
+const BUILD = "2026-12-12.348 Forever raid controls";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

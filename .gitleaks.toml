@@ -394,3 +394,29 @@ condition = "AND"
 paths = ['''^worker/src/raid-draw345\.ts$''']
 regexTarget = "match"
 regexes = ['''^env\.COOKIE_SECRET,'raid-draw-consent345'$''']
+
+# Both labels are public signature purposes. The signing key remains a Worker binding.
+[[allowlists]]
+description = "Forever raid preference and defaults signing purposes"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-preferences348\.ts$''']
+regexTarget = "match"
+regexes = ['''^env\.COOKIE_SECRET,'raid-prefs348'$''', '''^env\.COOKIE_SECRET,'raid-defaults348'$''']
+
+# Fixed outbound provider selectors and deterministic, nonproduction test vectors.
+[[allowlists]]
+description = "Exact synthetic branding fixture selector"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_preferences348_runtime\.mjs$''']
+regexTarget = "match"
+regexes = ['''^DISCORD_BOT_TOKEN:'synthetic-brand348'$''']
+
+[[allowlists]]
+description = "Ascending and descending hex alphabets in the signed webhook fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_webhooks348_runtime\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^0123456789abcdef$''', '''^fedcba9876543210$''']

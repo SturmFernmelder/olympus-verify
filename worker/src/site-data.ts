@@ -1,5 +1,4 @@
 import { APPLICATION_SPECS_219 } from './application-specs219';
-import { NICKNAME_SETTINGS_FILTER233 } from './member-nickname-data233';
 /**
  * The guild site's fixed vocabulary and every rule about what a submission may contain (build .41, 29 Sep 2026;
  * .43, 30 Sep: raid roles split NA/EU, backup choices, the weekly availability grid, the voting board; .44, 30 Sep:
@@ -15,7 +14,7 @@ import { NICKNAME_SETTINGS_FILTER233 } from './member-nickname-data233';
  */
 import type { Env } from "./env";
 import { normalizeCharacter } from "./codes";
-import { resolveRulesetSnapshot, rulesetSwitchReadiness, type RulesetSnapshot } from "./ruleset-profile";
+import { RULESET_SETTINGS_KEYS, resolveRulesetSnapshot, rulesetSwitchReadiness, type RulesetSnapshot } from "./ruleset-profile";
 import { OFFICE_APPOINTMENTS, NATIVE_RANKS_199, APPLICATION_TRACKS_199 } from "./governance-offices";
 import { ROYAL_WRIT_POLICY, ROYAL_WRITS, STOCKADES_CHECKLIST, ROYAL_WRIT_CATEGORIES } from './royal-writs199';
 import { TALENT_SNAPSHOT_REVISION } from "./talent-build-contract";
@@ -822,13 +821,21 @@ export function settingsFrom(env: Env, rows: Array<{ key: string; value: string 
 }
 
 export async function loadSettings(env: Env): Promise<SiteSettings> {
-  const rows = await env.DB.prepare("SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233).all<{ key: string; value: string }>();
+  const rows = await env.DB.prepare(SITE_STATE_SQL).all<{ key: string; value: string }>();
   return settingsFrom(env, rows.results);
 }
 
-/** The one settings read behind loadSiteState. Exported so the boot can carry it inside its own read batch
- * (Evergreen 12 Nov 2026, CL2-073) instead of a separate round trip. */
-export const SITE_STATE_SQL = "SELECT key, value FROM site_settings WHERE (key < 'newsWebhook:' OR key >= 'newsWebhook;') AND (key < 'federation330:' OR key >= 'federation330;') AND (key < 'forever:' OR key >= 'forever;') AND "+NICKNAME_SETTINGS_FILTER233;
+/** Ordinary boot, settings and administrative comparisons use the same indexed
+ * projection. Personal feed grants, preferences and unrelated operational rows
+ * never leave D1 for these reads. The reserved queue switch is configuration only. */
+const storedSiteKeys = {
+  namesOpenAt: true, namesTimeConfirmed: true, namesOpen: true, launchAt: true,
+  autoQueue: true, applicationsOpen: true, votingOpen: true, notice: true,
+  appointed: true, noVote: true, newsOn: true, loginAnimation: true, royalWritsOn: true,
+} satisfies Record<Exclude<keyof SiteSettings, "reservedQueueOnSite">, true>;
+// Only source-defined keys, never request data. Keep this query unbound for /api/me.
+export const SITE_STATE_SQL = "SELECT key, value FROM site_settings WHERE key IN (" +
+  [...Object.keys(storedSiteKeys), ...RULESET_SETTINGS_KEYS].map(key => "'" + key.replaceAll("'", "''") + "'").join(",") + ")";
 
 /** The settings and the resolved game identity from the rows SITE_STATE_SQL returned. */
 export async function siteStateFrom(env: Env, rows: Array<{ key: string; value: string }>): Promise<{ settings: SiteSettings; ruleset: RulesetSnapshot }> {

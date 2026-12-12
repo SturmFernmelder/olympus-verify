@@ -9,12 +9,13 @@ import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {sign,verify} from './site-core';
 import {weeklyRaidStarts316} from './raid-team-calendar316';
+import {effective348,local348} from './raid-preferences348';
 import {canonicalZone316} from './raid-team-times316';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const timersForm345:OpsForm343={title:'Preview a Discord timestamp',fields:[
   ['when','Date and time (YYYY-MM-DD HH:mm) or +15m',16,true],
-  ['zone','Time zone, e.g. America/Chicago (default UTC)',64,false]
+  ['zone','Time zone (blank uses raid preferences)',64,false]
 ]};
 const slots=['Invites','Ready check','Pull','Break','Resume','Loot'];
 const title='Raid timers',purpose='raid-timer345',back={label:'Back to timers',value:'view'};
@@ -66,7 +67,8 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
   };
 
   if(value==='view'){
-    const lines=['Raid starts · '+stamp(e.starts_at)],copy=[...lines];
+    const prefs=await effective348(env,a);
+    const lines=['Raid starts · '+stamp(e.starts_at),'Your settings · '+local348(e.starts_at,prefs)],copy=[...lines];
     const list=times.flatMap((t,i)=>t===null?[]:[{t,i}]).sort((a,b)=>a.t-b.t);
     for(const {t,i} of list){
       const line=slots[i]+' · '+stamp(t);
@@ -78,7 +80,8 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
     return {title,lines,actions,copy:copy.join('\n'),form:true};
   }
   if(value==='form'){
-    const at=instant(fields),lines=[stamp(at),new Date(at*1000).toISOString().slice(0,19).replace('T',' ')+' UTC',
+    const prefs=await effective348(env,a);
+    const at=instant({...fields,zone:fields.zone||prefs.zone}),lines=[stamp(at),local348(at,prefs),new Date(at*1000).toISOString().slice(0,19).replace('T',' ')+' UTC',
       'Copy a format below for Discord. The last one updates automatically. Nothing has been saved or posted.'];
     if(manages&&at>now()&&at<=row.retain){
       lines.push('Choose a milestone to share this time with everyone who can view this raid.');

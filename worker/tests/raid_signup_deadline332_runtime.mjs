@@ -9,6 +9,12 @@ import {checkImport343} from './raid_import343_runtime.mjs';
 import {checkLockouts343} from './raid_lockouts343_runtime.mjs';
 import {checkTemplates343} from './raid_templates343_runtime.mjs';
 import {checkReadiness344} from './raid_readiness344_runtime.mjs';
+import {checkDkp348} from './raid_points_dkp348_runtime.mjs';
+import {checkFeeds348} from './raid_feeds348_runtime.mjs';
+import {checkWebhooks348} from './raid_webhooks348_runtime.mjs';
+import {checkPrefs348} from './raid_preferences348_runtime.mjs';
+import {checkExplorer348} from './raid_explorer348_runtime.mjs';
+import {checkLayout348} from './raid_layout348_runtime.mjs';
 import {checkTimers345} from './raid_timers345_runtime.mjs';
 import {checkHistory345} from './raid_history345_runtime.mjs';
 import {checkDraw345} from './raid_draw345_runtime.mjs';
@@ -43,7 +49,7 @@ async function verifiedRaidActors(base,officer,regular){
  const restore=()=>db.batch(old.results.map(c=>db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid)));
  return {env,db,at,o,r,restore};
 }
-export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
+export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm,feedFetch){
  const {env,o,r,restore}=await verifiedRaidActors(base,officer,regular);
  try{
    const home=await raidHub222(env,o,{type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}});
@@ -56,8 +62,14 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkLockouts343(env,check,o,r);
    await checkUnsigned344(env,check,o,r);
    await checkTimers345(env,check,o,r);
+   await checkPrefs348(env,check,o,r);
+   await checkExplorer348(env,check,o,r);
+   await checkLayout348(env,check,o,r);
    await checkHistory345(env,check,o,r);
    await checkDraw345(env,check,o,r);
+   await checkFeeds348(env,check,o,r,feedFetch);
+   await checkDkp348(env,check,o,r,api,officerCookie,regularCookie);
+   await checkWebhooks348(env,check,o,r);
    await checkTemplates343(env,check,o,r);
    await checkBoard343(env,check,o,r);
    await checkRaidResources343(env,check,o,r);

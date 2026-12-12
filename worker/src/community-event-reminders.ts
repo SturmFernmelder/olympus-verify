@@ -52,10 +52,17 @@ export const MENTION_PLACEHOLDER = "0";
  * the claim and in every re-check, so an admission after the claim invalidates it like any other withdrawal. */
 const recipientStandingSql = (env: Env, expr: string) => `${eventParticipantSql226(env,expr)} AND ${privacySubjectWritableSql(expr)}`;
 /** Built at call time, not at module load: the standing predicate reaches privacy-serving-authority, which the module graph initialises after this file. */
-export const mentionListSql = (env: Env) => `(SELECT json_group_array(discord_id) FROM (SELECT s.discord_id FROM community_event_signups s WHERE s.event_id = r.event_id AND s.status = 'yes' AND s.remind_mention = 1 AND ${recipientStandingSql(env, "s.discord_id")} ORDER BY s.updated_at, s.discord_id LIMIT ${MENTION_CAP}))`;
+// Server defaults can only narrow an existing individual opt-in. Check at
+// claim and final consent so an intervening restriction stops a pending post.
+const mentionRule348=(env:Env)=>!env.FOREVER_RAID_CHANNEL_ID?'1':`(CASE COALESCE((SELECT
+  CASE WHEN updated_by IS NULL THEN COALESCE(json_extract(value,'$.mentions'),'consent') ELSE 'none' END
+  FROM site_settings WHERE key='raid-defaults348:forever'),'consent')
+  WHEN 'consent' THEN 1 WHEN 'accepted' THEN s.decision='accepted'
+  ELSE 0 END AND s.rsvp_starts_at=(SELECT starts_at FROM community_events WHERE id=s.event_id))`;
+export const mentionListSql = (env: Env) => `(SELECT json_group_array(discord_id) FROM (SELECT s.discord_id FROM community_event_signups s WHERE s.event_id = r.event_id AND s.status = 'yes' AND s.remind_mention = 1 AND ${mentionRule348(env)} AND ${recipientStandingSql(env, "s.discord_id")} ORDER BY s.updated_at, s.discord_id LIMIT ${MENTION_CAP}))`;
 /** Finding 1 (Codex, 15 Oct 03:10): every selected recipient must still say yes, still ask for the mention and still stand (guild qualification and
  * privacy-subject policy), at the proof and at the settlement; a placeholder left by an erasure never qualifies. `p` is the reminder row's prefix. */
-const recipientsConsentSql = (env: Env, p: string) => `NOT EXISTS (SELECT 1 FROM json_each(${p}mention_ids) m WHERE NOT EXISTS (SELECT 1 FROM community_event_signups s WHERE s.event_id = ${p}event_id AND s.discord_id = m.value AND s.status = 'yes' AND s.remind_mention = 1 AND ${recipientStandingSql(env, "s.discord_id")}))`;
+const recipientsConsentSql = (env: Env, p: string) => `NOT EXISTS (SELECT 1 FROM json_each(${p}mention_ids) m WHERE NOT EXISTS (SELECT 1 FROM community_event_signups s WHERE s.event_id = ${p}event_id AND s.discord_id = m.value AND s.status = 'yes' AND s.remind_mention = 1 AND ${mentionRule348(env)} AND ${recipientStandingSql(env, "s.discord_id")}))`;
 export function mentionIdsOf(stored: unknown): string[] {
   if (stored === null || stored === undefined) return [];
   if (typeof stored !== "string") throw Error("reminder_mentions_held");

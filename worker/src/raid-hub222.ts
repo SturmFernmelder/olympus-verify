@@ -35,7 +35,7 @@ import {attendanceLabel339,attendanceLabels339,outcomes339} from './raid-attenda
 import {saveAttendanceLabels339} from './raid-attendance-labels339';
 import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 
-import {operations343,tools343} from './raid-ops343';
+import {operations343,tools343,visible348} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
@@ -167,13 +167,17 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const ev=event,back=button('Raid hub',cid(a,'hub'));
    if(p.action==='raidops'){
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
-     const choices=tools343.map((t,j)=>!t.staff||manager?button(t.label,cid(a,'opsview',ev,j+1)):null).filter((x):x is Button222=>x!==null);
+     const choices=tools343.map((t,j)=>visible348(env,a,t,!!manager)?button(t.label,cid(a,'opsview',ev,j+1)):null).filter((x):x is Button222=>x!==null);
      // Reserve the fifth component row for navigation. Keep the original tool
      // indices on every button so existing private controls still resolve.
-     const width=Math.max(3,Math.ceil(choices.length/4));
-     const groups=[];for(let j=0;j<choices.length;j+=width)groups.push(row(...choices.slice(j,j+width)));
-     return {embeds:[{title:'Raid operations',description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\nChoose a tool to see the current record.'}],
-       components:[...groups,row(button('Back to raid',cid(a,'roster',ev)),back)]};
+     const count=Math.ceil(choices.length/16),page=p.page;
+     if(page<1||page>count)throw Error('Open the current Raid operations menu again.');
+     const slice=choices.slice((page-1)*16,page*16),width=Math.max(3,Math.ceil(slice.length/4));
+     const groups=[];for(let j=0;j<slice.length;j+=width)groups.push(row(...slice.slice(j,j+width)));
+     const pages=[...(page>1?[button('Previous tools',cid(a,'raidops',ev,page-1))]:[]),
+       ...(page<count?[button('More tools',cid(a,'raidops',ev,page+1),1)]:[])];
+     return {embeds:[{title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\nChoose a tool to see the current record.'}],
+       components:[...groups,row(...pages,button('Back to raid',cid(a,'roster',ev)),back)]};
    }
    const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
    const value=p.action==='opsview'?'view':p.action==='opssave'?'form':selected(i);
@@ -181,7 +185,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[]):{};
    const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
    const v=await operations343(env,a,ev,t.key,value,fields).catch(err=>{
-     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,actions:undefined,links:undefined,copy:undefined};
+     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined};
      throw err;
    });
    const rows:HubRow222[]=[];
@@ -191,7 +195,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    rows.push(nav);
    const description=v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
    if(description.length>4096)throw Error('Narrow the result and retry.');
-   return {embeds:[{title:v.title,description}],components:rows};
+   const embeds:GuildEmbed219[]=[{title:v.title,description}];
+   if(v.card)embeds.push({title:v.card.title,color:v.card.color,description:v.card.lines.join('\n')});
+   return {embeds,components:rows};
  }
  if(event&&['forum','forumwhen','forumqueue','forumclear'].includes(p.action)){
   if(i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||event.own!==1||event.revision!==p.revision)throw Error('Only the organizer of this Forever raid can schedule its signup post.');

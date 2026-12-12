@@ -11,6 +11,7 @@ import {guildActorBatch219,guildActorFence219,guildStaffNow219,guildOrganizerMem
 import {discordMemberFenceSql} from './discord-member-fence219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {cutoffSql332} from './raid-signup-deadline332';
+import {forumIdle348,forumDefaultsSql348} from './raid-preferences348';
 import {forumPreview342,sendForum342,type ForumEvent342} from './raid-forum-provider342';
 
 const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{16,19}$/;
@@ -191,8 +192,12 @@ export async function advanceForum342(env:Env){
  const claim=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
    WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,raw.value,wire).run();
  if(!claim.meta.changes){await cas(raw.value,{...entry,state:'stale'});return 'held';}
- const recheck=async()=>!!(await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID)&&
-   await db.prepare(`SELECT 1 FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first());
+ const recheck=async()=>{
+   if(!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID))return null;
+   // Read the current archive interval in the final authorization snapshot.
+   const row=await db.prepare(`SELECT ${forumDefaultsSql348} AS settings FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first<{settings:string|null}>();
+   return row?{idle:forumIdle348(row.settings)}:null;
+ };
  // No catch-and-retry. A lost settlement leaves the claim blocking further attempts.
  const result=await sendForum342(env,e,recheck).catch(()=>({state:'unknown' as const}));
  if(result.state==='posted'){
@@ -206,6 +211,20 @@ export async function advanceForum342(env:Env){
  }
  await cas(wire,{...claimed,...result});
  return result.state;
+}
+
+// A reaction source must be the signed post for this exact guild raid.
+// Keep it usable during the raid, even after the RSVP deadline.
+export async function reactionPost348(env:Env,id:string,revision:number){
+ if(!forumEnabled342(env)||!idPattern.test(id))return null;
+ const s=await env.DB.prepare('SELECT * FROM ('+eventSql+') LEFT JOIN site_settings t ON t.key=?2 WHERE NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=?1)')
+   .bind(id,prefix+id).first<Source&{value:string|null}>();
+ if(!s?.value||s.status!=='scheduled'||s.closed||s.revision!==revision||s.starts_at+s.duration_min*60<=now())return null;
+ const q=parse(s.value);
+ if(q.state!=='posted'||q.revision!==revision||q.starts!==s.starts_at||q.retain!==s.retain||
+    q.due<=0||q.due>now()||q.due>s.starts_at-300||!q.threadId||!snow.test(q.threadId)||q.threadId!==q.messageId||
+    !await approved(env,s,q))return null;
+ return {thread:q.threadId,event:{id:s.id,title:s.title,revision:s.revision,starts_at:s.starts_at,duration_min:s.duration_min}};
 }
 
 export async function forumButton342(env:Env,id:string,rev:number,thread:string,message:string){

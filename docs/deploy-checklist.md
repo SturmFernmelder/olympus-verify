@@ -9200,3 +9200,9 @@ No schema, binding, schedule, command or Discord permission change. Check the or
 ## 12 December 2026 — Build .347 Temporary seat status
 
 No schema, binding, permission, schedule or command change. Keep the .346 gate. Check held, expired and malformed Discord timeouts in both membership reads, ensure the original organizer alone can check their own access, and compare an accepted test seat to its temporary role and cleanup receipt. Verify no role was issued while restricted. An older release can hold expired timestamps and revoke an affected temporary seat on the next scheduled check. Preserve all receipts and review that impact before restoring it.
+
+## 12 December 2026 — Build .348 Forever raid controls
+
+Keep the .347 gate. No schema migration, new live binding, command registration or permission change. Leave outgoing raid webhook delivery off. Run the raidPlanner Workerd group, DKP ledger and privacy checks and both browser widths. Check read-only menus on the live site and Discord without issuing production keys or changing profiles. Verify no signup posts, mentions, permanent role changes or point transfers were triggered by the release.
+
+Before rollback check for reaction-controlled resources. Older builds can treat every accepted seat as opted in. Retire or safely close active resources first and preserve all receipts. Account for active feed credentials, erasure obligations, reminder settings, DKP operations and pending appearance or webhook claims before recovery. Prefer a forward repair. See [Forever raid controls](raid-operations348.md).
