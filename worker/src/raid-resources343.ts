@@ -8,7 +8,7 @@ import {guildActorBatch219,guildStaffNow219,guildOrganizerMemberNow219,type Guil
 import {eventParticipantSql226} from './guild-event-owner226';
 import type {CalendarEvent219} from './guild-calendar219';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
-import {inventory343,emptyRoom343,foreverMember343,sourceAccess343,SeatRead344,effect343,snow343,Uncertain343,type Owned343} from './raid-resources343-provider';
+import {InventoryHold346,inventory343,emptyRoom343,foreverMember343,sourceAccess343,SeatRead344,effect343,snow343,Uncertain343,type Owned343} from './raid-resources343-provider';
 
 const prefix='raid-resources343:',idPattern=/^[A-Za-z0-9_-]{22}$/;
 const maxSeats=40,batch=4;
@@ -26,7 +26,13 @@ const stages344={
   receipt:'Review the saved resource receipt and Discord audit log.'
 };
 type Stage344=keyof typeof stages344;
-type Entry=Owned343&{state:State;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
+const inventoryNotes346={
+  role:'Compare the temporary role’s settings and position with the original role in Discord.',
+  voice:'Check the original voice room, chat and permissions. Only Wick’s exact Quarantine restriction is allowed alongside the original rules.',
+  reuse:'Check for a duplicate resource name or another channel using this temporary role.',
+  holders:'Compare the Discord role holder count with the recorded assignments.'
+};
+type Entry=Owned343&{state:State;inventoryCheck?:keyof typeof inventoryNotes346;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
   retain:number;cursor:number;unmatched?:number;seal?:string};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;revision:number;starts:number;
   ends:number;retain:number;status:string;closed:number;accepted:number};
@@ -94,7 +100,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
   let stage:Stage344='inventory';
   q.state='claimed';q.next=0;
   if(action==='end'&&!q.closingHold)delete q.readAttempts;
-  delete q.stage;delete q.readCode;delete q.closingHold;
+  delete q.stage;delete q.inventoryCheck;delete q.readCode;delete q.closingHold;
   let wire=await save(env,id,q,old,a);
   const checkpoint=async()=>{stage='receipt';wire=await save(env,id,q,wire);};
   // The creation consent also authorizes automatic end-of-raid cleanup.
@@ -237,6 +243,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
     q.next=q.state==='held'&&q.role&&q.expires>now()?q.expires:0;
     if(q.state==='held'){
       q.stage=stage;
+      if(err instanceof InventoryHold346)q.inventoryCheck=err.check;
       if(action==='end')q.closingHold=true;
       if(err instanceof SeatRead344){
         q.readCode=err.code;
@@ -320,7 +327,7 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   if(q){
     lines.push(q.name+' · '+q.grants.length+' recorded assignments.',status[q.state]);
     if(q.state==='held'&&q.stage){
-      lines.push(stages344[q.stage]);
+      lines.push(q.inventoryCheck?inventoryNotes346[q.inventoryCheck]:stages344[q.stage]);
       if(q.readCode!==undefined)lines.push((q.readCode?'Discord read returned '+q.readCode:'Discord did not return the requested information')+
         (q.closingHold&&q.next>0&&q.next!==q.expires?'. Cleanup checks will resume automatically.':
           q.next>0&&q.next<q.expires?'. A later scheduled check will verify the seats again.':'. Review the current status before continuing.'));

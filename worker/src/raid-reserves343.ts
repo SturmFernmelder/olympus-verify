@@ -109,7 +109,7 @@ async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):P
   const warning=held?[held+' accepted reserve'+(held===1?' is':'s are')+' held and excluded. Review signup time, class, character and guild verification before importing.']:[];
   if(!softreserves.length)return {title,lines:[...warning,'No current reserves match accepted Yes signups.'],actions:[refresh]};
   const data=JSON.stringify({metadata:{id:'olympus-'+e.id,url:'https://discord.com/channels/'+a.guild+'/'+FOREVER_RAID_CHANNEL,
-    discordUrl:'',raidStartsAt:e.starts_at},softreserves,hardreserves:[]});
+    discordUrl:'',raidStartsAt:e.starts_at,hidden:true},softreserves,hardreserves:[]});
   const packed=await new Response(new Response(data).body!.pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
   const encoded=btoa(String.fromCharCode(...new Uint8Array(packed)));
   const page=3200,total=Math.ceil(encoded.length/page),part=value==='export'?1:Number(value.slice(1,3));
@@ -120,7 +120,8 @@ async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):P
   return {title:'Gargul export · '+part+' of '+total,lines:[
     ...warning,softreserves.length+' accepted reserves. Keep this data with the raid organizer.',
     (total>1?'Join all parts in order without spaces or line breaks. ':'')+'Paste into /gl sr and check the names before importing.',
-    'Use a fresh list. Hard reserves are empty and plus-one values are zero. Keep any existing plus-ones when prompted.'
+    'Check each item ID in your game version first. One unknown item can clear the list. Keep existing plus-ones when prompted.',
+    'This export requests hidden reserves. Gargul may still announce the import or answer !sr. Check its settings before importing.'
   ],copy:encoded.slice((part-1)*page,part*page),actions:[...(part<total?[{label:'Copy next part',value:token(part+1)}]:[]),refresh]};
 }
 

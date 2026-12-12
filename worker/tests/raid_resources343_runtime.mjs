@@ -99,6 +99,44 @@ export async function checkRaidResources343(env,check,o,r){
     await provider('ok');await due(paced.id);
     check('a cancelled held raid resumes checked cleanup without waiting for expiry',
       JSON.parse(await read(paced.id)).state==='closed'&&!(await provider()).role&&!(await provider()).room);
+    const wick=await create('wick');
+    await provider('brokenBody');await wick.consent('voice');
+    const provisioned=JSON.parse(await read(wick.id)),pristine=await provider();
+    check('invalid 200 membership body after provision keeps both receipts and schedules a bounded read retry',
+      provisioned.state==='held'&&provisioned.stage==='member'&&provisioned.readCode===0&&provisioned.readAttempts===1&&
+      provisioned.next>at&&provisioned.next<provisioned.expires&&provisioned.grants.length===0&&
+      provisioned.room===pristine.room.id&&provisioned.role===pristine.role.id&&pristine.room.permission_overwrites.length===3&&
+      pristine.writes.length===2&&!pristine.seat);
+    await provider('wickRecipient');await due(wick.id);
+    const protectedSeat=await provider();
+    check('the exact Wick deny added after creation permits inventory but a quarantined recipient receives no grant',
+      protectedSeat.room.permission_overwrites.length===4&&JSON.parse(await read(wick.id)).state==='active'&&
+      !protectedSeat.seat&&protectedSeat.writes.length===2);
+    const drift=['wickBit','wickAllow','wickRole','wickDuplicate','wickType'];
+    for(const mode of drift){
+      await provider(mode);await wick.consent('sync');
+      const blocked=JSON.parse(await read(wick.id));
+      check('unrecognized room override prevents seat sync on '+mode,
+        blocked.state==='held'&&blocked.stage==='inventory'&&blocked.inventoryCheck==='voice'&&blocked.next===blocked.expires&&
+        !blocked.grants.length&&(await provider()).writes.length===2);
+    }
+    await provider('wick');await wick.consent('sync');
+    const assigned=await provider(),synced=JSON.parse(await read(wick.id));
+    check('seat sync resumes on exactly the original resources with only the additional Wick deny',
+      synced.state==='active'&&synced.grants.length===1&&synced.room===provisioned.room&&synced.role===provisioned.role&&
+      assigned.seat&&assigned.writes.length===3&&assigned.writes[2][0]==='PUT');
+    for(const mode of drift){
+      await provider(mode);await wick.consent('end');
+      check('unrecognized override prevents direct room cleanup on '+mode,
+        JSON.parse(await read(wick.id)).state==='held'&&(await provider()).writes.length===3);
+    }
+    await provider('wick');
+    await db.prepare("UPDATE community_events SET status='cancelled' WHERE id=?").bind(wick.id).run();
+    await due(wick.id);
+    const retired=await provider();
+    check('timer cleanup accepts the exact Wick deny on list, direct read and DELETE and retires only owned objects',
+      JSON.parse(await read(wick.id)).state==='closed'&&!retired.seat&&!retired.room&&!retired.role&&retired.writes.length===5&&
+      retired.writes[3][1]==='/channels/'+provisioned.room&&retired.writes[4][1]==='/guilds/'+OLYMPUS_FOREVER_ID+'/roles/'+provisioned.role);
     const missing=await create('missing');
     await missing.consent('role');
     await db.prepare('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(missing.id,r.id).run();

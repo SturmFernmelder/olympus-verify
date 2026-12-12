@@ -43,7 +43,7 @@ export async function checkReserves343(env,check,o,r){
    await db.prepare("UPDATE community_event_signups SET decision='accepted' WHERE event_id=?").bind(id).run();
    const page=await exportList(),out=await unpack(page.copy);
    check('accepted reserves round-trip as Gargul base64 zlib JSON with Unicode, lowercase class and numeric item objects',
-     out.metadata.raidStartsAt===starts&&out.softreserves.length===1&&out.softreserves[0].name===name&&
+     out.metadata.hidden===true&&out.metadata.raidStartsAt===starts&&out.softreserves.length===1&&out.softreserves[0].name===name&&
      out.softreserves[0].class==='mage'&&out.softreserves[0].items[0].id===19364&&out.hardreserves.length===0&&
      !JSON.stringify(out).includes(r.id)&&!JSON.stringify(out).includes('Private note'));
    const own=()=>own333(env,r,e);

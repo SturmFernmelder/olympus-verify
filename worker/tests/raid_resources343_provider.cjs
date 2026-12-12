@@ -7,6 +7,16 @@ module.exports=()=>{
   const user='800000000000000762',owner='800000000000000761',memberRole='1552077551839617104';
   const path='/guilds/'+g,appRole=path+'/roles',channels=path+'/channels';
   let role,room,seat,mode='off',writes=[],counter=0;
+  // The initial room is pristine. Wick can add a deny after the creation receipt.
+  const roomView=()=>{
+    if(!room||!mode.startsWith('wick'))return room;
+    const deny={id:quarantine,type:0,allow:'0',deny:'377957125121'};
+    if(mode==='wickBit')deny.deny='377957125120';
+    if(mode==='wickAllow')deny.allow='1024';
+    if(mode==='wickRole')deny.id=memberRole;
+    if(mode==='wickType')deny.type=1;
+    return {...room,permission_overwrites:[deny,...room.permission_overwrites,...(mode==='wickDuplicate'?[deny]:[])]};
+  };
   const forbidden=()=>Response.json({},{status:403});
   const absent=()=>Response.json({},{status:404});
   const empty=()=>new Response(null,{status:204});
@@ -15,7 +25,7 @@ module.exports=()=>{
       const input=await request.json();
       if(input.mode==='reset'){role=null;room=null;seat=false;mode='ok';writes=[];}
       else if(input.mode)mode=input.mode;
-      return Response.json({role,room,seat,writes});
+      return Response.json({role,room:roomView(),seat,writes});
     }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
@@ -32,6 +42,8 @@ module.exports=()=>{
         if(p===path+'/members/'+owner&&mode==='limitedOwner')return Response.json({},{status:503});
         if(p===path+'/members/'+user&&mode==='limited')return Response.json({},{status:429});
         const id=p.split('/').at(-1);
+        if(id===user&&room&&mode==='brokenBody')return new Response('{"user":',{status:200});
+        if(id===user&&mode==='wickRecipient')return Response.json({user:{id},roles:[memberRole,quarantine]});
         return Response.json({user:{id,username:'fixture'},roles:id===user&&seat?[memberRole,role.id]:[memberRole]});
       }
       if(p==='/guilds/236932545793490944/members/'+user&&mode==='left')return absent();
@@ -39,13 +51,13 @@ module.exports=()=>{
         const other={id:'800000000000034305',guild_id:g,name:'Permanent room',type:2,permission_overwrites:[]};
         if(role&&mode==='reused')other.permission_overwrites.push({id:role.id,allow:'1024',type:0,deny:'0'});
         const list=[other];
-        if(room)list.push(mode==='bitrate'?{...room,bitrate:128000}:mode==='discussion'?{...room,last_message_id:user}:mode==='opened'?{...room,permission_overwrites:[]}:room);
+        if(room)list.push(mode==='bitrate'?{...room,bitrate:128000}:mode==='discussion'?{...room,last_message_id:user}:mode==='opened'?{...room,permission_overwrites:[]}:roomView());
         return Response.json(list);
       }
       if(p===appRole+'/member-counts'&&role)return Response.json({[role.id]:Number(seat)+Number(mode==='extra')});
       if(room&&p==='/channels/'+room.id+'/messages'&&mode==='limitedHistory')return Response.json({},{status:429});
       if(room&&p==='/channels/'+room.id+'/messages')return Response.json(mode==='hiddenChat'?[{id:user}]:[]);
-      if(p.startsWith('/channels/'))return room&&p==='/channels/'+room.id?Response.json(room):absent();
+      if(p.startsWith('/channels/'))return room&&p==='/channels/'+room.id?Response.json(roomView()):absent();
       if(p.startsWith(appRole+'/'))return role&&p===appRole+'/'+role.id?Response.json(role):absent();
       return null;
     }
@@ -64,7 +76,7 @@ module.exports=()=>{
       seat=method==='PUT';return empty();
     }
     if(room&&p==='/channels/'+room.id&&method==='DELETE'){
-      const old=room;room=null;return Response.json(old);
+      const old=roomView();room=null;return Response.json(old);
     }
     if(role&&!room&&p===appRole+'/'+role.id&&method==='DELETE'){
       role=null;seat=false;return empty();
