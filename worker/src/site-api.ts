@@ -1,6 +1,6 @@
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { APPLICATION_SPECS_219 } from './application-specs219';
-import { primeReviewWebsite } from './prime-application-review';
+import { isRaiderReviewer, primeReviewWebsite, raiderReviewWebsite } from './prime-application-review';
 import {captureBetaRoleDispatch,type BetaRoleDispatch} from './beta-reset-policy';
 import {assertOriginalSiteSessionRead,type OriginalSiteSession} from './privacy-site-session-incarnation';
 import { requestServingErasure, erasureRequestStatus, privacyBoundSiteEnv,readErasureProof } from './privacy-serving-authority';
@@ -181,6 +181,10 @@ export async function handleApi(request: Request, env: Env, path: string, waitUn
     if (user.denied || !user.in_server) return apiJson({error:'forbidden'},403);
     return primeReviewWebsite(request,env,user.discord_id);
   }
+  if (path === '/api/raider-applications') {
+    if (user.denied || !user.in_server) return apiJson({error:'forbidden'},403);
+    return raiderReviewWebsite(request,env,user.discord_id);
+  }
   if (path.startsWith("/api/admin/")) {
     if (!admin) return apiJson({ error: "forbidden" }, 403);
     try{if(decisionOrigin)assertMembershipDecisionOrigin(decisionOrigin,env);return await handleAdmin(request, env, path, user, waitUntil,decisionOrigin??undefined,roleDispatch);}catch(e){if(e instanceof MembershipDecisionHeld)return apiJson({error:e.code},409);throw e;}
@@ -266,6 +270,7 @@ export function publicUser(env: Env, u: SiteUser, admin: boolean) {
     accountCreated: u.account_created,
     serverJoined: u.server_joined,
     isAdmin: admin,
+    canReviewRaiderApplications: !u.denied && u.in_server === 1 && isRaiderReviewer(env, u.discord_id),
   };
 }
 

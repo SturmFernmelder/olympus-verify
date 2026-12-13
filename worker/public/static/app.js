@@ -1747,7 +1747,7 @@
     if (S.signedIn && !S.denied) {
       add(nav, [["#/", "Home"], ["#/apply", "Apply"], ["#/vote", "Vote"]].map(link));
       // Owner directive, 12 Nov 2026: the top-level menus are Guilds, Community, Resources and Admin.
-      add(nav, group("Guilds", [["#/guild-rosters", "Guild rosters"], ["#/roles", "Roles"], ["#/governance", "Governance"], ["#/organization", "Organization"], ...treasuryNavLinks218()]));
+      add(nav, group("Guilds", [["#/guild-rosters", "Guild rosters"], ["#/roles", "Roles"], ...(S.user?.canReviewRaiderApplications ? [["#/raider-applications", "Review raider applications"]] : []), ["#/governance", "Governance"], ["#/organization", "Organization"], ...treasuryNavLinks218()]));
       if (can("applicantWrite") && (anyCommunity() || can("armyRead"))) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
@@ -1864,6 +1864,7 @@
     if (head === "talents") { const cls = M().classes.find(c => c.key === dec(sub || "warrior")); return cls ? `${cls.label} talents` : "Talents"; }
     if (head === "guild-rosters") return "Guild rosters";
     if (head === "prime-applications") return "PRIME membership applications";
+    if (head === "raider-applications") return "PRIME raider applications";
     if (head === "resources") return "Class & profession guides";
     if (head === "guides") return guideTitle218(sub, detail);
     if (head === "vote") { const ballot = M().ballots.find(b => b.key === dec(sub || "")); return ballot ? `${ballot.label} · Vote` : "Vote"; }
@@ -3038,12 +3039,16 @@
     return box;
   }
 
-  ROUTES["prime-applications"] = async function primeApplications(main, parts) {
+  ROUTES["prime-applications"] = (main, parts) => applicationReviews(main, parts, false);
+  ROUTES["raider-applications"] = (main, parts) => applicationReviews(main, parts, true);
+  async function applicationReviews(main, parts, raider) {
     const id = parts[0], actor = S.user?.id, route = currentRoute();
     const live = () => main.isConnected && S.signedIn && !S.denied && S.user?.id === actor && currentRoute() === route;
-    const path = "/api/prime-applications";
+    const routeHead = raider ? "raider-applications" : "prime-applications";
+    const path = "/api/" + routeHead;
     const content = h("div"), feedback = h("p", {role:"status", text:"Loading applications…"});
-    add(main, frame("PRIME membership applications", id && h("a", {class:"btn small", href:"#/prime-applications", text:"Back to queue"}), feedback, content));
+    add(main, frame(raider ? "PRIME raider applications" : "PRIME membership applications", id && h("a", {class:"btn small", href:"#/" + routeHead, text:"Back to queue"}),
+      raider && h("p", {text:"Review Raider applicants for a trial. Accepting records the application decision; an authorized officer applies Trial or Raider ranks separately. Keep feedback and outcomes private. Applications with other role choices remain with site administrators."}), feedback, content));
     const name = a => a.character || "Character name unavailable";
     const statusLabel = s => ({submitted:"Submitted", reviewing:"Under review", accepted:"Accepted", declined:"Declined"})[s] || s;
     const report = e => { if (live()) feedback.textContent = explain(e, "The application could not be loaded."); };
@@ -3053,8 +3058,8 @@
       if (!live()) return;
       const previous = content.querySelector("[data-next]");
       if (previous) previous.remove();
-      feedback.textContent = data.items.length || after ? "Choose an application to read it and record a decision." : "No PRIME membership applications are waiting for review.";
-      for (const row of data.items) add(content, h("p", null, h("a", {href:"#/prime-applications/" + row.id, text:name(row)}),
+      feedback.textContent = data.items.length || after ? "Choose an application to read it and record a decision." : raider ? "No PRIME raider applications are waiting for review." : "No PRIME membership applications are waiting for review.";
+      for (const row of data.items) add(content, h("p", null, h("a", {href:"#/" + routeHead + "/" + row.id, text:name(row)}),
         row.level ? " · Level " + row.level : "", " · " + statusLabel(row.status)));
       if (data.next) {
         const more = h("button", {class:"btn", type:"button", "data-next":"1", text:"Show more", onclick:async () => {
@@ -3079,7 +3084,7 @@
       add(content, answers);
       if (!["submitted","reviewing"].includes(review.status)) return;
       const actions = h("div", {class:"btn-row"});
-      for (const [decision, label] of [["accepted","Accept"],["declined","Decline"]]) {
+      for (const [decision, label] of [["accepted",raider ? "Accept for trial" : "Accept"],["declined","Decline"]]) {
         add(actions, h("button", {class:"btn", type:"button", text:label, onclick:async () => {
           if (!live()) return;
           for (const button of actions.querySelectorAll("button")) button.disabled = true;
@@ -3297,6 +3302,7 @@
   function adminOnlyView(main) {
     add(main, h("section", { class: "frame" }, h("div", { class: "plaque" }, h("h1", { text: "Site administrators only" })),
       h("p", { text: "This part of the site is for the site's administrators. Your account is signed in but is not a site administrator, so nothing here is shown and nothing can be changed." }),
+      S.user?.canReviewRaiderApplications && h("p", null, h("a", { class: "btn", href: "#/raider-applications", text: "Review raider applications" })),
       h("p", null, h("a", { class: "btn", href: "#/", text: "Back to Home" }))));
   }
   function deniedView(main) {
