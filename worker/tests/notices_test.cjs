@@ -8,7 +8,18 @@ let AUDIT = [], POSTS = [], LOGS = [], NOW = 1790380800, FAIL_POST = false;
 const stubs = {
   // Legacy notice delivery uses a captured absent subject; native privacy/custody suites qualify the real adapters.
   "./privacy-serving-authority": { readPrivacySubject: async () => null },
-  "./privacy-provider-messages": { postPrivacyMessage: async (env, _kind, channel, payload) => { await stubs["./discord"].postMessage(env, channel, payload); return true; } },
+  "./privacy-provider-messages": {
+    // Exercise the batch caller with the same interface as the D1 reservation.
+    // The simultaneous-write and lost-ack cases use real D1 in prime_application_review_workerd.
+    reserveNotice358: async (_db, configured) => {
+      const recent = AUDIT.filter(a => a.ts > NOW - 60 &&
+        (a.action === "notice.reserved" || (a.action === "notice.posted" && !a.detail?.reserved)));
+      if (recent.length >= Number(configured)) return false;
+      AUDIT.push({action: "notice.reserved", ts: NOW});
+      return true;
+    },
+    postPrivacyMessage: async (env, _kind, channel, payload) => { await stubs["./discord"].postMessage(env, channel, payload); return true; }
+  },
   "./db": { now: () => NOW, audit: async (_env, _actor, action, target, detail) => { AUDIT.push({ action, target, detail, ts: NOW }); } },
   "./env": { intVar: (v, d) => { const n = parseInt(v ?? "", 10); return Number.isFinite(n) ? n : d; } },
   "./discord": {

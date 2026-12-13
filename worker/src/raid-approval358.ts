@@ -107,7 +107,11 @@ export async function approvalSteps358(env:Env,i:Interaction):Promise<string>{
       : '**Trial passed.** Ask an officer to confirm your current standing.');
     if(r.status==='ended')lines.push('Your recorded trial ended. Ask an officer about your current standing before requesting access.');
     if(r.status==='active'||r.status==='extended')lines.push('**Trial in progress.** Review due <t:'+r.due+':D>.');
-    if(!r.position)return lines.join('\n');
+    if(!r.position){
+      if(r.status==='active'||r.status==='extended'||r.status==='passed')
+        lines.push('Contact an officer or open a support ticket with your current character, realm and guild. Ask about your trial, the relevant Discord role and a PRIME invite if needed.');
+      return lines.join('\n');
+    }
     if(r.status!=='ended'){
       lines.push('Contact an officer privately or open a support ticket. Include your current character name, former name if changed, realm and guild. If you need an OLYMPUS PRIME invite, ask for one.');
       if(r.raider_trial===1&&(r.status==='active'||r.status==='extended'))

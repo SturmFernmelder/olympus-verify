@@ -201,7 +201,7 @@ export default {async fetch(_request,bindings){
   await normal.prepare("UPDATE site_applications SET backup1='member' WHERE discord_id=?1").bind(raider).run();
   const mixedActive=(await nextSteps(raider)).content;
   check('an active trial with a mixed ballot gives the due date without suggesting a role',
-    mixedActive.includes('Review due')&&!/accepted|Trial role|raid hub/.test(mixedActive));
+    mixedActive.includes('Review due')&&mixedActive.includes('support ticket')&&mixedActive.includes('PRIME invite')&&!/accepted|Trial role|raid hub/.test(mixedActive));
   await normal.prepare('UPDATE site_applications SET backup1=NULL WHERE discord_id=?1').bind(raider).run();
   const replay=await (await trialCall('',trialBody)).json();
   check('replaying trial creation sends no notice',replay.replay&&!replay.notice);

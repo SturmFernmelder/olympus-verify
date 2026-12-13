@@ -3076,8 +3076,9 @@
       const matching = leader
         ? (track === undefined || track === "officer") && (office == null || office === "office_74" || office === position)
         : (track === undefined || track === "raider") && (office == null || (track === "raider" && office === "office_25"));
-      if (a.backups?.length || a.classLead != null || !matching)
-        return "Your application was accepted. Confirm the approved position with an officer. " + ask;
+      // Empty answers may be a historical form or an unreadable record.
+      if (!Object.keys(a.answers || {}).length || a.backups?.length || a.classLead != null || !matching)
+        return "Your application was accepted. Confirm the approved position with an officer. " + ask + " Use /verify-status in Asmongold for private next steps.";
       return (leader ? "Your Raid Leader application was accepted. Confirm your appointment, team and schedule with High Council before requesting the Discord Raid Leader role. "
         : "Your Raider application was accepted for a trial. Ask an officer to confirm the current trial status and Discord role. Your seat is confirmed separately. ")
         + ask + " Use /verify-status in Asmongold for private next steps. In Olympus Forever, use /raid hub to choose a date, then My signup options to opt in to reminders.";
