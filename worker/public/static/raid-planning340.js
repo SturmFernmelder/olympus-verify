@@ -154,9 +154,9 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
-       ["Your raid",["transfer","timers","lockouts","links","reserves","draw","prefs","feeds"]],
+       ["Your raid",["transfer","exchange","timers","lockouts","links","reserves","draw","prefs","feeds"]],
        ["Roster and attendance",["explorer","unsigned","compare","history","rooms","dkp"]],
-       ["Planning and publication",["readiness","posts","board","layout","presets","webhook"]],
+       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","presets","webhook"]],
        ["Server settings",["brand","settings"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
@@ -185,7 +185,9 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      }
      const row=node("div",undefined,"btn-row");
      for(const link of v.links||[]){
-       if(!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
+       const native=key==="native"&&/^https:\/\/discord\.com\/events\/1578862258392408185\/[1-9]\d{16,19}$/.test(link.url);
+       const archived=key==="archive"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/([1-9]\d{16,19})\/\1$/.test(link.url);
+       if(!native&&!archived&&!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
        const a=node("a",link.label,"btn");a.href=link.url;a.rel="noopener noreferrer";a.target="_blank";row.append(a);
      }
      for(const item of v.actions||[])row.append(button(item.label,()=>operations(key,item.value)));
@@ -211,10 +213,13 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          setTimeout(hide,60000);
        }
        body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
-       if(key==="history")body.append(button("Download this page (.csv)",()=>{
+       const download=key==="history"?["Download this page (.csv)","olympus-raid-history.csv","text/csv"]:
+         key==="exchange"?["Download RSVP (.json)","olympus-rsvp.json","application/json"]:
+         key==="presets"?["Download template (.txt)","olympus-template.txt","text/plain"]:null;
+       if(download)body.append(button(download[0],()=>{
          if(!active(loaded)||!output.c.isConnected)return;
-         const link=node("a"),url=URL.createObjectURL(new Blob([v.copy],{type:"text/csv;charset=utf-8"}));
-         link.download="olympus-raid-history.csv";link.href=url;
+         const link=node("a"),url=URL.createObjectURL(new Blob([v.copy],{type:download[2]+";charset=utf-8"}));
+         link.download=download[1];link.href=url;
          try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
        }));
      }
@@ -224,6 +229,39 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          const f=field(label,"",limit>100?"textarea":"text",limit);
          f.c.required=required;f.c.autocomplete="off";return {...f,id};
        });
+       if(["exchange","compare","presets"].includes(key)){
+         const uploader=node("label",undefined,"stack"),picker=node("input"),feedback=node("p","","muted small");
+         picker.type="file";picker.accept=key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
+         const label=key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
+         feedback.setAttribute("role","status");
+         uploader.append(node("span",label),picker);body.append(uploader,feedback);
+         const fields=input.filter(item=>item.c.tagName==="TEXTAREA");
+         const clear=()=>fields.forEach(({c})=>{c.value="";});
+         let attempt=0;
+         picker.addEventListener("change",async()=>{
+           const file=picker.files?.[0],id=++attempt;
+           if(!file)return;
+           clear();
+           if(!fields.length||file.size>12000){feedback.textContent="Choose a smaller file or paste the complete entries below.";return;}
+           try{
+             const text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,"\n").trim();
+             if(attempt!==id||!active(loaded)||!picker.isConnected)return;
+             if(!text||text.includes("\0"))throw Error();
+             const parts=[""];
+             for(const line of text.split("\n")){
+               const i=parts.length-1,next=parts[i]?parts[i]+"\n"+line:line;
+               if(next.length<=fields[i].c.maxLength)parts[i]=next;
+               else if(parts[i]&&fields[i+1]&&line.length<=fields[i+1].c.maxLength)parts.push(line);
+               else throw Error();
+             }
+             parts.forEach((text,i)=>{fields[i].c.value=text;});
+             if(key==="compare")input.find(x=>x.id==="format").c.value=text.split("\n")[0].replaceAll('"',"")==="ItemId,Name,Class,Note,Plus"?"SOFTRES":"LOGS";
+             feedback.textContent="Loaded locally. Check the fields below before continuing.";
+           }catch{
+             if(attempt===id&&active(loaded)){clear();feedback.textContent="The complete file did not fit or was unreadable. Use UTF-8 and check each field’s limit.";}
+           }
+         });
+       }
        form(body,def.title,input,()=>operations(key,"form",Object.fromEntries(input.map(({id,c})=>[id,c.value]))));
      }
      const footer=node("div",undefined,"btn-row");
@@ -273,7 +311,9 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      if(confirm("Cancel only this signup post? The raid and its signups will stay."))forum({action:"forumCancel",token:v.token});
     }));
    }
-   if(v.state==="none"&&ready()){
+   if(v.state==="none"&&v.paired){
+     status.textContent="Raid-Helper owns this signup. Use Bring my Raid-Helper RSVP for personal confirmation.";
+   }else if(v.state==="none"&&ready()){
     body.append(node("p","Olympus checks every five minutes. Leave five minutes from now and another five before the raid. Post before signups close. Check for a Raid-Helper post to avoid duplicates. Only this date will be scheduled.","muted small"));
     if(review){
      body.append(button("Confirm one signup post",()=>{

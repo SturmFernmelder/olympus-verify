@@ -20,7 +20,7 @@ type Identity=Pick<Source,'actor'|'birth'|'version'|'generation'>;
 type State='none'|'queued'|'stale'|'claimed'|'posted'|'unknown'|'refused';
 type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string};
 type Operation={action:'forumPreview'|'forumSchedule'|'forumCancel';due?:number;token?:string};
-type View={state:State;due?:number;url?:string;token:string;name:string;content:string};
+type View={state:State;paired?:boolean;due?:number;url?:string;token:string;name:string;content:string};
 export class ForumInput342 extends Error {}
 const closed=()=>new Error('Reopen the current raid as its original organizer in Olympus Forever.');
 export const forumEnabled342=(env:Env)=>env.EVENT_DISCORD_DELIVERY==='on'&&communityFeatures(env).has('events')&&destination(env)?.guild===OLYMPUS_FOREVER_ID;
@@ -48,13 +48,14 @@ const approved=async(env:Env,e:Source,q:Entry)=>{
  try{return q.token===await payload(env,e)&&q.proof===await consent(env,e.id,e,q);}
  catch{return false;}
 };
+export {approved as forumApproval349};
 const stillValid=async(env:Env,e:Source,q:Entry)=>eligible(e,q)&&await approved(env,e,q);
 
 // Rebuild the signed content from the current database row, never from a
 // client-supplied event or a previous preview. Only return a status and, for
 // a valid queue, its approved time. No receipt IDs, proofs or actor details.
 export type ForumSnapshot344=Source&{signup:string|null;activeRule:number};
-export async function forumReceipt344(env:Env,e:ForumSnapshot344):Promise<
+export async function forumReceipt344(env:Env,e:ForumSnapshot344,historical=false):Promise<
   {state:Exclude<State,'queued'>|'damaged'|'window'|'late'}|{state:'queued';due:number}>{
  if(e.signup===null)return {state:'none'};
  let q:Entry;
@@ -62,7 +63,8 @@ export async function forumReceipt344(env:Env,e:ForumSnapshot344):Promise<
  if(q.state!=='queued'&&q.state!=='posted')return {state:q.state};
  if(!e.actor||!e.birth||!Number.isSafeInteger(e.version)||q.revision!==e.revision||
     q.starts!==e.starts_at||q.retain!==e.retain||q.due<=0||q.due>e.starts_at-300)return {state:'stale'};
- if(!pending(e)||q.due>=e.cutoff)return {state:'window'};
+ const recorded=historical&&e.starts_at<=now()&&q.state==='posted';
+ if(!recorded&&(!pending(e)||q.due>=e.cutoff))return {state:'window'};
  if(q.state==='posted'){
    // The timer's lateness limit applies to new deliveries, not a retained post.
    return {state:q.due<=now()&&typeof q.threadId==='string'&&snow.test(q.threadId)&&
@@ -73,25 +75,35 @@ export async function forumReceipt344(env:Env,e:ForumSnapshot344):Promise<
     !await stillValid(env,e,q))return {state:'stale'};
  return {state:'queued',due:q.due};
 }
+// A connected source owns the signup post until the organizer explicitly
+// disconnects it. A malformed pairing is held as well, including at dispatch.
+const noPair349=`NOT EXISTS(SELECT 1 FROM site_settings pair WHERE pair.key='raid-tools343:transfer:'||?1
+  AND CASE WHEN json_valid(pair.value) THEN json_extract(pair.value,'$.data') IS NOT '' ELSE 1 END)`;
 const whereEvent=(ownerIndex:number)=>`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.created_by=?${ownerIndex}
   AND e.revision=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
-const future=` AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>=?3+300 AND ${cutoffSql332()}>MAX(unixepoch(),?3))`;
+const future=` AND ${noPair349} AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>=?3+300 AND ${cutoffSql332()}>MAX(unixepoch(),?3))`;
 
 export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation):Promise<View>{
  if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id)||!await guildStaffNow219(env,a))throw closed();
  const key=prefix+id,db=env.DB;
- const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql).bind(id),db.prepare('SELECT value FROM site_settings WHERE key=?1').bind(key)]);
+ const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql).bind(id),db.prepare(
+   `SELECT (SELECT value FROM site_settings WHERE key=?2) value,NOT ${noPair349} AS paired`).bind(id,key)]);
+ const record=records?.results[0] as {value:string|null;paired:number}|undefined;
+ if(!record)throw closed();
+ const paired=!!record.paired;
  const e=events!.results[0] as Source|undefined;
  if(!e||e.actor!==a.id||e.revision!==rev||e.birth!==a.birth||e.version!==a.version||e.generation!==a.generation)throw closed();
- const raw=(records!.results[0] as {value:string}|undefined)?.value??null;
+ const raw=record.value;
  const prior=raw===null?null:parse(raw);
- const state:State=prior?.state==='queued'&&!await stillValid(env,e,prior)?'stale':prior?.state??'none';
+ const state:State=prior?.state==='queued'&&(paired||!await stillValid(env,e,prior))?'stale':prior?.state??'none';
  let preview;
  try{preview=forumPreview342(e);}catch(err){
    if(state==='none')throw new ForumInput342('Use a plain raid title without mentions for a forum post.');
    preview={name:'',content:''}; // An edited title must never strand an earlier cancellation.
  }
  const due=body.due;
+ if(paired&&state==='none'&&(due!==undefined||body.action==='forumSchedule'))
+   throw new ForumInput342('This date is paired with Raid-Helper. Keep the original signup open for personal confirmation.');
  if(state==='none'&&due!==undefined&&(!Number.isSafeInteger(due)||due<now()+300||due>e.starts_at-300||due>=e.cutoff||!pending(e)))
    throw new ForumInput342('Choose a time at least five minutes from now, before signup closes and at least five minutes before the raid.');
  if(prior&&prior.state!=='none'&&prior.revision!==rev)preview={name:'',content:''};
@@ -100,7 +112,7 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  const token=await confirm(raw,state==='none'?due??null:null);
  const url=prior?.state==='posted'&&prior.threadId===prior.messageId&&snow.test(prior.threadId??'')?
    'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+prior.threadId+'/'+prior.messageId:undefined;
- if(body.action==='forumPreview')return {...preview,state,token,url,due:state==='none'?due:prior?.due};
+ if(body.action==='forumPreview')return {...preview,state,...(paired?{paired:true}:{}),token,url,due:state==='none'?due:prior?.due};
  if(token!==body.token)throw closed();
  const guard=guildActorFence219(env,a,4);
  let entry:Entry;

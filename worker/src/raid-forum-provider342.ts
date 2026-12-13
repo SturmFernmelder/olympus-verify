@@ -48,14 +48,14 @@ function threadIdentity(t:unknown):t is Record<string,unknown> & {id:string} {
   return isObject(t) && snow(t.id) && t.id!==forum.channel && t.id!==FOREVER_RAID_CHANNEL && t.type===11 &&
     t.guild_id===forum.guild && t.parent_id===forum.channel && t.owner_id===VERIFY_APP_ID;
 }
-function activeThread(t:Record<string,unknown>,name:string):boolean {
+function activeThread(t:Record<string,unknown>,name:string,archived=false):boolean {
   return t.name===name && (t.applied_tags===undefined||empty(t.applied_tags)) && isObject(t.thread_metadata) &&
-    t.thread_metadata.archived===false && t.thread_metadata.locked===false;
+    t.thread_metadata.archived===archived && t.thread_metadata.locked===false;
 }
 
-export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown){
+export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown,archived=false){
   const preview=forumPreview342(e);
-  return threadIdentity(t)&&t.id===id&&activeThread(t,preview.name)&&
+  return threadIdentity(t)&&t.id===id&&activeThread(t,preview.name,archived)&&
     starter(m,id,preview.content,componentsOf(e.id,e.revision,forum.host,false,true));
 }
 function starter(m:unknown,id:string,content:string,buttons:ActionRow[]):boolean {

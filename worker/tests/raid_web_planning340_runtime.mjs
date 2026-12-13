@@ -46,6 +46,14 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  if(a.status!==200||b.status!==200)throw Error('web scheduling '+a.status+'/'+b.status+' '+JSON.stringify(a.data));
  const id=a.data.eventId,ex={event:id},original=await organizer('operation',{operation}),foreign=await member('operation',{operation}),other=await post(officerCookie,{...body,title:'Different input'});
  const e=(await readCalendar219(env,m,id))[0];
+ // A browser may retry a template schedule after an upgrade. Rebuild the
+ // original event-create-v1 record independently from its persisted fields.
+ const stored=await db.prepare('SELECT * FROM community_events WHERE id=?').bind(id).first(),t=JSON.parse(stored.role_targets);
+ const legacy=JSON.stringify(['event-create-v1',stored.title,stored.details,stored.starts_at,stored.duration_min,stored.capacity,
+    t?JSON.stringify({tank:t.tank,healer:t.healer,damage:t.damage}):null]);
+ const v1=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(legacy))),x=>x.toString(16).padStart(2,'0')).join('');
+ check('browser retry recognizes the pre-profile event record with seat limits and signup questions',
+    stored.op_hash===v1&&(await post(officerCookie,body)).data.eventId===id);
  check('lost or concurrent browser schedule returns one real native raid, scoped operation readback and immutable form; changed draft cannot duplicate it',id===b.data.eventId&&original.data.event.id===id&&foreign.data.event===null&&other.status===409&&eventForm338(e).questions[0]===edit.questions&&e.capacity===10);
  const enrolled=await api(regularCookie,'/events/rsvp',{eventId:id,revision:0,status:'yes',raidRole:'healer'},'PUT',env),own=(await member('signup',ex)).data;
  if(enrolled.status!==200||!own.own)throw Error('web RSVP '+enrolled.status+' '+JSON.stringify(enrolled.data.error));

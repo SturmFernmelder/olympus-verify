@@ -51,7 +51,35 @@ export const exchangeForm343:OpsForm343={title:'Check the roster',fields:[
  ['format','Type SOFTRES or LOGS',7,true],['rows','CSV with header or one character per line',500,true],
  ['more','Continue the list here if needed',500,false],['end','Final lines if needed',500,false]]};
 const clean=(s:string)=>s.trim().normalize('NFC').toLowerCase();
-const bad=()=>new OpsInput343('Use complete character names. SoftRes needs ItemId,Name,Class,Note,Plus and one row per item. No quoted fields or additional columns.');
+const bad=()=>new OpsInput343('Use complete character names. SoftRes needs ItemId,Name,Class,Note,Plus and one row per item. Use five columns and keep each item on one line.');
+// Support CSV exported with quoted headers, commas in notes and doubled
+// quotes. Do not retain the note or try to repair a truncated or split row.
+function softResRow349(row:string){
+ const cells:string[]=[];
+ for(let i=0;;){
+   let cell='';
+   if(row[i]==='"'){
+     i++;
+     for(;;){
+       if(i>=row.length)throw bad();
+       if(row[i]!=='"'){cell+=row[i++];continue;}
+       i++;
+       if(row[i]!=='"')break;
+       cell+='"';i++;
+     }
+   }else{
+     while(i<row.length&&row[i]!==','){
+       if(row[i]==='"')throw bad();
+       cell+=row[i++];
+     }
+   }
+   cells.push(cell);
+   if(i===row.length)break;
+   if(row[i++]!==','||cells.length>=5)throw bad();
+ }
+ if(cells.length!==5)throw bad();
+ return cells;
+}
 export async function exchange343(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,f:Record<string,string>):Promise<OpsView343>{
  const title='Compare with accepted seats';
  if(value==='view')return {title,form:true,lines:['SOFTRES checks a SoftRes CSV export. LOGS checks a character list from a Warcraft Logs report, one full name per line. Split long lists between complete rows.',
@@ -59,12 +87,12 @@ export async function exchange343(env:Env,a:GuildActor219,e:CalendarEvent219,val
  const m=await retainedRaidOrganizer331(env,a,e,6);if(value!=='form'||!m)stale343();
  const rows=[f.rows,f.more,f.end].filter(Boolean).join('\n').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
  const csv=f.format?.toUpperCase()==='SOFTRES';
- if(csv?rows.shift()!=='ItemId,Name,Class,Note,Plus':f.format?.toUpperCase()!=='LOGS')throw bad();
+ if(csv?softResRow349(rows.shift()??'').join(',')!=='ItemId,Name,Class,Note,Plus':f.format?.toUpperCase()!=='LOGS')throw bad();
  if(!rows.length||rows.length>100)throw bad();
  const names=new Set<string>(),items=new Set<string>();
  for(const row of rows){
-   const parts=row.split(',');
-   if(csv&&(parts.length!==5||!/^[1-9]\d{0,7}$/.test(parts[0]!)||row.includes('"')))throw bad();
+   const parts=csv?softResRow349(row):[row];
+   if(csv&&!/^[1-9]\d{0,7}$/.test(parts[0]!))throw bad();
    const name=clean(csv?parts[1]!:row);
    if(!/^[\p{L}][\p{L}\p{M} '\u2019-]{0,63}$/u.test(name))throw bad();
    names.add(name);if(csv)items.add(parts[0]!);

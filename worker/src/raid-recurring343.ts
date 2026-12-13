@@ -50,6 +50,8 @@ const seal=(env:Env,id:string,s:Series,o:Origin,p:Timing&{nonce:string})=>
     p.days,p.time,p.nonce,FOREVER_RAID_SIGNUPS
   ]));
 
+export {seal as seriesSeal349};
+
 // In the same transaction as changing or deleting the rule. A lost CAS leaves
 // the matching rule present and cannot cancel its posts. Never touch a manual
 // schedule, another series, a claim in flight or an uncertain/posted receipt.

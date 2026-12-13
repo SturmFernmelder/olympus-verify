@@ -10,6 +10,11 @@ import {checkLockouts343} from './raid_lockouts343_runtime.mjs';
 import {checkTemplates343} from './raid_templates343_runtime.mjs';
 import {checkReadiness344} from './raid_readiness344_runtime.mjs';
 import {checkDkp348} from './raid_points_dkp348_runtime.mjs';
+import {checkArchive349} from './raid_archive349_runtime.mjs';
+import {checkNative349} from './raid_native349_runtime.mjs';
+import {checkProfiles349} from './raid_profiles349_runtime.mjs';
+import {checkExchange349} from './raid_exchange349_runtime.mjs';
+import {checkRollover349} from './raid_rollover349_runtime.mjs';
 import {checkFeeds348} from './raid_feeds348_runtime.mjs';
 import {checkWebhooks348} from './raid_webhooks348_runtime.mjs';
 import {checkPrefs348} from './raid_preferences348_runtime.mjs';
@@ -44,13 +49,18 @@ async function verifiedRaidActors(base,officer,regular){
  const db=env.DB,at=Math.floor(Date.now()/1000);
  const old=await db.prepare('SELECT guid,verified_at FROM characters WHERE discord_id IN(?,?)').bind(officer,regular).all();
  await db.prepare('UPDATE characters SET verified_at=? WHERE discord_id IN(?,?)').bind(at,officer,regular).run();
- const actor=id=>captureGuildActor219(env,{type:2,data:{name:'raid'},guild_id:OLYMPUS_FOREVER_ID,member:{user:{id}}},at,at);
- const [o,r]=await Promise.all([actor(officer),actor(regular)]);
+ async function actor(){
+   const issued=Math.floor(Date.now()/1000);
+   const capture=id=>captureGuildActor219(env,{type:2,data:{name:'raid'},guild_id:OLYMPUS_FOREVER_ID,member:{user:{id}}},issued,issued);
+   const [o,r]=await Promise.all([capture(officer),capture(regular)]);
+   return {o,r};
+ }
  const restore=()=>db.batch(old.results.map(c=>db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid)));
- return {env,db,at,o,r,restore};
+ return {env,db,at,actor,restore};
 }
 export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm,feedFetch){
- const {env,o,r,restore}=await verifiedRaidActors(base,officer,regular);
+ const {env,restore,actor}=await verifiedRaidActors(base,officer,regular);
+ let {o,r}=await actor();
  try{
    const home=await raidHub222(env,o,{type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}});
    assertGuildAnswer219(home);
@@ -68,6 +78,14 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkHistory345(env,check,o,r);
    await checkDraw345(env,check,o,r);
    await checkFeeds348(env,check,o,r,feedFetch);
+   // A fresh interaction starts the second set of independent scenarios.
+   // Keep the original production clock and the three-minute control lifetime.
+   ({o,r}=await actor());
+   await checkArchive349(env,check,o,r,api,officerCookie,regularCookie);
+   await checkNative349(env,check,o,r,api,officerCookie,regularCookie);
+   await checkProfiles349(env,check,o,r,api,officerCookie,regularCookie);
+   await checkExchange349(env,check,o,r,api,officerCookie,regularCookie);
+   await checkRollover349(env,check,o,r,api,officerCookie,regularCookie);
    await checkDkp348(env,check,o,r,api,officerCookie,regularCookie);
    await checkWebhooks348(env,check,o,r);
    await checkTemplates343(env,check,o,r);
@@ -81,7 +99,8 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
  }finally{await restore();}
 }
 export async function checkSignupDeadline332(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm){
- const {env,db,at,o,r,restore}=await verifiedRaidActors(base,officer,regular);
+ const {env,db,at,actor:openActions,restore}=await verifiedRaidActors(base,officer,regular);
+ const {o,r}=await openActions();
  const id='signupDeadline332'.padEnd(22,'z');
  const native=async(a,type,data)=>{const res=await raidHub222(env,a,{type,guild_id:OLYMPUS_FOREVER_ID,data});assertGuildAnswer219(res);return res;};
  const components=p=>p.components.flatMap(r=>r.components);

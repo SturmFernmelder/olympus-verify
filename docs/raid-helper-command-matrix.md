@@ -1,8 +1,12 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .348 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+12 December 2026 · Olympus Forever · Through Build .349 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Changes in Build .349
+
+[Forever organizer guide](raid-operations349.md) covers reusable profiles, native Discord events, timed archival, series receipts and confirmed file exchange. The current comparison has 30 actions available for pilot testing, 64 partial equivalents, 26 restricted by Olympus policy and three vendor-specific actions. Availability for testing does not certify live parity. Reusable profiles move creation setups into pilot scope. Native event publication, archive rules and imports still differ in scope from the vendor controls.
 
 ## Changes in Build .348
 

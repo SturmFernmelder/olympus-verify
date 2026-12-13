@@ -29,6 +29,11 @@ import {discordCommandOwner225} from './discord-command-owner225';
 import {brand348} from './raid-brand348';
 import {layout348,layoutForm348} from './raid-layout348';
 import {explorer348} from './raid-explorer348';
+import {native349} from './raid-native349';
+import {archive349} from './raid-archive349';
+import {profiles349,profilesForm349} from './raid-profiles349';
+import {exchange349,exchangeForm349} from './raid-exchange349';
+import {rollover349} from './raid-rollover349';
 type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
@@ -53,7 +58,12 @@ export const tools343:Tool[]=[
  {key:'settings',label:'Forever raid defaults',run:defaults348,form:defaultsForm348,staff:true,owner:true},
  {key:'brand',label:'Forever bot appearance',run:brand348,staff:true,owner:true},
  {key:'explorer',label:'Roster explorer',run:explorer348,staff:true},
- {key:'layout',label:'Raid card designer',run:layout348,form:layoutForm348,staff:true}
+ {key:'layout',label:'Raid card designer',run:layout348,form:layoutForm348,staff:true},
+ {key:'native',label:'Discord Scheduled Event',run:native349,staff:true},
+ {key:'archive',label:'Archive signup thread',run:archive349,staff:true},
+ {key:'profiles',label:'Creation profiles',run:profiles349,form:profilesForm349,staff:true},
+ {key:'exchange',label:'Import or export my RSVP',run:exchange349,form:exchangeForm349},
+ {key:'rollover',label:'Series and signup status',run:rollover349,staff:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));

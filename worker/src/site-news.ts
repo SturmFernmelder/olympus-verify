@@ -78,6 +78,13 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".349", date: "2026-12-12", lines: [
+    "Forever organizers can save raid setups, check recurring signup posts, preview a Discord event and choose when to archive a signup thread. Open Raid operations on the planner or in /raid hub.",
+    "You can import your first RSVP from a file and review it before confirming. For a linked Raid-Helper signup, choose Bring my Raid-Helper RSVP.",
+  ]},
+  {build: ".348", date: "2026-12-12", lines: [
+    "Open Raid operations to manage your private calendar subscription and signup preferences. Organizers can filter the roster, customize the raid card and review raid points.",
+  ]},
   {build: ".347", date: "2026-12-12", lines: [
     "Temporary raid roles now recognize expired Discord timeouts. Organizers can check their own access and see how many seats in the last batch are waiting.",
   ]},

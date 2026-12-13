@@ -19,6 +19,8 @@ const raidOrganizer='800000000000000761',raidAttendee='800000000000000762';
 const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
 const forum342=require('../tests/raid_forum_provider342.cjs')();
 const import343=require('../tests/raid_import343_provider.cjs')();
+const archive349=require('../tests/raid_archive349_provider.cjs')();
+const native349=require('../tests/raid_native349_provider.cjs')();
 const board343=require('../tests/raid_board343_provider.cjs')();
 const brand348=require('../tests/raid_brand348_provider.cjs')();
 const hooks348=require('../tests/raid_webhooks348_provider.cjs')();
@@ -44,6 +46,8 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        const nativeReply=await native349(request,u,p);if(nativeReply)return nativeReply;
+        const archiveReply=await archive349(request,u,p);if(archiveReply)return archiveReply;
         const brandReply=await brand348(request,u,p);if(brandReply)return brandReply;
         const hookReply=await hooks348(request,u);if(hookReply)return hookReply;
         const raidResources343Reply=await raidResources343(request,u,p);if(raidResources343Reply)return raidResources343Reply;

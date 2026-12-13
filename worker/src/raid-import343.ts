@@ -114,7 +114,10 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  }
  const setup=value==='form'||value.startsWith('c');
  if(setup&&(!ref.manager||!active))stale343();
- if(ref.manager&&connected)actions.push({label:'Disconnect this source',value:await ref.token('c','')});
+ if(ref.manager&&ref.hasStoredPair){
+    if(!connected)lines.push('The previous connection no longer matches this date. Check the original signup, then disconnect it or review a new pairing.');
+    actions.push({label:'Disconnect this source',value:await ref.token('c','')});
+ }
  const id=setup?value==='form'?fields.id!:value.slice(11).split(':')[0]!:connected;
  if(!id||!active){
     if(value!=='view')stale343();

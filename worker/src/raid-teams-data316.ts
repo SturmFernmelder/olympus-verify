@@ -21,7 +21,11 @@ const rosterRows = `
     FROM raid_team_seats316 s JOIN raid_teams316 t ON t.id=s.team_id WHERE s.discord_id=?1
   UNION ALL SELECT 'invite:'||i.event_id||':'||s.id,json_object('eventId',i.event_id,'characterGuid',i.character_guid,
     'group',i.group_number,'answer',i.answer)
-    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1`;
+    FROM raid_team_seats316 s JOIN raid_team_invites316 i ON i.seat_id=s.id WHERE s.discord_id=?1
+  UNION ALL SELECT 'raidCreationProfile:'||row_number() OVER (ORDER BY key),json_object(
+    'draft',key GLOB '*:0','number',json_extract(value,'$.number'),'name',json_extract(value,'$.name'),
+    'settings',json_extract(value,'$.setup'),'startsAt',json_extract(value,'$.starts'),'expiresAt',json_extract(value,'$.retain'))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:profile349:*'`;
 const ownRows = `
   SELECT entry,value FROM (${rosterRows})
   UNION ALL SELECT 'raidPoints',CASE WHEN MIN(COALESCE(${validPointsSql339},0))<>1 THEN json_extract('privacy_copy_unconfirmed','$') ELSE json_object('balance',COALESCE(SUM(CASE WHEN subject=?1 THEN amount ELSE 0 END),0),'entries',COUNT(*),
@@ -38,7 +42,8 @@ function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
     shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    packed:{selectSql:ownRows,maxRows:1005,shape:records=>({records})},
+    // Preserve the 1,005 existing records plus ten creation profiles and one private preview.
+    packed:{selectSql:ownRows,maxRows:1016,shape:records=>({records})},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[

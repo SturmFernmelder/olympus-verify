@@ -319,7 +319,8 @@ export async function discord(env: Env, method: string, path: string, body?: unk
   const response = await credentialFetch(API + path, { method, headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), ...(signal?{signal}:{}) });
   if (response.status === 204 || !response.ok) { await response.body?.cancel(); return { status: response.status, value: null }; }
   // The complete guild role list and announcement channel overwrites can exceed a message-sized response.
-  const metadata = method === 'GET' && (path === '/guilds/' + OLYMPUS_FOREVER_ID || path === '/guilds/' + OLYMPUS_FOREVER_ID + '/channels' || path === '/channels/' + FOREVER_RAID_CHANNEL);
+  const metadata = method === 'GET' && (path === '/guilds/' + OLYMPUS_FOREVER_ID || path === '/guilds/' + OLYMPUS_FOREVER_ID + '/channels' ||
+    path === '/guilds/' + OLYMPUS_FOREVER_ID + '/scheduled-events' || path === '/channels/' + FOREVER_RAID_CHANNEL);
   try { return { status: response.status, value: await readJsonBounded(response, metadata ? 1024 * 1024 : DISCORD_BODY_LIMIT) }; }
   catch { return { status: response.status, value: null }; }
 }
