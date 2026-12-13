@@ -40,7 +40,7 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   const choosing=v.state==='none'&&input.action==='forumPreview'&&input.due!==undefined;
   const due=choosing?input.due:v.due;
   const status={
-    none:v.paired?'Raid-Helper owns this signup. Use Bring my Raid-Helper RSVP for personal confirmation.':choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
+    none:v.paired?'There is a Raid-Helper connection on file. Open Bring my Raid-Helper RSVP to check the source or disconnect a moved date.':choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
     queued:'Scheduled for this raid only. Check back here for the result.',
     stale:'This schedule is no longer valid. Cancel it and review this raid again before scheduling.',
     claimed:'Posting is in progress. Check again before taking any action.',
@@ -58,7 +58,7 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   buttons.push({type:2,style:2,label:'Refresh status',custom_id:id('forum')});
   rows.push({type:1,components:buttons});
   const time=due?'\nPost time <t:'+due+':F> · <t:'+due+':R>':'';
-  const guidance=v.state!=='none'?'':e.status!=='scheduled'||e.publication_closed||latest<now()+300?
+  const guidance=v.paired||v.state!=='none'?'':e.status!=='scheduled'||e.publication_closed||latest<now()+300?
     '\nThis raid has no time available for a new signup post.':
     '\nOlympus checks every five minutes. Choose at least five minutes ahead, by <t:'+latest+':F>. Check for a Raid-Helper post to avoid duplicates.';
   return {content:'**Forever · #raid-signups**\n'+status+time+'\nRaid starts <t:'+e.starts_at+':F>.'+guidance,

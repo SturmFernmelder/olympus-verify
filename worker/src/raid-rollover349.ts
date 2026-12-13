@@ -29,7 +29,7 @@ export async function rollover349(env:Env,a:GuildActor219,e:CalendarEvent219,val
       AND json_extract(?6,'$.status')='active'
       AND json_extract(?6,'$.publication.seal')=json_extract(f.value,'$.seal')) ELSE 0 END activeRule,
     EXISTS(SELECT 1 FROM site_settings x WHERE x.key='raid-tools343:transfer:'||e.id AND
-      CASE WHEN json_valid(x.value) THEN length(json_extract(x.value,'$.data'))>0 ELSE 1 END) paired,
+      CASE WHEN json_valid(x.value) THEN json_extract(x.value,'$.data') IS NOT '' ELSE 1 END) paired,
     EXISTS(SELECT 1 FROM community_events x WHERE x.id<>e.id AND x.status='scheduled'
       AND x.starts_at=e.starts_at AND x.title=e.title COLLATE NOCASE AND x.op_id NOT LIKE 'team316:%') collision
     FROM community_events e LEFT JOIN site_settings f ON f.key='raid-forum342:'||e.id

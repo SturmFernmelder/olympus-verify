@@ -88,10 +88,12 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  const key=prefix+id,db=env.DB;
  const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql).bind(id),db.prepare(
    `SELECT (SELECT value FROM site_settings WHERE key=?2) value,NOT ${noPair349} AS paired`).bind(id,key)]);
- const paired=!!records?.results[0]?.paired;
+ const record=records?.results[0] as {value:string|null;paired:number}|undefined;
+ if(!record)throw closed();
+ const paired=!!record.paired;
  const e=events!.results[0] as Source|undefined;
  if(!e||e.actor!==a.id||e.revision!==rev||e.birth!==a.birth||e.version!==a.version||e.generation!==a.generation)throw closed();
- const raw=(records!.results[0] as {value:string}|undefined)?.value??null;
+ const raw=record.value;
  const prior=raw===null?null:parse(raw);
  const state:State=prior?.state==='queued'&&(paired||!await stillValid(env,e,prior))?'stale':prior?.state??'none';
  let preview;

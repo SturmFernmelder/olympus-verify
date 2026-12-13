@@ -128,6 +128,16 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    check('CSV and Logs are comparison only, require organizer and reject ambiguous formatting',
     (await call(o,'compare','form',fields)).lines[0].includes('1 distinct items')&&await refused(()=>call(r,'compare','form',fields))&&
     (await call(o,'compare','form',{...fields,format:'LOGS',rows:'Sample Mage'})).lines[0].includes('0 unique matches')&&await count()===1);
+   const oldDisconnect=(await call(o,'transfer')).actions.find(x=>x.label==='Disconnect this source').value;
+   await db.prepare('UPDATE community_events SET starts_at=starts_at+900,ends_at=ends_at+900,revision=revision+1 WHERE id=?').bind(id).run();
+   const moved=(await readCalendar219(env,o,id))[0],afterMove=(a,v='view')=>operations343(env,a,moved,'transfer',v,{});
+   const release=(await afterMove(o)).actions.find(x=>x.label==='Disconnect this source').value;
+   check('a moved pairing blocks publication and import but allows only a new organizer disconnect',
+     (await forumOperation342(env,o,id,2,{action:'forumPreview'})).paired&&!(await afterMove(r)).actions?.length&&
+     await refused(()=>afterMove(r,release))&&await refused(()=>afterMove(o,oldDisconnect))&&await refused(()=>afterMove(r,choice)));
+   await afterMove(o,release);
+   check('disconnect releases only that date and preserves the existing response',
+     !(await forumOperation342(env,o,id,2,{action:'forumPreview'})).paired&&await refused(()=>afterMove(o,release))&&await count()===1);
  }finally{
    await fixture(null);
    await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN('raid-tools343:loot:'||?1,'raid-tools343:transfer:'||?1)").bind(id),

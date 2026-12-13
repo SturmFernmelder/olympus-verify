@@ -44,5 +44,6 @@ export async function reference343(env:Env,a:GuildActor219,e:CalendarEvent219,to
     .bind(e.id,e.revision,key,next,a.id,e.starts_at,...m.values,raw,until)]);
    if(changed?.meta.changes!==1)stale343();
  }
- return {valid,manager,token,assert,commit};
+ const hasStoredPair=tool==='transfer'&&typeof prior?.data==='string'&&prior.data.length>0;
+ return {valid,manager,token,assert,commit,hasStoredPair};
 }
