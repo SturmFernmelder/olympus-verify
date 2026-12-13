@@ -54,7 +54,7 @@ const clean=(s:string)=>s.trim().normalize('NFC').toLowerCase();
 const bad=()=>new OpsInput343('Use complete character names. SoftRes needs ItemId,Name,Class,Note,Plus and one row per item. Use five columns and keep each item on one line.');
 // Support CSV exported with quoted headers, commas in notes and doubled
 // quotes. Do not retain the note or try to repair a truncated or split row.
-function softResRow349(row:string){
+export function softResRow349(row:string){
  const cells:string[]=[];
  for(let i=0;;){
    let cell='';
@@ -97,17 +97,24 @@ export async function exchange343(env:Env,a:GuildActor219,e:CalendarEvent219,val
    if(!/^[\p{L}][\p{L}\p{M} '\u2019-]{0,63}$/u.test(name))throw bad();
    names.add(name);if(csv)items.add(parts[0]!);
  }
- const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.character_name FROM community_event_signups s
- JOIN community_events e ON s.event_id=e.id WHERE e.id=?1 AND e.revision=?2 AND e.retain_until>unixepoch()
- AND e.op_id NOT LIKE 'team316:%' AND s.status='yes' AND s.decision=?4 AND s.rsvp_starts_at=e.starts_at
- AND ?3>unixepoch() AND (${m.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)}
- AND ${eventParticipantSql226(env,'s.discord_id')} LIMIT 101`).bind(e.id,e.revision,a.deadline,'accepted',a.id,...m.values)]);
- if(!result||result.results.length>100)stale343();
- const seats=(result.results as {character_name:unknown}[]).map(s=>typeof s.character_name==='string'?clean(s.character_name):'');
+ const seats=await comparisonSeats350(env,a,e,m);
  const missing=seats.filter(s=>s&&!names.has(s));
  const matched=Array.from(names).filter(n=>seats.filter(s=>s===n).length===1);
  return {title,lines:[names.size+' distinct names · '+matched.length+' unique matches'+(csv?' · '+items.size+' distinct items':''),
    (names.size-matched.length)+' unmatched or ambiguous names · '+seats.filter(s=>!s).length+' seats without a character.',
    ...(missing.length?['Accepted characters missing from this list (first 15)',missing.slice(0,15).map(s=>/^[\p{L}\p{M} '\u2019-]{1,64}$/u.test(s)?s:'[check roster]').join(', ')]:[]),
    'Names alone cannot prove attendance. Review this result before recording it.'],form:true};
+}
+
+export async function comparisonSeats350(env:Env,a:GuildActor219,e:CalendarEvent219,m:NonNullable<Awaited<ReturnType<typeof retainedRaidOrganizer331>>>){
+ const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.character_name FROM community_event_signups s
+ JOIN community_events e ON s.event_id=e.id WHERE e.id=?1 AND e.revision=?2 AND e.retain_until>unixepoch()
+ AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at=?4
+ AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
+ AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')
+ AND s.status='yes' AND s.decision='accepted' AND s.rsvp_starts_at=e.starts_at
+ AND ?3>unixepoch() AND (${m.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)}
+ AND ${eventParticipantSql226(env,'s.discord_id')} LIMIT 101`).bind(e.id,e.revision,a.deadline,e.starts_at,a.id,...m.values)]);
+ if(!result||result.results.length>100)stale343();
+ return (result.results as {character_name:unknown}[]).map(s=>typeof s.character_name==='string'?clean(s.character_name):'');
 }

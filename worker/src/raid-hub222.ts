@@ -59,9 +59,9 @@ function cid(a:GuildActor219,action:string,event?:CalendarEvent219,page=1,target
 const button=(label:string,id:string,style=2):Button222=>({type:2,style,label,custom_id:id});
 const row=(...components:(Button222|Select222)[]):HubRow222=>({type:1,components});
 function selected(i:Interaction,type=3){const values=i.data?.values;if(i.type!==3||i.data?.component_type!==type||!Array.isArray(values)||values.length!==1||typeof values[0]!=='string')throw Error('Choose one current option.');return values[0];}
-function modalFields(i:Interaction,keys:readonly string[]){
+function modalFields(i:Interaction,keys:readonly string[],limit=500){
  const out:Record<string,string>={};const rows=i.data?.components;if(!Array.isArray(rows)||rows.length!==keys.length)throw Error('The form is incomplete.');
- for(const r of rows){if(r.type!==1||r.components?.length!==1)throw Error('The form is incomplete.');const f=r.components[0]!;if(f.type!==4||typeof f.custom_id!=='string'||!keys.includes(f.custom_id)||Object.hasOwn(out,f.custom_id)||typeof f.value!=='string'||f.value.length>500)throw Error('The form is incomplete.');out[f.custom_id]=f.value.trim();}
+ for(const r of rows){if(r.type!==1||r.components?.length!==1)throw Error('The form is incomplete.');const f=r.components[0]!;if(f.type!==4||typeof f.custom_id!=='string'||!keys.includes(f.custom_id)||Object.hasOwn(out,f.custom_id)||typeof f.value!=='string'||f.value.length>limit)throw Error('The form is incomplete.');out[f.custom_id]=f.value.trim();}
  return out;
 }
 /** Modals must be the initial response, rather than a deferred edit. Opening a
@@ -182,7 +182,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
    const value=p.action==='opsview'?'view':p.action==='opssave'?'form':selected(i);
    if(p.action==='opschoose'&&value==='form')throw Error('Choose a current action.');
-   const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[]):{};
+   const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[],4000):{};
    const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
    const v=await operations343(env,a,ev,t.key,value,fields).catch(err=>{
      if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined};

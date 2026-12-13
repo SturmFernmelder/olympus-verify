@@ -31,7 +31,9 @@ import {layout348,layoutForm348} from './raid-layout348';
 import {explorer348} from './raid-explorer348';
 import {native349} from './raid-native349';
 import {archive349} from './raid-archive349';
-import {profiles349,profilesForm349} from './raid-profiles349';
+import {clients350,clientsForm350} from './raid-clients350';
+import {review350} from './raid-review350';
+import {profiles349,profilesForm349,profileFile350,profileFileForm350} from './raid-profiles349';
 import {exchange349,exchangeForm349} from './raid-exchange349';
 import {rollover349} from './raid-rollover349';
 type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
@@ -63,7 +65,10 @@ export const tools343:Tool[]=[
  {key:'archive',label:'Archive signup thread',run:archive349,staff:true},
  {key:'profiles',label:'Creation profiles',run:profiles349,form:profilesForm349,staff:true},
  {key:'exchange',label:'Import or export my RSVP',run:exchange349,form:exchangeForm349},
- {key:'rollover',label:'Series and signup status',run:rollover349,staff:true}
+ {key:'rollover',label:'Series and signup status',run:rollover349,staff:true},
+ {key:'review',label:'RSVP & attendance review',run:review350,staff:true},
+ {key:'profilefile',label:'Import or export a raid profile',run:profileFile350,form:profileFileForm350,staff:true},
+ {key:'clients',label:'Check client files',run:clients350,form:clientsForm350,staff:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));

@@ -3,7 +3,7 @@ import {readCalendar219} from '../src/guild-calendar219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {targets333} from '../src/raid-signup-details333';
-import {profilesForm349} from '../src/raid-profiles349';
+import {profilesForm349,profileFileForm350} from '../src/raid-profiles349';
 import {clearSettingsAttribution348} from '../src/raid-feeds-data348';
 import {communityPackedExportPlan,communityScopedExportPlan} from '../src/community-data-registry';
 
@@ -36,8 +36,8 @@ export async function checkProfiles349(env,check,o,r,api,officerCookie,regularCo
     const endpoint='/raid-planning';
     const get=async cookie=>(await api(cookie,endpoint+'?view=signup&event='+id,null,'GET',env)).data;
     const owner=await get(officerCookie),member=await get(regularCookie);
-    const post=(value,body={},other=false)=>api(other?regularCookie:officerCookie,endpoint,
-      {viewer:(other?member:owner).viewer,action:'operation343',event:id,revision:1,tool:'profiles',value,fields:body},'POST',env);
+    const post=(value,body={},other=false,tool='profiles')=>api(other?regularCookie:officerCookie,endpoint,
+      {viewer:(other?member:owner).viewer,action:'operation343',event:id,revision:1,tool,value,fields:body},'POST',env);
     check('creation profiles require a witnessed, authorized guild organizer',owner.tools.some(t=>t.key==='profiles')&&
       !member.tools.some(t=>t.key==='profiles')&&(await post('view',{},true)).status!==200&&
       await held(()=>run('view',{},r))&&await held(()=>run('view',{},{...o})));
@@ -62,8 +62,55 @@ export async function checkProfiles349(env,check,o,r,api,officerCookie,regularCo
     check('Discord confirmation creates a single private setup visible to the organizer on the website',
       /Saved profile 1/.test(confirmed.embeds[0].description)&&await saved()===1&&
       (await post('view')).data.lines.some(l=>l.includes('Friday Farm'))&&await held(()=>run(token)));
+    const fileWeb=(value,body={},other=false)=>post(value,body,other,'profilefile');
+    const fileIndex=tools343.findIndex(t=>t.key==='profilefile')+1;
+    const fileDesk=await open(3,{custom_id:['r222',o.id,o.deadline,'opsview',id,event.revision,fileIndex].join(':'),component_type:2});
+    const exportsMenu=control(fileDesk,'Choose an action');
+    const shown=await open(3,{custom_id:exportsMenu.custom_id,component_type:3,values:[exportsMenu.options[0].value]});
+    const {copy:file}=(await fileWeb('export:1')).data,packet=JSON.parse(file);
+    check('both clients export the same setup without profile name, private notes, event identifiers or signup data',
+      shown.embeds[0].description.includes(file)&&packet.format==='olympus-raid-profile-v1'&&
+      packet.signupForm.emoji.tank==='🛡️'&&packet.signupForm.questions[0]==='Bring buffs?'&&packet.seatPolicy.limits==='role/healer=3'&&
+      packet.composition==='priest/holy=2'&&packet.lead===90&&packet.roleTargets.damage===15&&packet.capacity===20&&
+      !['Private staging','Friday Farm','nonce','retain','starts',id,o.id,r.id].some(x=>file.includes(x))&&
+      !member.tools.some(t=>t.key==='profilefile')&&(await fileWeb('export:1',{},true)).status!==200);
+    const data={slot:'2',name:'Imported Farm',file};
+    const form=raidModal222({type:3,guild_id:o.guild,data:{custom_id:control(fileDesk,profileFileForm350.title).custom_id,component_type:2}},o).data;
+    const proposed=await open(5,{custom_id:form.custom_id,components:form.components.map(({components:[f]})=>
+      ({type:1,components:[{type:4,custom_id:f.custom_id,value:data[f.custom_id]}]}))});
+    const confirm=control(proposed,'Choose an action'),confirmValue=confirm.options[0].value;
+    check('Discord import only previews the full setup and refuses a confirmation submitted to another tool',
+      ['Imported Farm','20 seats','priest/holy=2','90 minutes','Bring buffs?','Automatic seating','Bring an elixir'].every(x=>
+        proposed.embeds[0].description.includes(x))&&await held(()=>run(confirmValue))&&await saved()===1&&await count()===0);
+    await open(3,{custom_id:confirm.custom_id,component_type:3,values:[confirmValue]});
+    check('an imported profile round trips across clients and can only be saved once',
+      await saved()===2&&(await fileWeb('export:2')).data.copy===file&&await count()===0&&
+      await held(()=>operations343(env,o,event,'profilefile',confirmValue,{})));
+    const invalid=[{format:'other'},{destination:'elsewhere'},{lead:43201},{minutes:1},{title:'@everyone'},
+      {title:'Join discord.com/invite/raid'},{details:'Loot at example.org/private'},{details:'FTP://files/private'},
+      {details:'mailto:coordinator'},{details:'API_TOKEN=fixture'},{title:'Test apiKey=fixture'},
+      {details:'discord.com/api/webhooks/example/fixture'},{details:'https://example.org/api/webhooks/fixture'},
+      {signupForm:{questions:['Checked example.org/plan?'],emoji:{}}},
+      {capacity:19},{roleTargets:{tank:null,healer:1,damage:1}},{composition:'priest=2,priest/holy=1'},
+      {signupForm:{questions:['First?','First?'],emoji:{}}},{signupForm:{questions:[],emoji:{tank:'<:shield:800000000000000350>'}}},
+      {seatPolicy:{...packet.seatPolicy,limits:'role/member=1'}},{seatPolicy:{...packet.seatPolicy,grants:[]}}];
+    for(const edit of invalid)check('profile import rejects invalid '+Object.keys(edit)[0]+' · '+invalid.indexOf(edit),
+      await held(()=>operations343(env,o,event,'profilefile','form',{...data,file:JSON.stringify({...packet,...edit})})));
+    const single={...packet,capacity:1,lead:1,roleTargets:{tank:1,healer:0,damage:0},composition:'warrior=1',seatPolicy:null,
+      title:'MC · 8:30 p.m. CT',details:'Arrive by 20:15. Bring 2.5 stacks.',signupForm:{questions:['Ready by 20:30?','Can you tank?'],emoji:{}}};
+    const replaceFile=await fileWeb('form',{...data,file:JSON.stringify(single,null,2)});
+    const saveFile=replaceFile.data.actions[0].value;
+    check('website import requests explicit replacement and shows one seat and a one-minute deadline',
+      replaceFile.data.lines[0].includes('Replace Imported Farm')&&replaceFile.data.lines.some(l=>l.includes('1 seat ·')&&l.includes('1 minute before'))&&
+      replaceFile.data.lines.some(l=>l.includes('Ready by 20:30?'))&&replaceFile.data.lines.some(l=>l.includes('8:30 p.m. CT'))&&
+      (await fileWeb('export:2')).data.copy===file&&(await fileWeb(saveFile,{},true)).status!==200);
+    check('confirmed website replacement preserves the source slot and existing raids',
+      (await fileWeb(saveFile)).status===200&&(await fileWeb('export:1')).data.copy===file&&
+      JSON.parse((await fileWeb('export:2')).data.copy).capacity===1&&await count()===0);
+    await run((await run('remove:2')).actions[0].value);
     check('invalid numbers, mixed intents, unsafe text and expired signup deadlines fail before a schedule',
       await held(()=>preview({slot:'11',name:'Extra'}))&&await held(()=>preview({name:'Wrong',start:time(when)}))&&
+      await held(()=>preview({name:'example.org'}))&&await held(()=>preview({start:time(when),details:'Check example.org/private'}))&&
       await held(()=>preview({name:'Unsafe',details:'@everyone'}))&&await held(()=>preview({start:time(at+600)}))&&
       await held(()=>preview({start:'2027-02-29 19:00 UTC'}))&&await held(()=>preview({start:'2027-03-14 02:30 America/Chicago'})));
     const obsolete=await preview({slot:'10',name:'Spare'}),

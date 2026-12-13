@@ -16,6 +16,9 @@ module.exports=()=>{
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
     if(request.method==='GET'){
+      if(mode==='unavailable'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)return Response.json({},{status:503});
+      if(mode==='timed-out'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)
+        return Response.json({user:{id:p.split('/').at(-1),username:'fixture'},roles:[],communication_disabled_until:'2099-01-01T00:00:00Z'});
       if(p===base)return Response.json({id:guild,owner_id:'800000000000034999',roles:[
         {id:guild,permissions:'0'},{id:role,permissions:mode==='deny'?'0':String(1n<<44n)}]});
       if(p===base+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});

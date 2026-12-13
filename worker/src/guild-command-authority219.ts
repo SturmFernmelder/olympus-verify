@@ -64,16 +64,28 @@ export async function guildStaffNow219(env:Env,a:GuildActor219,trackResourceRead
 export async function guildOrganizerMemberNow219(env:Env,id:string,guild:string,trackResourceRead=false):Promise<boolean> {
   const fromSource = guild === sourceDestination(env)?.guild;
   if(!/^[0-9]{17,20}$/.test(id)||(!fromSource && guild!==destination(env)?.guild))return false;
-  // Keep the role lane outside the static privacy/reminder import graph.
-  const { captureLaneConfig }=await import('./full-release-roles');
-  const cap=captureLaneConfig(env), roles=new Set([...officerRoles(env),env.ROLE_RAID_LEADER,...cap.staffMap.filter(row=>[0,1,2,4].includes(row.idx)).map(row=>row.role),...[0,1,2,4].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
-  const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
+  const {admins,roles}=await currentOrganizerPolicy350(env);
   if(!fromSource && foreverRaidMode(env) && !await (await import('./forever-raid-account')).presentInForever(env,id,trackResourceRead)) return false;
   const path=`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`;
   const r=trackResourceRead?await (await import('./raid-resources343-provider')).resourceRead(env,path):await discord(env,'GET',path);
   const m=r.value as {user?:{id?:unknown;bot?:unknown};pending?:unknown;roles?:unknown}|null;
   if (r.status!==200 || !m || m.user?.id!==id || (m.user.bot!==undefined&&m.user.bot!==false) || (m.pending!==undefined&&m.pending!==false) || !Array.isArray(m.roles) || m.roles.some(x=>typeof x!=='string'||!/^[0-9]{17,20}$/.test(x))) return false;
   return (admins.has(id)||m.roles.some(role=>roles.has(role)));
+}
+async function currentOrganizerPolicy350(env:Env){
+  // Keep the role lane outside the static privacy/reminder import graph.
+  const { captureLaneConfig }=await import('./full-release-roles');
+  const cap=captureLaneConfig(env), roles=new Set([...officerRoles(env),env.ROLE_RAID_LEADER,...cap.staffMap.filter(row=>[0,1,2,4].includes(row.idx)).map(row=>row.role),...[0,1,2,4].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
+  const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
+  return {admins,roles};
+}
+/** A single, current member read in each server. Only for signed publishing
+ * and archival in Forever. Never replaces an interaction or session fence. */
+export async function deliveryOrganizer350(env:Env,id:string,guild:string){
+  if(!foreverRaidMode(env)||guild!==destination(env)?.guild||guild===sourceDestination(env)?.guild)return false;
+  const {admins,roles}=await currentOrganizerPolicy350(env);
+  const grants=await (await import('./raid-resources343-provider')).deliveryRoles350(env,id);
+  return !!grants&&(admins.has(id)||grants.some(role=>roles.has(role)));
 }
 /** Calendar round 5 (owner ruling, 13 Nov 2026, about 12:15 UTC): ONE fresh member read that answers two questions.
  * `officer` is exactly guildOrganizerMemberNow219's predicate (the same role set, admins included). `council` is the

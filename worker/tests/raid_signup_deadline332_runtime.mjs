@@ -4,6 +4,8 @@ import {checkPoints339} from './raid_points339_runtime.mjs';
 import {checkWebPlanning340} from './raid_web_planning340_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
+import {checkReview350} from './raid_review350_runtime.mjs';
+import {checkClients350} from './raid_clients350_runtime.mjs';
 import {checkReserves343} from './raid_reserves343_runtime.mjs';
 import {checkImport343} from './raid_import343_runtime.mjs';
 import {checkLockouts343} from './raid_lockouts343_runtime.mjs';
@@ -84,6 +86,8 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkArchive349(env,check,o,r,api,officerCookie,regularCookie);
    await checkNative349(env,check,o,r,api,officerCookie,regularCookie);
    await checkProfiles349(env,check,o,r,api,officerCookie,regularCookie);
+   await checkClients350(env,check,o,r,api,officerCookie,regularCookie);
+   await checkReview350(env,check,o,r,api,officerCookie,regularCookie);
    await checkExchange349(env,check,o,r,api,officerCookie,regularCookie);
    await checkRollover349(env,check,o,r,api,officerCookie,regularCookie);
    await checkDkp348(env,check,o,r,api,officerCookie,regularCookie);

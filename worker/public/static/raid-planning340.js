@@ -85,6 +85,22 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
  let seq=0,busy=false,started=false,current=null,mode=eventId?"signup":"templates",lastPage=1,lastRound=0;
  let draftKey=null,preparingSchedule=false,uncertainDraft=null,viewer=null,initialPresets=null,focusCreate=false;
  const active=n=>live()&&details.isConnected&&n===seq;
+ // Keep the exact request under review in the page. A blocking browser
+ // prompt could outlive the tab or leave the organizer unsure if it saved.
+ function reviewChange(title,description,commit,apply){
+  if(busy||!active(seq)||body.querySelector("dialog"))return;
+  const opened=seq,account=viewer,dialog=node("dialog"),row=node("div",undefined,"btn-row");
+  const back=button("Go back",()=>dialog.close()),submit=button(commit,()=>{
+   if(!dialog.open)return;
+   dialog.close();
+   if(active(opened)&&!busy&&viewer===account&&details.open)apply();
+  });
+  dialog.setAttribute("aria-label",title);
+  row.append(back,submit);
+  dialog.append(node("h2",title),node("p",description),row);
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  body.append(dialog);dialog.showModal();back.focus();
+ }
  function action(label,view){navigation.append(button(label,()=>load(view)));}
  function nav(){
    navigation.replaceChildren();
@@ -155,8 +171,8 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
        ["Your raid",["transfer","exchange","timers","lockouts","links","reserves","draw","prefs","feeds"]],
-       ["Roster and attendance",["explorer","unsigned","compare","history","rooms","dkp"]],
-       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","presets","webhook"]],
+       ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp"]],
+       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook"]],
        ["Server settings",["brand","settings"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
@@ -214,6 +230,12 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        }
        body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
        const download=key==="history"?["Download this page (.csv)","olympus-raid-history.csv","text/csv"]:
+         key==="review"&&v.copy.startsWith("Roster_label,")?["Download this review page (.csv)","olympus-raid-review-page.csv","text/csv"]:
+         key==="review"?["Download review totals (.csv)","olympus-raid-review.csv","text/csv"]:
+         key==="profilefile"?["Download raid profile (.json)","olympus-raid-profile.json","application/json"]:
+         key==="clients"&&v.copy.startsWith("BEGIN:VCALENDAR")?["Download this date (.ics)","olympus-raid.ics","text/calendar"]:
+         key==="clients"?["Download comparison (.csv)","olympus-raid-comparison.csv","text/csv"]:
+         key==="reserves"?["Download reserves (.txt)","olympus-reserves.txt","text/plain"]:
          key==="exchange"?["Download RSVP (.json)","olympus-rsvp.json","application/json"]:
          key==="presets"?["Download template (.txt)","olympus-template.txt","text/plain"]:null;
        if(download)body.append(button(download[0],()=>{
@@ -229,10 +251,11 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          const f=field(label,"",limit>100?"textarea":"text",limit);
          f.c.required=required;f.c.autocomplete="off";return {...f,id};
        });
-       if(["exchange","compare","presets"].includes(key)){
+       if(["exchange","compare","presets","clients","profilefile"].includes(key)){
          const uploader=node("label",undefined,"stack"),picker=node("input"),feedback=node("p","","muted small");
-         picker.type="file";picker.accept=key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
-         const label=key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
+         picker.type="file";picker.accept=key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
+         const label=key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
+           key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
          feedback.setAttribute("role","status");
          uploader.append(node("span",label),picker);body.append(uploader,feedback);
          const fields=input.filter(item=>item.c.tagName==="TEXTAREA");
@@ -308,7 +331,8 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    }
    if(v.state==="queued"||v.state==="stale"){
     body.append(button("Cancel scheduled post",()=>{
-     if(confirm("Cancel only this signup post? The raid and its signups will stay."))forum({action:"forumCancel",token:v.token});
+     reviewChange("Cancel the scheduled signup post?",(v.name||"This date")+" · The raid and its signups will stay.",
+       "Confirm post cancellation",()=>forum({action:"forumCancel",token:v.token}));
     }));
    }
    if(v.state==="none"&&v.paired){
@@ -457,7 +481,12 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
     weeks=select("Repeat",[["1","Weekly"],["2","Every two weeks"]],String(s?.weeks||1));wall.c.required=true;
    if(s)b.append(node("p","Series status: "+s.status));
    form(b,"Save recurring schedule",[zone,wall,weeks],()=>write({action:"series",revision:v.revision,seriesRevision:s?.revision||0,zone:zone.c.value,wall:wall.c.value,weeks:Number(weeks.c.value)}));
-   if(s)b.append(button("Stop future dates",()=>{if(confirm("Stop scheduling future dates in this series?"))write({action:"stopSeries",revision:v.revision,seriesRevision:s.revision});}));return;
+   if(s)b.append(button("Stop future dates",()=>reviewChange("Stop this recurring schedule?",
+     (s.weeks===2?"Every two weeks":"Weekly")+" · "+s.wall.replace("T"," ")+" · "+s.zone+
+     ". Existing dates and signups stay on the calendar. No more dates will be created by this schedule.",
+     "Confirm stop",()=>write({action:"stopSeries",revision:v.revision,seriesRevision:s.revision}))));
+   else b.append(node("p","No recurring schedule is active for this raid."));
+   return;
   }
   if(view==="roster"||view==="responses"){
    for(const x of v.rows){heading(body,x.name);if(view==="roster")body.append(node("p",[x.class_name,x.spec,x.decision,x.note].filter(Boolean).join(" · ")||"No declaration"));
@@ -480,20 +509,22 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   if(view==="wallet"||view==="ledger"){
    if(view==="wallet")heading(body,v.balance+" virtual raid points");
    for(const t of v.rows){const row=node("div",undefined,"stack");row.append(node("p",[t.name,new Date(t.at*1000).toLocaleDateString(),t.kind,t.amount+" points",t.lot?"lot "+t.lot:"",t.receipt].filter(Boolean).join(" · ")));
-    if(t.canReverse)row.append(button("Review reversal",()=>{if(confirm("Reverse this "+t.kind+" of "+Math.abs(t.amount)+" points?"))write({action:"reverse",revision:current.revision,receipt:t.receipt},"ledger");}));body.append(row);}
+    if(t.canReverse)row.append(button("Review reversal",()=>{reviewChange("Reverse this entry?",t.name+" · "+t.kind+" · "+Math.abs(t.amount)+" points · "+t.receipt,
+     "Confirm reversal",()=>write({action:"reverse",revision:current.revision,receipt:t.receipt},"ledger"));}));body.append(row);}
    if(!v.rows.length)body.append(node("p","There are no ledger entries on this page."));more(v,view,page);return;
   }
   if(view==="recipients"){
    if(v.rows.length){const target=select("Accepted attendee",v.rows.map(x=>[x.ref,x.name])),amount=field("Points to award",1,"number");
-    form(body,"Review attendance award",[target,amount],()=>{if(confirm("Award "+amount.c.value+" virtual points to "+target.c.selectedOptions[0].textContent+"?"))
-     write({action:"award",revision:current.revision,ref:target.c.value,page,amount:Number(amount.c.value)},"ledger");});}
+    form(body,"Review attendance award",[target,amount],()=>{const data={action:"award",revision:current.revision,ref:target.c.value,page,amount:Number(amount.c.value)};
+     reviewChange("Award attendance points?",data.amount+" virtual points for "+target.c.selectedOptions[0].textContent,"Confirm award",()=>write(data,"ledger"));});}
    else body.append(node("p","No accepted attendees with officer-recorded attendance on this page."));more(v,view,page);return;
   }
   if(view==="points"){
    if(!current){body.append(button("Open current raid",()=>load("signup")));return;}
    body.append(node("p",v.active?"Attendance awards have opened personal spending for this raid.":"No active attendance award for this raid."));
    if(v.active&&v.accepted){const amount=field("Virtual points",1,"number"),lot=field("Loot lot number",1,"number");
-    form(body,"Review points spend",[amount,lot],()=>{if(confirm("Spend "+amount.c.value+" points on lot "+lot.c.value+"?"))write({action:"spend",revision:current.revision,amount:Number(amount.c.value),lot:Number(lot.c.value)},"wallet");});}
+    form(body,"Review points spend",[amount,lot],()=>{const data={action:"spend",revision:current.revision,amount:Number(amount.c.value),lot:Number(lot.c.value)};
+     reviewChange("Spend your points?",data.amount+" points on lot "+data.lot,"Confirm spend",()=>write(data,"wallet"));});}
    if(current.manager){body.append(button("Attendance awards",()=>load("recipients")),button("Organizer ledger",()=>load("ledger")));}return;
   }
  }

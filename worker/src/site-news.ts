@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".350", date: "2026-12-12", lines: [
+    "Forever organizers can compare signups and attendance, check client files, and share a reusable raid profile. Open Raid operations on a date you manage or use /raid hub.",
+    "Review the time and series before stopping future dates. You can go back without changing the schedule.",
+  ]},
   {build: ".349", date: "2026-12-12", lines: [
     "Forever organizers can save raid setups, check recurring signup posts, preview a Discord event and choose when to archive a signup thread. Open Raid operations on the planner or in /raid hub.",
     "You can import your first RSVP from a file and review it before confirming. For a linked Raid-Helper signup, choose Bring my Raid-Helper RSVP.",

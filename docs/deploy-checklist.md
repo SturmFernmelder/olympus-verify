@@ -9212,3 +9212,9 @@ Before rollback check for reaction-controlled resources. Older builds can treat 
 Keep the .348 gate. No schema, binding, command registration, permission or destination change. Leave outside delivery off. Exercise the planner runtime and both browser widths, including private profile export and erasure, scheduled listing ownership, archive receipts, first-response confirmation, collision holds and paired-date publication exclusion. Follow the [organizer guide](raid-operations349.md) to compare both real dates and series before and after release. Separate a simulated rollover from a delivered post. Keep real signups, schedules and paid access intact.
 
 Before rollback, inventory active Discord listings, pending archive deadlines, profile records and unresolved provider claims. Preserve the original receipts and compare each uncertain result with Discord before any retry. Coordinate manual updates and archive deadlines if reverting to code without the scheduler. Keep account copy and erasure support for retained profiles. Prefer a forward repair when a rollback would strand those records.
+
+## 12 December 2026 — Build .350 Forever raid review and client files
+
+Keep the .349 gates. No schema, binding, registration, permission or destination changes. Exercise the planner on Workerd, including the shared organizer check, pending privacy jobs, review pagination, file validation, import, conflict, explicit confirmations and provider holds. Test narrow and desktop layouts. Check the original pilot IDs, protected dates and no external dispatch. Keep both vendor schedules active.
+
+For rollback inspect all pending claims, archive timers, native listings and profiles before restoring .349. Have users reopen their menus. Never replay a delivery, erase a receipt, modify paired signups or restore the whole database for a presentation issue.

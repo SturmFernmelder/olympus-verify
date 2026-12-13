@@ -23,6 +23,7 @@ const title='Item reserves';
 const changed=()=>new OpsInput343('Your signup or reserve changed. Open the current raid and review your item.');
 const marker="json_extract(h.fields,'$[0]')='reserve343'";
 const current=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.op_id NOT LIKE 'team316:%'
+  AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
   AND e.status='scheduled' AND e.retain_until>unixepoch() AND e.ends_at>unixepoch()`;
 const yes=`s.status='yes' AND s.rsvp_starts_at=e.starts_at AND d.class_name IS NOT NULL`;
 const character=`c.discord_id=s.discord_id AND c.status='member' AND c.verified_at>0
@@ -64,7 +65,8 @@ async function candidates(env:Env,a:GuildActor219,e:CalendarEvent219,exporting:b
    LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
    LEFT JOIN characters c ON ${character} AND ${yes} AND ${eventParticipantSql226(env,'s.discord_id')}
    LEFT JOIN community_event_changes h ON h.event_id=e.id AND h.actor=s.discord_id AND ${marker}
-   WHERE ${current} AND ?4>unixepoch() AND ${guildActorFence219(env,a,5)} AND ${filter}
+   WHERE ${current} AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')
+     AND ?4>unixepoch() AND ${guildActorFence219(env,a,5)} AND ${filter}
    ORDER BY s.discord_id,c.name_key LIMIT 501`)
     .bind(e.id,e.revision,e.starts_at,a.deadline,a.id,...(manager?.values??[]))]);
   if(!data||data.results.length>500)throw new OpsInput343('Too many character matches to confirm this list. No partial export was made.');
@@ -91,9 +93,10 @@ async function insert(env:Env,a:GuildActor219,e:CalendarEvent219,rows:Row[],fiel
   if(write?.meta.changes!==1)throw changed();
 }
 
-// Gargul Classes/SoftRes.lua (662adb14): standard base64 of zlib JSON.
-// hardreserves must be present even when empty. No other guild data leaves here.
-async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
+// The CSV and private comparison must enforce the same current proof as Gargul.
+export async function acceptedReserves350(env:Env,a:GuildActor219,e:CalendarEvent219){
+  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL||
+    !communityFeatures(env).has('events'))throw changed();
   const rows=await candidates(env,a,e,true),softreserves=[];
   const seen=new Set<string>(),names=new Set<string>();
   for(const r of rows){
@@ -104,8 +107,15 @@ async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):P
     seen.add(r.player);names.add(key);
     softreserves.push({name:r.name,class:r.cls,items:[{id}],plusOnes:0,note:''});
   }
+  if(!await currentGuildActor219(env,a))throw changed();
+  return {softreserves,held:new Set(rows.map(r=>r.player)).size-seen.size};
+}
+
+// Gargul Classes/SoftRes.lua (662adb14): standard base64 of zlib JSON.
+// hardreserves must be present even when empty. No other guild data leaves here.
+async function gargul(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
+  const {softreserves,held}=await acceptedReserves350(env,a,e);
   const refresh={label:'Review item reserves',value:'view'};
-  const held=new Set(rows.map(r=>r.player)).size-seen.size;
   const warning=held?[held+' accepted reserve'+(held===1?' is':'s are')+' held and excluded. Review signup time, class, character and guild verification before importing.']:[];
   if(!softreserves.length)return {title,lines:[...warning,'No current reserves match accepted Yes signups.'],actions:[refresh]};
   const data=JSON.stringify({metadata:{id:'olympus-'+e.id,url:'https://discord.com/channels/'+a.guild+'/'+FOREVER_RAID_CHANNEL,

@@ -52,6 +52,13 @@ export async function checkReadiness344(env,check,o,r,api,officerCookie,regularC
       owner.tools.some(t=>t.key==='readiness')&&!member.tools.some(t=>t.key==='readiness')&&
       web.status===200&&web.data.lines.includes('Signup post · No Olympus signup post scheduled.')&&
       (await post(regularCookie,member.viewer)).status!==200);
+    check('readiness separates optional permission checks from listing and archive evidence',
+      ['Create Events','Manage Threads','No listing receipt','No date override'].every(item=>web.data.lines.some(l=>l.includes(item))));
+    const badKeys=['raid-native349:','raid-tools343:archive349:'].map(x=>x+id);
+    await db.batch(badKeys.map(k=>db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?1,'{}',unixepoch())").bind(k)));
+    const broken=await view();
+    check('damaged receipts cannot establish a listing or archive',broken.includes('original listing with a moderator')&&broken.includes('original thread with a moderator'));
+    await db.batch(badKeys.map(k=>db.prepare("DELETE FROM site_settings WHERE key=?1").bind(k)));
     await board('deny');await forum('tags');
     const restricted=await view();
     check('raid readiness notices changing permissions and required tags on a new read',
