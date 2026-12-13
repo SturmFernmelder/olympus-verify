@@ -1606,7 +1606,6 @@ main.shell:focus-visible { outline: none; }
   background:linear-gradient(102deg,#131318 15%,rgba(29,22,23,.9) 53%,rgba(43,22,9,.66)),url("/static/wow/molten-core.jpg") center 40%/cover;
   border-color:#8e6c38; box-shadow:inset 0 1px #ffc66125,0 8px 20px #0003;
 }
-.rp-hero h2 { font:400 clamp(1.3rem,3vw,1.75rem)/1.22 var(--font); color:#ffdb85; }
 .rp-hero p { margin-top:4px; color:#eadfcf; font-size:.92rem; }
 .rp-hero nav { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 22px; border-top:1px solid #ffe1a53a; padding-top:8px; }
 .rp-hero nav a { display:inline-flex; align-items:center; min-height:28px; font-size:.875rem; text-decoration:none; }
@@ -1713,7 +1712,6 @@ main.shell:focus-visible { outline: none; }
 .raid-desk .rp-month-foot p { margin:0; }
 .rp-month-foot button { font-size:.78rem; }
 .rp-roster button { min-height:42px; }
-.rp-signups :is(h1,h2) { font:400 1.25rem/1.35 var(--font); color:#ffdc8f; }
 .rp-signups table.data :is(td,th),.rp-signups .muted { font-family:"Segoe UI",system-ui,sans-serif; }
 .rp-signups table.data td { font-size:.94rem; }
 .rp-signups p:empty { display:none; }
@@ -1828,7 +1826,7 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
   background-image:linear-gradient(95deg,#080908f5 12%,#120c08d9 51%,#1c0d05a8),url("/static/wow/molten-core.jpg");
   padding:20px 24px;
 }
-.raid-desk .rp-hero h2 {font-size:clamp(1.4rem,3vw,2.05rem);text-shadow:0 2px 2px #000}
+.raid-desk .rp-hero h2 {font-size:clamp(1.4rem,3vw,2.05rem)}
 .raid-desk .rp-hero nav a {color:#ffe8ae}
 .raid-desk .rp-month,.raid-desk .rp-filters,.rp-signups .rp-menu {
   background:linear-gradient(120deg,#141210e8,#101010ef),url("/static/wow/rock.jpg") center/cover;
