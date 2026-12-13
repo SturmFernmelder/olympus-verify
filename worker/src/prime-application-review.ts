@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { postApproval358 } from './raid-approval358';
 import { DiscordError, rest } from './discord';
 import { primeReviewRoles } from './prime-discord-channels';
 import { guildReaderUnavailableSql, rosterReaderProbe } from './guild-roster-directory';
@@ -154,6 +155,11 @@ export async function decidePrimeReview(env:Env,actor:string,id:string,revision:
   if(saved.meta.changes!==1) throw changed();
   if(logged.meta.changes!==1) throw new PrimeReviewError(503,'The outcome could not be confirmed. Reopen the application to check it.');
   forgetBoardCounts();
+  if(lane==='raider' && status==='accepted'){
+    const notice=await postApproval358(env,{type:'application',id,actor,position:row.position,birth:row.birth,
+      generation:row.generation,created:row.created_at,updated:row.updated_at});
+    return {id,status,notice};
+  }
   return {id,status};
 }
 

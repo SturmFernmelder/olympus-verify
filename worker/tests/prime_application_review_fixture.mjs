@@ -1,3 +1,4 @@
+import {reserveNotice358} from '../src/privacy-provider-messages';
 import { readPrimeReview, listPrimeReviews, decidePrimeReview, primeReviewWebsite } from '../src/prime-application-review';
 import {raidAdmissionCatalogue316} from '../src/raid-schema316';
 import {ADMISSION_PROTOCOL} from '../src/privacy-write-admission-catalogue';
@@ -5,6 +6,10 @@ import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admissio
 import {canonicalSiteSessionBody,INCARNATION_SESSION_PURPOSE} from '../src/privacy-site-session-incarnation';
 import {handleApi,publicUser} from '../src/site-api';
 import {sign} from '../src/site-core';
+import {handlePrimeInteraction} from '../src/prime-discord';
+import {approvalSteps358,postApproval358} from '../src/raid-approval358';
+import {captureMembershipDecisionOrigin} from '../src/privacy-rejection-decision';
+import {handleInteraction} from '../src/interactions';
 
 let revokeSession;
 let revokeRaiderSession;
@@ -121,7 +126,8 @@ export default {async fetch(_request,bindings){
     ...[raider,core,mixed].map(id=>normal.prepare("INSERT INTO site_users(discord_id,username,first_login,last_login,in_server,denied,session_version,account_incarnation) VALUES(?1,'Fixture',100,100,1,0,1,?2)").bind(id,id.slice(-1).repeat(32))),
     ...[z,raider,core,mixed].map(id=>normal.prepare("INSERT INTO site_applications(discord_id,position,character,fallback,answers,status,created_at,updated_at,admin_note) VALUES(?1,'raider','Raider fixture',0,?2,'submitted',100,100,'private memo')").bind(id,JSON.stringify(raiderPayload))),
   ]);
-  const raiderEnv={...webEnv,SITE_RAIDER_REVIEWERS:z};
+  const notices='1554264944747216977';
+  const raiderEnv={...webEnv,SITE_RAIDER_REVIEWERS:z,PRIVACY_ERASURE_ENABLED:'true',CHANNEL_NOTICES:notices,COMMUNITY_FEATURES:'trials'};
   const makeCookie=async(id,birth,expires=Math.floor(Date.now()/1000)+3600)=>{
     const body=canonicalSiteSessionBody({u:id,v:1,e:expires,g:null,n:birth});
     return '__Host-olg='+body+'.'+await sign(webEnv.COOKIE_SECRET,INCARNATION_SESSION_PURPOSE,body);
@@ -160,8 +166,119 @@ export default {async fetch(_request,bindings){
   await normal.prepare("UPDATE site_applications SET answers=json_set(answers,'$.why','Same-second edit') WHERE discord_id=?1").bind(raider).run();
   check('same-second Raider edits invalidate reviewed decisions',(await decide(raider,rr.body.revision)).status===409);
   const rf=await readRaider(raider);
-  const accepted=await decide(raider,rf.body.revision);
-  check('authorized Raider decision succeeds once and rejects repeat',(await accepted.json()).status==='accepted'&&(await decide(raider,rf.body.revision)).status===409);
+  const accepted=await (await decide(raider,rf.body.revision)).json();
+  check('authorized Raider decision succeeds once and rejects repeat',accepted.status==='accepted'&&(await decide(raider,rf.body.revision)).status===409);
+  check('a new acceptance posts a generic update to the current member',accepted.notice==='posted');
+  const duplicate={type:'application',id:raider,actor:z,birth:'7'.repeat(32),generation:null,position:'raider',created:100,updated:100};
+  check('a duplicate dispatch cannot reuse the original notice',await postApproval358(raiderEnv,duplicate)==='held');
+  const interaction=(id,channel=notices)=>({id:'600000000000000007',type:3,channel_id:channel,guild_id:guild,member:{user:{id},roles:[]},data:{custom_id:'primeapp:next-steps'}});
+  const nextSteps=async(id,channel)=>(await (await handlePrimeInteraction(raiderEnv,interaction(id,channel))).json()).data;
+  const ownSteps=await nextSteps(raider);
+  check('acceptance alone asks about current status without inferring a Trial role or showing staff notes',ownSteps.flags===64&&
+    !ownSteps.allowed_mentions.parse.length&&ownSteps.content.includes('accepted for a trial')&&ownSteps.content.includes('PRIME invite')&&
+    ownSteps.content.includes('current trial status')&&!/Trial role|Discord Raider role|memo|sensitive-reference|Fixture/.test(ownSteps.content));
+  check('a different viewer cannot read the applicant outcome',!(await nextSteps(outsider)).content.includes('accepted'));
+  check('another room or guild does not reveal approval',!(await nextSteps(raider,team)).content.includes('accepted')&&
+    !await approvalSteps358(raiderEnv,{...interaction(raider),guild_id:team}));
+  const slash=await (await handleInteraction(raiderEnv,{...interaction(raider),type:2,data:{name:'verify-status'}})).json();
+  check('private status reads the same member outcome without displacing verification',slash.data.flags===64&&
+    slash.data.embeds?.[0].description===ownSteps.content&&slash.data.content.includes('No characters yet'));
+  check('team and reminder instructions preserve member choice',ownSteps.content.includes('Team calendar')&&ownSteps.content.includes('Mention me if attending'));
+  check('unrelated interactions cannot read an approval',!await approvalSteps358(raiderEnv,{...interaction(raider),data:{custom_id:'other'}}));
+  await normal.prepare('UPDATE site_users SET denied=1 WHERE discord_id=?1').bind(raider).run();
+  check('suspension invalidates old buttons',!(await nextSteps(raider)).content.includes('accepted'));
+  await normal.prepare('UPDATE site_users SET denied=0 WHERE discord_id=?1').bind(raider).run();
+  await normal.prepare("UPDATE site_applications SET backup1=NULL WHERE discord_id=?1").bind(mixed).run();
+  const rejected=await (await decide(mixed,(await readRaider(mixed)).body.revision,'declined')).json();
+  check('a declined Raider decision never sends an approval',rejected.status==='declined'&&!rejected.notice&&!(await nextSteps(mixed)).content.includes('accepted'));
+  const trialBody={opId:'A'.repeat(22),discordId:raider,reviewDueAt:new Date(Date.now()+86400000).toISOString().replace(/\.\d{3}Z$/,'Z')};
+  const ownerCookie=await makeCookie(owner,'1'.repeat(32));
+  const trialCall=(path,body)=>raiderCall('POST','/api/admin/community/trials'+path,body,{cookie:ownerCookie});
+  const created=await (await trialCall('',trialBody)).json();
+  const activeSteps=(await nextSteps(raider)).content;
+  check('a separate trial start notifies once and permits Trial guidance',created.notice==='posted'&&
+    activeSteps.includes('Trial in progress')&&activeSteps.includes('Trial role in Discord'));
+  await normal.prepare("UPDATE site_applications SET backup1='member' WHERE discord_id=?1").bind(raider).run();
+  const mixedActive=(await nextSteps(raider)).content;
+  check('an active trial with a mixed ballot gives the due date without suggesting a role',
+    mixedActive.includes('Review due')&&mixedActive.includes('support ticket')&&mixedActive.includes('PRIME invite')&&!/accepted|Trial role|raid hub/.test(mixedActive));
+  await normal.prepare('UPDATE site_applications SET backup1=NULL WHERE discord_id=?1').bind(raider).run();
+  const replay=await (await trialCall('',trialBody)).json();
+  check('replaying trial creation sends no notice',replay.replay&&!replay.notice);
+  const update={id:trialBody.opId,revision:created.trial.revision,action:'conclude',outcome:'passed',reason:'review_passed'};
+  const passed=await (await trialCall('/update',update)).json();
+  check('passing a trial replaces the Trial instructions with the Raider role',passed.notice==='posted'&&
+    (await nextSteps(raider)).content.includes('Discord Raider role')&&!(await nextSteps(raider)).content.includes('Trial role in Discord'));
+  check('a stale trial decision cannot notify again',(await trialCall('/update',update)).status===409);
+  await normal.prepare("UPDATE site_applications SET status='declined' WHERE discord_id=?1").bind(raider).run();
+  const unrelated=(await nextSteps(raider)).content;
+  check('a generic trial pass never confers a Raider decision',
+    unrelated.includes('Trial passed')&&!/accepted|Raider|raid hub/.test(unrelated));
+  await normal.batch([
+    normal.prepare("UPDATE site_applications SET status='accepted' WHERE discord_id=?1").bind(raider),
+    normal.prepare('UPDATE community_trials SET started_at=(SELECT reviewed_at-1 FROM site_applications WHERE discord_id=?1) WHERE id=?2').bind(raider,trialBody.opId),
+  ]);
+  const older=(await nextSteps(raider)).content;
+  check('a trial predating the approval does not imply a Raider role',
+    older.includes('Trial passed')&&older.includes('current trial status')&&!older.includes('Discord Raider role'));
+  await normal.prepare('UPDATE community_trials SET retain_until=unixepoch() WHERE id=?1').bind(trialBody.opId).run();
+  const expired=(await nextSteps(raider)).content;
+  check('an expired trial is not disclosed or mistaken for a new Trial role',
+    expired.includes('current trial status')&&!/Trial passed|Trial role|Discord Raider role/.test(expired));
+  // Use the same pre-wrapper request snapshot and six-statement decision plan
+  // as the administrator route. Two tabs may hold the same review concurrently.
+  const admin=async(path,body,proof)=>{
+    const req=new Request('https://guild.example'+path,{
+      method:body?'POST':'GET',headers:{'X-Olympus':'2',Cookie:ownerCookie,Origin:'https://guild.example',
+      'Content-Type':'application/json',...(proof?{'X-Olympus-Decision-Target':proof,'X-Olympus-Decision-Action':'business_only'}:{})},
+      ...(body?{body:JSON.stringify(body)}:{})});
+    captureMembershipDecisionOrigin(req,{...raiderEnv,DB:db});
+    return handleApi(req,raiderEnv,path.split('?')[0],()=>{});
+  };
+  const prepareApproval=async(id)=>(await (await admin('/api/admin/users/'+id+'/decision-target?route=status&decisionAction=business_only')).json()).targetToken;
+  const acceptAsAdmin=(id,proof)=>admin('/api/admin/applications/'+id+'/status',{status:'accepted',note:'staff memo'},proof);
+  await normal.prepare("INSERT INTO site_applications(discord_id,position,character,fallback,answers,status,created_at,updated_at) VALUES(?1,'raid_leader_na','Officer fixture',0,'{}','reviewing',100,100)").bind(officer).run();
+  const firstApproval=await prepareApproval(officer);
+  check('original admin decision has an application proof',typeof firstApproval==='string');
+  const competing=await Promise.all([acceptAsAdmin(officer,firstApproval),acceptAsAdmin(officer,firstApproval)]);
+  const winner=competing.find(r=>r.status===200);
+  check('concurrent administrator saves notify the new Raid Leader once',winner&&(await winner.json()).notice==='posted'&&competing.some(r=>r.status===409));
+  const leaderSteps=(await nextSteps(officer)).content;
+  check('leader guidance requires a separate appointment',leaderSteps.includes('High Council')&&leaderSteps.includes('no permissions')&&!leaderSteps.includes('Trial role'));
+  const note=await acceptAsAdmin(officer,await prepareApproval(officer));
+  check('saving an unchanged acceptance cannot ping again',note.status===200&&!(await note.json()).notice);
+  // The serving admission proof requires the NA/EU migration to have run.
+  await normal.prepare("INSERT INTO site_applications(discord_id,position,character,region,fallback,answers,status,created_at,updated_at) VALUES(?1,'raid_leader_eu','Legacy fixture','eu',0,'{}','reviewing',100,100)").bind(outsider).run();
+  const legacy=await acceptAsAdmin(outsider,await prepareApproval(outsider));
+  check('a migrated EU Raid Leader acceptance gives the same appointment guidance',
+    legacy.status===200&&(await legacy.json()).notice==='posted'&&(await nextSteps(outsider)).content===leaderSteps);
+  for(const [targetOffice,expected] of [['office_74',true],['raid_leader_eu',true],['raid_leader_na',false]]){
+    await normal.prepare('UPDATE site_applications SET answers=?2 WHERE discord_id=?1')
+      .bind(outsider,JSON.stringify({applicationTrack:'officer',targetOffice})).run();
+    check('migrated EU office matches the website projection for '+targetOffice,
+      (await nextSteps(outsider)).content.includes('High Council')===expected);
+  }
+  await normal.prepare("UPDATE site_applications SET answers='{}',class_lead='mage' WHERE discord_id=?1").bind(outsider).run();
+  check('an additional class leadership choice prevents specific appointment advice',
+    !(await nextSteps(outsider)).content.includes('High Council'));
+  await normal.prepare("UPDATE site_applications SET position='raid_leader_eu',status='submitted',answers=?2 WHERE discord_id=?1")
+    .bind(mixed,JSON.stringify({applicationTrack:'officer',targetOffice:'office_14'})).run();
+  const conflicting=await acceptAsAdmin(mixed,await prepareApproval(mixed));
+  check('a contradictory office never sends leadership instructions',conflicting.status===200&&(await conflicting.json()).notice==='held'&&!(await nextSteps(mixed)).content.includes('High Council'));
+  await normal.prepare("UPDATE site_applications SET position='raider',answers='{}',reviewed_by=?2 WHERE discord_id=?1").bind(mixed,z).run();
+  const unknownProof={...duplicate,id:mixed,birth:'9'.repeat(32)};
+  const blockedRecipient={...raiderEnv,DISCORD_BOT_TOKEN:'synthetic-raider-blocked',BLOCKING_ROLE_IDS:'1399774654893133864'};
+  check('blocked and timed-out recipients cannot be pinged',await postApproval358(blockedRecipient,unknownProof)==='held'&&
+    await postApproval358({...raiderEnv,DISCORD_BOT_TOKEN:'synthetic-raider-timeout'},unknownProof)==='held');
+  check('privacy custody cannot be disabled for a decision notice',await postApproval358({...raiderEnv,PRIVACY_ERASURE_ENABLED:'false'},unknownProof)==='held');
+  check('another Asmongold channel cannot take over the notice',await postApproval358({...raiderEnv,CHANNEL_NOTICES:team},unknownProof)==='held');
+  check('the notice rate cap suppresses a new post and records the hold',await postApproval358({...raiderEnv,NOTICE_RATE_CAP:'1'},unknownProof)==='held'&&
+    (await db.prepare("SELECT COUNT(*) n FROM audit WHERE action='notice.suppressed'").first()).n===1);
+  await normal.prepare("UPDATE site_applications SET status='submitted',reviewed_by=NULL,reviewed_at=NULL WHERE discord_id=?1").bind(mixed).run();
+  const unknown=await (await decide(mixed,(await readRaider(mixed)).body.revision)).json();
+  check('an unknown Discord outcome preserves the saved application',unknown.status==='accepted'&&unknown.notice==='unknown'&&(await nextSteps(mixed)).content.includes('accepted'));
+  check('an unknown Discord outcome cannot be retried',await postApproval358(raiderEnv,unknownProof)==='held'&&
+    (await db.prepare("SELECT COUNT(*) n FROM privacy_provider_messages WHERE state='unknown' AND purpose='notice'").first()).n===1);
   const raiderStored=await db.prepare('SELECT status,admin_note,reviewed_by FROM site_applications WHERE discord_id=?1').bind(raider).first();
   const raiderAudit=await db.prepare("SELECT actor,details FROM audit WHERE action='site.application_status' AND subject=?1").bind(raider).all();
   check('Raider decisions preserve private notes and record one audit',raiderStored.status==='accepted'&&raiderStored.admin_note==='private memo'&&raiderStored.reviewed_by===z&&raiderAudit.results.length===1&&raiderAudit.results[0].actor===z);
@@ -190,5 +307,9 @@ export default {async fetch(_request,bindings){
   check('revocation during live Raider membership check prevents the decision',raiderBlocked&&(await db.prepare('SELECT status FROM site_applications WHERE discord_id=?1').bind(core).first()).status==='submitted');
   await normal.batch([normal.prepare('DELETE FROM site_applications WHERE discord_id=?1').bind(z),normal.prepare('DELETE FROM site_users WHERE discord_id=?1').bind(z)]);
   check('deleted reviewer account cannot reuse the signed session',(await raiderCall()).status===401);
+  const spent=await db.prepare("SELECT count(*) n FROM audit WHERE action='notice.reserved' AND ts>unixepoch()-60").first();
+  const slots=await Promise.all([0,1].map(()=>reserveNotice358(normal,String(spent.n+1))));
+  check('two senders racing for the last slot cannot exceed the shared cap',spent.n>0&&slots.filter(Boolean).length===1);
+  check('a missing Discord acknowledgement does not release a slot',!(await reserveNotice358(normal,String(spent.n+1))));
   return Response.json(checks);
 }};

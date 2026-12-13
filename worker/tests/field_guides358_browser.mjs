@@ -1,0 +1,199 @@
+// Exercise the real hash router, lazy guides and CSS with a synthetic signed-in
+// member. Disposable, headless Chromium sees only this local fixture.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {browserRun, readBrowserScenario} from './raid_browser_process.mjs';
+import {fieldCatalog358} from '../public/static/field-guides358.js';
+import {fieldSources358} from '../public/static/field-sources358.js';
+
+assert.equal(new Set(fieldCatalog358.map(g=>g.slug)).size, fieldCatalog358.length, 'Unique guide addresses');
+for(const g of fieldCatalog358){
+  assert.match(g.slug,/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  assert.notEqual(g.slug,'sources');
+  assert.ok(g.summary && g.tags.length && g.sections.length && g.sources.length,g.title);
+  for(const s of g.sections)assert.ok(s.title && s.steps.length && s.steps.every(x=>x.trim()),g.title);
+}
+for(const source of [...fieldSources358,...fieldCatalog358.flatMap(g=>g.sources)]){
+  assert.ok(source.name && new URL(source.url).protocol==='https:',source.name);
+}
+
+async function scenario() {
+  const width = innerWidth;
+  const route = location.pathname.slice(0, location.pathname.lastIndexOf('/'));
+  const post = (kind, value) => fetch(route + '/' + kind, {method:'POST', body:JSON.stringify(value)});
+  const checks = [], errors = [];
+  function check(name, pass) {
+    if (!pass) throw Error(name + ' at ' + location.hash);
+    checks.push(name);
+  }
+  const all = selector => [...document.querySelectorAll('main ' + selector)].filter(n => n.getClientRects().length);
+  const guides = () => all('article a[href^="#/guides/field/"]');
+  const find = text => guides().find(a => a.textContent.includes(text));
+  const input = () => all('input[type="search"]').find(n => (n.ariaLabel || [...n.labels].map(l => l.textContent).join(' ')).includes('Search field guides'));
+  const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
+  async function until(test, label) {
+    const start = performance.now();
+    while (!test()) {
+      if (errors.length) throw Error(errors.join(', '));
+      if (performance.now() - start > 5000) throw Error(label + ' at ' + location.hash + '\n' + document.querySelector('main')?.innerText.slice(0, 320));
+      await tick();
+    }
+  }
+  function layout(stage) {
+    const clipped = all(':is(input,button,a,h1,h2,h3,h4,li,p)').filter(n => {
+      const box = n.getBoundingClientRect();
+      return box.left < -1 || box.right > width + 1 || (n.clientWidth && n.tagName !== 'INPUT' && n.scrollWidth > n.clientWidth + 2);
+    });
+    if (clipped.length) throw Error(stage + ' overflow at ' + width + 'px: ' + clipped.slice(0,3).map(n => n.textContent.slice(0,60)).join(', '));
+    check(stage + ' fits the viewport', document.documentElement.scrollWidth <= width + 1);
+  }
+  function focus(node, label) {
+    node?.focus();
+    check(label + ' is keyboard reachable', node && node.tabIndex >= 0 && document.activeElement === node);
+  }
+  async function category(label, valid) {
+    const button = all('button').find(n => n.textContent.trim().startsWith(label));
+    focus(button, label);
+    button.click();
+    await until(valid, label + ' results');
+    check(label + ' identifies its selection', button.getAttribute('aria-pressed') === 'true');
+  }
+  async function search(term, valid) {
+    const node = input();
+    node.focus();
+    node.value = term;
+    node.dispatchEvent(new InputEvent('input', {bubbles:true}));
+    await until(valid, 'search for ' + term);
+    check('search keeps focus for ' + (term || 'clearing'), node === document.activeElement && node.value === term);
+  }
+
+  addEventListener('error', event => errors.push(event.message));
+  addEventListener('unhandledrejection', event => errors.push(String(event.reason)));
+  await post('ready', {width:Number(route.split('/')[2])});
+  try {
+    await until(() => input() && find('Hyjal Summit'), 'guide directory');
+    await document.fonts.ready;
+    layout('Directory');
+    focus(input(), 'Labelled search');
+    await category('Classes', () => find('Feral Druid · Bear') && find('Feral Druid · Cat') && !find('Hyjal Summit'));
+    check('Feral roles open distinct builds', find('Feral Druid · Bear').hash !== find('Feral Druid · Cat').hash);
+    await search('hOLy', () => find('Holy Priest') && find('Holy Paladin') && !find('Feral Druid · Cat'));
+    await search('', () => find('Feral Druid · Cat'));
+    await category('Professions', () => find('Alchemy') && !find('Holy Priest'));
+    check('at least twelve profession guides', new Set(guides().map(a => a.hash)).size >= 12);
+    layout('Professions');
+    await category('Preparation', () => find('Join your first Olympus raid') && !find('Alchemy'));
+    await category('Dungeons', () => find('Blackrock Depths') && !find('Join your first Olympus raid'));
+    await search('Gahz’rilla', () => find('Zul’Farrak') && !find('Blackrock Depths'));
+    await search('zzzz-no-guide-🗺', () => !guides().length);
+    const reset = all('button').find(n => n.textContent.includes('Reset'));
+    focus(reset, 'Reset');
+    reset.click();
+    check('reset restores all topics and focus', find('Blackrock Depths') && find('Holy Priest') && document.activeElement === input() && input().value === '');
+    await category('Raids', () => find('Hyjal Summit') && !find('Blackrock Depths'));
+    await category('All', () => find('Hyjal Summit') && find('Blackrock Depths') && find('Alchemy') && find('Holy Priest'));
+    await search('Bandalar', () => find('Hyjal Summit') && !find('Holy Priest'));
+    await post('progress', {count:checks.length,name:'Guide filters and search'});
+    const raid = find('Hyjal Summit');
+    focus(raid, 'Raid guide');
+    raid.click();
+    await until(() => location.hash === '#/guides/field/hyjal-summit' && all(':is(h1,h2,h3,h4)').some(n => n.textContent.includes('Bandalar')), 'raid encounter notes');
+    check('reader has encounter instructions and source links', all('li').length >= 2 && all('a[href^="https://"]').length >= 1);
+    layout('Raid reader');
+    const jump = all('button').find(n => n.textContent.includes('Bandalar'));
+    focus(jump, 'Section link');
+    jump.click();
+    check('section jump focuses its heading', document.activeElement.matches('h3') && document.activeElement.textContent.includes('Bandalar'));
+    const box = all('input[type=checkbox]').find(n => n.labels[0]?.textContent.includes('Bandalar'));
+    focus(box, 'Section checklist');
+    box.click();
+    check('review increments the local count', all('[role=status]').some(n => /^1\b/.test(n.textContent)));
+    check('reader sources have safe new tabs', all('a[href^="https://"]').every(a => a.target === '_blank' && a.relList.contains('noopener')));
+    history.back();
+    await until(() => location.hash === '#/guides/field' && input(), 'browser Back returns to search');
+    await search('', () => find('Feral Druid · Bear'));
+    find('Feral Druid · Bear').click();
+    await until(() => !input() && all(':is(h1,h2,h3)').some(n => n.textContent.includes('Feral Druid · Bear')), 'bear build');
+    check('class guide has steps and sources', all('li').length >= 2 && all('a[href^="https://"]').length >= 1);
+    layout('Class reader');
+    check('class course link is available', all('a[href="#/guides/class/druid"]').length === 1);
+    all('a[href="#/guides/field/sources"]')[0].click();
+    await until(() => all('article a[href^="https://"]').length >= 17, 'source directory');
+    layout('Source directory');
+    check('no uncaught browser errors', !errors.length);
+    await post('result', {width,checks});
+  } catch (error) {
+    await post('result', {error:String(error.stack || error)});
+  }
+}
+
+const candidates = [process.env.OLYMPUS_CHROMIUM, process.env.CHROME_BIN,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+let executable;
+for (const candidate of candidates) {
+  try { await fs.access(candidate); executable = candidate; break; } catch {}
+}
+assert.ok(executable, 'Set OLYMPUS_CHROMIUM to an installed Chromium browser.');
+const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/wow-cursor.css">' +
+  '<script type="application/json" id="boot">{"signedIn":true,"user":{"username":"Fixture","isAdmin":false},"settings":{},"meta":{}}</script>' +
+  '<div id="app"></div><script src="/scenario.js"></script><script src="/static/app.js" defer></script></html>';
+const mime = {js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
+let active;
+const server = http.createServer(async (req, res) => {
+  const run = active, base = '/viewport/' + run?.width + '/' + run?.token;
+  const reply = (status, body = '', type = 'text/plain') => {
+    res.writeHead(status, {'Content-Type':type, 'Cache-Control':'no-store'});
+    res.end(body);
+  };
+  if (req.method === 'POST' && run) {
+    const kind = req.url.split('/').pop();
+    if (req.url !== base + '/' + kind || !['ready','progress','result'].includes(kind)) return reply(404);
+    let json = '';
+    for await (const chunk of req) {
+      json += chunk;
+      if (json.length > 65536) return reply(413);
+    }
+    try { return reply(active === run && run.receive(run.token,kind,JSON.parse(json)) ? 204 : 409); }
+    catch { return reply(400); }
+  }
+  if (req.method !== 'GET' || !run) return reply(404);
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'");
+  if (req.url === base) return reply(200, '<!doctype html><iframe src="' + base + '/page#/guides/field" width="' + run.width + '" height="900" frameborder="0"></iframe>', 'text/html');
+  if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
+  if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
+  const file = req.url.split('?')[0];
+  if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|css|png|jpg|webp|woff2|svg)$/.test(file)) {
+    try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
+    catch { return reply(404); }
+  }
+  reply(404);
+});
+
+const profiles = await fs.mkdtemp(path.join(os.tmpdir(), 'olympus-guides-'));
+try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  for (const width of [1440, 320]) {
+    const run = active = browserRun(width,randomUUID());
+    const browser = spawn(executable, ['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions',
+      '--disable-sync','--hide-scrollbars','--window-size=' + width + ',900','--user-data-dir=' + path.join(profiles,String(width)),
+      'http://127.0.0.1:' + server.address().port + '/viewport/' + width + '/' + run.token],
+    {stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result = await readBrowserScenario(browser,run);
+    active = null;
+    assert.equal(result.error,undefined,result.error);
+    assert.equal(result.width,width);
+    console.log(JSON.stringify(result));
+  }
+} finally {
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await fs.rm(profiles,{recursive:true,force:true,maxRetries:6,retryDelay:150}).catch(() => {});
+}

@@ -1,0 +1,20 @@
+// Pointers to the supplied references, never fetched when a member loads a guide.
+export const fieldSources358 = [
+  {"name":"Wowhead Forever","url":"https://www.wowhead.com/forever","task":"News and guide discovery. Check the linked publisher article and publication date.","scope":"Preview only"},
+  {"name":"Maxroll","url":"https://maxroll.gg/wow-forever","task":"Build ideas and leveling paths. Check each choice against your current tree.","scope":"Link only"},
+  {"name":"Icy Veins","url":"https://www.icy-veins.com/wow-forever/","task":"Specialization guides, rotations and encounter notes. Confirm which patch a guide covers.","scope":"Guide index"},
+  {"name":"Method","url":"https://www.method.gg/wow-forever","task":"Dungeon routes, profession planning and raid unlocks. Start with your exact wing.","scope":"Guide index"},
+  {"name":"Mobalytics","url":"https://mobalytics.gg/wow-forever","task":"Class builds, leveling and dungeon references. Record the build revision with your choice.","scope":"Guide index"},
+  {"name":"Warcraft Tavern","url":"https://www.warcrafttavern.com/forever/guides/","task":"Compare walkthroughs after checking that the edition is Forever.","scope":"Link only"},
+  {"name":"WoW-Professions","url":"https://www.wow-professions.com/forever","task":"Trainer and skill routes. Reprice each material basket before shopping.","scope":"Guide index"},
+  {"name":"The Forever Era","url":"https://theforeverera.com/en/","task":"Map, class comparisons and gear references. Classic archive pages are historical.","scope":"Database"},
+  {"name":"Warcraft DB","url":"https://forever.warcraftdb.com/","task":"Look up IDs for quests, recipes and spells. Choose the Forever version first.","scope":"Preview only"},
+  {"name":"ForeverDB","url":"https://foreverdb.net/","task":"Check version changes, items, talents and dungeon references together.","scope":"Database"},
+  {"name":"WCLBox Forever","url":"https://wowforever.wclbox.com/en","task":"Cross-check localized names and patch data by ID. This database is separate from Warcraft Logs.","scope":"Database"},
+  {"name":"MythicSim","url":"https://mythicsim.com/wow-forever","task":"Model a gear or talent change under explicit fight assumptions. Check specialization support.","scope":"Simulator"},
+  {"name":"Warcraft Logs Forever","url":"https://forever.warcraftlogs.com/","task":"Review a particular pull or phase using an authorized report. Keep private reports private.","scope":"Link only"},
+  {"name":"Archon","url":"https://www.archon.gg/wow-forever","task":"Compare observed builds after matching the patch, difficulty, sample size and role.","scope":"Link only"},
+  {"name":"WoWSims","url":"https://www.wowsims.com/forever/","task":"Check that the simulator supports your Forever specialization and chosen fight.","scope":"Preview only"},
+  {"name":"Sixty Upgrades","url":"https://sixtyupgrades.com/forever","task":"Plan a phase-appropriate gear set and alternatives for contested drops.","scope":"Preview only"},
+  {"name":"Wowhead Discord directory","url":"https://www.wowhead.com/discord-servers","task":"Find external class channels. Use Olympus channels for guild decisions.","scope":"Directory"},
+];

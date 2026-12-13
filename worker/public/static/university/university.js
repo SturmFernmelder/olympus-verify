@@ -240,6 +240,7 @@
         + (waiting301 ? ", " + waiting301 + " of them in the 301 tracks" : "") + ", and each says what it is waiting for." : "");
       const classes = ordered("class"), races = ordered("race"), exams = examCount(all);
       return [header("Class & profession guides", null, "Courses for every class, spec, race and profession in World of Warcraft: Forever, in 101, 201 and 301 tracks. Each written chapter pairs Theory with Praxis, and most end with a quiz."),
+        el("p", null, link("#/guides/field", "Forever field guides", "btn"), "  Search by spec, profession, dungeon, raid or boss."),
         // INT-UNI-2 (12 Nov 2026): the hub states the schedule as dated facts: the launch is past, the raid unlock is next.
         index.schedule ? el("p", { class: "small uni-hub-schedule", text: index.schedule }) : null,
         el("p", { class: "small uni-hub-status", text: status }),

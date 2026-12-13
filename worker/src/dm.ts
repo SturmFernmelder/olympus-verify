@@ -27,7 +27,7 @@ import { audit, now } from "./db";
 import { intVar } from "./env";
 import { explainDiscordError, logLine, postMessage } from "./discord";
 import { readPrivacySubject,type PrivacySubject } from './privacy-serving-authority';
-import { postPrivacyMessage } from './privacy-provider-messages';
+import { postPrivacyMessage, reserveNotice358 } from './privacy-provider-messages';
 
 const WINDOW_SECONDS = 60;
 const MAX_MENTIONS_PER_POST = 20;   // one post never pings more than this many people
@@ -38,6 +38,32 @@ const PUBLIC_KINDS = new Set(["welcome"]); // .90 (P-19): only the welcome; a re
 
 const PRIVATE_TEXT =
   "there is an update on your Olympus verification. Run `/verify-status` to see it — only you can see the answer.";
+
+export const nextStepsButton358='primeapp:next-steps';
+export type ApprovalNotice358='posted'|'held'|'unknown';
+
+/** A decision has exactly one subject. Keep all application details out of the
+ * channel and commit the stable message claim before the single Discord POST. */
+export async function postDecisionNotice358(env:Env,channel:string,id:string,capture:PrivacySubject|null,op:string):Promise<ApprovalNotice358>{
+  if(env.CHANNEL_NOTICES!==channel||env.PRIVACY_ERASURE_ENABLED!=='true'||!/^\d{17,20}$/.test(id))return 'held';
+  const cap=Math.max(1,intVar(env.NOTICE_RATE_CAP,10)),ref={subject:id,capture};
+  if(!await reserveNotice358(env.DB,env.NOTICE_RATE_CAP)){
+    await audit(env,'system','notice.suppressed',id,{cap},ref);
+    return 'held';
+  }
+  try{
+    const sent=await postPrivacyMessage(env,'notice',channel,{
+      content:'<@'+id+'> You have an Olympus update. Choose **My next steps** or use `/verify-status` for a private reply.',
+      components:[{type:1,components:[{type:2,style:1,label:'My next steps',custom_id:nextStepsButton358}]}],
+      allowed_mentions:{parse:[],users:[id]}
+    },[ref],op);
+    if(!sent)return 'held';
+    await audit(env,'system','notice.posted',undefined,{users:1,reserved:true});
+    return 'posted';
+  }catch(err){
+    return err instanceof Error && err.message==='privacy_message_refused'?'held':'unknown';
+  }
+}
 
 export interface Notice {
   userId: string;
@@ -119,11 +145,9 @@ async function postNotices(env: Env, items: Notice[]): Promise<boolean> {
   const posts = composeNotices(items);
   const cap = Math.max(1, intVar(env.NOTICE_RATE_CAP, 10));
   const since = now() - WINDOW_SECONDS;
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'notice.posted' AND ts > ?1").bind(since).first<{ n: number }>();
-  let room = cap - (recent?.n ?? 0);
   let posted = 0;
   for (const p of posts) {
-    if (room <= 0) {
+    if (!await reserveNotice358(env.DB,env.NOTICE_RATE_CAP)) {
       for (const u of p.users) await audit(env, "system", "notice.suppressed", u, { cap },{subject:u,capture:items.find(i=>i.userId===u)?.privacyCapture??null});
       const already = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'notice.capped' AND ts > ?1").bind(since).first<{ n: number }>();
       if (!(already?.n ?? 0)) {
@@ -137,8 +161,7 @@ async function postNotices(env: Env, items: Notice[]): Promise<boolean> {
       const refs=p.users.map(userId=>({subject:userId,capture:items.find(i=>i.userId===userId)?.privacyCapture??null}));
       const sent=await postPrivacyMessage(env,'notice',channel,{content:p.content,allowed_mentions:{parse:[],users:p.users}},refs);
       if(!sent)continue;
-      await audit(env, "system", "notice.posted", undefined, { users: p.users.length });
-      room--;
+      await audit(env, "system", "notice.posted", undefined, { users: p.users.length, reserved:true });
       posted++;
     } catch (e) {
       const why = explainDiscordError(e);

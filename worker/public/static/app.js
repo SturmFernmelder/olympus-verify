@@ -1751,7 +1751,7 @@
       if (can("applicantWrite") && (anyCommunity() || can("armyRead"))) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
-      const resources = [["#/guides", "Class & profession guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/guides/library", "Publisher library"], ["#/updates", "Game updates"]];
+      const resources = [["#/guides", "Class & profession guides"], ["#/guides/field", "Forever field guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/guides/library", "Publisher library"], ["#/updates", "Game updates"]];
       if (S.qrVerification && S.qrVerification.enabled === true) resources.push(["/static/qr-phase1.html", "Verify in game"]);
       add(nav, group("Resources", resources));
     }
@@ -2178,7 +2178,25 @@
   // moved to #/guides/library, #/resources stays an alias of the hub, the tools keep their .218 renderer, and the .218 class,
   // spec and profession links (#/guides/class/<c>[/<spec>], #/guides/profession/<p>) open the matching course.
   ROUTES.guides = (main, parts) => parts.length === 1 && parts[0] === "library" ? resourcesView("guides")(main)
+    : parts[0] === "field" ? fieldView358(main, parts.slice(1))
     : parts[0] === "tools" ? guidesView218(main, parts) : universityView(main, parts);
+  async function fieldView358(main, parts) {
+    const user = S.user, route = currentRoute();
+    const live = () => S.signedIn && S.user === user && currentRoute() === route && main.isConnected;
+    const loading = h("p", { role:"status", text:"Opening the field guides…" });
+    add(main,loading);
+    try {
+      const { renderFieldGuides358 } = await import("/static/field-guides358.js");
+      if (!live()) return;
+      loading.remove();
+      renderFieldGuides358(main, parts, {h, frame});
+    } catch {
+      if (!live()) return;
+      clear(main);
+      add(main,frame("Forever field guides",null,h("p",{role:"alert",text:"The guides could not load. Reopen the page or try the courses."}),
+        h("a",{class:"btn",href:"#/guides",text:"Browse courses"})));
+    }
+  }
   ROUTES.resources = (main, parts) => parts.length ? add(main, frame("Class & profession guides", null, h("p", { text: "There is no such page." }), h("a", { class: "btn", href: "#/guides", text: "Class & profession guides" }))) : universityView(main, []);
   ROUTES.updates = resourcesView("updates");
   // .218 Olympus guides and tools (guides218.js renders them). "Attach to my application" only carries a build into the open
@@ -2196,6 +2214,7 @@
   function guideTitle218(kind, key) {
     const k = dec(key || ""), hub = "Guides";
     if (!kind) return "Class & profession guides";
+    if (kind === "field") return "Forever field guides";
     if (kind === "library") return "Publisher library";
     if (kind === "class") { const cls = M().classes.find(c => c.key === k); return cls ? `${cls.label} guide · ${hub}` : hub; }
     if (kind === "race" && own(GUIDE_RACES218, k)) return `${GUIDE_RACES218[k]} guide · ${hub}`;
@@ -3040,6 +3059,32 @@
   }
 
   ROUTES["prime-applications"] = (main, parts) => applicationReviews(main, parts, false);
+  function approvalNotice358(result) {
+    if (result?.notice === "posted") return " Discord posted the private-update prompt in #olympus-notices. Notification settings determine who sees it.";
+    if (result?.notice === "held") return " Discord notice held. Review the current character and follow up privately.";
+    if (result?.notice === "unknown") return " Delivery unconfirmed. Check #olympus-notices before following up. Do not submit again.";
+    return "";
+  }
+  function nextSteps358(a) {
+    const ask = "Contact an officer privately or open a support ticket with your current character, former name if changed, realm and guild. Ask for a PRIME invite if needed.";
+    const leader = ["raid_leader","raid_leader_na","raid_leader_eu"].includes(a.position);
+    if (leader || a.position === "raider") {
+      // Match the private Discord guidance, including appOut's regional
+      // projection for applications saved before the Raid Leader split.
+      const position = a.position === "raid_leader" ? (a.region === "eu" ? "raid_leader_eu" : "raid_leader_na") : a.position;
+      const track = a.answers?.applicationTrack, office = a.answers?.targetOffice;
+      const matching = leader
+        ? (track === undefined || track === "officer") && (office == null || office === "office_74" || office === position)
+        : (track === undefined || track === "raider") && (office == null || (track === "raider" && office === "office_25"));
+      // Empty answers may be a historical form or an unreadable record.
+      if (!Object.keys(a.answers || {}).length || a.backups?.length || a.classLead != null || !matching)
+        return "Your application was accepted. Confirm the approved position with an officer. " + ask + " Use /verify-status in Asmongold for private next steps.";
+      return (leader ? "Your Raid Leader application was accepted. Confirm your appointment, team and schedule with High Council before requesting the Discord Raid Leader role. "
+        : "Your Raider application was accepted for a trial. Ask an officer to confirm the current trial status and Discord role. Your seat is confirmed separately. ")
+        + ask + " Use /verify-status in Asmongold for private next steps. In Olympus Forever, use /raid hub to choose a date, then My signup options to opt in to reminders.";
+    }
+    return "Your application was accepted. The guild's leadership will be in touch in Discord.";
+  }
   ROUTES["raider-applications"] = (main, parts) => applicationReviews(main, parts, true);
   async function applicationReviews(main, parts, raider) {
     const id = parts[0], actor = S.user?.id, route = currentRoute();
@@ -3093,7 +3138,7 @@
             if (!live()) return;
             if (result?.id !== id || result.status !== decision) throw new Error("Reopen the application to check the recorded decision.");
             actions.remove();
-            feedback.textContent = statusLabel(result.status);
+            feedback.textContent = statusLabel(result.status) + approvalNotice358(result);
           } catch(e) {
             if (!live()) return;
             actions.remove();
@@ -3633,7 +3678,7 @@
     add(main, applicationNotice218);
     if (locked) {
       add(main, frame("Your application", status,
-        h("p", { text: a.status === "accepted" ? "Your application was accepted. The guild's leadership will be in touch in Discord." : "Your application was not accepted this time. It can no longer be changed." }),
+        h("p", { text: a.status === "accepted" ? nextSteps358(a) : "Your application was not accepted this time. It can no longer be changed." }),
         applicationSummary(a), applicationBoardPrivacy210(a)));
       return;
     }
@@ -6662,7 +6707,7 @@
         const confirmed = targetRoute === "delete" ? result?.ok === true : result?.user?.id === id
           && (targetRoute === "status" ? result.application?.status === payload.status : result.user.denied === (targetRoute === "deny"));
         if (!confirmed) throw new ApiError(409, { message: "The decision answer did not match this account and action. Reload the application before another decision." });
-        success(); // An acknowledged success may start a fresh, visibly loading review; never retry this write.
+        success(result); // An acknowledged success may start a fresh, visibly loading review. Never retry this write.
       } catch (err) {
         if (!live()) return;
         const refused = codeOf(err);
@@ -6674,8 +6719,8 @@
           : "No decision was sent. Review the application before trying again.";
       } finally { pending = false; sync(); }
     };
-    const setStatus = status => decide("status", async () => ({ status, note: note.value }), () => {
-      toast(`Marked ${statusText(status).toLowerCase()}.`, "good"); adminApplication(body, id);
+    const setStatus = status => decide("status", async () => ({ status, note: note.value }), result => {
+      toast(`Marked ${statusText(status).toLowerCase()}.` + approvalNotice358(result), "good"); adminApplication(body, id);
     });
     const denyBtn = u.denied
       ? targets.has("undeny")
@@ -9471,7 +9516,7 @@
         conclude.addEventListener("click", async () => {
           if (!outcome.value || !reason.value) { toast(ADMIN_COMMUNITY_ERRORS.invalid_outcome, "bad"); return; }
           conclude.disabled = true;
-          try { const out = await api("POST", "/api/admin/community/trials/update", { id: t.id, revision: t.revision, action: "conclude", outcome: outcome.value, reason: reason.value }); if (!out || !out.trial || out.trial.id !== t.id) throw new ApiError(200, { error: "unreadable_answer" }); /* .108: the receipt names THIS trial */ toast("Concluded.", "good"); await load(true); }
+          try { const out = await api("POST", "/api/admin/community/trials/update", { id: t.id, revision: t.revision, action: "conclude", outcome: outcome.value, reason: reason.value }); if (!out || !out.trial || out.trial.id !== t.id) throw new ApiError(200, { error: "unreadable_answer" }); /* .108: the receipt names THIS trial */ toast("Concluded." + approvalNotice358(out), "good"); await load(true); }
           catch (ex) { if (uncertain(ex)) { toast(LOST_REREAD, "bad"); await load(true); return; } acted(ex, "The trial could not be concluded."); if (ex && ex.data && ex.data.trial) await load(true); }
           finally { conclude.disabled = false; }
         });
@@ -9491,7 +9536,7 @@
     const pending = h("div");
     let frozen = null; // .103: the exact payload whose answer was lost
     const lock = (on) => { for (const el of form.querySelectorAll("input, button")) el.disabled = on; };
-    const open = async (payload) => { const out = await api("POST", "/api/admin/community/trials", payload); if (!out || !out.trial || out.trial.id !== payload.opId) throw new ApiError(200, { error: "unreadable_answer" }); /* .107 (group 1): the trial IS this form's operation; an empty object or an array is no receipt */ toast(out.replay ? "That trial was already opened from this form." : "Trial opened.", "good"); opId = b64url(16); /* .108: the completed operation is retired; the next creation gets a fresh id */ frozen = null; clear(pending); lock(false); who.value = ""; sponsor.value = ""; await load(true); };
+    const open = async (payload) => { const out = await api("POST", "/api/admin/community/trials", payload); if (!out || !out.trial || out.trial.id !== payload.opId) throw new ApiError(200, { error: "unreadable_answer" }); /* .107 (group 1): the trial IS this form's operation; an empty object or an array is no receipt */ toast(out.replay ? "That trial was already opened from this form." : "Trial opened." + approvalNotice358(out), "good"); opId = b64url(16); /* .108: the completed operation is retired; the next creation gets a fresh id */ frozen = null; clear(pending); lock(false); who.value = ""; sponsor.value = ""; await load(true); };
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault(); err.hidden = true;
       if (frozen) return;

@@ -9270,3 +9270,11 @@ After an approved rollout check the serving build, public routes, first cron, pr
 Exercise **Show event titles**, compact mode, multi-select filters and the seven PRIME boards. Verify another organizer cannot read private class or spec fields through a stale rank hint. Check Discord image rendering against the fixed public asset revision. Use fixtures for group changes and encounter results unless the organizer has arranged a pilot.
 
 Before rollback record any new card approvals and boss records. Existing cards keep their signed rendering. An older Worker cannot validate a new .357 card grant or include the new boss records in privacy exports. Boss lists and temporary previews use existing settings storage with bounded export, erasure and expiry. Prefer a forward correction once a card is approved or a list is entered. Do not republish or restore old signup data to reverse a display issue.
+
+## 13 December 2026 — Build .358 field guides and raid approval notices
+
+Review [guide coverage](field-guides358.md) and [approval delivery](raid-approval358.md). Verify both guide layouts and the approval, privacy, trial, lost response and concurrent notice cases on the exact candidate. Complete bounded qualification, review and PR and main checks. Confirm the configured Asmongold notice channel, privacy controls and posting permissions. Record schedule, signup and publisher fingerprints, then export and restore-check a fresh D1 backup. Deploy the reviewed merge with current bindings. No schema, command or schedule change is required.
+
+Read back the served bundle, probes, first cron and audit, empty-note save and member guide navigation. Compare all raid dates and signups. Keep older approvals for officer review. For the next genuine decision distinguish a held notice from an uncertain send. Inspect the existing message ledger before following up. Never replay a decision to test delivery.
+
+Before rollback record outstanding approval notices and any unanswered sends. An older Worker cannot handle the new button or count reservations for unconfirmed sends. Allow the one-minute window to pass, direct members to staff for pending instructions and preserve every message claim. Prefer a forward repair once buttons are published. Use only an approved prior artifact, keep D1 intact and never republish raid posts or restore old signups.

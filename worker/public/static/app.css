@@ -1983,3 +1983,40 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
   .rp-overview .rp-meta strong {font-size:.96rem}
   .raid-desk .rp-event h3 {font-size:1.15rem}
 }
+
+/* Forever field guides use the same page frame, plaque and action buttons as the courses. */
+.fg358 {min-width:0; overflow-wrap:anywhere}
+.fg358 .fgLinks,.fg358 .fgTabs,.fg358 .fgSearch,.fg358 .fgHeading,.fg358 .fgFeatured {display:flex; align-items:center; flex-wrap:wrap; gap:.65rem 1rem}
+.fg358 .fgLinks {border-bottom:1px solid #766443; padding:.5rem 0 1rem; margin-bottom:1rem}
+.fg358 .fgFeatured {margin:.8rem 0 1rem; padding:1.15rem; border:1px solid #907036; background:linear-gradient(90deg,#140e09fa,#201307df),url('/static/wow/molten-core.jpg') center 50%/cover}
+.fg358 .fgFeatured a {color:#ffe5a1; text-decoration:underline; text-underline-offset:4px}
+.fg358 .fgSearch input {flex:1 1 14rem; min-width:0; max-width:100%; min-height:44px}
+.fg358 .fgTabs {gap:.5rem; margin:1rem 0}
+.fg358 .fgTabs [aria-pressed=true] {box-shadow:0 0 0 2px #ffcf55,0 0 12px #c07827aa; color:#fff2c6}
+.fg358 .fgCount {margin:.75rem 0;color:#e2ceb0}
+.fg358 .fgGrid {display:grid; gap:.85rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.fg358 .fgCard,.fg358 .fgSection {position:relative; padding:1rem; min-width:0; background:linear-gradient(145deg,#241e19de,#0a090ad9); border:1px solid #665033; border-radius:5px}
+.fg358 .fgCard:hover,.fg358 .fgCard:focus-within {border-color:#ffcf55}
+.fg358 .fgHeading {flex-wrap:nowrap; gap:.75rem}
+.fg358 .fgHeading img {border:1px solid #947031; border-radius:6px; box-shadow:0 2px 4px #000; flex:none}
+.fg358 .fgLabel {color:#dfbb74; font-size:.82rem; text-transform:uppercase; letter-spacing:.06em; font-weight:bold}
+.fg358 .fgCard h3,.fg358 .fgSection h3 {margin:.25rem 0 .45rem; line-height:1.3; color:#ffda88; scroll-margin-top:8rem}
+.fg358 .fgCard h3 a {color:#ffda88}
+.fg358 .fgCard h3 a::after {content:"";position:absolute;inset:0}
+.fg358 .fgCard p,.fg358 .fgSection li,.fg358 .fgSources li {line-height:1.55; margin-bottom:.6rem}
+.fg358 .fgLayout {display:grid; grid-template-columns:minmax(12rem,1fr) minmax(0,3fr); gap:1rem; margin:1rem 0}
+.fg358 .fgLayout aside {min-width:0}
+.fg358 .fgSection {margin:0 0 1rem}
+.fg358 .fgSection ol {padding-left:1.4rem}
+.fg358 .fgSection label {display:flex;align-items:center;gap:.5rem;min-height:44px;cursor:pointer;color:#dfd2b9}
+.fg358 .fgSection input {flex:none;width:1.15rem;height:1.15rem}
+.fg358 .fgJump {display:grid;margin:.5rem 0 1rem;gap:.4rem}
+.fg358 .fgJump button {padding:.6rem; min-height:42px; background:#141110; border:1px solid #745b38; color:#ffda88; text-align:left; font:inherit; cursor:pointer}
+.fg358 :focus-visible {outline:2px solid #fff0a7; outline-offset:3px}
+@media(max-width:760px){
+  .fg358 .fgLayout {grid-template-columns:minmax(0,1fr)}
+  .fg358 .fgSearch input {flex-basis:100%}
+  .fg358 .fgTabs .btn {flex:auto;min-height:42px}
+  .fg358 .fgFeatured {align-items:flex-start;flex-direction:column}
+  .fg358 .fgSources {padding-left:1rem}
+}

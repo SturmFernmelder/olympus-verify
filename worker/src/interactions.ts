@@ -5,6 +5,7 @@ import { globalServingMode } from './privacy-global-serving-origin';
 import { callBudget, revokeForBan } from './roles';
 import {captureBetaRoleDispatch,betaRoleDispatchHeld,betaSourceEpochState,type BetaRoleDispatch} from './beta-reset-policy';
 import type { Env } from "./env";
+import { approvalSteps358 } from "./raid-approval358";
 import { readPrivacySubject, privacyBoundSubjectEnv,privacyActorAlreadyBound,pendingPrivacyCapture } from './privacy-serving-authority';
 import { audit, getCharacter, getMember, likeArg, linksNotBefore, now, openPendingFor, openTicketFor, type PendingRow } from "./db";
 import { banApproverRoles, officerRankNames, officerRoles, staffChannel } from "./env";
@@ -71,7 +72,10 @@ export function isVerificationCodeRequest(i: Interaction): boolean {
   if (i.type === 5) return id === GUIDE_MODAL;
   return i.type === 3 && (id === GUIDE_VERIFY || id === GUIDE_ANOTHER || id === REFRESH_PROOF285);
 }
-const originalIdentityReply285=(content:string,offer:boolean)=>reply(content,offer?{components:[{type:1,components:[{type:2,style:1,custom_id:REFRESH_PROOF285,label:'Refresh character proof'}]}]}:{});
+const originalIdentityReply285=(content:string,offer:boolean,steps='')=>reply(content,{
+  ...(offer?{components:[{type:1,components:[{type:2,style:1,custom_id:REFRESH_PROOF285,label:'Refresh character proof'}]}]}:{}),
+  ...(steps?{embeds:[{title:'My next steps',description:steps}]}:{})
+});
 const ORIGINAL_IDENTITY_TOOLS_HELD280='This link needs a new request code to prove the character is still yours, but the officers\' addon and Watcher have not yet confirmed support for request codes. Ask an officer to update and sync them, then press **Refresh character proof** in Discord and send the code from this same character. Your link is kept; no new code or role was given.';
 
 /** Revision 4: registers deferred work past the reply (index.ts deferOriginalServing). Absent in tests and direct callers. */
@@ -473,7 +477,10 @@ async function cmdStatus(env: Env, i: Interaction,roleDispatch:BetaRoleDispatch=
   // Discord rejects an interaction response over 2000 characters and the client reports it as "did not respond in
   // time", which sends you hunting for a timeout that was never there. Once was enough.
   const body = lines.join("\n");
-  return originalIdentityReply285(body.length > 1900 ? body.slice(0, 1890) + "\u2026" : body,originalHeld);
+  // Keep the original verification text budget intact. Slash responses are not
+  // ledgered like clicks on the legacy guide button.
+  const steps=i.type===2?await approvalSteps358(env,i):'';
+  return originalIdentityReply285(body.length > 1900 ? body.slice(0, 1890) + "\u2026" : body,originalHeld,steps);
 }
 
 // ---------- who is who (officers): Discord account ↔ BattleTag ↔ characters ----------
