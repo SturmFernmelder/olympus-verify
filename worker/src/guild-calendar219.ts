@@ -89,7 +89,9 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  const pollKey=poll?'raid-availability331:'+a.guild+':'+poll.poll:'';
  const seatPolicy=request&&v.seatPolicy?checkedSeatPolicy335(v.seatPolicy):null;
  const signupForm=request&&v.signupForm?readForm338(v.signupForm):null;
- const nonce=randomToken(),endsAt=startsAt+durationMin*60,baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets});
+ // Preserve the existing template and copy inputs for retries across deployments.
+ const nonce=randomToken(),endsAt=startsAt+durationMin*60;
+ const baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})});
  const hash=profile?await profile.hash(baseHash,seatPolicy,signupForm):baseHash;
  let sourceSql='',sourceArgs:(number|string)[]=[];
  if(request){
