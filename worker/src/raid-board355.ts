@@ -19,6 +19,7 @@ import {matchesStarter348} from './raid-forum-provider342';
 import {componentsOf,discord,exactPayload,knownRefusal,ownMessage,type ActionRow} from './community-event-delivery';
 import {FOREVER_RAID_CHANNEL as channel,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discord';
 import {OpsInput343,type OpsView343,type OpsForm343} from './raid-ops-types343';
+import {raidIcon357,raidTheme357,readTheme357,roleLabel357} from './raid-theme357';
 
 const prefix='raid-mirror355:',room='/channels/'+channel+'/messages';
 const snow=(v:unknown):v is string=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
@@ -32,7 +33,7 @@ export const mirrorForm355:OpsForm343={title:'Preview or check a live card',fiel
  ['sort','Role order · role, name, most, least',5,false],
  ['message','Recovery only · original message ID',20,false]
 ]};
-type Receipt={state:'live'|'paused'|'held'|'sending'|'unknown';message:string|null;thread:string;digest:string;target:string;
+type Receipt={format?:357;art?:string;state:'live'|'paused'|'held'|'sending'|'unknown';message:string|null;thread:string;digest:string;target:string;
   revision:number;starts:number;design:string;issuer:string;grant:string;mark:string;nonce:string;at:number;next:number};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;title:string;starts_at:number;duration_min:number;
   revision:number;ends:number;reminderClosed:number;cutoff:number;status:string;closed:number;capacity:number|null;retain:number;pool:string;prior:string|null;paired:number};
@@ -66,6 +67,19 @@ function buttons(id:string,rev:number,thread:string):ActionRow[]{
  return [...componentsOf(id,rev,'',false,true),{type:1,components:[
    {type:2,style:5,label:'Original signup',url:'https://discord.com/channels/'+guild+'/'+thread+'/'+thread}]}];
 }
+// Only a freshly reviewed publication adopts this rendering. An existing
+// signed live card keeps its original payload on every automatic refresh.
+export function liveLines357(s:Pick<Source,'starts_at'|'duration_min'|'cutoff'|'capacity'>,
+  yes:number,tentative:number,firm:number,bench:number,roles:string):Record<string,string>{
+ return {
+   D:'<t:'+s.starts_at+':F> – <t:'+(s.starts_at+s.duration_min*60)+':t> · <t:'+s.starts_at+':R>',
+   C:'**Requests**  '+yes+' Yes · '+tentative+' Tentative',
+   S:'**Confirmed**  '+firm+(s.capacity===null?'':' / '+s.capacity),
+   R:'**Confirmed roles**  '+(roles||'No seats yet'),
+   B:'**Officer waitlist**  '+bench,
+   K:s.cutoff>now()?'**Signup deadline**  <t:'+s.cutoff+':f>':'**Signups closed**'
+ };
+}
 function body(s:Source,r:Receipt,stop:boolean){
  const {order,color,sort}=layout(r.design);
  const seats=JSON.parse(s.pool) as Seat[];
@@ -76,7 +90,9 @@ function body(s:Source,r:Receipt,stop:boolean){
  })).filter(r=>r.count);
  if(sort!=='role')roles.sort((a,b)=>(sort==='most'?b.count-a.count:sort==='least'?a.count-b.count:0)||a.name.localeCompare(b.name));
  const yes=seats.filter(t=>t[0]==='yes').length;
- const rows:Record<string,string>={
+ const rows:Record<string,string>=r.format===357?
+    liveLines357(s,yes,seats.length-yes,accepted.length,seats.filter(t=>t[1]==='bench').length,
+      roles.map(x=>(r.art?roleLabel357(x.name):x.name)+' '+x.count).join(' · ')):{
    D:'<t:'+s.starts_at+':F> · '+s.duration_min+' minutes',
    C:yes+' Yes · '+(seats.length-yes)+' tentative',
    S:'Accepted · '+accepted.length+(s.capacity===null?'':' / '+s.capacity+' · '+Math.max(0,s.capacity-accepted.length)+' open'),
@@ -86,7 +102,9 @@ function body(s:Source,r:Receipt,stop:boolean){
  };
  const label=s.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim()||'Guild raid';
  const description=(stop?inert:[...order].map(k=>rows[k]).join('\n'))+'\nOlympus Forever · Card '+r.mark;
- return {content:'',embeds:[{title:stop?'Raid card paused':label,description,color}],
+ // A pause removes the event identity and its controls. Cards reviewed before
+ // the WoW theme keep their prior byte representation through automatic edits.
+ return {content:'',embeds:[{title:stop?'Raid card paused':label,description,color,...(!stop&&r.art?raidTheme357(r.art):{})}],
    components:stop?[]:buttons(s.id,r.revision,r.thread),flags:0,allowed_mentions:{parse:[]}};
 }
 type Payload=ReturnType<typeof body>;
@@ -104,17 +122,19 @@ async function verifyMessage(m:unknown,id:string,r:Receipt,message:string){
  const components=x.components.length?buttons(id,r.revision,r.thread):[];
  const embed=x.embeds[0];
  if(!exactPayload({...m,embeds:[]},'',components)||!embed||embed.type!==undefined&&embed.type!=='rich'||
-    embed.flags!==undefined&&embed.flags!==0||Object.keys(embed).some(k=>!['type','title','color','description','flags','id'].includes(k))||
+    embed.flags!==undefined&&embed.flags!==0||Object.keys(embed).some(k=>!['type','title','color','description','flags','id','author','thumbnail'].includes(k))||
     typeof embed.title!=='string'||typeof embed.description!=='string'||!Number.isInteger(embed.color)||
     !embed.description.endsWith('Card '+r.mark))return null;
- return digest({content:'',components,embeds:[{title:embed.title,description:embed.description,color:embed.color}],allowed_mentions:{parse:[]},flags:0});
+ const theme=embed.author===undefined&&embed.thumbnail===undefined?{}:readTheme357(embed.author,embed.thumbnail,true);
+ if(!theme)return null;
+ return digest({content:'',components,embeds:[{title:embed.title,description:embed.description,color:embed.color,...theme}],allowed_mentions:{parse:[]},flags:0});
 }
 async function message(env:Env,id:string,r:Receipt,msg:string){
  const got=await discord(env,'GET',room+'/'+msg);
  return got.status===200?verifyMessage(got.value,id,r,msg):null;
 }
 const issuer=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'mirror-owner355',JSON.stringify([guild,channel,s.id,s.actor,s.birth,s.generation]));
-const grant=(env:Env,s:Source,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([s.id,s.version,r.issuer,r.revision,r.starts,r.thread,r.design,r.mark]));
+const grant=(env:Env,s:Source,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([s.id,s.version,r.issuer,r.revision,r.starts,r.thread,r.design,r.mark,...(r.format===357?[357]:[]),...(r.art?[r.art]:[])]));
 const seal=(env:Env,id:string,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-receipt355',JSON.stringify([id,r]));
 async function receipt(env:Env,s:Source){
  if(!s.prior)return null;
@@ -163,7 +183,7 @@ async function proposal(env:Env,s:Source,prior:Receipt|null,design:string){
  const post=await reactionPost348(env,s.id,s.revision).catch(()=>null);
  if(!post||prior&&post.thread!==prior.thread)return null;
  const mark=prior?.mark??(await sign(env.COOKIE_SECRET,'mirror-mark355',s.id)).slice(0,12);
- const r:Receipt={state:'paused',message:prior?.message??null,digest:prior?.digest??'',target:'',thread:post.thread,revision:s.revision,
+ const r:Receipt={format:357,art:raidIcon357(s.title),state:'paused',message:prior?.message??null,digest:prior?.digest??'',target:'',thread:post.thread,revision:s.revision,
    starts:s.starts_at,design,mark,issuer:await issuer(env,s),grant:'',nonce:'',at:0,next:0};
  r.grant=await grant(env,s,r);
  return r;
@@ -309,5 +329,6 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
   'Sign up · Tentative · Can’t make it · Remind me · Original signup',
   'Confirm to refresh aggregate counts on scheduled checks. At start, cancellation or revision change, Olympus replaces the card with the inactive notice.');
  actions.unshift({label:old?.message?'Apply preview to this card':'Publish card and enable updates',value:await issue(draft,false)});
- return {title,lines,actions:[...actions,home],form:true,card:{title:preview.title,color:preview.color,lines:preview.description.split('\n')}};
+ return {title,lines,actions:[...actions,home],form:true,card:{title:preview.title,color:preview.color,lines:preview.description.split('\n'),
+   author:preview.author,thumbnail:preview.thumbnail}};
 }

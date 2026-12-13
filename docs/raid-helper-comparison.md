@@ -1,5 +1,7 @@
 # Olympus Discord raids and Raid-Helper
 
+The [December 13 website and Discord comparison](raid-discovery357.md) covers the live .356 planner, the local .357 candidate and the limits of the visual checks. The earlier inventories below record prior stages of the handoff.
+
 See the [12 December command and feature inventory](raid-helper-command-matrix.md) for the Build .340 comparison across Discord and the website. It covers 91 indexed command actions, 95 advanced options, 12 premium features and 23 documented API operations. Live event acceptance and paid entitlement require separate checks.
 
 ## Build .343 replacement workflows

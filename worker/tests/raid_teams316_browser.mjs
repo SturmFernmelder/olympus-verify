@@ -460,6 +460,9 @@ async function browserScenario(progress) {
   assert('the B1 form sends only groups 5 and 6 and ten seats',mutations[1].capacity===10&&mutations[1].groups.join()==='5,6');
   await divisionView(['calendar','b1'],false);
   assert('ordinary team members see their roster calendar without manager controls',root.textContent.includes('Fixture Five')&&!by('summary','Schedule a raid')&&fits());
+  await (await import('/fixture-divisions357.js')).checkDivisions357({root,h,frame,renderRaidTeams,team,data,assert,until,fits});
+  const {checkRoster357}=await import('/fixture-roster357.js');
+  await checkRoster357(root,assert);
   return {width:innerWidth,checks};
 }
 
@@ -526,6 +529,26 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:PRIME_CHARTER341,members,divisions:divisionRosters341(PRIME_CHARTER341,members,voice)}));return;
   }
   if(req.url==='/fixture-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner340_browser_scenario.mjs',import.meta.url)));return;}
+  if(req.url==='/fixture-roster357.js'){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end(await fs.readFile(new URL('./raid_roster357_browser.mjs',import.meta.url)));return;
+  }
+  if(req.url==='/fixture-divisions357.js'){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end(await fs.readFile(new URL('./raid_divisions357_browser.mjs',import.meta.url)));return;
+  }
+  if(['/static/raid-art357.js','/static/raid-ui357.js'].includes(req.url)){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
+  }
+  if(/^\/static\/wow\/(?:talents\/)?[a-z0-9_-]+\.(?:jpg|png|woff2)$/.test(req.url)){
+    try{res.end(await fs.readFile(new URL(req.url.slice(8),assets)));}catch{res.writeHead(404);res.end();}return;
+  }
+  if(req.url==='/fixture-event-ui.js'){
+    // Exercise the real IIFE's private views without booting the site or signing a member in.
+    const source=await fs.readFile(new URL('app.js',assets),'utf8');
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'return {signupsPanel,eventCard};})();'));return;
+  }
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/static/raid-planning340.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('raid-planning340.js',assets)));return;}

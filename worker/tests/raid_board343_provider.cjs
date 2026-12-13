@@ -35,6 +35,16 @@ module.exports=()=>{
       if(mode==='foreign')return Response.json({...message,author:{id:botRole,bot:true}});
       if(mode==='suppressed')return Response.json({...message,flags:message.flags|4});
       if(mode==='drift')return Response.json({...message,content:'Edited outside the planner'});
+      if(mode==='asset-drift'||mode==='bad-byline'||mode==='proxy'){
+        const m=structuredClone(message),card=m.embeds[0];
+        if(mode==='asset-drift')card.thumbnail.url=card.thumbnail.url.replace('icon-spell_nature_forceofnature','icon-inv_misc_head_dragon_black');
+        if(mode==='bad-byline')card.author.url='https://example.org/arbitrary';
+        if(mode==='proxy'){
+          card.author.proxy_icon_url='https://images-ext-1.discordapp.net/external/fixture/crest';
+          Object.assign(card.thumbnail,{proxy_url:'https://images-ext-1.discordapp.net/external/fixture/icon',height:64,width:64,flags:0,content_type:'image/jpeg'});
+        }
+        return Response.json(m);
+      }
       return Response.json(message);
     }
     return null;

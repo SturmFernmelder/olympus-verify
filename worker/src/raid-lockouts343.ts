@@ -130,5 +130,5 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
     }
   }
   if(manager&&!await guildStaffNow219(env,a))throw stale();
-  return {title,lines,actions,form:manager};
+  return {title,lines,actions,form:manager,jump:['bosses']};
 }

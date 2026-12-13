@@ -8210,6 +8210,30 @@
       e.roleTargets ? [h("dt", { text: "Wanted" }), h("dd", { text: `${e.roleTargets.tank} tanks, ${e.roleTargets.healer} healers, ${e.roleTargets.damage} damage` })] : null,
       e.mine && e.mine.changedSinceRsvp ? [h("dt", { text: "Note" }), h("dd", { text: "The start time changed after you answered; answer again if it no longer suits you." })] : null,
       e.myAttendance ? [h("dt", { text: "Attendance" }), h("dd", { text: `${ATTENDANCE_WORDS[e.myAttendance.state] || e.myAttendance.state}${e.myAttendance.reasonCode ? ` (${REASON_WORDS[e.myAttendance.reasonCode] || e.myAttendance.reasonCode})` : ""}, recorded ${fmtShort(sec(e.myAttendance.recordedAt))}` })] : null);
+    if (!link) {
+      const c = e.counts, open = e.status === "scheduled" && start > nowSec() && sec(e.signupClosesAt) > nowSec();
+      const stat = (label, value) => h("div", null, h("span",{text:label}), h("strong",{text:String(value)}));
+      const overview=h("section",{class:"rp-overview","aria-label":"Event summary"},
+        h("div",{class:"rp-meta"},h("strong",{text:fmtDateTime(start)+" · "+plural(e.durationMin,"minute")}),
+          h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
+        h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName+
+          (e.signupClosesAt && e.signupClosesAt!==e.startsAt ? " · Signup deadline "+fmtDateTime(sec(e.signupClosesAt)) : "")}),
+        h("div",{class:"rp-stats"},stat("Yes replies",c.yes),stat("Tentative",c.tentative),stat("No replies",c.no),
+          stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
+        c.waitlisted!=null && h("div",{class:"rp-numbers"},h("span",{text:c.waitlisted+" on officer waitlist"}),
+          h("span",{text:c.provisional+" accepted tentative"}),h("span",{text:c.earlier+" before time change"})),
+        h("div",{class:"rp-role-strip"},c.confirmedByRole?"Confirmed by role":"Yes by role",Object.entries(RAID_ROLE_LABELS).map(([key,label])=>
+          h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||c.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
+        open && h("p",{text:e.capacity===null?"No fixed capacity. The organizer confirms seats.":
+          plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+". Your RSVP records availability. The organizer confirms your seat."}),
+        mine && h("div",{class:"rp-own"},mine,e.mine.decision?(e.mine.changedSinceRsvp?" Previously ":" ")+(DECISION_WORDS[e.mine.decision]||e.mine.decision):"",
+          e.mine.changedSinceRsvp?" · The start time changed. Check your answer below.":""),
+        e.myAttendance && h("p",{class:"rp-response","data-answer":e.myAttendance.state,text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
+          (e.myAttendance.reasonCode?" ("+(REASON_WORDS[e.myAttendance.reasonCode]||e.myAttendance.reasonCode)+")":"")+" · "+fmtShort(sec(e.myAttendance.recordedAt))}),
+        e.details && h("p",{class:"details",text:e.details}));
+      import("/static/raid-ui357.js").then(ui=>ui.eventArt357(h,overview,e)).catch(()=>{ /* Keep the complete text view. */ });
+      return overview;
+    }
     return h("div", { class: "card event" }, head, e.details ? h("p", { class: "details", text: e.details }) : null, kv);
   }
   async function communityCalendar(body) {
@@ -8272,7 +8296,7 @@
           const reason = a.reasonCode ? ` (${REASON_WORDS[a.reasonCode] || a.reasonCode})` : "";
           tbody.appendChild(h("tr", null, h("td", { class: "wrap" }, label),
             h("td", { text: fmtDateTime(sec(event.startsAt)) }),
-            h("td", { text: `${ATTENDANCE_WORDS[a.state] || a.state}${reason} · ${fmtShort(sec(a.recordedAt))}` })));
+            h("td", null,h("span",{class:"rp-response","data-answer":a.state,text:(ATTENDANCE_WORDS[a.state]||a.state)+reason})," · "+fmtShort(sec(a.recordedAt)))));
         }
         cursor = data.nextCursor;
         more.hidden = !cursor;
@@ -8290,7 +8314,8 @@
   async function communityEvent(body, id, openRoster = false) {
     const holder = h("div", { class: "stack" });
     add(body, holder);
-    const back = () => h("a", { class: "btn small", href: "#/community/calendar", text: "Calendar" });
+    const back = () => h("div",{class:"btn-row"},h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
+      h("a",{class:"btn small",href:"#/community/calendar",text:"Calendar"}));
     const fail = (e) => {
       clear(holder);
       holder.appendChild(frame("Event", back(), readFailureBox(e, "The event could not be read.", () => { if (!body.isConnected) return; clear(body); communityEvent(body, id, openRoster); })));
@@ -8302,12 +8327,13 @@
       if (!e) { holder.appendChild(frame("Event", back(), noticeBox("warn", "icon-warning", h("p", { text: data.hydration === "too_large" ? COMMUNITY_ERRORS.events_too_large : "This event could not be read right now." })))); return; }
       if (message) holder.appendChild(noticeBox("warn", "icon-warning", h("p", { text: message })));
       let card = eventCard(e, false);
-      holder.appendChild(frame(e.title, h("div", { class: "btn-row" }, back(), e.canManage ? [h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }), feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
+      const eventTitle = h("h2",{text:e.title});
+      holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(), e.canManage ? [h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }), feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
       holder.appendChild(can("confirmedGuildData") ? rsvpForm(e, reload) : memberActionNotice());
       // BROWSER-03 (Codex Stage 1, fixed 12 Nov 2026): a roster decision changes the accepted count, so the panel hands every newer
       // authoritative event it reads to the header card too. Only the card (no controls inside) is replaced: the answer form, its draft
       // and the focus stay as they are, and nothing is sent again.
-      const showEvent = (next) => { if (!card.isConnected) return; const fresh = eventCard(next, false); card.replaceWith(fresh); card = fresh; };
+      const showEvent = (next) => { if (!card.isConnected) return; const fresh = eventCard(next, false); eventTitle.textContent=next.title; card.replaceWith(fresh); card = fresh; };
       const roster = signupsPanel(id, data.signups || [], data.nextCursor || null, e, showEvent);
       roster.id = "event-signups";
       holder.appendChild(roster);
@@ -8584,13 +8610,29 @@
     const tbody = h("tbody");
     const byRow = new WeakMap();
     const decisionFilter = selectOf([{ key: "all", label: "All signups" }, { key: "undecided", label: "Awaiting assignment" },
-      { key: "accepted", label: "Accepted" }, { key: "bench", label: "Officer waitlist" }, { key: "declined", label: "Declined" }], "all");
+      { key: "accepted", label: "Accepted" }, { key: "bench", label: "Officer waitlist" }, { key: "declined", label: "Declined" }], "all", {placeholder:null});
     decisionFilter.setAttribute("aria-label", "Filter roster by officer decision");
-    const table = organizerActionTable(columns, tbody, { stacked: e.canManage === true, hidden: true });
+    const table = organizerActionTable(columns, tbody, { stacked: true, hidden: true });
+    const choices = list => selectOf(list.map(([key,label])=>({key,label})),"all",{placeholder:null});
+    const role = choices([["all","All roles"],...Object.entries(RAID_ROLE_LABELS),["unset","Unspecified"]]);
+    const answer = choices([["all","Any reply"],...Object.entries(RSVP_LABELS),["earlier","Before time change"]]);
+    const order = choices([["all","Original order"],["displayName","Member A–Z"],["character","Character A–Z"],["raidRole","Raid role"]]);
+    const names = h("datalist",{id:"signup-names"});
+    const find = h("input",{type:"search",placeholder:"Member or character",maxlength:"90",list:names.id,autocomplete:"off"});
+    const labeled=(title,control)=>h("label",null,h("span",{text:title}),control);
+    const summary=h("p",{class:"muted small",role:"status"});
+    const reset=h("button",{type:"button",text:"Reset filters"});
+    const controls=h("div",{class:"rp-roster"},labeled("Search roster",find),labeled("Reply",answer),labeled("Role",role),
+      labeled("Officer decision",decisionFilter),labeled("Sort by",order),reset);
+    const fold = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+    let selectedClasses=new Set(),paintBuilds=null;
+    const sequence=new WeakMap();
+    let nextRow=0;
     const status = h("p", { class: "muted small" });
     const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: true });
     let cursor = firstCursor;
-    const subtitle = (ev) => `${ev.counts.yes} yes · ${ev.counts.tentative} tentative · ${ev.counts.no} no · ${ev.counts.accepted || 0} accepted`;
+    const subtitle = ({counts:c}) => c.confirmed==null ? `${c.yes} yes · ${c.tentative} tentative · ${c.no} no · ${c.accepted || 0} accepted`
+      : `${c.confirmed} confirmed · ${c.provisional} accepted tentative · ${c.waitlisted} waitlisted · ${c.earlier} before time change`;
     const counts = h("span", { class: "muted small", text: subtitle(e) });
     // stage 2 (15 Oct 2026): the roster column. Everyone sees the decision; the organizer who manages the event decides per row through
     // POST /api/community/events/decide (the Worker enforces the capacity: accepted first, bench and declined never hold a place). A command
@@ -8636,8 +8678,15 @@
       else { status.textContent = explain(failure, "The list could not be re-read."); receiptBar(lead, `${text} The list could not be re-read; reload the page before deciding again.`); }
     };
     const rosterCell = (s) => {
-      const word = s.decision ? DECISION_WORDS[s.decision] || s.decision : "—";
-      if (!(e.canManage && s.ref)) return h("td", { text: word });
+      const state=h("span");
+      const showState=()=>{
+        const prior=s.changedSinceRsvp, firm=s.status==="yes"&&s.decision==="accepted";
+        state.className="rp-decision"+(s.status==="no"?"":prior?" rp-before":firm?" rp-firm":s.decision==="bench"?" rp-wait":"");
+        state.textContent=s.status==="no"?"Unavailable":prior?(s.decision?"Previously "+DECISION_WORDS[s.decision]:"Earlier reply"):
+          firm?"Confirmed":s.decision==="accepted"?"Accepted tentative":s.decision==="bench"?"Waitlisted":s.decision==="declined"?"Declined":"Awaiting decision";
+      };
+      showState();
+      if (!(e.canManage && s.ref)) return h("td", null, state);
       const pick = selectOf([{ key: "accepted", label: "Accepted" }, { key: "bench", label: "Waitlist (bench)" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
       pick.setAttribute("aria-label", "Roster decision");
       const saveBtn = h("button", { class: "btn small", type: "button", text: "Save" });
@@ -8658,6 +8707,7 @@
             const noop = sent.decision === null && prior === null && r.decision === null && r.revision === sent.revision; // a clear of an undecided row: the Worker stores nothing and says so at the unchanged revision
             if (!(changed || noop)) throw new ApiError(200, { error: "unreadable_answer" }); // any other receipt does not acknowledge this command
             s.decision = r.decision; s.decisionRevision = r.revision;
+            showState();
             toast(noop ? "No decision to clear." : r.decision ? `Roster: ${DECISION_WORDS[r.decision] || r.decision}.` : "Decision cleared.", "good");
             if (!showEvent(out.event)) recount(); // BROWSER-03: a receipt whose event is missing or unreadable re-reads the counts
             settle(); finish();
@@ -8671,35 +8721,55 @@
           if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity({ live: () => owned() && contextRead === readSeq }); // A pending newer reread owns the table before its response replaces the rows.
         }
       });
-      return h("td", null, pick, " ", saveBtn);
+      return h("td", null, state, h("div",{class:"rp-decide"},pick,saveBtn));
     };
     const put = (rows) => {
       for (const s of rows) {
         const tr = organizerActionRow(columns, [
         h("td", { text: s.displayName || "(no name)" }),
-        h("td", null, RSVP_LABELS[s.status] || s.status, s.changedSinceRsvp ? [" ", h("span", { class: "badge warn", text: "before the time changed" })] : null),
+        h("td", null, h("span",{class:"rp-response","data-answer":s.changedSinceRsvp?"earlier":s.status,text:RSVP_LABELS[s.status] || s.status}), s.changedSinceRsvp ? [" ", h("span", { class: "badge warn", text: "before the time changed" })] : null),
         h("td", { text: s.character || "—" }),
         h("td", null, s.raidRole ? [rrIcon(s.raidRole), " ", RAID_ROLE_LABELS[s.raidRole] || s.raidRole] : "—"),
         rosterCell(s),
-        ], e.canManage === true);
+        ], true);
+        sequence.set(tr,nextRow++);
         byRow.set(tr, s);
         tbody.appendChild(tr);
       }
     };
     const finish = () => {
-      const choice = decisionFilter.value || "all";
+      const choice = decisionFilter.value || "all", tokens=fold(find.value).split(/\s+/).filter(Boolean);
+      const rows = Array.from(tbody.childNodes), ranked = rows.slice(), suggestions=new Set();
+      const sortKey=order.value;
+      const compare=(a,b)=>sequence.get(a)-sequence.get(b);
+      ranked.sort((a,b)=>sortKey==="all"?compare(a,b):
+        fold(byRow.get(a)[sortKey]).localeCompare(fold(byRow.get(b)[sortKey]))||compare(a,b));
+      // Preserve the original controls, their outstanding writes and any unsaved choices.
+      if(ranked.some((tr,i)=>tr!==rows[i]))for(const tr of ranked)tbody.appendChild(tr);
       let shown = 0;
-      for (const tr of tbody.childNodes) {
+      for (const tr of ranked) {
         const signup = byRow.get(tr);
-        tr.hidden = choice !== "all" && choice !== (signup.decision || "undecided");
-        if (!tr.hidden) shown++;
+        const words=fold([signup.displayName,signup.character,signup.signupClass,signup.signupSpec?.replaceAll("-"," ")].filter(Boolean).join(" "));
+        tr.hidden = (choice!=="all" && (signup.status==="no"||choice!==(signup.decision||"undecided"))) ||
+          (selectedClasses.size>0&&!selectedClasses.has(signup.signupClass||"unknown")) ||
+          (answer.value!=="all" && (answer.value==="earlier"?!signup.changedSinceRsvp:answer.value!==signup.status)) ||
+          (role.value!=="all" && role.value!==(signup.raidRole||"unset")) || !tokens.every(t=>words.includes(t));
+        if(!tr.hidden){
+          shown++;
+          for(const text of [signup.displayName,signup.character])if(text && suggestions.size<20 && tokens.every(t=>fold(text).includes(t)))suggestions.add(text);
+        }
       }
+      clear(names);
+      for(const value of suggestions)names.appendChild(h("option",{value}));
       more.hidden = !cursor;
       table.hidden = shown === 0;
-      status.textContent = choice === "all" ? (shown ? "" : "Nobody has answered yet.")
-        : `${plural(shown, "matching signup")}${cursor ? " among loaded rows. Show more to include the next page." : "."}`;
+      if(paintBuilds)paintBuilds();
+      summary.textContent = !rows.length&&!cursor?"Nobody has answered yet.":
+        (shown?shown+" of "+rows.length+" signups shown.":"No matching signups.")+(cursor?" Only loaded rows are searched. Show more to include the next page.":"");
     };
-    decisionFilter.addEventListener("change", finish);
+    for(const c of [decisionFilter,role,answer,order])c.addEventListener("change",finish);
+    find.addEventListener("input",finish);
+    reset.addEventListener("click",()=>{find.value="";answer.value=role.value=decisionFilter.value=order.value="all";finish();find.focus();});
     const fetchPage = async (c, live) => api("GET", `/api/community/event?id=${encodeURIComponent(id)}${c ? `&cursor=${encodeURIComponent(c)}` : ""}`, undefined, live ? { live } : {});
     put(firstPage); finish();
     more.addEventListener("click", async () => {
@@ -8724,7 +8794,13 @@
         status.textContent = explain(ex, "The list could not be read.");
       } finally { if (alive()) more.disabled = false; }
     });
-    return frame("Signups, assignments & waitlist", counts, decisionFilter, status, table, h("div", { class: "btn-row" }, more));
+    const panel=frame("Signups, assignments & waitlist", counts, controls, names, summary, status, table, h("div", { class: "btn-row" }, more));
+    panel.classList.add("rp-signups");
+    import("/static/raid-ui357.js").then(ui=>{
+      paintBuilds=ui.paintRoster357(h,panel,controls,
+        ()=>Array.from(tbody.rows,tr=>[tr,byRow.get(tr)]),set=>{selectedClasses=set;},finish);
+    }).catch(()=>{ /* Retain all standard filters even if optional art cannot load. */ });
+    return panel;
   }
   // ---------- the own trial ----------
   async function communityTrial(body) {
@@ -9160,12 +9236,13 @@
       const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: !cursor });
       const row = (a) => {
         const state = named(selectOf(ATTENDANCE_STATES.map((k) => ({ key: k, label: ATTENDANCE_WORDS[k] })), a.attendance ? a.attendance.state : "", { placeholder: "not recorded" }), "Attendance state");
+        state.classList.add("rp-attendance-state");
         const reason = named(selectOf([{ key: "late", label: REASON_WORDS.late }, { key: "left_early", label: REASON_WORDS.left_early }], a.attendance && a.attendance.reasonCode ? a.attendance.reasonCode : "", { placeholder: "no note" }), "Attendance note");
         const saveBtn = h("button", { class: "btn small", type: "button", text: a.attendance ? "Change" : "Record" });
         const note = h("span", { class: "muted small", text: a.attendance ? `recorded ${fmtShort(sec(a.attendance.recordedAt))}` : "" });
         const tr = organizerActionRow(columns, [
           h("td", { text: a.displayName || "(no name)" }),
-          h("td", { text: a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—" }),
+          h("td", null,h("span",{class:"rp-response","data-answer":a.rsvp||"unknown",text:a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—"})),
           h("td", null, state), h("td", null, reason), h("td", null, saveBtn, " ", note),
         ]);
         if (!started) { state.disabled = true; reason.disabled = true; saveBtn.disabled = true; }

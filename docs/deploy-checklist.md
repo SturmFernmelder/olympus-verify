@@ -9260,3 +9260,13 @@ Review the [29 policy and vendor differences](raid-operations356.md). Confirm a 
 After deployment verify the serving version, public probes, first cron and audit, protected empty-note readback, the transition report in parallel mode and unchanged real dates. Inspect only the owner previews. Leave room shortcuts and group delegation unset, opt-in notes off, both publishers unchanged and outside delivery disabled. Keep participant acceptance separate from emulated provider tests.
 
 Roll back only to an approved artifact after recording the current transition mode, drafts and per-date settings. An older Worker could allow new pairings again or omit private exports and erasure. Prefer a forward fix preserving those guards once settings or private data exist. Never restore an old snapshot to reverse a UI change.
+
+## 13 December 2026 — Build .357 raid discovery and roster cards (local candidate)
+
+See the [website and Discord comparison](raid-discovery357.md). Before rollout review the exact commit, run bounded qualification and the raidPlanner Workerd group, check the browser scenarios at desktop and phone widths and complete hosted checks on the reviewed and merged heads. Back up D1 and verify a local restore. This build needs no new tables, credentials, command registration or addon package.
+
+After an approved rollout check the serving build, public routes, first cron, protected readback and protected agenda. Compare a signed-in roster with a private Forever hub reply including current and previous start times. Verify the calendar link respects transition mode. Leave the original threads, publication approvals, pending responses and both paused vendor schedules untouched. Check a new live card only through a separately reviewed preview.
+
+Exercise **Show event titles**, compact mode, multi-select filters and the seven PRIME boards. Verify another organizer cannot read private class or spec fields through a stale rank hint. Check Discord image rendering against the fixed public asset revision. Use fixtures for group changes and encounter results unless the organizer has arranged a pilot.
+
+Before rollback record any new card approvals and boss records. Existing cards keep their signed rendering. An older Worker cannot validate a new .357 card grant or include the new boss records in privacy exports. Boss lists and temporary previews use existing settings storage with bounded export, erasure and expiry. Prefer a forward correction once a card is approved or a list is entered. Do not republish or restore old signup data to reverse a display issue.

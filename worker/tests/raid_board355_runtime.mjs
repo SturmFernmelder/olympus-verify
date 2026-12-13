@@ -1,4 +1,4 @@
-import {sign} from '../src/site-core';
+import {sign,b64u} from '../src/site-core';
 import {cleanupPrivacyMessages} from '../src/privacy-provider-messages';
 import {settlePublic355} from '../src/raid-custody355';
 const debt=(db,kind,id)=>db.prepare('SELECT * FROM privacy_provider_messages WHERE operation_id GLOB ?').bind('raid355:'+kind+':'+id+':*').first();
@@ -17,7 +17,7 @@ const provider=async(mode,original)=>(await fetch('https://discord.com/__fixture
  method:'POST',body:JSON.stringify({mode,original})})).json();
 export async function checkMirror355(env,check,o,r){
  const db=env.DB,at=Math.floor(Date.now()/1000),id='mirror355'.padEnd(22,'d'),key='raid-mirror355:'+id;
- const thread='800000000000035501',starts=at+3600,retain=at+86400,title='Workshop';
+ const thread='800000000000035501',starts=at+3600,retain=at+86400,title='Mount Hyjal Workshop';
  const event={id,title,starts_at:starts,retain,revision:1,duration_min:60};
  const post={state:'posted',starts,retain,revision:1,due:at-20,nonce:'s'.repeat(22),threadId:thread,messageId:thread,token:await forumPayload342(env,event)};
  post.proof=await sign(env.COOKIE_SECRET,'raid-forum342',JSON.stringify([id,o.id,o.birth,o.generation,o.version,1,starts,post.due,post.nonce,post.token]));
@@ -65,11 +65,21 @@ export async function checkMirror355(env,check,o,r){
      lost.state==='unknown'&&lost.purpose==='event_publication'&&!lost.message_id&&JSON.parse(lost.subjects)[0].id===o.id);
    check('card contains canonical gated signup controls, exact forum link, sorted roles and no privileged content',
      JSON.stringify(msg.components[0])===JSON.stringify(starter.message.components[0])&&msg.components[1].components[0].url.endsWith('/'+thread+'/'+thread)&&
-     msg.embeds[0].color===0x4102ab&&msg.embeds[0].description.startsWith('Accepted roles · Healer 1 · Tank 1')&&
+     msg.embeds[0].color===0x4102ab&&msg.embeds[0].description.startsWith('**Confirmed roles**  💚 Healer 1 · 🛡️ Tank 1')&&
+     msg.embeds[0].description.includes('<t:'+starts+':F> – <t:'+(starts+3600)+':t>')&&
+     msg.embeds[0].description===card.card.lines.join('\n')&&msg.mention_everyone===false&&!msg.mentions.length&&!msg.mention_roles.length&&
      !/Secret/.test(JSON.stringify(msg))&&![r.id,o.id].some(id=>JSON.stringify(msg).includes(id)));
+   check('the reviewed card thumbnail and Olympus author match the aggregate-only public message',
+     card.card.author.icon_url==='https://olympus.roachcouncil.com/static/olympus-icon.png'&&
+     card.card.thumbnail.url.endsWith('/wow/talents/icon-spell_nature_forceofnature.jpg')&&
+     msg.embeds[0].author.name===card.card.author.name&&msg.embeds[0].thumbnail.url===card.card.thumbnail.url);
    await provider('foreign');
    check('a foreign message cannot be adopted',await denied(()=>form('','','',msg.id)));
-   await provider('ok');await form('','','',msg.id);
+   await provider('asset-drift');
+   check('changing even to another approved image cannot pass the signed review',await denied(()=>form('','','',msg.id)));
+   await provider('bad-byline');
+   check('an unreviewed author link blocks adoption',await denied(()=>form('','','',msg.id)));
+   await provider('proxy');await form('','','',msg.id);await provider('ok');
    await view(first(await form()));
    const adopted=await provider();
    check('explicit adoption resumes the same card without a second send',adopted.posts===1&&adopted.edits===0);
@@ -78,11 +88,35 @@ export async function checkMirror355(env,check,o,r){
    const edited=await provider();
    check('concurrent design confirmations make one in-place edit and preserve the public seat total',
      attempts.filter(x=>x.status==='fulfilled').length===1&&edited.posts===1&&edited.edits===1&&edited.message.id===msg.id&&
-     edited.message.embeds[0].color===0xabcdef&&edited.message.embeds[0].description.startsWith('Accepted · 2 / 20'));
+     edited.message.embeds[0].color===0xabcdef&&edited.message.embeds[0].description.startsWith('**Confirmed**  2 / 20'));
    check('unchanged previews rotate without editing the original',await nextTick()==='unchanged'&&(await provider()).edits===1);
+   // A genuine pre-upgrade grant is still bound to its original rendering.
+   // Simulate that receipt in the local D1 fixture, then restore the live case.
+   const current=await state(),legacy=JSON.parse(current).r;
+   delete legacy.format;delete legacy.art;
+   legacy.grant=await sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([
+     id,o.version,legacy.issuer,legacy.revision,legacy.starts,legacy.thread,legacy.design,legacy.mark]));
+   const oldCard={title,description:'Accepted · 2 / 20 · 18 open\nAccepted roles · Tank 1 · Healer 1\n2 Yes · 0 tentative\nOlympus Forever · Card '+legacy.mark,color:0xabcdef};
+   legacy.digest=b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',
+     new TextEncoder().encode(JSON.stringify([oldCard,edited.message.components])))));
+   const replace=raw=>db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(raw,key).run();
+   await replace(JSON.stringify({r:legacy}));
+   check('a retained grant keeps the approved render without publishing or rewriting the original card',
+     await nextTick()==='unchanged'&&(await provider()).edits===1&&(await provider()).posts===1);
+   legacy.format=357;
+   legacy.grant=await sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([
+     id,o.version,legacy.issuer,legacy.revision,legacy.starts,legacy.thread,legacy.design,legacy.mark,357]));
+   const unthemed={title,description:'**Confirmed**  2 / 20\n**Confirmed roles**  Tank 1 · Healer 1\n**Requests**  2 Yes · 0 Tentative\nOlympus Forever · Card '+legacy.mark,color:0xabcdef};
+   legacy.digest=b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',
+     new TextEncoder().encode(JSON.stringify([unthemed,edited.message.components])))));
+   await replace(JSON.stringify({r:legacy}));
+   check('the initial unthemed .357 grant stays unchanged without new confirmation',
+     await nextTick()==='unchanged'&&(await provider()).edits===1&&(await provider()).posts===1);
+   await replace(current);
    await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
    check('scheduled refresh recomputes seats in the original card, excluding the bench',await nextTick()==='live'&&
-     (await provider()).message.embeds[0].description.startsWith('Accepted · 1 / 20'));
+     (await provider()).message.embeds[0].description.startsWith('**Confirmed**  1 / 20')&&
+     (await provider()).message.embeds[0].thumbnail.url===msg.embeds[0].thumbnail.url);
    const firstValue=first(await form());
    await provider('drift');
    check('outside edits hold a publisher without overwriting or duplicating the date',await denied(()=>view(firstValue))&&(await provider()).edits===2);
@@ -91,6 +125,7 @@ export async function checkMirror355(env,check,o,r){
    const done=await nextTick(),paused=await provider();
    check('a cancelled date retires its controls on the original message and stops the continuation',
      done==='paused'&&!paused.message.components.length&&paused.message.embeds[0].description.startsWith('This raid card is inactive')&&
+     !paused.message.embeds[0].thumbnail&&!paused.message.embeds[0].author&&
      paused.posts===1&&paused.edits===3&&!paused.unexpected&&await advanceMirror355(env)==='idle');
    const prior=await debt(db,'card',id);
    await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();

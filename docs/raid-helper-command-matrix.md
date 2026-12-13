@@ -2,7 +2,7 @@
 
 13 December 2026 · Olympus Forever · Through Build .356 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
-**Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+**Preserve the December 13 handoff.** Both weekly Raid-Helper templates were paused before Olympus publication was scheduled. The December 18 and 19 original threads remain the source for the existing commitments. Check the [planner and command comparison](raid-discovery357.md) for the local .357 candidate. The counts and tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
 
 ## Build .356 · 13 December 2026
 

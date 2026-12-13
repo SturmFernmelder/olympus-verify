@@ -119,7 +119,8 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
   const input = (name, value = "", extra = {}) => h("input", { name, value: value ?? "", ...extra });
   const area = (name, value = "", extra = {}) => h("textarea", { name, rows: 3, ...extra }, value || "");
   const options = (name, choices, value) => h("select", { name }, ...Object.entries(choices).map(([key, label]) => h("option", { value: key, selected: String(value) === key, text: label })));
-  const facts = (pairs) => h("dl", { class: "kv" }, ...pairs.flatMap(([key, val]) => val || val === 0 ? [h("dt", {text:key}), h("dd", {text:String(val)})] : []));
+  const facts = (pairs) => h("dl", { class: "kv" }, ...pairs.flatMap(([key, val, answer]) => val || val === 0 ?
+    [h("dt", {text:key}), h("dd", {text:String(val),class:answer?"rp-response":null,"data-answer":answer})] : []));
   const notice = h("p", { role: "status", class: "raid-feedback", tabindex: "-1" });
   const main = h("div", { class: "stack" });
   const tab = parts[0] || "", teamRoute = tab && !["players","profile","new","schedule"].includes(tab);
@@ -263,7 +264,10 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
     busy=true;
     try {
       if(!e) {
-        if (success) await success(result);
+        if (success) {
+          // A readback that is missing or superseded owns its own feedback.
+          if (await success(result)===false) return;
+        }
         else if (b.action==="create") location.hash=goTeam(b.id);
         else if (!await refresh()) return;
         if (live()) report(b.action==="rsvp" && result.answer==="waitlisted"?"Your RSVP is saved. You are on the waitlist.":attempt.message);
@@ -458,19 +462,35 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
     return section(active?"My roster place":"My application",facts([["Character",mine.character],["Status",SEATS[mine.state]||mine.state],
       ["Raid role",ROLES[mine.role]],["Application message",mine.note]]),controls);
   }
+  let activeDivision="main";
+  function raidRoleIcon(role) {
+    if(!Object.hasOwn(ROLES,role))return null;
+    const icon=role==="melee"||role==="ranged"?"dps":role;
+    return h("img",{class:"rd-role-icon",alt:"",width:22,height:22,src:"/static/wow/role-"+icon+".png"});
+  }
   function divisionBoard(detail) {
-    const t=detail.team, splits=detail.divisions;
-    const assigned=splits[0].seatIds.length;
-    const pending=detail.members.filter(m=>m.state==="primary"&&!m.groupNumber).length;
-    const ready=detail.members.filter(m=>m.state==="primary"&&!m.groupNumber&&(m.isLeader||m.isOfficer));
-    const view=h("div",{class:"stack","aria-live":"polite"});
+    const t=detail.team, primaries=detail.members.filter(m=>m.state==="primary");
+    const awaiting=primaries.filter(m=>!m.groupNumber);
+    const ready=awaiting.filter(m=>m.isLeader||m.isOfficer);
+    const assigned=primaries.length-awaiting.length;
+    const held=t.primaryOccupied>t.primaryCount;
+    // Only the server can supply division calendars and voice links. Smaller
+    // charters also use groups of five and may already use high group numbers.
+    const divisions=detail.divisions||[];
+    if(!divisions.length&&![10,20].includes(t.capacity))return null;
+    const singles=Array.from({length:8},(_,i)=>i+1).filter(n=>n<=t.capacity/5||primaries.some(m=>m.groupNumber===n));
+    const splits=divisions.length?divisions:[{key:"main",label:t.capacity+" players",size:t.capacity,
+      groups:singles,seatIds:primaries.filter(m=>m.groupNumber).map(m=>m.id),
+      leads:primaries.filter(m=>m.isLeader).map(m=>m.character)}];
+    const view=h("div",{class:"stack rd-view"});
     const tabs=splits.map(v=>button(v.label,()=>show(v)));
     function show(v) {
+      activeDivision=v.key;
       tabs.forEach((b,i)=>{
         b.setAttribute("aria-pressed",String(v===splits[i]));
         b.classList.toggle("primary",v===splits[i]);
       });
-      const seats=detail.members.filter(m=>v.seatIds.includes(m.id));
+      const seats=primaries.filter(m=>v.seatIds.includes(m.id)&&v.groups.includes(m.groupNumber));
       const available=v.groups.filter(n=>seats.filter(m=>m.groupNumber===n).length<5);
       const assign=detail.canManage&&ready.length&&available.length?details("Seat a raid leader",form("Seat an existing leader",[
         p("Choose an unassigned charter leader or team officer. This changes their roster group only."),
@@ -481,22 +501,143 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
           if(leader&&available.includes(Number(data.leaderGroup)))write({area:"team",teamId:t.id},
             {action:"group",seatId:leader.id,revision:leader.revision,groupNumber:Number(data.leaderGroup)},"Leader seated.");
         },"Assign leader to group",false)):null;
-      const groups=v.groups.map(n=>{
-        const group=seats.filter(m=>m.groupNumber===n);
-        return h("article",{class:"card"},h("h4",{text:"Group "+n+" · "+group.length+"/5"}),
-          group.length?h("ul",{class:"raid-member-list"},...group.map(m=>h("li",null,
-            h("strong",{text:m.character})," · "+(ROLES[m.role]||m.role),m.isLeader?" · Charter leader":m.isOfficer?" · Team officer":""))):p("Unassigned"));
-      });
+      const composition=h("ul",{class:"rd-totals","aria-label":"Roles assigned to this roster"},
+        ...Object.entries(ROLES).map(([id,label])=>h("li",null,raidRoleIcon(id),label,
+          h("strong",{text:seats.filter(m=>m.role===id).length}))));
       view.replaceChildren(h("div",{class:"card-head"},h("h4",{text:v.label+" · "+seats.length+"/"+v.size+" assigned"}),
-        row(link(detail.canManage?"Schedule and plan this roster":"View this schedule",splitUrl(t,v)),voiceLink(v))),
-        facts([[v.key==="main"?"Charter leader":"Leader and officers in these groups",v.leads.join(", ")||"Unassigned"]]),
-        ...(assign?[assign]:[]),h("div",{class:"grid two"},...groups));
+        row(link(detail.canManage?"Schedule and plan this roster":"View this schedule",divisions.length?splitUrl(t,v):goTeam(t.id)+"/calendar"),voiceLink(v))),
+        facts([[v.key==="main"?"Charter leader":"Leader and officers in these groups",v.leads.join(", ")||"Unassigned"]]),composition,
+        ...(assign?[assign]:[]),groupCards(v.groups,seats,awaiting,detail,held));
     }
-    show(splits[0]);
+    show(splits.find(v=>v.key===activeDivision)||splits[0]);
     return section(t.id===PRIME_CHARTER?"Division I · Mount Olympus":"Raid groups",
-      p(assigned+" assigned · "+pending+" awaiting a group · "+t.reserveCount+" reserves"),
-      detail.canManage&&p("In Team roster, open Manage beside each primary raider and assign a group of five. Each assignment fills one 10-player roster, its 20-player roster and the main raid."),
-      h("div",{class:"btn-row",role:"group","aria-label":"Choose raid roster"},...tabs),view);
+      p(assigned+" assigned · "+awaiting.length+" awaiting a group · "+t.reserveCount+(t.reserveCount===1?" reserve":" reserves")),
+      held&&p("Only visible players are counted below. A hidden player can still hold a place."),
+      splits.length>1&&h("div",{class:"btn-row rd-tabs",role:"group","aria-label":"Choose raid roster"},...tabs),view);
+  }
+  // .357. The browser stages one visible seat at a time. No name or seat ID
+  // goes onto the drag clipboard. The server checks the actual five-player cap,
+  // current membership, manager and seat revision at the existing write.
+  function groupCards(numbers,seats,awaiting,detail,held) {
+    const board=h("div",{class:"rd-board"}), list=h("div",{class:"rd-parties"});
+    const review=h("div",{class:"rd-edit",hidden:true});
+    const note=h("p",{class:"rd-note",role:"status"});
+    const players=new Map(), bucket=n=>n===null?awaiting:seats.filter(m=>m.groupNumber===n);
+    const canMove=member=>detail.canManage===true&&member.state==="primary"&&Number.isSafeInteger(member.revision);
+    const valid=()=>main.contains(board)&&board.isConnected&&live()&&shared.view===view&&
+      !busy&&!main.inert&&!main.hasAttribute("aria-busy")&&!attempts.has(operationKey);
+    const name=n=>n===null?"Unassigned":"Group "+n;
+    let dragged=null,editing=null,submitted=false;
+    function clearReview() {
+      if(editing)players.get(editing).setAttribute("aria-pressed","false");
+      editing=null;review.hidden=true;review.replaceChildren();note.textContent="";
+    }
+    function stage(member,destination) {
+      if(!valid()||submitted||!canMove(member)||!players.has(member))return;
+      const current=member.groupNumber||null;
+      const targets=[...numbers,null].filter(n=>n!==current&&(n===null||bucket(n).length<5));
+      clearReview();
+      if(!targets.length||destination!==undefined&&!targets.includes(destination)){
+        note.textContent=current===destination?"Already assigned here.":"This group is full. Choose a different group.";
+        return;
+      }
+      editing=member;
+      players.get(member).setAttribute("aria-pressed","true");
+      const choice=options("moveTo",Object.fromEntries(targets.map(n=>[n??"",name(n)])),destination===undefined?targets[0]??"":destination??"");
+      const cancel=()=>{if(editing===member){clearReview();players.get(member).focus();}};
+      const confirm=button("Confirm move",async()=>{
+        const n=choice.value===""?null:Number(choice.value);
+        if(!valid()||submitted||editing!==member||!review.contains(confirm)||!targets.includes(n))return;
+        submitted=true;
+        confirm.disabled=true;
+        const target=name(n);
+        await write({area:"team",teamId:detail.team.id},
+          {action:"group",seatId:member.id,revision:member.revision,groupNumber:n},
+          member.character+" · "+target+" saved.",
+          async()=>{
+            const latest=await refresh();
+            if(!latest||!live()||shared.view!==view)return false;
+            const saved=latest.members.find(s=>s.id===member.id&&s.state==="primary");
+            if(!saved||!Number.isSafeInteger(saved.revision)||saved.revision<=member.revision||saved.groupNumber!==n){
+              report("The seat changed again or is no longer visible. Check the current roster.",true);
+              return false;
+            }
+            requestAnimationFrame(()=>{if(live()&&shared.view===view)main.querySelector(".rd-board")?.focus();});
+          });
+        if(main.contains(board)&&live()&&!attempts.has(operationKey)){
+          clearReview();
+          note.append("Check the current roster before moving another player. ",
+            button("Refresh roster",()=>{if(valid())refresh();}));
+        }
+      },true);
+      review.replaceChildren(h("strong",{text:member.character+" · "+name(current)}),
+        field("Move to",choice),row(confirm,button("Cancel move",cancel)),
+        p("Moving a player can hide invitations tied to their previous group. Check those dates first. This sends no invitations and leaves RSVP records unchanged."));
+      review.onkeydown=e=>{if(e.key==="Escape"){e.preventDefault();cancel();}};
+      review.hidden=false;
+      choice.focus();
+    }
+    function markDrag(member) {
+      dragged=member;
+      for(const el of board.querySelectorAll(".rd-target"))el.classList.remove("rd-target");
+      if(!member)return;
+      for(const zone of board.querySelectorAll("[data-rd-group]")) {
+        const n=Number(zone.dataset.rdGroup)||null;
+        if(n!==(member.groupNumber||null)&&(n===null||bucket(n).length<5))zone.classList.add("rd-target");
+      }
+    }
+    function person(m) {
+      const move=canMove(m), label=m.isLeader?"Charter leader":m.isOfficer?"Team officer":"";
+      const player=h(move?"button":"div",{class:"rd-person",type:move?"button":null,
+        draggable:move?"true":null,"aria-pressed":move?"false":null,
+        "aria-label":move?"Move "+m.character+" from "+name(m.groupNumber||null)+" · "+ROLES[m.role]+(label?" · "+label:""):null},
+        raidRoleIcon(m.role),h("span",null,h("strong",{text:m.character}),h("small",{text:(ROLES[m.role]||"Unspecified")+(label?" · "+label:"")})),
+        label&&h("img",{src:m.isLeader?"/static/wow/leader.png":"/static/wow/assist.png",width:16,height:16,alt:""}));
+      if(move){
+        players.set(m,player);
+        player.addEventListener("click",()=>stage(m));
+        player.addEventListener("dragstart",e=>{
+          if(!valid()||submitted||!e.dataTransfer){e.preventDefault();return;}
+          e.dataTransfer.effectAllowed="move";
+          e.dataTransfer.setData("application/x-olympus-seat","move");
+          markDrag(m);
+        });
+        player.addEventListener("dragend",()=>markDrag(null));
+      }
+      return player;
+    }
+    function zone(n) {
+      const group=bucket(n), tray=n===null;
+      const region=h("section",{class:tray?"rd-tray":"rd-party","data-rd-group":String(n||0),"aria-label":name(n)},
+        h("h4",null,name(n),h("span",{text:tray?group.length:group.length+"/5"})),
+        h("div",{class:"rd-slots"},...group.map(person),
+          ...(tray?[]:Array.from({length:Math.max(0,5-group.length)},()=>h("span",{class:"rd-slot",text:held?"No visible player":"Empty place"})))));
+      region.querySelectorAll("img").forEach(el=>{el.draggable=false;});
+      if(detail.canManage){
+        region.addEventListener("dragover",e=>{
+          if(dragged&&valid()&&e.dataTransfer){
+            e.preventDefault();e.dataTransfer.dropEffect=region.classList.contains("rd-target")?"move":"none";
+          }
+        });
+        region.addEventListener("drop",e=>{
+          if(!dragged||!valid())return;
+          e.preventDefault();
+          const member=dragged;
+          markDrag(null);
+          if(e.dataTransfer?.getData("application/x-olympus-seat")==="move")stage(member,n);
+        });
+      }
+      return region;
+    }
+    board.tabIndex=-1;
+    board.setAttribute("role","group");
+    board.setAttribute("aria-label","Roster composition");
+    if(detail.canManage){
+      board.append(p("Drag a player to a group or select their name to choose a destination. Review the move before saving."),note,review,zone(null));
+    }
+    list.append(...numbers.map(zone));
+    board.append(list);
+    return board;
   }
   function rosterPanel(detail) {
     const team=detail.team, target={area:"team",teamId:team.id};
@@ -511,7 +652,7 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       const removable=detail.canManage && m.id!==detail.mine?.id && m.character!==team.leader && (!m.isOfficer || detail.isLeader);
       const remove=removable ? details("Remove from team",button("Confirm removal of "+m.character,()=>write(target,{action:"remove",seatId:m.id,revision:m.revision},"Team place removed."))) : null;
       const transfer=detail.isLeader && m.id!==detail.mine?.id ? details("Transfer team leadership",button("Confirm transfer to "+m.character,()=>write(target,{action:"transfer",seatId:m.id,revision:m.revision,charterRevision:team.revision},"Team leadership transferred."))) : null;
-      return h("li",null,h("strong",{text:m.character})," · "+(ROLES[m.role] || m.role)+" · "+(SEATS[m.state] || m.state),
+      return h("li",null,raidRoleIcon(m.role)," ",h("strong",{text:m.character})," · "+(ROLES[m.role] || m.role)+" · "+(SEATS[m.state] || m.state),
         m.groupNumber?" · Group "+m.groupNumber:m.state==="primary"&&detail.divisions?.length?" · Awaiting group":"",
         m.isLeader?" · Charter leader":m.isOfficer?" · Team officer":"",
         (assignment||delegate||remove||transfer) && details("Manage "+m.character,h("div",{class:"stack"},assignment,delegate,remove,transfer)));
@@ -541,14 +682,15 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
       p("You can take serious misconduct, substantial guild policy violations or a documented concern about team leadership directly to High Council. Keep names and evidence in the private report."),
       link("Find High Council in the organization chart", "#/organization"))));
     if(edit) charter.append(edit);
-    main.replaceChildren(charter,ownSeat(d),...(d.canViewRoster&&d.divisions?.length?[divisionBoard(d)]:[]),
+    const board=d.canViewRoster&&divisionBoard(d);
+    main.replaceChildren(charter,ownSeat(d),...(board?[board]:[]),
       ...(d.canViewRoster?[rosterPanel(d)]:[]),...(d.canManage?[reviewPanel(d)]:[]));
   }
   function drawMine(d) {
     const select=options("guid",Object.fromEntries(d.characters.map(c=>[c.guid,c.name])),d.selectedGuid);
     select.addEventListener("change",()=>{chosenGuid=select.value;refresh();});
     const cards=d.events.map(e=>section(e.title,facts([["Team",e.teamName],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Raid start",dateTime(e.startsAt)],
-      ["Group",e.groupLabel || "Whole team"],["My answer",ANSWERS[e.answer] || "Awaiting response"],["Preparation",e.preparation]])));
+      ["Group",e.groupLabel || "Whole team"],["My answer",answerLabel(e.answer) || "Awaiting response",e.answer||"unknown"],["Preparation",e.preparation]])));
     const manual=area("import",d.addonImport,{readonly:true,rows:4});
     const copy=button("Copy addon schedule",async()=>{
       try { await navigator.clipboard.writeText(d.addonImport); if(live())report("Schedule copied. Open /olv raid in WoW and paste it into the import box."); }
@@ -606,9 +748,9 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
   function calendarEvent(e,t,target,attendanceEnabled,own) {
     const href=goTeam(t.id)+"/calendar/"+encodeURIComponent(e.eventId);
     return section(e.title,facts([["Status",e.status==="cancelled"?"Cancelled":"Scheduled"],["When",dateTime(e.startsAt)],["Ends",dateTime(e.endsAt)],
-      ["Signup deadline",dateTime(e.signupClosesAt??e.startsAt)],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",answerLabel(e.answer)],
+      ["Signup deadline",dateTime(e.signupClosesAt??e.startsAt)],["Assembly",dateTime(e.startsAt-e.assemblyMinutes*60)],["Roster",e.groupLabel || "Whole team"],["Your answer",answerLabel(e.answer),e.answer],
       ["Player capacity",e.capacity],["Automatic seat limits",describeSeatLimits(e.seatPolicy)],["Preparation",e.preparation],["Published loot rules",e.loot],["Published expectations",e.expectations]]),
-      own?.attendance&&attendanceEnabled?p("Your recorded attendance: "+(own.attendanceLabel??outcomes[own.attendance]??own.attendance)):null,
+      own?.attendance&&attendanceEnabled?h("p",{class:"rp-response","data-answer":own.attendance,text:"Your recorded attendance: "+(own.attendanceLabel??outcomes[own.attendance]??own.attendance)}):null,
       e.canRespond && e.status!=="cancelled" ? responseForm(e,target,own):null,
       e.canManage && e.status==="scheduled" && e.startsAt*1000>Date.now() ? details("Set signup deadline",form("Set signup deadline for "+e.title,
         [field("Minutes before the raid",input("minutes",Math.max(0,Math.round((e.startsAt-(e.signupClosesAt??e.startsAt))/60)),{type:"number",min:0,max:43200,step:1,required:true}),"Use 0 to close signups at the start. An invitee can still withdraw before the raid.")],
@@ -663,7 +805,10 @@ export async function renderRaidTeams(root, parts, { h, frame, api, live, explai
         const waiting=a.answer==="waitlisted";
         const decide=ev.seatPolicy&&ev.status==="scheduled"&&ev.startsAt*1000>Date.now()&&a.requestedSeat===1 &&
           Number.isInteger(a.signupRevision)&&Number.isInteger(a.decisionRevision);
-        return section(a.name,facts([["Raid role",ROLES[a.role]],["Group",a.groupNumber],["Response",answerLabel(a.answer)||"Awaiting response"],["Attendance",attendanceEnabled && a.attendance && (a.attendanceLabel??observed[a.attendanceReason??a.attendance])]]),
+        const info=facts([["Raid role",ROLES[a.role]],["Group",a.groupNumber],
+          ["Response",answerLabel(a.answer)||"Awaiting response",a.answer||"unknown"],
+          ["Attendance",attendanceEnabled && a.attendance && (a.attendanceLabel??observed[a.attendanceReason??a.attendance]),a.attendance]]);
+        return section(a.name,info,
           decide && button(waiting?"Confirm seat for "+a.name:"Move "+a.name+" to waitlist",()=>write(target,{action:"decideSeat",eventId,revision:ev.revision,startsAt:ev.startsAt,
             seatId:a.seatId,signupRevision:a.signupRevision,decisionRevision:a.decisionRevision,decision:waiting?"accepted":"bench"},waiting?"Seat confirmed.":"Member moved to the waitlist.")),
           attendanceEnabled && ev.status==="scheduled" && ev.startsAt*1000<=Date.now() && form("Record attendance for "+a.name,[field("Attendance",options("state",observed,a.attendanceReason||a.attendance||"unknown"))],

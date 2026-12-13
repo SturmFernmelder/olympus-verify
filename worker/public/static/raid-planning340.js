@@ -1,3 +1,4 @@
+import {raidArt357} from "./raid-art357.js";
 const path="/api/community/raid-planning";
 const pendingKey="olympus.raidPlanner.pendingSchedule";
 const outcomeNames=["present","late","left_early","absent","excused","unknown"];
@@ -52,19 +53,29 @@ function heading(box,title){box.append(node("h3",title));}
 
 // Discord resolves timestamps in the reader’s local zone. Keep the original
 // syntax in the export while updating only the visible countdown in the page.
-function operationLines345(box,lines,current){
+function operationLines345(box,lines,current,card=false){
+ const addText=(p,text)=>{
+   if(!card){p.append(text);return;}
+   let from=0;
+   for(const m of text.matchAll(/\*\*([^*]{1,64})\*\*/g)){
+     p.append(text.slice(from,m.index),node("strong",m[1]));from=m.index+m[0].length;
+   }
+   p.append(text.slice(from));
+ };
  const relative=new Intl.RelativeTimeFormat(undefined,{numeric:"always"});
  const clocks=[];
  for(const line of lines){
    const p=node("p");let offset=0;
    for(const m of line.matchAll(/<t:(\d{1,12})(?::([tTdDfFR]))?>/g)){
-     p.append(line.slice(offset,m.index));offset=m.index+m[0].length;
+     addText(p,line.slice(offset,m.index));offset=m.index+m[0].length;
      const ms=Number(m[1])*1000,date=new Date(ms),time=node("time");
      time.dateTime=date.toISOString();
-     if(m[2]==="R")clocks.push({time,ms});else time.textContent=date.toLocaleString();
+     if(m[2]==="R")clocks.push({time,ms});
+     else if(card && m[2]==="t")time.textContent=date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+     else time.textContent=date.toLocaleString();
      p.append(time);
    }
-   p.append(line.slice(offset));box.append(p);
+   addText(p,line.slice(offset));box.append(p);
  }
  function tick(){
    if(!current()||!clocks[0].time.isConnected)return;
@@ -81,6 +92,31 @@ function operationLines345(box,lines,current){
  }
  if(clocks.length)tick();
 }
+// Decorate only the recognized display lines. Keep new wording and errors
+// readable, and leave all authority and mutation tokens on the server.
+function bossLines357(box,lines,current) {
+ const resultStyle={"Planned":"planned","In progress":"active","Defeated":"down","Skipped":"skipped"};
+ for(const text of lines){
+   const total=/^(\d+) \/ (\d+) defeated$/.exec(text);
+   const row=/^(\d+)\. (.+?) · (Planned|In progress|Defeated|Skipped)(?: · <t:(\d{1,12}):f>)?$/.exec(text);
+   if(total&&Number(total[2])>0){
+     const bar=node("progress",undefined,"rp-boss-meter");
+     bar.max=Number(total[2]);bar.value=Number(total[1]);bar.setAttribute("aria-label",text);
+     box.append(node("strong",text,"rp-boss-count"),bar);
+   }else if(row){
+     const entry=node("div",undefined,"rp-encounter");
+     entry.dataset.result=resultStyle[row[3]];
+     entry.append(node("span",row[1],"rp-order"),node("strong",row[2]),node("span",row[3],"rp-result"));
+     if(row[4]){
+       const date=new Date(Number(row[4])*1000);
+       const time=node("time",date.toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}));
+       time.dateTime=date.toISOString();
+       entry.append(time);
+     }
+     box.append(entry);
+   }else operationLines345(box,[text],current);
+ }
+}
 const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
 const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
 const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
@@ -93,6 +129,115 @@ function previousSunday(starts){
  // Calendar arithmetic keeps noon local across a DST change. A Sunday raid uses the Sunday a week earlier.
  date.setDate(date.getDate()-(date.getDay()||7));date.setHours(12,0,0,0);
  return localMinute(date);
+}
+
+// Tool names come from the current signed-in view. Search never fetches a tool,
+// keeps a previous viewer's list or executes a suggested action.
+const operationHints357={
+ transfer:"raidhelper migration import signup confirmation",exchange:"save file json",
+ reference:"favorites shortcuts watch bookmark",groups:"checklist supplies summons voice",
+ inbox:"welcome messages",access:"eligibility permissions",timers:"countdown pull",
+ lockouts:"saved instances resets",bosses:"progression encounters kills defeated resets lockout",links:"wcl reports",softres:"soft reserve loot csv",
+ reserves:"soft reserve loot",itemlookup:"loot wowhead",draw:"roll lottery",
+ prefs:"notifications",feeds:"ical ics subscribe sync",invites:"invitation",
+ myrole:"opt in",absence:"unavailable away",labels:"sign up role",
+ review:"attendance seat assignments standby bench waitlist wait list moved",
+ explorer:"filter players class spec role search roster bench waitlist",
+ unsigned:"no response missing rsvp",compare:"import csv logs softres",
+ clients:"validate import logs gargul calendar csv",history:"export attendance",
+ rooms:"voice channel",dkp:"points ledger correction",seatcleanup:"clear roster",
+ datecleanup:"restore cancel dates",stats:"history statistics",
+ desks:"channel shortcuts",notes:"instructions message",readiness:"permissions checklist",
+ rollover:"recurring schedule history",posts:"repeat weekly publish forum",
+ native:"calendar listing",archive:"forum close",board:"schedule overview",
+ layout:"embed design",mirror:"embed preview",profiles:"templates",profilefile:"templates json",
+ presets:"import setup",vocabulary:"labels",quick:"schedule create event",
+ reminders:"notification",desksadmin:"channel shortcuts",grouproles:"assistant manager",
+ transition:"raidhelper migration cutover",brand:"branding avatar banner",
+ settings:"server settings",notices:"reminders",settingsfile:"import export json"
+};
+const normalizeTool357=s=>s.normalize("NFKD").toLowerCase().replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+let finderId357=0;
+function operationDirectory357(body,sections,tools,open){
+ const byKey=new Map(tools.map(t=>[t.key,t]));
+ const choices=sections.flatMap(([group,keys])=>keys.filter(key=>byKey.has(key)).map(key=>{
+   const {label}=byKey.get(key),name=normalizeTool357(label);
+   return {key,label,group,name,search:name+" "+(operationHints357[key]||"")};
+ }));
+ const groups=[...new Set(choices.map(c=>c.group))];
+ const root=node("div",undefined,"raid-tools357"),bar=node("div",undefined,"raid-tool-filters"),
+   search=field("Find a raid tool","","search",80),
+   category=select("Category",[["","All categories"],...groups.map(g=>[g,g])]),
+   reset=button("Reset filters",()=>{category.c.value="";search.c.value="";filter();search.c.focus();}),
+   count=node("p",undefined,"muted small"),results=node("div",undefined,"raid-tool-results");
+ const input=search.c,list=node("div",undefined,"raid-tool-matches");
+ input.autocomplete="off";input.spellcheck=false;
+ input.placeholder="Search by tool or task";
+ list.id="raid-suggestions-"+(++finderId357);list.setAttribute("role","listbox");
+ list.setAttribute("aria-label","Suggested tool names");
+ input.setAttribute("role","combobox");input.setAttribute("aria-autocomplete","list");
+ input.setAttribute("aria-controls",list.id);
+ count.setAttribute("role","status");count.setAttribute("aria-atomic","true");
+ const holder=node("div",undefined,"raid-tool-search");holder.append(search.box,list);
+ bar.append(holder,category.box,reset);
+ root.append(bar,count,results);body.append(root);
+ let selected=-1;
+ function close(){
+   list.hidden=true;list.replaceChildren();selected=-1;
+   input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");
+ }
+ function complete(option){
+   if(!option.isConnected)return;
+   input.value=option.textContent;input.focus();filter(false);
+ }
+ function filter(suggest=true){
+   close();results.replaceChildren();
+   const query=normalizeTool357(input.value.replace(/^\s*\/raid\s+/i,"")),tokens=query.split(" ");
+   const matches=choices.filter(item=>(!category.c.value||category.c.value===item.group)&&tokens.every(t=>item.search.includes(t)));
+   const rank=item=>item.name===query?0:item.name.startsWith(query)?1:item.name.includes(query)?2:3;
+   matches.sort((a,b)=>rank(a)-rank(b));
+   if(suggest&&query&&matches.length&&matches[0].name!==query&&document.activeElement===input){
+     for(const item of matches.slice(0,4)){
+       const option=node("div",item.label);
+       option.id=list.id+"-"+list.childElementCount;
+       option.setAttribute("role","option");option.setAttribute("aria-selected","false");
+       option.addEventListener("pointerdown",e=>e.preventDefault());
+       option.addEventListener("click",()=>complete(option));
+       list.append(option);
+     }
+     list.hidden=false;input.setAttribute("aria-expanded","true");
+   }
+   count.textContent=matches.length?matches.length+(matches.length===1?" tool":" tools")+" available":
+     "No matching tools. Try a shorter name or reset the filters.";
+   for(const group of new Set(matches.map(item=>item.group))){
+     const row=node("div",undefined,"raid-tool-grid");
+     for(const item of matches.filter(item=>item.group===group)){
+       const link=button(item.label,()=>{if(link.isConnected)open(item.key);});
+       row.append(link);
+     }
+     results.append(node("h4",group),row);
+   }
+ }
+ input.addEventListener("input",()=>filter());
+ input.addEventListener("blur",close);
+ input.addEventListener("keydown",e=>{
+   if(e.isComposing||e.ctrlKey||e.metaKey)return;
+   if(e.key==="Escape"&&!list.hidden){e.preventDefault();close();return;}
+   if(e.key==="Enter"&&(selected>=0||list.childElementCount===1)){
+     e.preventDefault();complete(list.children[Math.max(0,selected)]);return;
+   }
+   if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+   if(list.hidden)filter();
+   const n=list.childElementCount;if(!n)return;
+   e.preventDefault();
+   if(selected>=0)list.children[selected].setAttribute("aria-selected","false");
+   selected=e.key==="ArrowDown"?(selected+1)%n:selected<=0?n-1:selected-1;
+   const option=list.children[selected];
+   option.setAttribute("aria-selected","true");input.setAttribute("aria-activedescendant",option.id);
+   option.scrollIntoView({block:"nearest"});
+ });
+ category.c.addEventListener("change",()=>filter(false));
+ filter();input.focus();
 }
 
 export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged}){
@@ -185,36 +330,42 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    const tools=current.tools;
    if(!key){
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
-     body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
+     body.append(node("p","Choose a tool to see this raid’s details. Series and server settings can affect other dates.","muted small"));
      const sections=[
-       ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
+       ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","bosses","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
        ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
        ["Planning and publication",["desks","notes","readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
        ["Server settings",["desksadmin","grouproles","transition","brand","settings","notices","settingsfile","serverapi","serverhooks"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
      sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
-     for(const [title,keys] of sections){
-       const links=node("div",undefined,"btn-row");
-       for(const key of keys){
-         const t=tools.find(item=>item.key===key);
-         if(t)links.append(button(t.label,()=>operations(t.key)));
-       }
-       if(links.childElementCount)body.append(node("h4",title),links);
-     }
+     const opened=seq;
+     operationDirectory357(body,sections,tools,k=>{
+       if(active(opened)&&details.open&&current?.tools===tools)operations(k);
+     });
      return;
    }
+   const fromDirectory=body.querySelector(".raid-tools357");
    return write({action:"operation343",tool:key,value,fields,revision:current.revision},"signup",v=>{
      nav();body.replaceChildren();status.textContent="";heading(body,v.title);
+     if(fromDirectory&&details.open&&document.activeElement===document.body){
+       const title=body.firstElementChild;title.tabIndex=-1;title.focus();
+     }
      const loaded=seq;
-     operationLines345(body,v.lines,()=>active(loaded));
+     if(key==="bosses")bossLines357(body,v.lines,()=>active(loaded));
+     else operationLines345(body,v.lines,()=>active(loaded));
      if((key==="layout"||key==="board"||key==="mirror")&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
        const card=node("section",undefined,"panel stack");
        card.setAttribute("aria-label","Raid card preview");
        card.style.borderLeft="5px solid #"+v.card.color.toString(16).padStart(6,"0");
+       if(v.card.thumbnail){
+         const img=node("img",undefined,"rp-thumbnail");
+         img.src=raidArt357(v.card.title).icon;img.alt="";card.append(img);
+       }
+       if(v.card.author)card.append(node("strong","Olympus Forever","rp-brand"));
        card.append(node("h4",v.card.title));
        body.append(card);
-       operationLines345(card,v.card.lines,()=>active(loaded));
+       operationLines345(card,v.card.lines,()=>active(loaded),true);
      }
      const row=node("div",undefined,"btn-row");
      for(const link of v.links||[]){

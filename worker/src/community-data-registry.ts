@@ -4,10 +4,10 @@ import type {Env} from './env';
 
 // 1,005 pre-profile records, ten profiles and one draft, one invitation aggregate,
 // design and bookmark aggregates and bounded pages for preferences, absences,
-// optional specs and the account's own inbox settings, notes and previews.
+// optional specs, the account's own inbox settings and boss progress, including previews.
 // Each paged projection includes one overflow sentinel.
 export const RAID_COPY_PAGES354 = 64;
-export const RAID_COPY_ROWS354 = 1016 + 4 + 4 * RAID_COPY_PAGES354;
+export const RAID_COPY_ROWS354 = 1016 + 5 + 5 * RAID_COPY_PAGES354;
 
 export type Eraser = (env: Env, discordId: string) => D1PreparedStatement[];
 /** .74: a feature's section of the account copy: its statements, and the shaper that reads exactly their results, in order. */

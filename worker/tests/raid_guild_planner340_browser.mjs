@@ -48,7 +48,8 @@ export async function checkGuildPlanner340(root,check){
    if(tool==='review')return {title:'RSVP & attendance review',lines:['Totals'],copy:'Yes,No\r\n2,3'};
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
-   if((tool==='layout'||tool==='mirror')&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
+   if(tool==='bosses')return {title:'Boss progression',lines:['2 / 5 defeated','1. First · Defeated · <t:1797645600:f>','2. Second · Defeated','3. Third · In progress','4. Fourth · Planned','5. Fifth · Skipped','Check your actual instance save in WoW.']};
+   if((tool==='layout'||tool==='mirror')&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>'],thumbnail:{url:'https://example.invalid/a'},author:{name:'Olympus Forever'}}};
    if(tool==='brand'&&organizer)return {title:'Server image',lines:['Review'],definition:{title:'Review',fields:[]},
      ...(value==='form'&&fields.choice==='avatar'?{copy:'avatar:1797107400:'+'z'.repeat(43)}:{})};
    if(tool==='softres')return {title:'SoftRes bridge',lines:['Review your own reserve.'],definition:{title:'Preview',fields:[['data','Enter CSV',4000,true]]},copy:'ItemId,Name,Class,Note,Plus'};
@@ -229,7 +230,7 @@ export async function checkGuildPlanner340(root,check){
    {key:'desks',label:'Raid workspaces'},{key:'desksadmin',label:'Forever workspace rooms'},{key:'transition',label:'Raid-Helper transition'},
    {key:'groups',label:'My raid permissions & prep'},{key:'grouproles',label:'Forever permission groups'},
    {key:'inbox',label:'My raid inbox'},{key:'notes',label:'Welcome & RSVP notes'},{key:'access',label:'My raid access'},{key:'reference',label:'Raid links & my lists'},
-   {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
+   {key:'bosses',label:'Boss progression'},{key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
  read('Raid operations').click();
@@ -239,7 +240,43 @@ export async function checkGuildPlanner340(root,check){
    root.textContent.includes('Your raid')&&root.textContent.includes('Roster and attendance')&&root.textContent.includes('Planning and publication')&&
    ['Raid timers','Raid history & CSV','Dice & seat draw'].every(s=>read(s).getBoundingClientRect().right<=innerWidth+1));
  check('new tools fit and keep owner controls separate',root.textContent.includes('Server settings')&&operations.every(t=>read(t.label).getBoundingClientRect().right<=innerWidth+1));
+ const finder=input('Find a raid tool'),category=input('Category'),beforeReads=getCount;
+ const matches=document.getElementById(finder.getAttribute('aria-controls'));
+ const searchTools=(q,field=finder)=>{field.focus();field.value=q;field.dispatchEvent(new Event('input'));};
+ const toolKey=key=>finder.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}));
+ check('the local finder is labelled, keyboard ready and starts with all authorized tools',
+   finder===document.activeElement&&matches.hidden&&finder.getAttribute('role')==='combobox'&&category.value==='');
+ const oldOrganizerLink=read('Raid workspaces');
+ searchTools('/raid waitlist');
+ check('waitlist finds roster and review tools, including keyboard choices that fit this viewport',
+   !!read('Roster explorer')&&!!read('RSVP & attendance review')&&!read(transfer)&&!matches.hidden&&
+   matches.children.length===2&&matches.getBoundingClientRect().right<=innerWidth+1);
+ toolKey('ArrowDown');
+ check('active suggestion is announced while input keeps focus',finder===document.activeElement&&
+   matches.querySelector('[aria-selected="true"]')?.id===finder.getAttribute('aria-activedescendant'));
+ toolKey('Escape');
+ check('escape dismisses the list and leaves the filtered results',matches.hidden&&
+   !finder.hasAttribute('aria-activedescendant')&&finder.value==='/raid waitlist'&&!!read('Roster explorer'));
+ toolKey('ArrowUp');const completion=matches.querySelector('[aria-selected="true"]').textContent;
+ toolKey('Enter');
+ check('a keyboard completion only narrows the results',finder.value===completion&&matches.hidden&&
+   !!read(completion)&&postCount===beforeOperations&&getCount===beforeReads);
+ searchTools('RéCuRRing pósts');
+ matches.firstElementChild.click();
+ check('choosing a suggestion supports accents and opens no tool',finder.value==='Recurring signup posts'&&
+   !!read('Recurring signup posts')&&postCount===beforeOperations);
+ category.value='Your raid';category.dispatchEvent(new Event('change'));
+ check('category and query combine with a recovery hint',!read('Recurring signup posts')&&root.textContent.includes('No matching tools'));
+ searchTools('raidhelper');
+ check('the category also limits autocomplete',!!read(transfer)&&!read('Raid-Helper transition')&&matches.children.length===1);
+ read('Reset filters').click();oldOrganizerLink.click();
+ check('reset restores every tool, and a displaced button cannot open a tool',
+   !finder.value&&!category.value&&finder===document.activeElement&&operations.every(t=>read(t.label))&&
+   postCount===beforeOperations&&getCount===beforeReads);
+ searchTools('channel shortcuts');
  read('Raid workspaces').click();await until(()=>read('Open Forever room'));
+ check('the filtered result opens only the selected tool on the original date',last.action==='operation343'&&
+   last.tool==='desks'&&last.value==='view'&&last.event===id&&postCount===beforeOperations+1);
  check('workspaces filter unexpected rooms and shortcut keys',!read('Wrong guild')&&!read('Untrusted copy')&&!read('Missing tool'));
  read('My raid permissions & prep').click();await until(()=>root.textContent.includes('Shared checklist'));
  check('a shortcut loads a fresh operation for this event',last.tool==='groups'&&last.value==='view'&&last.event===id);
@@ -282,6 +319,12 @@ export async function checkGuildPlanner340(root,check){
  read('All raid operations').click();read('Raid card designer').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
  const card=root.querySelector('[aria-label="Raid card preview"]');
  check('raid card shows literal text, color and local date',card.textContent.includes('Roster <test>')&&card.style.borderLeftColor==='rgb(17, 102, 51)'&&card.querySelector('time')?.textContent.length>0&&!card.querySelector('test'));
+ check('preview ignores arbitrary thumbnail URLs and uses the fixed local art',card.querySelector('img')?.getAttribute('src')==='/static/wow/pos-raid_leader.png');
+ read('All raid operations').click();read('Boss progression').click();await until(()=>root.querySelector('.rp-boss-meter'));
+ check('organizer results show the recorded encounter total',root.querySelector('.rp-boss-meter').value===2&&root.querySelector('.rp-boss-meter').max===5);
+ check('bosses keep named statuses and local timestamps separate from the actual lockout',root.querySelectorAll('.rp-encounter').length===5&&
+   root.querySelector('.rp-encounter[data-result=down] time')?.dateTime===new Date(1797645600000).toISOString()&&
+   root.querySelector('.rp-encounter[data-result=active]')?.textContent.includes('In progress')&&root.textContent.includes('Check your actual instance save in WoW.'));
  read('All raid operations').click();read('Raid timers').click();await until(()=>read('Select export'));
  const stamps=root.querySelectorAll('time');
  check('timer shows local and relative times while preserving Discord syntax for export',
@@ -368,6 +411,11 @@ export async function checkGuildPlanner340(root,check){
  organizer=false;forumOwner=false;viewer='example-account-C';operations=operations.slice(0,1);
  await mount(id);read('Raid operations').click();
  check('ordinary attendees cannot open organizer tools from the operations menu',!!read(transfer)&&!read('Advanced templates')&&!read('Recurring signup posts'));
+ const attendeeFinder=input('Find a raid tool');
+ searchTools('weekly',attendeeFinder);
+ check('new viewers get only their own authorized categories and suggestions',input('Category').options.length===2&&
+   !root.querySelector('[role="option"]')&&root.textContent.includes('No matching tools'));
+ read('Reset filters').click();
  read(transfer).click();await until(()=>read('Confirm my healer RSVP'));
  check('a member sees their own transfer confirmation without the organizer connection form',!input(forumField)&&!transferred);
  const mine=read('Confirm my healer RSVP'),beforeTransfer=postCount;

@@ -72,7 +72,10 @@ const stubs = {
 const cache = {};
 function loadSource(name) {
   if (cache[name]) return cache[name].exports;
-  const js = transpile(path.join(root, "src", name.replace("./", "") + ".ts"));
+  // The Discord renderer and website import the same dependency-free artwork catalogue.
+  const js = transpile(name === "../public/static/raid-art357.js"
+    ? path.join(root, "public", "static", "raid-art357.js")
+    : path.join(root, "src", name.replace("./", "") + ".ts"));
   const mod = { exports: {} };
   cache[name] = mod;
   new Function("module", "exports", "require", js)(mod, mod.exports, (p) => load(p));

@@ -20,12 +20,35 @@ import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 import {profileInsert349,type ProfileSource349} from './raid-profiles349-source';
 
-export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
+// Private card projection only. Earlier starts still count towards the signup
+// cap, but a seat for an earlier time never appears as a current confirmation.
+export interface CardTotals357 {
+  confirmed:number; waitlisted:number; provisional:number; earlier:number;
+  tank:number; healer:number; damage:number;
+  my_answer:string|null; my_decision:string|null; my_role:string|null; my_earlier:number|null;
+}
+export interface CalendarEvent219 extends Partial<CardTotals357> { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
-export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false):Promise<CalendarEvent219[]> {
+export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false,card=false):Promise<CalendarEvent219[]> {
  if(!communityFeatures(env).has('events'))throw Error('The guild calendar is switched off.');
  const scope=id?'id=?1':history?`?1 IS NULL AND starts_at<=${DB_NOW}`:`?1 IS NULL AND status='scheduled' AND starts_at>${DB_NOW}`;
+ const current="s.rsvp_starts_at=p.starts_at",firm=current+" AND s.status='yes' AND s.decision='accepted'";
+ const breakdown=card?`,
+   SUM(${firm}) confirmed,
+   SUM(${current} AND s.status IN ('yes','tentative') AND s.decision='bench') waitlisted,
+   SUM(${current} AND s.status='tentative' AND s.decision='accepted') provisional,
+   SUM(s.rsvp_starts_at IS NOT p.starts_at AND s.status<>'no') earlier,
+   SUM(${firm} AND s.raid_role='tank') tank, SUM(${firm} AND s.raid_role='healer') healer,
+   SUM(${firm} AND s.raid_role='damage') damage,
+   MAX(CASE WHEN s.discord_id=?3 THEN s.status END) my_answer,
+   MAX(CASE WHEN s.discord_id=?3 THEN COALESCE(${rsvpPreferenceSql219()},s.raid_role) END) my_role,
+   MAX(CASE WHEN s.discord_id=?3 THEN s.decision END) my_decision,
+   MAX(CASE WHEN s.discord_id=?3 THEN s.rsvp_starts_at IS NOT p.starts_at END) my_earlier`:'';
+ const projection=card?`,COALESCE(s.confirmed,0) confirmed,COALESCE(s.waitlisted,0) waitlisted,
+   COALESCE(s.provisional,0) provisional,COALESCE(s.earlier,0) earlier,
+   COALESCE(s.tank,0) tank,COALESCE(s.healer,0) healer,COALESCE(s.damage,0) damage,
+   s.my_answer,s.my_role,s.my_decision,s.my_earlier`:'';
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
    SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation
@@ -33,11 +56,11 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
      FROM community_events AS e WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
      ORDER BY starts_at ${order},id ${order} LIMIT 6 OFFSET ?2
   ), signups AS (
-   SELECT s.event_id,SUM(s.status='yes') AS yes,SUM(s.decision='accepted') AS accepted,SUM(s.decision='bench') AS bench
+   SELECT s.event_id,SUM(s.status='yes') AS yes,SUM(s.decision='accepted') AS accepted,SUM(s.decision='bench') AS bench${breakdown}
      FROM page p JOIN community_event_signups s ON s.event_id=p.id
      WHERE ${eventParticipantSql226(env,'s.discord_id')} GROUP BY s.event_id
   )
-  SELECT p.*,${seatPolicySql335('p.id')} seat_policy,COALESCE(p.signup_paused_at,p.signup_deadline) signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench,
+  SELECT p.*,${seatPolicySql335('p.id')} seat_policy,COALESCE(p.signup_paused_at,p.signup_deadline) signup_cutoff,COALESCE(s.yes,0) AS yes,COALESCE(s.accepted,0) AS accepted,COALESCE(s.bench,0) AS bench${projection},
     p.attendance_generation=0 AND p.status='scheduled' AND ?4=1 AND ${attendanceUnlocked219('p.id')} AND NOT EXISTS(SELECT 1 FROM community_event_attendance recorded WHERE recorded.event_id=p.id) AS attendance_editable,a.state AS own_attendance,a.reason_code AS own_reason,${labelSql339('p')} attendance_labels,${formSql338('p.id')} signup_form FROM page p LEFT JOIN signups s ON s.event_id=p.id
     LEFT JOIN community_event_attendance a ON a.event_id=p.id AND a.discord_id=?3 AND ?4=1 AND a.recorded_at>=p.starts_at AND p.starts_at<=${DB_NOW}
     ORDER BY p.starts_at ${order},p.id ${order}`).bind(id?eventId219(id):null,(page-1)*5,a.id,communityFeatures(env).has('attendance')?1:0)]);
@@ -167,7 +190,7 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
 }
 export const ROSTER_PAGE_219 = 20;
 export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1):Promise<Record<string,unknown>[]> {
- const out=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} display_name,s.character_name,s.status,s.raid_role,s.decision,${rsvpPreferenceSql219()} AS preference,
+ const out=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} display_name,s.character_name,s.status,s.raid_role,s.decision,s.rsvp_starts_at IS NOT e.starts_at AS earlier,${rsvpPreferenceSql219()} AS preference,
   own.state attendance,
   own.reason_code,
   CASE WHEN ?3=1 AND s.discord_id=?4 THEN 1 ELSE 0 END attendance_visible
