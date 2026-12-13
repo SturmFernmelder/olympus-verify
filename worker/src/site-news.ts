@@ -78,6 +78,12 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".358", date: "2026-12-13", lines: [
+    "Open Field guides to search 89 guides by role, class, profession, dungeon or raid. Each guide has preparation steps and links to its sources.",
+    "After a new Raider or Raid Leader approval, trial start or trial pass, look for an update in #olympus-notices on Asmongold’s server. Choose My next steps or run /verify-status for private instructions.",
+    "An officer can confirm the right Discord role and help with a PRIME invitation. Sign up for each raid separately in Olympus Forever.",
+    "The shared notice limit now counts attempts, including sends Discord could not confirm. If a notice is held, you can still check your own status."
+  ]},
   {build: ".357", date: "2026-12-13", lines: [
     "Find raids by date, organizer, size or role. Search the roster by character or member and check who answered before a time change.",
     "Try /raid hub find in Olympus Forever. Raid cards separate signup requests, confirmed seats and the officer waitlist.",
