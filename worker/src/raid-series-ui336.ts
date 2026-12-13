@@ -1,3 +1,4 @@
+import {cadenceLabel354,cadenceField354} from './raid-cadence354';
 import type {Env} from './env';
 import {now} from './db';
 import type {Interaction} from './discord';
@@ -18,11 +19,11 @@ function parse(a:GuildActor219,i:Interaction){
  return {action:p[3]!,id:p[4]!,rev:parseInt(p[5]!,36),series:parseInt(p[6]!,36),until:+p[2]!};
 }
 type Field=[string,string,number];
-const rules:Field[]=[['zone','IANA time zone, e.g. America/Chicago',64],['next','Next local start (YYYY-MM-DDTHH:mm)',16],['weeks','Repeat every 1 or 2 weeks',1]];
+const rules:Field[]=[['zone','IANA time zone, e.g. America/Chicago',64],['next','Next local start (YYYY-MM-DDTHH:mm)',16],['weeks','Repeat · 1–3 weeks or 1d–24d',3]];
 const stop:Field[]=[['confirm','Type STOP to end future scheduling',4]];
 export function seriesModal336(i:Interaction,a:GuildActor219){
  const p=parse(a,i);if(i.type!==3||!['rule','stop'].includes(p.action))return null;
- return {type:9,data:{title:p.action==='stop'?'Stop recurring scheduling':'Weekly / fortnightly guild raid',
+ return {type:9,data:{title:p.action==='stop'?'Stop recurring scheduling':'Recurring guild raid',
    custom_id:cid(a,p.action==='stop'?'end':'update',p.id,p.rev,p.series,p.until),components:(p.action==='stop'?stop:rules).map(([key,label,max_length])=>
     ({type:1,components:[{type:4,style:1,custom_id:key,label,max_length,required:true}]}))}};
 }
@@ -55,7 +56,7 @@ export async function seriesHub336(env:Env,a:GuildActor219,i:Interaction):Promis
  if(p.action==='end'||p.action==='update'){
    const f=values(i,p.action==='end'?stop:rules);
    if(p.action==='end'&&f.confirm!=='STOP')throw Error('Type STOP to confirm.');
-   await configureSeries336(env,a,p.id,p.rev,p.series,p.action==='end'?null:{zone:f.zone!,wall:f.next!,weeks:Number(f.weeks)});
+   await configureSeries336(env,a,p.id,p.rev,p.series,p.action==='end'?null:{zone:f.zone!,wall:f.next!,weeks:cadenceField354(f.weeks!)});
  }
  const back={type:2 as const,style:2,label:'This occurrence',custom_id:['r222',a.id,p.until,'event',p.id,0,1].join(':')};
  if(p.action==='end')return {content:'Future scheduling has stopped. Existing calendar entries keep their own signups and can be edited or cancelled individually.',components:[{type:1,components:[back]}]};
@@ -63,8 +64,8 @@ export async function seriesHub336(env:Env,a:GuildActor219,i:Interaction):Promis
  if(e.revision!==p.rev)throw Error('Open the current version of this event.');
  const btn=(label:string,action:string)=>({type:2 as const,style:2,label,custom_id:cid(a,action,p.id,e.revision,s?.revision??0,p.until)});
  const state=s?(s.status==='held'?'Waiting for the organizer’s current registration and raid permissions. ':'')+
-   'Every '+(s.weeks===1?'week':'two weeks')+' in '+s.zone+'. Next local start: '+s.wall.replace('T',' ')+'.':'Create a weekly or fortnightly series from this event’s title, preparation, capacity and signup rules.';
+   cadenceLabel354(s.weeks)+' in '+s.zone+'. Next local start: '+s.wall.replace('T',' ')+'.':'Create a recurring series from this event’s title, preparation, capacity and signup rules.';
  const buttons=[back];if(e.own)buttons.push(btn(s?'Change future schedule…':'Start recurring series…','rule'));if(s)buttons.push(btn('Stop future scheduling…','stop'));
- return {content:state+'\nOlympus creates new occurrences up to 21 days ahead. Returning to this occurrence lets you edit or cancel just that raid. Series changes apply to dates still to be created. Local hours skipped or repeated at a daylight-saving change are omitted.',
+ return {content:state+'\nOlympus creates new occurrences up to 21 days ahead. Returning to this occurrence lets you edit or cancel just that raid. Series edits only affect new dates. They stop automatic signup posts. Review Recurring signup posts to re-enable them. Local hours skipped or repeated at a daylight-saving change are omitted.',
    components:[{type:1,components:buttons}]};
 }

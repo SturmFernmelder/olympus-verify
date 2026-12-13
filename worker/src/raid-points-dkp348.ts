@@ -94,6 +94,19 @@ function snapshot(env:Env,undo:boolean){
       AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=u.discord_id AND j.state<>'complete')
     ORDER BY u.discord_id LIMIT 41))`;
 }
+// A season reset is separate from the event-only attendee controls. Only a
+// current site admin with organizer standing can see other eligible wallets.
+// Rank the aggregate on the server and re-read that exact page inside the
+// ledger transaction. No balance is ever deleted or changed by more than 10k.
+function seasonPool354(env:Env,offset:string){
+  return `(SELECT json_group_array(json_array(subject,birth,generation,label,balance,last,0,NULL,place,total)) FROM (
+    SELECT u.discord_id AS subject,u.account_incarnation birth,v.generation,${eventParticipantNameSql226(env,'u')} AS label,
+      SUM(w.amount) AS balance,MAX(w.id) AS last,rank() OVER(ORDER BY SUM(w.amount) DESC) place,count(*) OVER() total
+    FROM raid_points339 w JOIN site_users u ON w.subject=u.discord_id LEFT JOIN privacy_subjects v ON v.subject_id=u.discord_id
+    WHERE ${eventParticipantSql226(env,'u.discord_id')}
+      AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=u.discord_id AND j.state<>'complete')
+    GROUP BY u.discord_id ORDER BY balance DESC,u.discord_id LIMIT 20 OFFSET `+offset+'))';
+}
 // A reversal shows a full receipt beside each row. Even 40 of the longest
 // balances and names must fit in a single 4,096-unit Discord description.
 const label=(row:Row)=>plainDiscordLabel280(safeDiscordText219(row[3].replace(/[\[\]\u202a-\u202e\u2066-\u2069]/g,' ')),row[7]?22:36).trim()||'Member';
@@ -118,14 +131,17 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
   const reversal=/^undo:([\w-]{22})(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   const commit=/^apply:([0-4])([0-4]):(0|[1-9]\d{0,5}):([1-9a-f][0-9a-f]{0,9}):(\d{10}):([A-Za-z0-9_-]{43})$/.exec(value);
   const history=/^ledger:(0|[1-9]\d{0,6})$/.exec(value);
-  if(!reversal&&!commit&&!history&&value!=='view'&&value!=='form'&&value!=='standings')throw changed();
+  const season=/^(wallets|reset):(\d{1,5})(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
+  if(season&&(!isSiteAdmin(env,a.id)||season[1]==='wallets'&&season[3]))throw changed();
+  if(!season&&!reversal&&!commit&&!history&&value!=='view'&&value!=='form'&&value!=='standings')throw changed();
   const manager=await authorized(env,a,e);
   if(e.status!=='scheduled'||e.starts_at>now()||e.retain_until<=now()){
     if(value!=='view')throw changed();
     return {title,lines:['Open a scheduled guild raid after its start and before its record expires.']};
   }
   const target=reversal?.[1]??null;
-  if(target&&!group348.test(target))throw changed();
+  const admin=isSiteAdmin(env,a.id);
+  if(target&&(!group348.test(target)||target.startsWith('DKP54')&&!admin))throw changed();
   const args=[e.id,e.revision,e.starts_at,e.retain_until,a.id,target,...manager.values];
   const where=scope+' AND '+qualifiesSql('?5')+' AND ('+manager.sql+')';
   const ledger={label:'Review adjustment ledger',value:'ledger:0'};
@@ -134,7 +150,7 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
     const [records]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT k.key,k.value,k.updated_at,
       (SELECT count(*) FROM raid_points339 p WHERE p.event_id=substr(k.key,-22) AND p.starts_at=e.starts_at AND p.kind='reverse') undone
       FROM community_events e JOIN site_settings k ON k.key GLOB ?`+(n+1)+`
-      WHERE `+where+` AND ?6 IS NULL AND EXISTS(SELECT 1 FROM raid_points339 p WHERE p.event_id=substr(k.key,-22) AND p.starts_at=e.starts_at)
+      WHERE `+where+` AND ?6 IS NULL ${admin?'':"AND substr(k.key,-22,5)<>'DKP54'"} AND EXISTS(SELECT 1 FROM raid_points339 p WHERE p.event_id=substr(k.key,-22) AND p.starts_at=e.starts_at)
       ORDER BY k.updated_at DESC,k.key DESC LIMIT 9 OFFSET ?`+(n+2)).bind(...args,prefix(e)+'*',start)]);
     const lines=['Each batch is scoped to this raid. Choose an open entry to inspect individual changes and preview an undo.'];
     const actions=[home];
@@ -155,7 +171,8 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
     if(value!=='view')throw changed();
     return {title,lines:['New adjustments require attendance recording to be enabled.'],actions:[ledger]};
   }
-  const pool=snapshot(env,!!target);
+  const page=Number(season?.[2]??0);
+  const pool=season?seasonPool354(env,'?'+args.push(page*20)):snapshot(env,!!target);
   const key=prefix(e)+(target??'');
   const index=target?await indexValue(env,key,e):null;
   if(target)args.push(key,index);
@@ -166,10 +183,22 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
   const raw=(record?.results[0] as {seats:unknown}|undefined)?.seats;
   if(typeof raw!=='string')throw changed();
   const rows:Row[]=JSON.parse(raw);
+  if(season?.[1]==='wallets'){
+    const actions=[home];
+    const total=rows[0]?.[9]??0;
+    if(page)actions.push({label:'Highest balances',value:'wallets:0'});
+    if((page+1)*20<total)actions.push({label:'More wallets',value:'wallets:'+(page+1)});
+    if(rows.some(r=>r[4]>0))actions.push({label:'Preview season reset for this page',value:'reset:'+page});
+    return {title:'Private guild standings',lines:[
+      total+' eligible guild wallets · page '+(page+1)+'. Equal balances share a place.',
+      'Review each page before resetting it. Resetting moves these wallets down the standings. Reopen page one to continue.',
+      ...rows.map(r=>r[8]+'. '+label(r)+' · '+r[4]+' points')],actions};
+  }
   if(value==='view'){
-    if(!rows.length||rows.length>40)return {title,actions:[ledger],lines:[
+    const guild=isSiteAdmin(env,a.id)?[{label:'Guild standings & season reset',value:'wallets:0'}]:[];
+    if(!rows.length||rows.length>40)return {title,actions:[ledger,...guild],lines:[
       'Choose a raid with 1–40 eligible accepted Yes seats marked present by an officer for this start.']};
-    return {title,actions:[{label:'Points standings',value:'standings'},ledger],form:true,lines:[
+    return {title,actions:[{label:'Points standings',value:'standings'},ledger,...guild],form:true,lines:[
       'Private balances for accepted Yes seats marked present by an officer. Enter the row numbers or all.',
       'Add or subtract 1–10,000 each. Set a balance of 0–10,000 (0 resets it), multiply by 0–10 (two decimal places, rounded down), or split up to 400,000. First selected rows receive any extra points in roster order.',
       'Reasons include correction, bonus, decay, share and season. Each change is capped at 10,000. A separate confirmation is required.',
@@ -188,16 +217,17 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
     return {title:'Points standings',actions:[home],lines:[
       'Private current balances for eligible attendees of this raid. Equal balances share a place.',...lines]};
   }
-  const spec=target?null:commit?{operation:Number(commit[1]),reason:Number(commit[2]),units:Number(commit[3]),mask:BigInt('0x'+commit[4])}:fromForm(fields,rows.length);
-  const until=Number(commit?.[5]??reversal?.[2]??Math.min(a.deadline,now()+180));
+  const spec=season?{operation:0,reason:4,units:0,mask:(1n<<BigInt(rows.length))-1n}:target?null:commit?{operation:Number(commit[1]),reason:Number(commit[2]),units:Number(commit[3]),mask:BigInt('0x'+commit[4])}:fromForm(fields,rows.length);
+  const until=Number(season?.[3]??commit?.[5]??reversal?.[2]??Math.min(a.deadline,now()+180));
   if(until<=now()||until>a.deadline||until>now()+180)throw changed();
-  const command=spec?'apply:'+spec.operation+spec.reason+':'+spec.units+':'+spec.mask.toString(16):'undo:'+target;
+  const command=season?'reset:'+page:spec?'apply:'+spec.operation+spec.reason+':'+spec.units+':'+spec.mask.toString(16):'undo:'+target;
   const evidence=JSON.stringify([a.guild,a.id,a.birth,a.version,a.generation,e.id,e.revision,e.starts_at,e.retain_until,command,until,raw]);
-  const approval=commit?.[6]??reversal?.[3];
+  const approval=season?.[4]??commit?.[6]??reversal?.[3];
   if(approval&&!await verify(env.COOKIE_SECRET,'dkp-approve348',evidence,approval))throw changed();
-  const preview=changes(rows,spec),edits=preview.filter(c=>c.delta!==0);
+  if(season&&rows.some(r=>!Number.isSafeInteger(r[4])||r[4]<0))throw bounds();
+  const preview=season?rows.map((row,index)=>({row,index,delta:-Math.min(row[4],10000)})):changes(rows,spec),edits=preview.filter(c=>c.delta!==0);
   if(!edits.length)throw new OpsInput343('All selected balances would stay the same. No entries were recorded.');
-  const summary=spec?operations348[spec.operation]+' '+(spec.operation===1?spec.units/100:spec.units)+' · '+reasons348[spec.reason]:
+  const summary=season?'Guild season reset · page '+(page+1)+' · up to 10,000 points each':spec?operations348[spec.operation]+' '+(spec.operation===1?spec.units/100:spec.units)+' · '+reasons348[spec.reason]:
     'Reverse '+adjustmentLabel348(target!)+' · '+target;
   if(!approval){
     const confirm=command+':'+until+':'+await sign(env.COOKIE_SECRET,'dkp-approve348',evidence);
@@ -207,7 +237,9 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
       ...preview.map(({row,index,delta})=>(index+1)+'. '+label(row)+' · '+row[4]+' → '+(row[4]+delta)+' ('+(delta>0?'+':'')+delta+')'+(row[7]?' · '+row[7]:''))]};
   }
 
-  const group=target??'DKP'+spec!.operation+spec!.reason+randomToken().slice(0,17);
+  // The index seal covers the complete key including the reserved group
+  // prefix. An event organizer cannot relabel a season batch or undo it.
+  const group=target??(season?'DKP54':'DKP'+spec!.operation+spec!.reason)+randomToken().slice(0,17);
   const writes=edits.map(({row,delta})=>['DKP'+randomToken().slice(0,19),row[0],delta,target?row[8]:Number(delta<0),row[7]]);
   const mapping=prefix(e)+group;
   const newIndex=await indexValue(env,mapping,e);

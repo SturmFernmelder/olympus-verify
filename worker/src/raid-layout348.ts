@@ -1,5 +1,6 @@
 /** A private, per-raid card. A share code is presentation data only. It
  * cannot name a raid, authorize a write or modify a public Discord post. */
+import {design354,matches354,type dictionary354} from './raid-categories354';
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
@@ -22,14 +23,14 @@ export const layoutForm348:OpsForm343={title:'Customize or import a raid card',f
 ]};
 const title='Raid card designer',purpose='raid-card348';
 const stale=()=>new OpsInput343('Reopen this guild raid as the original organizer and review the current card.');
-const invalid=()=>new OpsInput343('Use an Olympus OLY1 layout code, a six-digit hex color and a unique sequence of D, T, L, C, S, R or K.');
-const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes'};
+const invalid=()=>new OpsInput343('Use an Olympus OLY1 layout code, a six-digit hex color and a unique sequence of D, T, L, C, S, R, K or G.');
+const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes',G:'My categories'};
 type Key=keyof typeof lines;
 type Layout={order:string;color:string;short:boolean;named:boolean};
 const encode=(p:Layout)=>['OLY1',p.order,p.color,(p.short?'S':'F')+(p.named?'Y':'N')].join('-');
 const standard='OLY1-DTLCSRK-D9A84C-FY';
 function decode(code:string):Layout{
-  const m=/^OLY1-([DTLCSRK]{1,7})-([0-9A-F]{6})-([SF])([YN])$/.exec(code);
+  const m=/^OLY1-([DTLCSRKG]{1,8})-([0-9A-F]{6})-([SF])([YN])$/.exec(code);
   if(!m||new Set(m[1]).size!==m[1]!.length)throw invalid();
   return {order:m[1]!,color:m[2]!,short:m[3]==='S',named:m[4]==='Y'};
 }
@@ -44,7 +45,7 @@ function edit(f:Record<string,string>,saved:string){
   return decode(encode(p));
 }
 
-type Seat=[string,string|null,string|null,string|null];
+type Seat=[string,string|null,string|null,string|null,string|null];
 type Source={name:string;leader:string;starts:number;minutes:number;capacity:number|null;seats:string;raw:string|null};
 const scope=`e.id=?1 AND e.revision=?2 AND e.created_by=?3 AND e.retain_until=?4
   AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled'
@@ -62,7 +63,7 @@ function composition(confirmed:Seat[],index:2|3,values:string[]){
   if(rest)parts.push('Unspecified '+rest);
   return parts.join(' · ')||'None confirmed';
 }
-function render(s:Source,p:Layout){
+function render(s:Source,p:Layout,v:ReturnType<typeof dictionary354>){
   const all:Seat[]=JSON.parse(s.seats);
   if(all.length>500)throw new OpsInput343('This card supports up to 500 current replies.');
   const confirmed=all.filter(x=>x[0]==='yes'&&x[1]==='accepted');
@@ -75,7 +76,9 @@ function render(s:Source,p:Layout){
     C:'Yes '+yes+' · Tentative '+(all.length-yes)+' · Bench '+bench,
     S:n+(cap===null?' confirmed · Uncapped':'/'+cap+' confirmed · '+(n>cap?(n-cap)+' over capacity':(cap-n)+' unassigned')),
     R:'Roles · '+composition(confirmed,2,['tank','healer','damage']),
-    K:'Classes · '+composition(confirmed,3,Object.keys(APPLICATION_SPECS_219))
+    K:'Classes · '+composition(confirmed,3,Object.keys(APPLICATION_SPECS_219)),
+    G:v.groups.length?'Categories · '+v.groups.map(g=>g.label+' '+confirmed.filter(x=>
+      matches354(g,{cls:x[3],spec:x[4],role:x[2]})).length).join(' · '):'Set up groups in Roster categories.'
   };
   if(p.short){
     stats.C=yes+' yes · '+(all.length-yes)+' maybe · '+bench+' bench';
@@ -84,9 +87,9 @@ function render(s:Source,p:Layout){
     stats.L='Host · '+label(s.leader,'You');
   }
   const order=[...p.order] as Key[];
-  const card={title:p.named?label(s.name,'Olympus raid'):'Olympus raid',color:parseInt(p.color,16),lines:order.map(k=>stats[k])};
+  const card={title:p.named?(p.order.includes('G')&&v.title||label(s.name,'Olympus raid')):'Olympus raid',color:parseInt(p.color,16),lines:order.map(k=>stats[k])};
   // Even a title can contain someone's name. Text exports omit all free text.
-  const text=['Olympus raid',...order.filter(k=>k!=='L').map(k=>stats[k])].join('\n');
+  const text=['Olympus raid',...order.filter(k=>k!=='L'&&k!=='G').map(k=>stats[k])].join('\n');
   return {card,text};
 }
 
@@ -97,8 +100,8 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title name,e.starts_at starts,
     e.duration_min minutes,e.capacity,${eventParticipantNameSql226(env,'u')} leader,
     (SELECT value FROM site_settings WHERE key=?5) raw,
-    (SELECT json_group_array(json_array(status,decision,raid_role,class_name)) FROM (
-      SELECT s.status,s.decision,s.raid_role,d.class_name FROM community_event_signups s
+    (SELECT json_group_array(json_array(status,decision,raid_role,class_name,spec)) FROM (
+      SELECT s.status,s.decision,s.raid_role,d.class_name,d.spec FROM community_event_signups s
       LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
       WHERE s.event_id=e.id AND s.rsvp_starts_at=e.starts_at AND s.status IN ('yes','tentative')
       AND ${eventParticipantSql226(env,'s.discord_id')}
@@ -111,7 +114,34 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   if(s.raw!==null){
     try{saved=encode(decode(JSON.parse(s.raw).code));}catch{throw stale();}
   }
+  const designer=await design354(env,a,e),{dictionary,data}=designer;
   const [op,code,time,proof,...extra]=value.split(':');
+  if(value==='gallery'){
+    const actions=[];
+    for(const [n,entry] of data.gallery.entries()){
+      const c=encode(decode(entry));
+      actions.push({label:'Use '+(n+1)+' · '+c,value:'draft:'+c},
+        {label:'Remove '+(n+1)+' · '+c,value:await designer.token('forget'+n)});
+    }
+    actions.push({label:'Back to raid card',value:'view'});
+    return {title:'My reusable cards',lines:['Up to eight layouts. Select a card to preview it with this raid’s current roster. Saving applies only to this raid.',
+      ...(!data.gallery.length?['Choose Add to my cards on a preview to save a reusable layout.']:[])],actions};
+  }
+  if(op?.startsWith('remember')||op?.startsWith('forget')){
+    const gallery=[...data.gallery];
+    if(op.startsWith('remember')){
+      const entry=encode(decode(op.slice(8)));
+      if(gallery.includes(entry)||gallery.length>=8)throw stale();
+      gallery.push(entry);
+    }else{
+      const n=Number(op.slice(6));
+      if(!gallery[n])throw stale();
+      gallery.splice(n,1);
+    }
+    await designer.save({...data,gallery},value);
+    return {title:'My reusable cards',lines:['Your collection has '+gallery.length+' of 8 layouts. No event or post has changed.'],
+      actions:[{label:'My cards',value:'gallery'},{label:'Back to raid card',value:'view'}]};
+  }
   const intent=(verb:string,c:string,until:number)=>JSON.stringify([...args,a.birth,a.generation,a.version,s.raw,verb,c,until]);
   let p:Layout,notice='';
   if(value==='view')p=decode(saved);
@@ -130,7 +160,7 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
       .bind(...args,record,until,s.raw)]);
     if(written?.meta.changes!==1)throw stale();
     return {title,lines:[op==='restore'?'Default layout restored.':'Layout saved for this raid.', 'Public messages are unchanged.'],
-      card:render(s,p).card,actions:[{label:'Open saved card',value:'view'}]};
+      card:render(s,p,dictionary).card,actions:[{label:'Open saved card',value:'view'}]};
   }else throw invalid();
   const current=encode(p),draft=current!==saved,reset=value==='reset';
   const actions:NonNullable<OpsView343['actions']>=[];
@@ -156,10 +186,12 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   if(saved!==standard&&!reset)actions.push({label:'Review reset',value:'reset'});
   if(op==='share')notice='Paste the code into Customize or import on another raid. It contains only display settings.';
   if(op==='text')notice='The export uses Discord times and excludes the organizer and event title.';
-  const view=render(s,p);
+  const view=render(s,p,dictionary);
+  if(data.gallery.length<8&&!data.gallery.includes(current))actions.push({label:'Add to my cards',value:await designer.token('remember'+current)});
+  actions.push({label:'My cards',value:'gallery'});
   return {title,card:view.card,form:true,actions,copy:op==='text'?view.text:op==='share'?current:undefined,
     lines:[(draft?'Unsaved preview':'Current layout')+' · '+current+' · #'+p.color,
       'Private preview. Only confirmed Yes seats count toward roles and classes. Bench is a separate decision.',
-      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes',
+      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes · G my categories and heading',
       'Set line order and color in Customize or import. Paste the preview code to continue an unsaved edit.',...(notice?[notice]:[])]};
 }

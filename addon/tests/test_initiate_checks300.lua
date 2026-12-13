@@ -278,6 +278,139 @@ for _,problem in ipairs({"offline rows hidden","rank table changed","native GUID
   check(problem.." returns an explanation and preserves all existing controls",ok==false and type(message)=="string" and #message>0
     and db.memberPromotionChecks==original and db.primeInitiateChecks==init and db.launchControl==f.discovery and not f.syncs and f.promote==0)
 end
+-- A returning Initiate with an actual saved, observed 9 -> 8 step can receive
+-- a *new* signed recommendation. Never treat an old command as a continuation.
+local function returned(blank)
+  local f,e,prepare=client(1,blank)
+  local profile=e.OlympusVerifyNativeRankConstants.profiles[2]
+  local db,id=e.OlympusVerifyDB,f.id
+  for i,name in ipairs(profile.names) do f.names[i]=name end
+  local function publish(envelope,snapshot,change)
+    local target=e.ROSTER[2].rankIndex
+    local data,page=D.publish(e,{control=envelope.controls[1],actor=f.actor,guild=f.guild,realm=f.realm,
+      scopeHash=f.scope,context=string.format("%032x",snapshot),snapshotId=snapshot,snapshotAt=e.NOW,
+      specs={{guid=id,name="Candidate",start=target,final=target==9 and 8 or 6,intentId="test-return-"..snapshot}},ttl=600,total=#e.ROSTER})
+    page.rankNames,page.rankSchemeDigest,page.rankProfile={unpack(profile.names)},profile.digest,profile.profile
+    local row=page.promotions[1]
+    row.intent.rankProfile,row.intent.rankSchemeDigest=profile.profile,profile.digest
+    if target==8 then row.reason,row.intent.reason,row.targetName="knight-veteran","knight-veteran","Veteran" end
+    if change then change(row,page) end
+    local reply={version=1,id=envelope.id,records={data}}
+    if target==9 then e.OlympusInitiateChecks=reply else e.OlympusMemberChecks=reply end
+    e.OlympusLaunchSelected=nil
+  end
+  publish(assert(prepare()),525)
+  assert(f.click(id))
+  e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE");f.emit("PLAYER_LOGOUT")
+  local old=db.launchPromotionAttempts[id]
+  assert(old.completed and old.state=="confirmed" and old.target==8 and old.observedSlot==8)
+  -- Load the saved copy in a new client session, at the same GUID and scope.
+  e.ROSTER[2].rankIndex=9
+  e.NOW=e.NOW+15*86400
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyLaunch229.lua")),e)("OlympusVerify")
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyRosterModel.lua")),e)("OlympusVerify")
+  f.q=e.OlympusLaunch229;f.emit("GUILD_ROSTER_UPDATE")
+  f.read=function()
+    local name,rank,slot=e.GetGuildRosterInfo(2)
+    local ready,d=e.OlympusVerifyRosterModel.Promotions({{name=name,rank=rank,rankIndex=slot,guid=id,status="verified"}},f.q,e.NOW)
+    return ready[id],d.byGuid[id]
+  end
+  return f,e,prepare,publish,old
+end
+for _,blank in ipairs({true,false}) do
+  local f,e,prepare,publish,old=returned(blank)
+  local id,db=f.id,e.OlympusVerifyDB
+  local mode=blank and "bound realm" or "named realm"
+  check(mode.." dated successful receipt alone cannot repeat an earlier promotion",not f.read() and not f.click(id) and f.promote==1)
+  local fresh=prepare()
+  check(mode.." a returned Initiate joins the next automatic check without claiming an old step",
+    fresh and #fresh.controls==1 and fresh.controls[1].targetGuids[1]==id and fresh.controls[1].confirmations=="[]"
+    and db.launchPromotionAttempts[id]==old and f.promote==1 and not f.syncs and not f.read())
+  local function refused(why,change)
+    publish(fresh,742,change)
+    check(mode.." "..why.." cannot recycle the old promotion after a rank change",not f.read() and not f.click(id)
+      and f.promote==1 and db.launchPromotionAttempts[id]==old and old.completed)
+  end
+  refused("the previous intent",function(row) row.intent.id=old.intentId end)
+  refused("the previous approval time",function(row) row.intent.originSnapshotAt=old.attemptedAt end)
+  refused("the previous token",function(row) row.intentToken=old.intentToken end)
+  refused("the previous context",function(row,page) row.intent.originContext=old.contextId;page.scan.id=old.contextId end)
+  refused("a changed character name",function(row) row.name="Other";row.intent.name="Other" end)
+  refused("a negative result",function(row,page) page.promotions={};page.held={{name=row.name,guid=id,reason="unverified-initiate"}} end)
+  publish(fresh,524)
+  check(mode.." an older roster number with new clocks does not unlock the button",not f.read() and not f.click(id) and f.promote==1)
+  publish(fresh,742)
+  local ready,detail=f.read()
+  check(mode.." only a new selected recommendation is ready with earlier rank history visible",ready and detail.state=="ready"
+    and detail.reason:find("Guild activity",1,true) and f.promote==1 and db.launchPromotionAttempts[id]==old)
+  check(mode.." review warns that the rank is lower again and cancel makes no request",
+    f.q.ReviewDeskPromotions({{guid=id,name=e.GetGuildRosterInfo(2)}},"Member") and f.q.promotionConfirmInfo:GetText():find("lower again",1,true)
+    and f.promote==1)
+  f.q.promotionConfirmCancel:Click()
+  check(mode.." a new separate officer click saves the exact previous receipt once",f.click(id) and not f.click(id)
+    and f.promote==2 and db.launchPromotionAttempts[id].previous==old and old.completed and old.snapshotId==525
+    and db.launchPromotionAttempts[id].state=="unknown" and db.launchPromotionAttempts[id].snapshotId==742)
+  e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE");f.emit("PLAYER_LOGOUT")
+  local saved=db.launchPromotionAttempts[id]
+  check(mode.." logout keeps both completed histories and their distinct original snapshots",saved.completed and saved.previous
+    and saved.previous.completed and saved.previous.snapshotId==525 and saved.snapshotId==742 and f.promote==2 and not f.syncs)
+end
+for _,block in ipairs({"old authority","unknown outcome","missing step","conflicting receipt","missing history hold","client block","wrong actor","name changed","wrong scope","storage conflict"}) do
+  local f,e,prepare,_,old=returned(true)
+  local id,db=f.id,e.OlympusVerifyDB
+  if block=="old authority" then e.NOW=old.intentExpiresAt
+  elseif block=="unknown outcome" then old.state,old.completed="unknown",false
+  elseif block=="missing step" then old.steps={}
+  elseif block=="conflicting receipt" then old.steps[1].snapshotId=old.selectedSnapshotId+3
+  elseif block=="missing history hold" then db.launchPromotionSaveHolds={[id]={reason="retained"}}
+  elseif block=="client block" then f.q.promotionBlocked=true
+  elseif block=="wrong actor" then old.actorGuid="Player-1-0000CCCA"
+  elseif block=="name changed" then e.ROSTER[2].name="Other"
+  elseif block=="wrong scope" then old.scopeHash=string.rep("e",16)
+  elseif block=="storage conflict" then db.launchPromotionCustodyConflict=true end
+  f.emit("GUILD_ROSTER_UPDATE")
+  check(block.." refuses returning Initiate checks and actions while preserving the receipt",not prepare() and not f.q.Select(id)
+    and not f.q.SelectMany({id}) and not f.click(id) and not f.read() and db.launchPromotionAttempts[id]==old
+    and f.promote==1 and not f.syncs)
+end
+for _,method in ipairs({"Select","SelectMany"}) do
+  local f,e,_,_,old=returned(true)
+  local db,id=e.OlympusVerifyDB,f.id
+  check(method.." checks a returned Initiate on a clean control without dispatch",
+    f.q[method](method=="Select" and id or {id}) and db.launchControl.confirmations=="[]" and db.launchControl.targetGuids[1]==id
+    and db.launchPromotionAttempts[id]==old and f.promote==1 and f.syncs==1)
+end
+do
+  -- Complete a new Veteran promotion from Member (8 -> 7 -> 6), then
+  -- observe the same character back at Member weeks later.
+  local f,e,prepare,publish,old=returned(true)
+  local db,id=f.env.OlympusVerifyDB,f.id
+  e.ROSTER[2].rankIndex=8;f.emit("GUILD_ROSTER_UPDATE")
+  prepare();publish(db.memberPromotionChecks,742)
+  local initial=f.q.Current().promotionByGuid[id].intent
+  assert(f.click(id));e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
+  e.NOW=e.NOW+1;prepare()
+  local steps=assert(db.memberPromotionChecks)
+  local r,p=D.publish(e,{control=steps.controls[1],guild=f.guild,realm=f.realm,scopeHash=f.scope,actor=f.actor,
+    specs={{guid=id,name="Candidate",start=8,final=5,ack=1,intentId=initial.id,origin={snapshotId=742,
+      snapshotAt=initial.originSnapshotAt,context=initial.originContext,issued=initial.issuedAt,expires=initial.expiresAt}}},
+    snapshotId=743,snapshotAt=e.NOW,total=2,context=string.rep("b",32)})
+  p.rankProfile,p.rankSchemeDigest,p.rankNames=initial.rankProfile,initial.rankSchemeDigest,{unpack(f.names)}
+  local row=p.promotions[1]
+  row.targetSlot,row.intent.finalSlot,row.intent.rankProfile,row.intent.rankSchemeDigest=6,6,p.rankProfile,p.rankSchemeDigest
+  e.OlympusLaunchSelected=nil;e.OlympusMemberChecks={version=1,id=steps.id,records={r}}
+  assert(f.click(id));e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
+  local prior=db.launchPromotionAttempts[id]
+  assert(prior.completed and prior.target==6 and prior.previous==old and f.promote==3)
+  e.NOW=e.NOW+20*86400;e.ROSTER[2].rankIndex=8
+  f.emit("GUILD_ROSTER_UPDATE");prepare()
+  local renewal=assert(db.memberPromotionChecks)
+  check("a former Veteran at Member joins the next ordinary read without reusing a previous confirmation",
+    renewal.controls[1].confirmations=="[]" and renewal.controls[1].targetGuids[1]==id and not f.read() and not f.click(id))
+  publish(renewal,788)
+  check("the new Veteran recommendation retains both completed records and still needs an officer click",
+    f.read() and db.launchPromotionAttempts[id]==prior and prior.previous==old and f.promote==3 and not f.syncs)
+end
 local function reviewedPair()
   local f,e,prepare,record=client(43,true)
   local envelope=prepare()

@@ -26,11 +26,17 @@ import {dkp348,dkpForm348} from './raid-points-dkp348';
 import {feeds348} from './raid-feeds348';
 import {prefs348,prefsForm348,defaults348,defaultsForm348} from './raid-preferences348';
 import {discordCommandOwner225} from './discord-command-owner225';
-import {brand348} from './raid-brand348';
+import {extraRoster354} from './raid-roster354';
+import {settingsFile354,settingsForm354} from './raid-settings354';
+import {categories354,categoriesForm354,signupLabels354} from './raid-categories354';
+import {quick354,quickForm354} from './raid-profiles349';
+import {absence354,notifications354,policyForm354} from './raid-notify354';
+import {myRole354} from './raid-resources343';
+import {brand348,brandForm354} from './raid-brand348';
 import {layout348,layoutForm348} from './raid-layout348';
 import {explorer348} from './raid-explorer348';
 import {native349} from './raid-native349';
-import {archive349} from './raid-archive349';
+import {archive349,archiveForm354} from './raid-archive349';
 import {clients350,clientsForm350} from './raid-clients350';
 import {review350} from './raid-review350';
 import {profiles349,profilesForm349,profileFile350,profileFileForm350} from './raid-profiles349';
@@ -58,17 +64,25 @@ export const tools343:Tool[]=[
  {key:'webhook',label:'Signed raid webhook',run:webhooks348,staff:true},
  {key:'prefs',label:'My raid preferences',run:prefs348,form:prefsForm348},
  {key:'settings',label:'Forever raid defaults',run:defaults348,form:defaultsForm348,staff:true,owner:true},
- {key:'brand',label:'Forever bot appearance',run:brand348,staff:true,owner:true},
+ {key:'brand',label:'Forever bot appearance',run:brand348,form:brandForm354,staff:true,owner:true},
  {key:'explorer',label:'Roster explorer',run:explorer348,staff:true},
  {key:'layout',label:'Raid card designer',run:layout348,form:layoutForm348,staff:true},
  {key:'native',label:'Discord Scheduled Event',run:native349,staff:true},
- {key:'archive',label:'Archive signup thread',run:archive349,staff:true},
+ {key:'archive',label:'Archive signup thread',run:archive349,form:archiveForm354,staff:true},
  {key:'profiles',label:'Creation profiles',run:profiles349,form:profilesForm349,staff:true},
  {key:'exchange',label:'Import or export my RSVP',run:exchange349,form:exchangeForm349},
  {key:'rollover',label:'Series and signup status',run:rollover349,staff:true},
  {key:'review',label:'RSVP & attendance review',run:review350,staff:true},
  {key:'profilefile',label:'Import or export a raid profile',run:profileFile350,form:profileFileForm350,staff:true},
- {key:'clients',label:'Check client files',run:clients350,form:clientsForm350,staff:true}
+ {key:'clients',label:'Check client files',run:clients350,form:clientsForm350,staff:true},
+ ...extraRoster354,
+ {key:'vocabulary',label:'Roster categories',run:categories354,form:categoriesForm354,staff:true},
+ {key:'quick',label:'Quick raid creator',run:quick354,form:quickForm354,staff:true},
+ {key:'myrole',label:'My temporary role',run:myRole354},
+ {key:'notices',label:'Raid notification defaults',run:notifications354,form:policyForm354,staff:true,owner:true},
+ {key:'absence',label:'My absence',run:absence354},
+ {key:'labels',label:'Signup by category',run:signupLabels354},
+ {key:'settingsfile',label:'Review & transfer defaults',run:settingsFile354,form:settingsForm354,staff:true,owner:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));

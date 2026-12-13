@@ -49,7 +49,7 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  await checkRaidUtilities337(env,check,officer,member,id,rev);
  const next=await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'absent');
  const afterWithdrawal=await signup(),survivor=await details();
- check('withdrawal immediately removes the private note and class and releases any assigned place',!survivor&&afterWithdrawal.decision===null&&next.content.includes('saved.'),
+ check('withdrawal immediately removes the private note and class and releases any assigned place',!survivor&&afterWithdrawal.status==='no'&&afterWithdrawal.decision===null&&next.content.startsWith('Your withdrawal was recorded.'),
    {status:afterWithdrawal.status,decision:afterWithdrawal.decision,detailsExist:!!survivor,confirmed:next.content});
  await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'healer');
  own=await click(member,await event(member,'roster',rev),'Class, spec & organizer note');

@@ -38,6 +38,8 @@ export async function checkGuildPlanner340(root,check){
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
    if(tool==='layout'&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
+   if(tool==='brand'&&organizer)return {title:'Server image',lines:['Review'],definition:{title:'Review',fields:[]},
+     ...(value==='form'&&fields.choice==='avatar'?{copy:'avatar:1797107400:'+'z'.repeat(43)}:{})};
    if(tool==='feeds')return {title:'My feeds',lines:['Do not share'],copy:'test-only'};
    if(tool==='native'&&organizer)return {title:'Discord Scheduled Event',lines:['Native event linked'],links:[
     {label:'Open Discord event',url:'https://discord.com/events/1578862258392408185/123456789012345678'},
@@ -191,6 +193,7 @@ export async function checkGuildPlanner340(root,check){
  read('Cancel scheduled post').click();read('Confirm post cancellation').click();await until(()=>read('Use previous Sunday at noon'));
  check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
  read('Recurring series').click();await until(()=>read('Stop future dates'));
+ check('daily through 24-day cadence choices preserve a two-week series',input('Repeat').value==='14'&&input('Repeat').options.length===24);
  const beforeStop=postCount;
  read('Stop future dates').click();
  const stopDialog=root.querySelector('dialog[open]');
@@ -219,6 +222,20 @@ export async function checkGuildPlanner340(root,check){
    root.textContent.includes('Your raid')&&root.textContent.includes('Roster and attendance')&&root.textContent.includes('Planning and publication')&&
    ['Raid timers','Raid history & CSV','Dice & seat draw'].every(s=>read(s).getBoundingClientRect().right<=innerWidth+1));
  check('new tools fit and keep owner controls separate',root.textContent.includes('Server settings')&&operations.every(t=>read(t.label).getBoundingClientRect().right<=innerWidth+1));
+ read('Forever bot appearance').click();await until(()=>read('Review image'));
+ const img=document.createElement('canvas');img.width=200;img.height=100;
+ img.getContext('2d').fillRect(0,0,200,100);
+ const files=new DataTransfer(),artPicker=root.querySelector('input[type=file]');
+ files.items.add(new File([await new Promise(r=>img.toBlob(r))],'test.png',{type:'image/png'}));
+ const beforeImage=postCount;
+ artPicker.files=files.files;artPicker.dispatchEvent(new Event('change'));await until(()=>!read('Review image').disabled);
+ check('the crop preview stays local and waits for review',root.querySelector('canvas').height===256&&postCount===beforeImage);
+ read('Review image').click();await until(()=>read('Confirm new Forever avatar'));
+ const firstFrame=last.fields.webp,frame=atob(firstFrame);
+ check('the review receives an opaque VP8 frame and no original filename',frame.slice(12,16)==='VP8 '&&!JSON.stringify(last).includes('test.png'));
+ read('Confirm new Forever avatar').click();await until(()=>read('Review image'));
+ check('confirmation submits the same frame and scoped proof',last.fields.webp===firstFrame&&last.fields.choice==='avatar:1797107400:'+'z'.repeat(43));
+ read('All raid operations').click();
  read('Calendar & API keys').click();await until(()=>read('Select private key'));
  const secret=input('Private key · shown once');
  check('feed is read-only without autocomplete and never offers a CSV download',secret.value==='test-only'&&secret.readOnly&&secret.autocomplete==='off'&&!read('Download this page (.csv)'));

@@ -14,7 +14,7 @@ import {canonicalZone316} from './raid-team-times316';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const timersForm345:OpsForm343={title:'Preview a Discord timestamp',fields:[
-  ['when','Date and time (YYYY-MM-DD HH:mm) or +15m',16,true],
+  ['when','YYYY-MM-DD HH:mm, +30s, +15m or +1h',16,true],
   ['zone','Time zone (blank uses raid preferences)',64,false]
 ]};
 const slots=['Invites','Ready check','Pull','Break','Resume','Loot'];
@@ -26,6 +26,11 @@ const current=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.ends_at=?4 AND
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
 
 function instant(fields:Record<string,string>):number{
+  const short=/^\+([1-9]\d{0,4})(s|h)$/i.exec(fields.when??'');
+  if(short){
+    const seconds=Number(short[1])*(short[2]!.toLowerCase()==='h'?3600:1);
+    if(seconds<=86400)return now()+seconds;
+  }
   const minutes=/^\+([1-9]\d{0,3})m$/i.exec(fields.when??'');
   if(minutes&&Number(minutes[1])<=1440)return now()+Number(minutes[1])*60;
   try{
@@ -66,6 +71,19 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
     actions.push({label,value:op+':'+await sign(env.COOKIE_SECRET,purpose,data(op))});
   };
 
+  if(value==='alarms'){
+    const active=times.flatMap((t,i)=>t!==null&&t>now()?[{t,i}]:[]);
+    if(!active.length)throw stale();
+    const utc=(seconds:number)=>new Date(seconds*1000).toISOString().replace(/[-:]/g,'').replace('.000Z','Z');
+    const copy=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Olympus//Milestones//EN',
+      ...active.flatMap(({t,i})=>['BEGIN:VEVENT','UID:'+e.id+'-'+i+'@timers.olympus.roachcouncil.com',
+        'SEQUENCE:'+e.revision,'DTSTAMP:'+utc(now()),'DTSTART:'+utc(t),'DTEND:'+utc(t+60),
+        'SUMMARY:Olympus '+slots[i],'CLASS:PRIVATE','BEGIN:VALARM','TRIGGER:PT0S','ACTION:DISPLAY',
+        'DESCRIPTION:Olympus '+slots[i],'END:VALARM','END:VEVENT']),'END:VCALENDAR',''].join('\r\n');
+    return {title:'Milestone alarms',lines:[active.length+' future countdowns · UTC .ics.',
+      'Import privately and enable calendar reminders. These alarms stay on your device. Replace earlier copies when the schedule changes.'],
+      copy,actions:[back]};
+  }
   if(value==='view'){
     const prefs=await effective348(env,a);
     const lines=['Raid starts · '+stamp(e.starts_at),'Your settings · '+local348(e.starts_at,prefs)],copy=[...lines];
@@ -75,6 +93,7 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
       lines.push(line);copy.push(line);
       if(manages)await option('Review removal · '+slots[i],'review',i,t);
     }
+    if(list.some(({t})=>t>now()))actions.push({label:'Export personal calendar alarms',value:'alarms'});
     lines.push('Preview any time to copy Discord formatting. Relative times update in Discord. No alerts are sent.');
     if(manages)lines.push('To share a countdown here, preview a future time up to the raid end and choose a milestone. Editing the event clears its timers.');
     return {title,lines,actions,copy:copy.join('\n'),form:true};

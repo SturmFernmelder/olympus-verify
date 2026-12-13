@@ -63,11 +63,13 @@ async function permissions(env:Env,a:GuildActor219):Promise<string[]>{
     'Check the configured announcements channel.':!memberAllows(bot,g,m,c,read|send)?access:
     !raidViewerAllows341(a.id,g,member,c,read)?'Check your own View Channel and Read Message History for board updates.':
     'Bot can view, read and post. You can read the board.';
+  const roomBits=memberAllows(bot,g,m,{guild_id:guild,id:guild,permission_overwrites:[]},(1n<<4n)|(1n<<28n));
   const temp=roleAccess(g,m)?'Server permission check passed. Room inventory and role hierarchy are checked at confirmation.':
     'Cannot confirm full bot access. Ask a moderator to review the bot role and hierarchy.';
   const listing=memberAllows(bot,g,m,{guild_id:guild,id:guild,permission_overwrites:[]},1n<<44n);
   const archive=f?.id===forum&&f.type===15&&memberAllows(bot,g,m,f,read|(1n<<34n));
   return ['#raid-signups · '+signup,'#raid-announcements · '+board,'Temporary role & voice · '+temp,
+    'Manage Roles and Manage Channels · '+(roomBits?'Both available at server level.':'Check both server permissions and any category overrides.'),
     'Discord Events · '+(listing?'Create Events available.':'Check Create Events on the bot role.'),
     'Thread archive · '+(!f?'Forum read unavailable.':archive?'Manage Threads available.':'Check Manage Threads in #raid-signups.')];
 }
@@ -92,10 +94,11 @@ function signupStatus(q:Awaited<ReturnType<typeof forumReceipt344>>){
   if(q.state==='queued')return 'Queued for <t:'+q.due+':f>. Open Signup post to check the approval.';
   return 'Approval or receipt is stale. Review Signup post and the original thread. Do not repost.';
 }
+import {cadenceDays354,cadenceLabel354} from './raid-cadence354';
 function seriesStatus(s:Record<string,unknown>|null){
   if(!s)return 'No recurring guild series linked.';
-  if(s.status!=='active'||(s.weeks!==1&&s.weeks!==2))return 'Check the held rule in My recurring series.';
-  const cadence=s.weeks===1?'Weekly':'Every two weeks';
+  if(s.status!=='active'||typeof s.weeks!=='number'||!cadenceDays354(s.weeks))return 'Check the held rule in My recurring series.';
+  const cadence=s.weeks===1?'Weekly':cadenceLabel354(s.weeks);
   if(!s.publication)return cadence+' dates. Automatic signup posts are off.';
   const p=s.publication;
   if(!obj(p)||!Number.isInteger(p.days)||typeof p.days!=='number'||p.days<0||p.days>14||
@@ -107,7 +110,9 @@ function seriesStatus(s:Record<string,unknown>|null){
 
 export async function readiness344(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,_fields:Record<string,string>):Promise<OpsView343>{
   if(value!=='view'||!validForeverInstall(env)||a.guild!==guild||!await retainedRaidOrganizer331(env,a,e,6))throw held();
+  const began=Date.now();
   const lines=await permissions(env,a);
+  lines.push('Discord REST checks · '+Math.max(0,Date.now()-began)+' ms elapsed · <t:'+now()+':T>. These checks cannot guarantee a later write.');
   // Resolve authority again after network I/O. Read the event and its receipts
   // together under this account incarnation, deadline and organizer scope.
   const scope=await retainedRaidOrganizer331(env,a,e,6);
@@ -159,6 +164,8 @@ export async function readiness344(env:Env,a:GuildActor219,e:CalendarEvent219,va
     const timer=await archiveSummary350(env,s.id,s.archiveRaw,s.starts_at+s.duration_min*60).catch(()=>'Check the original thread with a moderator.');
     lines.push('Listing · '+listing,'Archive · '+timer);
   }
+  const absences=await import('./raid-notify354').then(m=>m.absenceTotals354(env,a,e));
+  if(absences)lines.push('Absence categories · '+absences);
   const b=record(s.board);
   lines.push('Upcoming raids board · '+(!b||b.state==='paused'?'Updates off.':b.state==='live'?'Updates configured.':
     'Check the original message under Upcoming raids board. Do not repost.'));

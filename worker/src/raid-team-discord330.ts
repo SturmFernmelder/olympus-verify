@@ -1,3 +1,4 @@
+import {cadenceLabel354,cadenceField354} from './raid-cadence354';
 import { now } from './db';
 import {attendanceLabels339,labelSql339,outcomes339,type Outcome339} from './raid-attendance-label-data339';
 import {attendanceUnlocked219} from './guild-calendar-metadata219';
@@ -79,7 +80,7 @@ const forms:Record<string,{title:string;save:string;fields:Entry[]}>={
     ['class','Character class',15],['spec','Specialization, when a cap requires it',24,true],['flex','Flexible seat: tank, healer or damage',7,true]]},
   deadline:{title:'Set team raid signup deadline',save:'setcutoff',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5]]},
   edittags:{title:'Edit team attendance labels',save:'savetags',fields:[['labels','One outcome=label per line (blank resets)',360,true]]},
-  seriesrule:{title:'Recurring private team raid',save:'saveseries',fields:[['start','Next local start (YYYY-MM-DDTHH:mm)',16],['zone','IANA time zone, e.g. America/Chicago',64],['weeks','Repeat every 1 or 2 weeks',1]]},
+  seriesrule:{title:'Recurring private team raid',save:'saveseries',fields:[['start','Next local start (YYYY-MM-DDTHH:mm)',16],['zone','IANA time zone, e.g. America/Chicago',64],['weeks','Repeat · 1–3 weeks or 1d–24d',3]]},
   seriesstop:{title:'Stop future private team dates',save:'endseries',fields:[['confirm','Type STOP to end the series',4]]},
   cancel:{title:'Cancel this team raid',save:'savecancel',fields:[['confirm','Type CANCEL to cancel this occurrence',6]]},
   edit:{title:'Edit this occurrence',save:'saveedit',fields:[
@@ -464,7 +465,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     if(action==='endseries'||action==='saveseries'){
       const f=fields(i,action);
       if(action==='endseries'&&f.confirm!=='STOP')throw Error('Type STOP to end future scheduling.');
-      await setTeamSeries338(env,a,id,c.rev,c.page-1,action==='endseries'?null:{zone:f.zone!,wall:f.start!,weeks:Number(f.weeks)});
+      await setTeamSeries338(env,a,id,c.rev,c.page-1,action==='endseries'?null:{zone:f.zone!,wall:f.start!,weeks:cadenceField354(f.weeks!)});
       if(action==='endseries')return {content:'Future scheduling has stopped. Each existing team raid keeps its own invitations and roster.',components:[row(button('This team raid','event',id))]};
     }
     const view=await teamSeriesView338(env,a,id),s=view.s;
@@ -472,8 +473,8 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     if(view.e.own&&(s||e.status==='scheduled'&&e.startsAt>now()))actions.push(button(s?'Change future dates…':'Start private series…','seriesrule',id,c.rev,(s?.rev??0)+1));
     if(s)actions.push(button('Stop future dates…','seriesstop',id,c.rev,s.rev+1));
     return {content:s?(s.held?'Scheduling is on hold. Check the originating manager’s team and Discord access, subgroup seats and calendar limits, or choose a free time for this subgroup. ':'')+
-      'Repeats every '+(s.weeks===1?'week':'two weeks')+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
-      'Start a private weekly or fortnightly series from this raid. Olympus stages dates 21 days ahead, invites current members of the selected subgroup and leaves each RSVP to its player. Repeated or skipped local hours are omitted.',
+      'Repeats '+cadenceLabel354(s.weeks).toLowerCase()+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
+      'Start a private recurring series from this raid. Olympus stages dates 21 days ahead, invites current members of the selected subgroup and leaves each RSVP to its player. Repeated or skipped local hours are omitted.',
       components:[row(...actions)]};
   }
   if(action==='saveseat'||action==='holdseat'){

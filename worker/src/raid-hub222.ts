@@ -35,6 +35,7 @@ import {attendanceLabel339,attendanceLabels339,outcomes339} from './raid-attenda
 import {saveAttendanceLabels339} from './raid-attendance-labels339';
 import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 
+import {effective348,signupLabels348} from './raid-preferences348';
 import {operations343,tools343,visible348} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
@@ -52,7 +53,8 @@ export function isRaidHub222(i:Interaction):boolean {
  return (i.type===3||i.type===5)&&(i.data?.custom_id??'').startsWith('r222:');
 }
 function parsed(i:Interaction,a:GuildActor219){
- const m=CID.exec(i.data?.custom_id??'');if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||Number(m[6])>100)throw Error('This private control has expired. Open the raid hub again.');
+ const id=i.data?.custom_id??'';
+ const m=CID.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(ry|rn):([A-Za-z0-9_-]{22}):([0-9]{1,9}):([0-9]{1,3}):([A-Za-z0-9_-]{22})$/.exec(id);if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||Number(m[6])>100)throw Error('This private control has expired. Open the raid hub again.');
  return {action:m[3]!,id:m[4]!,revision:Number(m[5]),page:Number(m[6]),target:m[7],until:Number(m[2])};
 }
 function cid(a:GuildActor219,action:string,event?:CalendarEvent219,page=1,target?:string){return ['r222',a.id,a.deadline,action,event?.id??'-',event?.revision??0,page,...(target?[target]:[])].join(':');}
@@ -68,6 +70,7 @@ function modalFields(i:Interaction,keys:readonly string[],limit=500){
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:string):unknown|null {
  if(i.type!==3)return null;
+ if(i.data?.custom_id?.startsWith('r222:creator354:'))return null;
  if(isQuestion338(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
  if(isPoint339(i))return pointsModal339(i,a);
@@ -130,6 +133,10 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(isRaidExport331(i))return raidExport331(env,a,i);
  if(isTeamControl(i))return raidTeamHub330(env,a,i);
  if(isExtraRaid330(i))return extraRaidHub330(env,a,i);
+ if(i.type===3&&i.data?.custom_id?.startsWith('r222:creator354:')){
+   await (await import('./raid-board343')).boardCreator354(env,a,i);
+   return extraRaidHub330(env,a,{...i,data:{custom_id:extraRaidButton330(a).custom_id,component_type:2}});
+ }
  const find=i.type===2?option<unknown>(i,'find'):undefined;
  const p=i.type===2?{action:'hub',id:typeof find==='string'?eventId219(find):'-',revision:0,page:1,target:undefined,until:a.deadline}:parsed(i,a);
  if(p.action==='conflicts'&&a.guild===OLYMPUS_FOREVER_ID)return (await import('./raid-conflicts330')).raidConflicts330(env,a);
@@ -163,7 +170,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(!event&&p.id!=='-')event=(await readCalendar219(env,a,p.id))[0];
  if(p.id!=='-'&&!event)throw Error('This event is unavailable. Open the raid hub to check the current calendar.');
  if(event&&p.revision&&p.revision!==event.revision)throw Error('This event changed. Open a fresh hub before acting.');
- if(event&&p.revision&&a.guild===OLYMPUS_FOREVER_ID&&['raidops','opsview','opschoose','opssave'].includes(p.action)){
+ if(event&&p.revision&&a.guild===OLYMPUS_FOREVER_ID&&['raidops','opsview','opschoose','opssave','ry','rn'].includes(p.action)){
    const ev=event,back=button('Raid hub',cid(a,'hub'));
    if(p.action==='raidops'){
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
@@ -180,7 +187,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
        components:[...groups,row(...pages,button('Back to raid',cid(a,'roster',ev)),back)]};
    }
    const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
-   const value=p.action==='opsview'?'view':p.action==='opssave'?'form':selected(i);
+   const pick=p.action==='ry'||p.action==='rn';
+   if(pick&&(t.key!=='myrole'||i.type!==3||i.data?.component_type!==2))throw Error('Open My temporary role again.');
+   const value=pick?(p.action==='ry'?'yes':'no')+':'+p.until+':'+p.target:p.action==='opsview'?'view':p.action==='opssave'?'form':selected(i);
    if(p.action==='opschoose'&&value==='form')throw Error('Choose a current action.');
    const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[],4000):{};
    const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
@@ -190,6 +199,10 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    });
    const rows:HubRow222[]=[];
    if(v.actions?.length)rows.push(row({type:3,custom_id:cid(a,'opschoose',ev,p.page),placeholder:'Choose an action',min_values:1,max_values:1,options:v.actions}));
+   if(t.key==='myrole'&&v.actions?.length===1){
+     const option=v.actions[0]!,match=/^(yes|no):([0-9]{10}):([a-zA-Z0-9_-]{22})$/.exec(option.value);
+     if(match)rows.push(row(button(option.label,cid({...a,deadline:Number(match[2])},match[1]==='yes'?'ry':'rn',ev,p.page,match[3]),1)));
+   }
    if(v.definition)rows.push(row(button(v.definition.title,cid(a,'opsform',ev,p.page),1)));
    if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
    rows.push(nav);
@@ -276,7 +289,16 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   p.action='attend';
  }
  if(i.type===5&&p.action==='final'&&event){const f=modalFields(i,['confirm']);if(f.confirm!=='LOCK')throw Error('Nothing changed. Type LOCK to finalize attendance.');const ok=await attendanceCalendar219(env,a,event.id,'lock',undefined,undefined);note=ok?'Attendance locked. Missing observations stay unrecorded.':'Nothing changed. The event must have started and attendance must still be unlocked.';}
- if(p.action==='rsvp'&&event){const choice=selected(i);if(!choices.includes(choice))throw Error('Choose a current signup preference.');const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);note=ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your preference was saved. Bench is a request, not an organizer decision.':(choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.');}
+ if(p.action==='rsvp'&&event){
+   const choice=selected(i);
+   if(!choices.includes(choice))throw Error('Choose a current signup preference.');
+   const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);
+   if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.';
+   else if(choice==='absent'&&a.guild===OLYMPUS_FOREVER_ID){
+     const prompted=await import('./raid-notify354').then(m=>m.followup354(env,a)).catch(()=>false);
+     note=((await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your withdrawal was recorded.')+(prompted?' Please choose a category in Raid operations → My absence. Personal details are optional.':'');
+   }else note=(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your preference was saved. Bench is a request, not an organizer decision.';
+ }
  if(p.action==='record'&&event){const state=selected(i);if(!p.target||!outcomes339.some(s=>s===state))throw Error('Choose an observed attendance state.');const ok=await attendanceCalendar219(env,a,event.id,'record',p.target,state,event);note=ok?'Attendance recorded as '+attendanceLabel339(event.attendance_labels,state,null)+'.':'Nothing changed. Choose an existing signup in a started, unlocked event.';}
  if(p.action==='decision'&&event){
   const choice=/^(accepted|declined|bench|clear):(0|[1-9]\d{0,9})$/.exec(selected(i));
@@ -341,8 +363,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   else if(p.action==='person'){const target=selected(i,5);if(!/^[0-9]{17,20}$/.test(target))throw Error('Choose one Discord member.');note='Attendance for <@'+target+'>. Choose only what you directly observed.';components.push(row({type:3,custom_id:cid(a,'record',event,1,target),placeholder:'Observed attendance',min_values:1,max_values:1,options:(a.guild===OLYMPUS_FOREVER_ID?outcomes339:['present','absent','excused','unknown']).map(value=>({label:attendanceLabel339(event!.attendance_labels,value,null),value,description:'Record '+value.replace('_',' ')}))}));}
   else if(event.status==='scheduled'&&event.starts_at>now()){
+   const labels=signupLabels348(a.guild===OLYMPUS_FOREVER_ID?(await effective348(env,a)).lang:'en');
    const icons=event.signup_form?await currentEmoji338(env,readForm338(JSON.parse(event.signup_form))):{};
-   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:value[0]!.toUpperCase()+value.slice(1),value,...(icons[value]?{emoji:icons[value]}:{}),description:value==='bench'?'Request Bench; does not change the officer roster':event!.seat_policy?'The event’s automatic seat and waitlist limits apply':'Your preference; the organizer reviews the roster'}))}));
+   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:labels[choices.indexOf(value)]!,value,...(icons[value]?{emoji:icons[value]}:{}),description:value==='bench'?'Request Bench; does not change the officer roster':event!.seat_policy?'The event’s automatic seat and waitlist limits apply':'Your preference; the organizer reviews the roster'}))}));
   }
   const details=[button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event))];
   if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));

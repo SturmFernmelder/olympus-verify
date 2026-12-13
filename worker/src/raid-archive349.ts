@@ -12,6 +12,7 @@ import {privacySubjectKey} from './privacy-serving-authority';
 import {FOREVER_RAID_SIGNUPS as forum, OLYMPUS_FOREVER_ID as guild,validForeverInstall} from './forever-discord';
 import {forumApproval349,forumEnabled342} from './raid-forum342';
 import {snow343} from './raid-resources343-provider';
+import {policy354} from './raid-notify354';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {sendArchive349,type ArchiveResult349} from './raid-archive349-provider';
 
@@ -20,6 +21,10 @@ const title='Archive signup thread';
 const changed=()=>new OpsInput343('Reopen Archive signup thread as the original organizer and review the current date and post.');
 const idOk=(id:unknown):id is string=>typeof id==='string'&&/^[\w-]{22}$/.test(id);
 const enabled=(env:Env)=>validForeverInstall(env)&&forumEnabled342(env);
+export const archiveForm354={title:'Custom archive delay',fields:[
+  ['group','Apply to date or series',6,true],['delay','Minutes after end, 0 to 10080',5,true]
+] as [string,string,number,boolean][]};
+const validDelay354=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=10080;
 const times=[0,15,30,60,180,360,720,1440,4320,10080];
 const format=(m:number)=>!m?'at raid end':m%60?m+' min after':m%1440?m/60+' h after':m/1440+' d after';
 type Forum=Parameters<typeof forumApproval349>[2];
@@ -52,7 +57,7 @@ async function parse(env:Env,key:string,raw:string|null){
   if(raw===null)return null;
   try{
     const r=JSON.parse(raw) as Rule;
-    if(r&&r.mac===await receipt(env,key,r)&&times.includes(r.minutes)&&r.retain>now())return r;
+    if(r&&r.mac===await receipt(env,key,r)&&validDelay354(r.minutes)&&r.retain>now())return r;
   }catch{/* A corrupt or expired timer is never authority. */}
   throw changed();
 }
@@ -122,7 +127,7 @@ export async function archiveSummary350(env:Env,id:string,raw:string|null,end:nu
 }
 
 export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
-  if(!validForeverInstall(env)||a.guild!==guild||!idOk(e.id)||Object.keys(fields).length)throw changed();
+  if(!validForeverInstall(env)||a.guild!==guild||!idOk(e.id)||value!=='form'&&Object.keys(fields).length)throw changed();
   const [row]=await guildActorBatch219(env,a,[env.DB.prepare(source).bind(e.id)]);
   const s=row?.results[0] as Snapshot|undefined;
   if(!s||s.actor!==a.id||s.revision!==e.revision||s.birth!==a.birth||s.generation!==a.generation||s.version!==a.version)throw changed();
@@ -140,8 +145,10 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   if(seriesOn&&rule)lines.push('Series · '+format(rule.minutes)+' · ends '+stamp(rule.retain)+'. Per-date choices take precedence.');
   else if(rule?.mode==='armed'||s.seriesRaw!==null&&!rule)lines.push('Series held. Review the current Recurring signup posts rule and authorize archival again.');
   else if(!linked)lines.push('For future dates, first enable Recurring signup posts on a guild series.');
+  const suggestion=(await policy354(env)).policy.archive;
   const choices=(group:string,name:string)=>{
-    for(const m of times)actions.push({value:group+m,label:name+' · '+format(m)});
+    if(!times.includes(suggestion))actions.push({value:group+suggestion,label:name+' · '+format(suggestion)+' · suggested'});
+    for(const m of times)actions.push({value:group+m,label:name+' · '+format(m)+(suggestion===m?' · suggested':'')});
   };
   if(!date||!terminal(date)){
     if(q&&isEnabled)choices('date','This date');
@@ -149,13 +156,22 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   }
   if(linked&&isEnabled)choices('series','Future series posts');
   if(rule?.mode==='armed')actions.push({value:'seriesoff',label:'Stop series archival'});
-  if(value==='view')return {title,lines,actions,links:q?.threadId?[{label:'Original thread',
+  if(value==='form'){
+    if(!/^(date|series)$/.test(fields.group??'')||!/^(0|[1-9][0-9]{0,4})$/.test(fields.delay??''))throw changed();
+    value=fields.group!+fields.delay!;
+  }
+  if(value==='view')return {title,lines,actions,form:actions.some(x=>/^(date|series)0$/.test(x.value)),links:q?.threadId?[{label:'Original thread',
     url:'https://discord.com/channels/'+guild+'/'+q.threadId+'/'+q.threadId}]:undefined};
   const [op,time,proof,...more]=value.split(':');
+  const custom=/^(date|series)(0|[1-9][0-9]{0,4})$/.exec(op!);
+  if(custom&&!actions.some(x=>x.value===op)&&validDelay354(Number(custom[2]))&&actions.some(x=>x.value===custom[1]+'0')){
+    actions.push({value:op!,label:(custom[1]==='date'?'This date':'Future series posts')+' · '+format(Number(custom[2]))});
+  }
   const action=actions.find(x=>x.value===op);
   if(!action||more.length)throw changed();
   const batch=op.startsWith('series'),off=op.endsWith('off'),minutes=off?0:Number(op.slice(batch?6:4));
   const target=batch?series:key,due=batch||off?0:s.ends+60*minutes;
+  if(!off&&!batch&&due>=s.retain)throw new OpsInput343('The archive delay must end before this raid expires.');
   const intent=(until:number)=>JSON.stringify([s.id,s.revision,s.actor,s.birth,s.version,s.generation,s.series,s.publication,
     s.signup,s.dateRaw,s.seriesRaw,s.ends,op,until]);
   if(time===undefined){

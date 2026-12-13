@@ -12,6 +12,23 @@ import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 const shared='raid-defaults348:forever';
 const personal='raid-tools343:prefs348:';
 const langs=['en','de','es','fr','pt','it','nl','pl','sv','tr','ko','ja','zh'];
+// Order is deliberately fixed. Only labels change, never the stored RSVP.
+const labels:Record<string,string> = {
+ en:'Tank|Healer|Melee|Ranged|Tentative|Bench|Absent',
+ de:'Tank|Heiler|Nahkampf|Fernkampf|Vielleicht|Ersatzbank|Abwesend',
+ es:'Tanque|Sanador|Cuerpo a cuerpo|A distancia|Tal vez|Reserva|Ausente',
+ fr:'Tank|Soigneur|Corps à corps|À distance|Incertain|Réserve|Absent',
+ pt:'Tanque|Curandeiro|Corpo a corpo|À distância|Talvez|Reserva|Ausente',
+ it:'Difensore|Guaritore|Mischia|A distanza|Forse|Riserva|Assente',
+ nl:'Tank|Genezer|Dichtbij|Op afstand|Misschien|Reserve|Afwezig',
+ pl:'Obrońca|Uzdrowiciel|Walka wręcz|Dystans|Może|Rezerwa|Nieobecność',
+ sv:'Tank|Helare|Närstrid|Distans|Kanske|Reserv|Frånvarande',
+ tr:'Tank|Şifacı|Yakın dövüş|Menzilli|Belki|Yedek|Katılmıyor',
+ ko:'방어|치유|근거리|원거리|미정|대기|불참',
+ ja:'タンク|ヒーラー|近接|遠隔|未定|補欠|欠席',
+ zh:'坦克|治疗|近战|远程|待定|替补|缺席'
+};
+export const signupLabels348=(lang:string)=>(Object.hasOwn(labels,lang)?labels[lang]!:labels.en!).split('|');
 const dates=['dmy','mdy','iso','long'];
 const mentions=['consent','accepted','none'];
 const idleOptions={channel:'Forum default','60':'1 hour','1440':'1 day','4320':'3 days','10080':'7 days'};
@@ -31,7 +48,7 @@ const owner=(env:Env,a:GuildActor219)=>a.guild===OLYMPUS_FOREVER_ID&&discordComm
 const keyFor=async(env:Env,a:GuildActor219)=>personal+await sign(env.COOKIE_SECRET,'raid-prefs348',JSON.stringify([a.id,a.birth,a.generation]));
 export const prefsForm348:OpsForm343={title:'Save my display settings',fields:[
  ['zone','Time zone, e.g. America/Chicago',64,false],
- ['lang','Date language, e.g. en, de, es, fr or pt',2,false],
+ ['lang','Date and RSVP language, e.g. en, de, es',2,false],
  ['date','Date order · dmy, mdy, iso or long',4,false],
  ['clock','Clock · 12 or 24',2,false]
 ]};
@@ -62,6 +79,7 @@ async function read(env:Env,a:GuildActor219){
   const server:Settings=JSON.parse(base??'{}'),own:Settings=JSON.parse(mine??'{}');
   return {key,base,mine,server,own:own.retain&&own.retain>now()?own:{}};
 }
+export {defaults as preferenceDefaults354,parse as parsePreferences354};
 export async function effective348(env:Env,a:GuildActor219):Promise<Pref>{
   const r=await read(env,a);return {...defaults,...r.server,...r.own};
 }
@@ -88,7 +106,7 @@ async function preferences(env:Env,a:GuildActor219,e:CalendarEvent219,value:stri
     return {title,form:true,lines:[...format(current),
       'Your raid start above uses these date settings. Raid timers use this zone for entries without a time zone. Discord timestamps still use the viewer’s own device.',
       'Enter the complete set. Blank fields use '+(admin?'the original defaults.':'the server defaults. Your override lasts one year.'),
-      'Date languages · '+langs.join(', '),...(admin?['Consent mentions only opted-in Yes replies. Accepted further limits them to accepted seats. None suppresses all mentions. No new reminder is created.']:[])],
+      'Date and RSVP languages · '+langs.join(', '),'Signup choices · '+signupLabels348(current.lang).join(' · '),...(admin?['Consent mentions only opted-in Yes replies. Accepted further limits them to accepted seats. None suppresses all mentions. No new reminder is created.']:[])],
       actions:[{label:admin?'Review reset to original defaults':'Use server settings',value:'reset:'+until+':'+await auth(until,'reset')},
         ...(admin?Object.entries(idleOptions).filter(([v])=>v!==current.idle).map(([v,label])=>({label:'Review inactive threads · '+label,value:'idle:'+v})):[])]};
   }

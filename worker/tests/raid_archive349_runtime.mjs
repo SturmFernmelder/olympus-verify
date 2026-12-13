@@ -43,11 +43,13 @@ export async function checkArchive349(env,check,o,r,api,officerCookie,regularCoo
     const run=(value='view',a=o)=>archive349(env,a,e,value,{});
     const preview=async choice=>(await run(choice)).actions[0].value;
     const enable=async(choice='date0')=>run(await preview(choice));
-    return {run,preview,enable,patches,q};
+    return {run,preview,enable,patches,q,custom:delay=>archive349(env,o,e,'form',{group:'date',delay})};
   }
   try{
     env.EVENT_DISCORD_DELIVERY='on';
     const f=await setup('ok'),yes=await f.preview('date0');
+    const custom=await f.custom('43');
+    check('custom archive delay stays in a signed preview and rejects fractional or excessive minutes',custom.actions[0].value.startsWith('date43:')&&await Promise.all(['-1','1.2','10081'].map(x=>f.custom(x).then(()=>false,()=>true))).then(v=>v.every(Boolean)));
     const press=async custom_id=>{
       const result=await raidHub222(env,o,{type:3,guild_id:o.guild,data:{custom_id,component_type:2}});
       assertGuildAnswer219(result);
@@ -61,7 +63,7 @@ export async function checkArchive349(env,check,o,r,api,officerCookie,regularCoo
       revision:1,tool:'archive',value:'view',fields:{}},'POST',env);
     check('the website and private Discord archive tool expose the same creator controls',
       site.tools.some(t=>t.key==='archive')&&!member.tools.some(t=>t.key==='archive')&&view.status===200&&
-      JSON.stringify(view.data.actions)===JSON.stringify(options[0].options)&&view.data.links[0].url===options[1].url);
+      JSON.stringify(view.data.actions)===JSON.stringify(options[0].options)&&options.some(c=>c.label===view.data.definition.title&&c.custom_id.includes(':opsform:'))&&view.data.links[0].url===options.find(c=>c.style===5)?.url);
     check('archive preview is private and only a signed decision by the original organizer can arm it',
       yes.length<=100&&await denied(()=>f.run(yes,r))&&await denied(()=>f.run(yes+'!'))&&!await get(key)&&
       await advanceArchive349(env)==='idle');

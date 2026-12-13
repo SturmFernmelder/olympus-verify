@@ -36,7 +36,7 @@ const inventoryNotes346={
   reuse:'Check for a duplicate resource name or another channel using this temporary role.',
   holders:'Compare the Discord role holder count with the recorded assignments.'
 };
-type Entry=Owned343&{state:State;reaction?:string;optIns?:number;waiting?:number;inventoryCheck?:keyof typeof inventoryNotes346;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
+type Entry=Owned343&{state:State;choice?:string;reaction?:string;optIns?:number;waiting?:number;inventoryCheck?:keyof typeof inventoryNotes346;stage?:Stage344;readCode?:number;readAttempts?:number;closingHold?:boolean;nonce:string;owner:string;issuer:string;revision:number;starts:number;expires:number;next:number;
   retain:number;cursor:number;unmatched?:number;seal?:string};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;revision:number;starts:number;
   ends:number;retain:number;status:string;closed:number;accepted:number};
@@ -69,7 +69,7 @@ const tag=(env:Env,q:Entry,id:string)=>sign(env.COOKIE_SECRET,'raid-seat343',q.n
 const nameFor=(s:Source,signature:string)=>'Olympus raid '+new Date(1000*s.starts).toISOString().slice(0,16).replace('T',' ')+' UTC '+signature.slice(0,8);
 async function parse(env:Env,id:string,raw:string):Promise<Entry>{
   const q:Entry=JSON.parse(raw);
-  if(!q||q.reaction!==undefined&&!snow343(q.reaction)||!idPattern.test(id)||!idPattern.test(q.nonce)||q.seal!==await signEntry(env,id,q)||
+  if(!q||q.choice!==undefined&&(!idPattern.test(q.choice)||!!q.reaction)||q.reaction!==undefined&&!snow343(q.reaction)||!idPattern.test(id)||!idPattern.test(q.nonce)||q.seal!==await signEntry(env,id,q)||
       q.role!==undefined&&!snow343(q.role)||q.room!==undefined&&(!q.role||!q.voice||!snow343(q.room))||
       !Array.isArray(q.grants)||q.grants.length>maxSeats||new Set(q.grants).size!==q.grants.length)throw changed();
   return q;
@@ -224,7 +224,8 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
         }
       }
       const candidates=[...seats].filter(([hash,s])=>s.eligible||q.grants.includes(hash));
-      const wanted=(s:Seat)=>s.eligible&&(!q.reaction||!!reactionHold||optIns?.has(s.id));
+      const choices=q.choice?await selectedSeats354(env,id,q,seats):null;
+      const wanted=(s:Seat)=>s.eligible&&(!choices||choices.has(s.id))&&(!q.reaction||!!reactionHold||optIns?.has(s.id));
       const revoke=candidates.filter(([hash,s])=>q.grants.includes(hash)&&(!s.eligible||!mustRevoke&&!wanted(s)));
       const rest=mustRevoke&&q.reaction?[]:candidates.filter(([hash,s])=>wanted(s)&&
         ((!missing.length&&!reactionHold)||q.grants.includes(hash)));
@@ -261,6 +262,10 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
             await guard();
             const last=await seatRows(env,id,s.id).first<Seat>();
             if(!last?.eligible||last.birth!==s.birth||last.generation!==s.generation)throw changed();
+          }
+          if(q.choice&&current.eligible&&(grant||!wanted(s))){
+            const active=await selectedSeats354(env,id,q,new Map([[hash,current]]));
+            if(active.has(current.id)!==grant)throw changed();
           }
           await effect343(env,q,grant?'assign':'revoke',s.id);
         }
@@ -369,6 +374,7 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   const actions:{label:string;value:string}[]=[];
   const expiry=s.ends+900;
   const post=current(s)&&(!q||q.state!=='closed')?await reactionPost348(env,e.id,e.revision).catch(()=>null):null;
+  if(q?.choice)lines.push('Private opt-in · each accepted Yes raider must choose My temporary role in Raid operations. A withdrawal takes effect on the next successful seat check.');
   if(q?.reaction)lines.push('Reaction mode · accepted raiders must also add ✅ to the original #raid-signups post. Removing it withdraws temporary access on the next successful check.'+
     (q.optIns===undefined?'':' Last complete check found '+q.optIns+' opted in.'));
   if(fresh&&!post)lines.push('For reaction opt-in, publish this raid in #raid-signups first. Then return here before creating the temporary role or room.');
@@ -387,11 +393,13 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   if(fresh){
     if(!current(s))lines.push('Choose a scheduled guild raid within 24 hours of the start, with at most 40 accepted seats.');
     else actions.push({label:'Preview temporary role',value:'role'},{label:'Preview role and private voice room',value:'voice'});
-    if(post)actions.push({label:'Preview role with ✅ opt-in',value:'optrole'},{label:'Preview role and room with ✅ opt-in',value:'optvoice'});
+    if(current(s))actions.push({label:'Preview role with private opt-in',value:'pickrole'},{label:'Preview role and room with private opt-in',value:'pickvoice'});
+    if(post&&current(s))actions.push({label:'Preview role with ✅ opt-in',value:'optrole'},{label:'Preview role and room with ✅ opt-in',value:'optvoice'});
   }else if(q.state==='active'||q.state==='held'){
     if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s))actions.push({label:'Review seat sync',value:'sync'});
     if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s)){
-      if(q.reaction)actions.push({label:'Review reset to all accepted seats',value:'reset'});
+      if(!q.choice)actions.push({label:'Review private button or menu opt-in',value:'pick'});
+      if(q.reaction||q.choice)actions.push({label:'Review reset to all accepted seats',value:'reset'});
       else if(post)actions.push({label:'Review requiring ✅ for access',value:'optin'});
     }
     if(q.role)actions.push({label:'Review early cleanup',value:'end'});
@@ -414,12 +422,13 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
     JSON.stringify([guild,bot,owner,s.revision,raw,op,until,s.accepted,opt?post?.thread:null]));
   if(time===undefined){
     const until=Math.min(a.deadline,now()+180);
-    const choice=op==='reset'?'Give all eligible seats access':op==='optin'?'Require ✅ on this post':op==='optvoice'?'Create opt-in role and room':op==='optrole'?'Create opt-in role':op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
+    const choice=op==='pickrole'?'Create private opt-in role':op==='pickvoice'?'Create opt-in role and room':op==='pick'?'Require private opt-in':op==='reset'?'Give all eligible seats access':op==='optin'?'Require ✅ on this post':op==='optvoice'?'Create opt-in role and room':op==='optrole'?'Create opt-in role':op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
     if(opt&&post)lines.push('Require ✅ on the original #raid-signups message '+post.thread+'. Only accepted Yes seats qualify. Any existing holders without that reaction will lose this temporary role.');
-    if(op==='reset')lines.push('Remove the reaction requirement. Every eligible accepted seat can now receive this role even without reacting.');
+    if(op.startsWith('pick'))lines.push('Existing holders without an explicit private choice will lose this temporary role. Each accepted Yes seat must opt in under My temporary role. Earlier reactions do not carry over.');
+    if(op==='reset')lines.push('Remove the opt-in requirement. Every eligible accepted seat can now receive this role even without reacting.');
     if(fresh){
       lines.push('Create '+name+' in Olympus Forever. The role has zero server permissions and is not mentionable.');
-      if(op==='voice'||op==='optvoice')lines.push('A new 40-person voice room with this name will be visible to role holders and administrators. No existing room changes.');
+      if(op==='voice'||op==='optvoice'||op==='pickvoice')lines.push('A new 40-person voice room with this name will be visible to role holders and administrators. No existing room changes.');
       lines.push('Automatic cleanup after <t:'+expiry+':F> or if the raid is cancelled or moved removes the temporary role and any temporary room. This can disconnect callers.');
     }else if(op==='end')lines.push('Delete the temporary role and any room now, including current assignments. This can disconnect callers.');
     if(op!=='end')lines.push('Current members are checked in batches of four. Benched or declined seats lose this role. No direct messages.');
@@ -427,14 +436,72 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   }
   const until=Number(time);
   if(!/^\d{10}$/.test(time)||until<=now()||until>now()+180||!token||token!==await confirm(until))throw changed();
-  const job:Entry=fresh?{name,owner,issuer,voice:op==='voice'||op==='optvoice',revision:s.revision,nonce:randomToken(),grants:[],cursor:0,
+  const job:Entry=fresh?{name,owner,issuer,voice:op==='voice'||op==='optvoice'||op==='pickvoice',revision:s.revision,nonce:randomToken(),grants:[],cursor:0,
     state:'claimed',starts:s.starts,expires:expiry,retain:s.retain,next:0}:{...q,revision:s.revision};
   if(opt){
     if(!post)throw changed();
     await readReactions348(env,e.id,e.revision,post.thread).catch(()=>{throw new OpsInput343('Could not verify the original Discord post and its reactions. No mode change was saved.');});
     job.reaction=post.thread;
   }
-  if(op==='reset'){delete job.reaction;delete job.optIns;}
+  if(op==='reset'||op.startsWith('pick')){
+    delete job.choice;delete job.reaction;delete job.optIns;
+    if(op.startsWith('pick'))job.choice=randomToken();
+  }
   await process(env,e.id,job,raw,fresh?'start':op==='end'?'end':'sync',a);
   return resources343(env,a,e,'view',{});
+}
+
+
+// A private choice is tied to the exact raid, resource generation and seat
+// owner. Consent never creates a signup or bypasses the two guild checks.
+const choicePrefix354=(id:string)=>'raid-tools343:choice354:'+id+':';
+const choiceKey354=async(env:Env,id:string,q:Entry,s:Pick<Seat,'id'|'birth'|'generation'>)=>
+  choicePrefix354(id)+await sign(env.COOKIE_SECRET,'role-choice354',JSON.stringify([id,q.nonce,q.choice,q.starts,s.id,s.birth,s.generation]));
+async function selectedSeats354(env:Env,id:string,q:Entry,seats:Map<string,Seat>){
+  const selected=new Set<string>();
+  const keys=new Map<string,string>();
+  for(const seat of seats.values())if(seat.eligible)keys.set(await choiceKey354(env,id,q,seat),seat.id);
+  if(!keys.size)return selected;
+  const rows=await env.DB.prepare(`SELECT key,value,updated_by FROM site_settings
+    WHERE key IN(SELECT value FROM json_each(?1))`).bind(JSON.stringify([...keys.keys()])).all<{key:string;value:string;updated_by:string}>();
+  for(const row of rows.results){
+    const c=JSON.parse(row.value);
+    if(keys.get(row.key)===row.updated_by&&c.choice==='yes'&&c.starts===q.starts&&c.eventId===id&&c.retain>now())selected.add(row.updated_by);
+  }
+  return selected;
+}
+export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
+  if(!enabled(env)||a.guild!==guild||!idPattern.test(e.id))throw changed();
+  const title='My temporary role';
+  const [resources,events,rows]=await guildActorBatch219(env,a,[record(env,e.id),source(env,e.id),seatRows(env,e.id,a.id)]);
+  const raw=(resources!.results[0] as {value:string}|undefined)?.value;
+  const q=raw?await parse(env,e.id,raw):null,s=events!.results[0] as Source|undefined,seat=rows!.results[0] as Seat|undefined;
+  if(!q||!s||!current(s)||s.revision!==e.revision||q.owner!==await ownerProof(env,s)||
+     !q.choice||!q.role||q.state!=='active'||q.closingHold||q.expires<=now()){
+    if(value!=='view')throw changed();
+    return {title,lines:[q?.reaction?'Use ✅ on the original signup post for this raid.':'This raid has no active private opt-in. Ask the organizer which temporary access rule applies.']};
+  }
+  if(!seat?.eligible||seat.birth!==a.birth||seat.generation!==a.generation){
+    if(value!=='view')throw changed();
+    return {title,lines:['An accepted Yes seat for this time is required. This menu cannot create a signup or grant a permanent role.']};
+  }
+  const key=await choiceKey354(env,e.id,q,seat);
+  const [saved]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT value FROM site_settings WHERE key=?1 AND updated_by=?2').bind(key,a.id)]);
+  const old=(saved!.results[0] as {value:string}|undefined)?.value,yes=old&&JSON.parse(old).choice==='yes',verb=yes?'no':'yes';
+  const signed=async(exp:number)=>verb+':'+exp+':'+(await sign(env.COOKIE_SECRET,'role-confirm354',JSON.stringify([key,old,a.version,e.revision,exp,verb]))).slice(0,22);
+  if(value==='view')return {title,lines:[yes?'Opted in.':'No private opt-in recorded.','Seat checks apply changes automatically. Only this date’s temporary role and associated room are affected. Your RSVP stays unchanged.'],
+    actions:[{label:yes?'Withdraw temporary access':'Request temporary access',value:await signed(Math.min(a.deadline,now()+180))}]};
+  const exp=Number(value.split(':')[1]);
+  if(!Number.isSafeInteger(exp)||exp<=now()||exp>now()+180||value!==await signed(exp))throw changed();
+  const row=JSON.stringify({eventId:e.id,starts:s.starts,retain:q.expires,revision:s.revision,choice:verb,nonce:randomToken()});
+  const [out]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at,updated_by)
+    SELECT ?1,?2,unixepoch(),?3 WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?4
+    AND (SELECT value FROM site_settings WHERE key=?5)=?6
+    AND EXISTS(SELECT 1 FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+      WHERE e.id=?7 AND e.revision=?8 AND e.status='scheduled' AND e.ends_at>unixepoch() AND e.publication_closed=0
+        AND s.discord_id=?3 AND ${accepted(env)})
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?3`)
+    .bind(key,row,a.id,old??null,prefix+e.id,raw!,e.id,e.revision)]);
+  if(!out?.meta.changes)throw changed();
+  return {title,lines:[yes?'Withdrawal recorded.':'Opt-in recorded.','The next successful seat check applies your choice. No RSVP was changed.'],actions:[{label:'Check my choice',value:'view'}]};
 }

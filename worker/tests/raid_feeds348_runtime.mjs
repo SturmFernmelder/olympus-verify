@@ -33,8 +33,15 @@ export async function checkFeeds348(env,check,o,r,feedFetch){
     const create=await preview('issue:ics');
     check('private feed requires an explicit, original actor confirmation and keeps previews side-effect free',
       create.length<=100&&await held(()=>run(create,o))&&await held(()=>run(create.replace('ics','api')))&&!await projected());
-    const url=(await run(create)).copy,calendarKey=new URL(url).searchParams.get('key');
+    const all=(await commit('schedule:api')).copy,allDates=(await (await read(all)).json()).raids;
+    const allWhen=allDates.map(d=>Date.parse(d.startUtc)/1000);
+    check('guild time feed includes unsigned dates but never team or cancelled dates',allWhen.includes(start(4))&&!allWhen.includes(start(2))&&!allWhen.includes(start(3))&&allDates.every(d=>d.rsvp==='scheduled')&&!JSON.stringify(allDates).includes('Private'));
+    const alarm=(await commit('alarm:ics')).copy,alertText=await (await access(alarm)).text();
+    check('private calendar contains three opt-in alarms per response and no Discord alerts',(alertText.match(/BEGIN:VALARM/g)||[]).length===6&&alertText.includes('TRIGGER:-PT1440M')&&await held(()=>run('alarm:api')));
+    check('different scope invalidates an earlier empty-slot preview',await held(()=>run(create)));
+    const url=(await commit('issue:ics')).copy,calendarKey=new URL(url).searchParams.get('key');
     const apiKey=(await commit('issue:api')).copy;
+    check('personal key rotation revokes both previous scopes',(await read(all)).status===404&&(await access(alarm)).status===404);
     const status=JSON.stringify(await run()),persisted=JSON.stringify((await stored()).results);
     const own=JSON.stringify(await projected());
     // Exercise the real settings query while personal keys exist. Shadow the

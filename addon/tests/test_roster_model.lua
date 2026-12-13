@@ -110,7 +110,13 @@ do
   local f = fixture(true); local id = f.rows[1].guid
   local pending = { attempts = 1, failed = true, original = "retained" }; f.q.pending[id] = pending
   local ready, d = f.read()
-  check("prior pending or unknown attempt blocks another promotion", d.ready == 0 and d.byGuid[id].state == "pending")
+  check("unknown observation window requires officer review and blocks another promotion", d.ready == 0 and d.byGuid[id].state == "held")
+  pending.observeUntil=f.e.NOW+1
+  ready,d=f.read()
+  check("active observation still waits for WoW without arming another command",not ready[id] and d.byGuid[id].state=="pending")
+  f.e.NOW=f.e.NOW+1
+  ready,d=f.read()
+  check("at the observation deadline an unknown remains held for review",not ready[id] and d.byGuid[id].state=="held")
   check("reads never clear or replace pending original custody", f.q.pending[id] == pending and pending.attempts == 1 and pending.failed == true and pending.original == "retained" and f.effects == 0)
   f = fixture(true); f.rows[1].rankIndex = 8; ready, d = f.read()
   check("native rank change defeats an older Initiate recommendation", d.ready == 0 and d.byGuid[id].state == "wrong_rank" and f.selRow.currentSlot == 9 and f.recommendation.currentSlot == 9)
@@ -232,7 +238,7 @@ do
       else f.e.OlympusVerifyDB.launchPromotionSaveHolds={[id]=hold} end
       local ready,d=f.read()
       check("Initiate stays held before a separately observed native promotion "..c.profile.." "..kind,
-        not ready[id] and d.byGuid[id].state=="pending" and d.byGuid[id].label=="Prior attempt pending")
+        not ready[id] and d.byGuid[id].state=="held" and d.byGuid[id].label=="Review rank history")
       f.rows[1].rankIndex,f.rows[1].rank=memberSlot,"Member"
       ready,d=f.read()
       check("current Member display retains unresolved history without another promotion "..c.profile.." "..kind,
@@ -247,7 +253,7 @@ do
       f.rows[1].rank="Knight"
       ready,d=f.read()
       check("conflicting native Member slot label never claims Member or enables action "..c.profile.." "..kind,
-        not ready[id] and d.byGuid[id].state=="pending" and d.byGuid[id].label~="Member (history retained)" and f.effects==0)
+        not ready[id] and d.byGuid[id].state=="held" and d.byGuid[id].label~="Member (history retained)" and f.effects==0)
     end
   end
   local f=fixture(true);local id=f.rows[1].guid;local c=f.e.OlympusVerifyNativeRankConstants.profiles[2]
@@ -257,8 +263,8 @@ do
   f.rows[1].rankIndex,f.rows[1].rank=7,"Alt"
   local old={state="unknown",target=6,original="unfinished-knight"};f.e.OlympusVerifyDB.launchPromotionAttempts={[id]=old}
   local ready,d=f.read()
-  check("unfinished promotion at native Alt remains pending and cannot be presented as Member",
-    not ready[id] and d.byGuid[id].state=="pending" and d.byGuid[id].label=="Prior attempt pending"
+  check("unfinished promotion at native Alt remains held for review and cannot be presented as Member",
+    not ready[id] and d.byGuid[id].state=="held" and d.byGuid[id].label=="Review rank history"
     and f.e.OlympusVerifyDB.launchPromotionAttempts[id]==old and old.state=="unknown" and f.effects==0)
   f=fixture(true);id=f.rows[1].guid;f.rows[1].rankIndex,f.rows[1].rank=7,"Member";f.q.promotionBlocked=true
   ready,d=f.read()

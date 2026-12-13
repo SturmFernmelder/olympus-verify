@@ -887,7 +887,43 @@ local function SamePromotion(record,row,source,current)
     and record.intentIssuedAt==p.issuedAt and record.intentExpiresAt==p.expiresAt and record.intentName==row.name
     and H.normalizeCharacter(record.name)==H.normalizeCharacter(row.name)
 end
-function Q.PromotionStatus(id,current,nativeSlot)
+-- A completed promotion can predate a later, lower rank. Only an independent
+-- signed selection may start here. Neither time nor a current rank can resolve
+-- a missing, unfinished or unconfirmed native attempt. Keep room for the entire
+-- previous chain when ReservePromotion saves the new record (.354).
+local function ReturningStatus(record,id,current,slot,name,row,source)
+  local ranks=OlympusVerifyNativeRanks.Profile(record.rankProfile,record.rankSchemeDigest)
+  if not current or not ranks or current.nativeRankScheme and current.nativeRankScheme~=ranks
+    or not record.completed or (slot~=ranks.initiate and slot~=ranks.member) or slot<=record.observedSlot
+    or time()<=record.intentExpiresAt or not Text(name,100) or H.normalizeCharacter(name)~=H.normalizeCharacter(record.name)
+    or not CopySessionAttempt(record,id,2) then return "pending" end
+  local prior=record
+  while prior do
+    local last=prior.steps[#prior.steps]
+    if prior.state~="confirmed" or not prior.completed or prior.actorGuid~=current.identity.guid
+      or prior.scopeHash~=current.identity.scopeHash or prior.observedAt>=prior.intentExpiresAt
+      or prior.observedSlot~=last.expected or math.abs(prior.observedAt-last.observedAt)>1
+      or prior.selectedSnapshotId~=last.snapshotId or prior.selectedContextId~=last.contextId
+      or prior.intentToken~=last.intentToken or prior.originalIntentToken~=prior.steps[1].intentToken
+      or #prior.subjectDigest~=64 or H.normalizeCharacter(prior.intentName)~=H.normalizeCharacter(prior.name)
+      then return "pending" end
+    prior=prior.previous
+  end
+  local after=math.max(record.observedAt,record.intentExpiresAt)
+  if row and source and source.kind=="selected" and ActionFresh(current,source)
+    and DirectiveIntent(row,source.page,current.identity,time()) and row.currentSlot==slot
+    and row.intent.startSlot==slot and row.intent.acknowledgedSteps==0 and row.intent.id~=record.intentId
+    and row.intentToken~=record.intentToken and row.intentToken~=record.originalIntentToken
+    and row.intent.originContext==source.contextId and source.contextId~=record.selectedContextId and source.contextId~=record.contextId
+    and source.snapshotId>record.selectedSnapshotId and row.intent.originSnapshotAt==source.page.snapshotAt
+    and source.page.snapshotAt>after and source.page.scan.startedAt>after and row.intent.issuedAt>after
+    and row.intent.rankProfile==ranks.profile and row.intent.rankSchemeDigest==ranks.digest
+    and H.normalizeCharacter(row.name)==H.normalizeCharacter(record.name) then
+    return "clear",true
+  end
+  return "renew" -- read only, never a dispatch capability
+end
+function Q.PromotionStatus(id,current,nativeSlot,nativeName)
   if Q.promotionBlocked then return "blocked" end
   if Q.pending[id]~=nil then return "pending" end
   local ledger=AttemptLedger()
@@ -908,9 +944,11 @@ function Q.PromotionStatus(id,current,nativeSlot)
   -- Without a supplied validated context this is history/read-only status, never continuation admission.
   local identity=current and current.identity or Identity()
   if not identity or not SameAttempt(record,id,current or {identity=identity}) or record.state~="confirmed" then return "pending" end
-  if nativeSlot~=nil and nativeSlot~=record.observedSlot then return "pending" end
   local row,source
   if current then row,source=PromotionRow(current,id) end
+  if nativeSlot~=nil and nativeSlot~=record.observedSlot then
+    return ReturningStatus(record,id,current,nativeSlot,nativeName or row and row.name,row,source)
+  end
   if not row or not source or not ActionFresh(current,source) then
     if record.completed then return "settled" end
     return not record.completed and time()<record.intentExpiresAt and (nativeSlot==nil or nativeSlot==record.observedSlot) and "recheck" or "pending" end
@@ -929,8 +967,15 @@ function Q.PromotionStatus(id,current,nativeSlot)
   end
   return "pending"
 end
-function Q.AttemptHeld(id,current,nativeSlot)
-  local status=Q.PromotionStatus(id,current,nativeSlot)
+local function ReadContext(identity,scheme)
+  return {identity=identity,nativeRankScheme=scheme,promotions={},freshness={}}
+end
+local function ReadableInitiate(id,context,name)
+  local status=Q.PromotionStatus(id,context,context.nativeRankScheme.initiate,name)
+  return status=="clear" or status=="renew"
+end
+function Q.AttemptHeld(id,current,nativeSlot,nativeName)
+  local status=Q.PromotionStatus(id,current,nativeSlot,nativeName)
   return status=="pending" or status=="blocked"
 end
 local ReconcilePromotions, UpdatePromotionReview
@@ -1142,7 +1187,7 @@ function Q.PollInitiateAlerts(safe)
           and row.intent.acknowledgedSteps==0 and row.targetSlot>identity.rank and row.targetSlot<member.slot
           and row.intent.expiresAt>now and H.normalizeCharacter(row.name)==H.normalizeCharacter(member.name)
           and scheme==OlympusVerifyNativeRanks.Profile(fresh.page.rankProfile,fresh.page.rankSchemeDigest)
-          and not member.name:find("[/\\]") and (count<1000 or ledger[id]~=nil) and Q.PromotionStatus(id,current,member.slot)=="clear"
+          and not member.name:find("[/\\]") and (count<1000 or ledger[id]~=nil) and Q.PromotionStatus(id,current,member.slot,member.name)=="clear"
           and (not C_GuildInfo or type(C_GuildInfo.IsGuildRankAssignmentAllowed)~="function"
             or Read(C_GuildInfo.IsGuildRankAssignmentAllowed,id,row.targetSlot+1)==true) then
           if (not whispers[id] or fetched>=whispers[id]) and seen[id]~=-fetched then
@@ -1200,8 +1245,10 @@ local function PreparePromotion(target,current,roster)
   if not native or H.normalizeCharacter(native.name) ~= H.normalizeCharacter(row.name) or native.guid == current.identity.guid
     or row.targetSlot <= current.identity.rank or Read(CanGuildPromote) ~= true then Say("Current native identity/rank/permission does not admit this promotion."); return false end
   if native.slot <= row.targetSlot then Say("Native target rank already reached; no action taken. Any prior unknown attempt remains retained for review."); return false end
-  local status=Q.PromotionStatus(row.guid,current,native.slot)
-  if Q.promotionBlocked or status=="pending" then Say("A prior native attempt or client block is unconfirmed. No repeat was sent; review the native roster.");return false end
+  local status,returning=Q.PromotionStatus(row.guid,current,native.slot,native.name)
+  if Q.promotionBlocked or status~="clear" and status~="continue" then
+    Say("No fresh rank step is authorized. Check this character's current rank and promotion history. No repeat was sent.");return false
+  end
   if status=="continue" and native.name~=ledger[row.guid].name then Say("The exact native name changed after the prior step; no action taken.");return false end
   if status~="continue" and native.slot~=row.currentSlot then Say("The native rank changed since this projection; refresh it."); return false end
   if Read(GuildControlGetRankName, row.targetSlot + 1) ~= row.targetName then
@@ -1216,7 +1263,7 @@ local function PreparePromotion(target,current,roster)
   end
   local count=0;for _ in pairs(ledger) do count=count+1 end
   if ledger[row.guid]==nil and count>=1000 then Say("Native attempt custody is full; no action taken.");return false end
-  return {current=current,row=row,fresh=fresh,native=native,ledger=ledger,status=status,command=command}
+  return {current=current,row=row,fresh=fresh,native=native,ledger=ledger,status=status,command=command,returning=returning}
 end
 local function ReservePromotion(prepared)
   local current,row,fresh,native,ledger,status=prepared.current,prepared.row,prepared.fresh,prepared.native,prepared.ledger,prepared.status
@@ -1440,6 +1487,9 @@ UpdatePromotionReview=function()
   Q.confirmGuid=nextRow and nextRow.guid or nil
   local heading=Q.promotionBlocked and "WoW blocked promotions. Outstanding requests remain held."
     or nextRow and (nextRow.name.." · "..nextRow.rank.." > "..nextRow.nextRank)
+  if heading and nextRow and nextRow.returning and not Q.promotionBlocked then
+    heading=heading.."\nRank is lower again. Check guild activity first."
+  end
   Q.promotionConfirmInfo:SetText((heading and (heading.."\n") or "")..summary)
   Q.promotionConfirmButton:SetText(Q.promotionBlocked and "Promotions held" or nextRow and ("Promote "..nextRow.name) or "All requests submitted")
   Q.promotionConfirmButton:SetEnabled(nextRow~=nil and not Q.promotionBlocked)
@@ -1510,7 +1560,7 @@ function Q.ReviewDeskPromotions(targets,expectedTarget)
       return false,"A character's next eligible step belongs to a different promotion queue. Review the ready list again."
     end
     seen[target.guid]=true
-    frozen[#frozen+1]={guid=target.guid,name=p.native.name,slot=p.native.slot,rank=p.native.rank,
+    frozen[#frozen+1]={guid=target.guid,name=p.native.name,slot=p.native.slot,rank=p.native.rank,returning=p.returning,
       nextRank=current.nativeRankScheme.names[p.native.slot],identity=p.current.identity,token=p.row.intentToken,control=p.fresh.controlId}
   end
   promotionConfirmFrame()
@@ -1679,7 +1729,8 @@ function Q.Select(targetGuid)
   local ledger,confirmations=AttemptLedger(),"[]"
   if not ledger then Say("Prior attempt custody is unavailable; selected read held.");return false end
   local record=ledger[targetGuid]
-  if boundInitiate and record~=nil then Say("The Initiate has a prior attempt. Review its original history.");return false end
+  if native.slot==scheme.initiate and not ReadableInitiate(targetGuid,ReadContext(identity,scheme),native.name) then
+    Say("The Initiate's promotion history needs officer review. No fresh read was sent.");return false end
   if identity.primeInitiates and not boundInitiate and (scheme.member~=8 or scheme.veteran~=6 or scheme.names[9]~="Member" or scheme.names[7]~="Veteran"
     or not (native.slot==scheme.member or native.slot==scheme.veteran+1 and type(record)=="table" and record.completed==false)) then
     Say("Choose a current native Member or the next observed step of the original Knight promotion.");return false end
@@ -1717,16 +1768,17 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   local now=time()
   local starts,steps,continuations={},{},{}
   local held=0
-  local context={identity=identity,promotions={},freshness={}}
+  local context=ReadContext(identity,scheme)
   for id,row in pairs(roster) do
     local record=ledger[id]
     local member=row.slot==scheme.member and row.rank=="Member"
     local continuing=type(record)=="table" and record.target==scheme.veteran and record.completed==false
       and row.slot>scheme.veteran and row.slot<scheme.initiate
     if id~=identity.guid and (member or continuing) then
-      local priorValid=record==nil or SameAttempt(record,id,context) and record.state=="confirmed"
+      local status=Q.PromotionStatus(id,context,row.slot,row.name)
+      local priorValid=record==nil or status=="renew" or SameAttempt(record,id,context) and record.state=="confirmed"
         and record.observedSlot==row.slot and H.normalizeCharacter(record.name)==H.normalizeCharacter(row.name)
-      if priorValid and Q.PromotionStatus(id,context,row.slot)~="pending" and not Q.promotionBlocked
+      if priorValid and status~="pending" and not Q.promotionBlocked
         and not (holds and holds[id]) then
         if member and (not record or record.completed) then
           starts[#starts+1]=id
@@ -1858,7 +1910,7 @@ function Q.SelectMany(targetGuids)
     Say("The officer Sync function is unavailable. Check the addon installation.");return false end
   local targets,_,joined=BatchTargets(targetGuids,false)
   if not targets then Say("Choose between one and twenty unique native Initiate GUIDs; no check requested.");return false end
-  local roster,why=NativeRoster(identity)
+  local roster,why,scheme=NativeRoster(identity)
   if not roster then Say(why);return false end
   for _,id in ipairs(targets) do
     if id==identity.guid or not roster[id] or roster[id].slot~=9 then
@@ -1867,9 +1919,10 @@ function Q.SelectMany(targetGuids)
   OlympusVerifyDB=OlympusVerifyDB or {}
   local db,now=OlympusVerifyDB,time()
   db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
-  local ledger=AttemptLedger()
-  if not ledger then Say("Prior attempt custody is unavailable; no check requested.");return false end
-  for _,id in ipairs(targets) do if ledger[id]~=nil then Say("Select prior attempts individually; batch checks cannot replace their history.");return false end end
+  local context=ReadContext(identity,scheme)
+  for _,id in ipairs(targets) do
+    if not ReadableInitiate(id,context,roster[id].name) then Say("Review earlier promotion history before checking this set.");return false end
+  end
   local control={version=identity.primeInitiates and 5 or 4,action=identity.primeInitiates and "select-prime-initiates" or "select-directive",id=tostring(now)..":"..tostring(db.launchSequence),observedAt=now,
     scopeHash=identity.scopeHash,guid=identity.guid,targetGuids=targets,confirmations="[]"}
   control.mac=SelectedMac(control,joined)
@@ -1913,6 +1966,7 @@ function Q.PrepareRosterChecks(roster)
       if type(row)=="table" and Text(row.guid,40) then known[row.guid]=true end
     end
   end
+  local context=ReadContext(identity,ranks)
   local first,rest,seen,actor,missing={},{},{},nil,0
   local members,names={},{}
   for _,row in ipairs(roster.members) do
@@ -1933,13 +1987,12 @@ function Q.PrepareRosterChecks(roster)
         names[key]=true
       end
     end
-    if id and id~=identity.guid and row.rankIndex==ranks.initiate and ledger[row.guid]==nil
-      and not Q.pending[row.guid] and not (db.launchPromotionSaveHolds and db.launchPromotionSaveHolds[row.guid]) then
+    if id and id~=identity.guid and row.rankIndex==ranks.initiate and ReadableInitiate(id,context,row.full or row.name) then
       local targets=known[row.guid] and first or rest
       targets[#targets+1]=row.guid
     end
   end
-  if actor~=identity.rank or actor>=ranks.member then return end
+  if actor~=identity.rank or actor>=ranks.member or db.launchPromotionCustodyConflict~=nil then return end
   db.primeInitiateMissingGuids=missing>0 and missing or nil
   local facts=OlympusVerifyAPI and OlympusVerifyAPI.AutoSyncFacts and OlympusVerifyAPI.AutoSyncFacts(true)
   local nativeDigest=facts and facts.strict and facts.exportedAt==roster.exportedAt and Text(facts.sweepDigest,64)
@@ -2048,7 +2101,7 @@ function Q.NextAction()
   for _,row in ipairs(rows) do
     local source=current.freshness[row.guid]
     local native=roster[row.guid]
-    local status=native and Q.PromotionStatus(row.guid,current,native.slot)
+    local status=native and Q.PromotionStatus(row.guid,current,native.slot,native.name)
     local rankReady=native and (status=="clear" and native.slot==row.currentSlot
       or status=="continue" and ledger and ledger[row.guid] and native.name==ledger[row.guid].name)
     if ActionFresh(current,source) and rankReady and native.slot>row.targetSlot

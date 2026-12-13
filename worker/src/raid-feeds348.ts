@@ -11,13 +11,15 @@ import {foreverMember343,sourceAccess343} from './raid-resources343-provider';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {privacySubjectKey} from './privacy-serving-authority';
 import {discordCommandOwner225} from './discord-command-owner225';
+import {policy354} from './raid-notify354';
 import {feedPrefix348} from './raid-feeds-data348';
 
 type Scope='ics'|'api';
 type Identity=Pick<GuildActor219,'id'|'birth'|'generation'|'version'>;
 type Stored={key:string;value:string};
-type Grant={scope:Scope;state:'active'|'revoked';retain:number;proof:string};
-type DateRow={event:string|null;starts:number;ends:number;updated:number;rsvp:'yes'|'tentative'};
+type Mode354='personal'|'alarm'|'schedule';
+type Grant={alarms?:number[];mode?:Mode354;scope:Scope;state:'active'|'revoked';retain:number;proof:string};
+type DateRow={event:string|null;starts:number;ends:number;updated:number;rsvp:'yes'|'tentative'|'scheduled'};
 const title='Calendar & API keys',lifetime=30*86400,limit=128;
 const labels={ics:'Calendar',api:'RSVP API'};
 const paths={ics:'/api/raid-calendar.ics',api:'/api/raid-rsvps'};
@@ -38,14 +40,16 @@ const binding=(env:Env,a:Identity,key:string,retain:number)=>
   JSON.stringify([siteHost(env),a.id,a.birth,a.version,a.generation,key,retain]);
 async function active(env:Env,a:Identity,scope:Scope,row:Stored) {
   const g=JSON.parse(row.value) as Grant;
+  const mode=g.mode??'personal';
+  if(!['personal','schedule','alarm'].includes(mode)||mode==='alarm'&&scope!=='ics')return null;
   return g.scope===scope&&g.state==='active'&&Number.isSafeInteger(g.retain)&&g.retain>now()&&
-    typeof g.proof==='string'&&await verify(env.COOKIE_SECRET,authority,binding(env,a,row.key,g.retain),g.proof)?g.retain:null;
+    typeof g.proof==='string'&&await verify(env.COOKIE_SECRET,authority,binding(env,a,row.key,g.retain)+(mode==='personal'?'':'|'+mode)+(mode==='alarm'?'|'+JSON.stringify(g.alarms):''),g.proof)?g.retain:null;
 }
 const guildDate=`e.op_id NOT LIKE 'team316:%' AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
 const entry=`e.id=?2 AND e.revision=?3 AND e.retain_until>unixepoch() AND ${guildDate}`;
 const eligible=(marker:number)=>`NOT EXISTS(SELECT 1 FROM privacy_denial_markers WHERE subject_key=?${marker} AND retain_until>unixepoch())
   AND (?${marker+1}=1 OR EXISTS(SELECT 1 FROM characters WHERE discord_id=?1 AND verified_at IS NOT NULL AND status='member'))`;
-const action=/^(issue|revoke):(ics|api)(?::([0-9]{10}):([a-zA-Z0-9_-]{43}))?$/;
+const action=/^(issue|revoke|schedule|alarm):(ics|api)(?::([0-9]{10}):([a-zA-Z0-9_-]{43}))?$/;
 export async function feeds348(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
   if(!enabled(env)||a.guild!==OLYMPUS_FOREVER_ID)throw changed();
   const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT f.key,f.value FROM community_events e
@@ -60,15 +64,19 @@ export async function feeds348(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     if(prior[scope]||!row.key.startsWith(feedPrefix348+scope+':'))throw changed();
     prior[scope]=row;
   }
+  const alarms=(await policy354(env)).policy.alarms;
   if(value==='view'){
-    const lines=['Read-only · your upcoming guild Yes and Tentative RSVPs for the next 30 days. Team-only dates and other members are excluded.',
+    const lines=['Read-only · choose your Yes and Tentative replies or all upcoming guild times for the next 30 days. No titles, team-only dates or other players’ replies. Each format has one active key.',
       'Keys expire after 30 days. Anyone with a copy can read that feed. Rotate a lost key or sign out of the Olympus website to invalidate both.'];
     const actions=[];
     for(const scope of ['ics','api'] as const){
       const old=prior[scope],expiry=old&&await active(env,a,scope,old);
       const issued=old&&JSON.parse(old.value).state==='active';
-      lines.push(labels[scope]+' · '+(expiry?'issued until '+new Date(expiry*1000).toISOString():issued?'expired or invalidated':'off'));
+      const mode:Mode354=old&&JSON.parse(old.value).mode||'personal';
+      lines.push(labels[scope]+' · '+(issued?(mode==='schedule'?'all guild times':mode==='alarm'?'my replies with alerts':'my replies')+' · '+old!.key.slice(-8)+' · ':'')+(expiry?'issued until '+new Date(expiry*1000).toISOString():issued?'expired or invalidated':'off'));
       actions.push({label:(issued?'Rotate ':'Create ')+labels[scope]+' key',value:'issue:'+scope});
+      actions.push({label:'All guild times · '+(scope==='api'?'JSON':'calendar'),value:'schedule:'+scope});
+      if(scope==='ics')actions.push({label:'My calendar with alerts · '+alarms.join(', ')+' min',value:'alarm:ics'});
       if(issued)actions.push({label:'Revoke '+labels[scope]+' key',value:'revoke:'+scope});
     }
     return {title,lines,actions};
@@ -76,13 +84,16 @@ export async function feeds348(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   const m=action.exec(value);
   if(!m)throw changed();
   const revoke=m[1]==='revoke',scope=m[2] as Scope,old=prior[scope];
+  const mode:Mode354=m[1]==='schedule'?'schedule':m[1]==='alarm'?'alarm':'personal';
+  if(mode==='alarm'&&scope!=='ics')throw changed();
   const replace=old&&JSON.parse(old.value).state==='active';
   if(revoke&&!replace)throw changed();
   const until=m[3]?Number(m[3]):now()+120;
-  const context=JSON.stringify([binding(env,a,old?.key??'',until),old?.value,e.id,e.revision,m[1],scope]);
+  const context=JSON.stringify([binding(env,a,old?.key??'',until),old?.value,e.id,e.revision,m[1],scope,mode==='alarm'?alarms:null]);
   if(!m[3]){
     const verb=revoke?'Revoke':replace?'Rotate':'Create';
     return {title,lines:[verb+' your '+labels[scope]+' key?'+(replace?' The previous key stops working immediately.':''),
+      ...(revoke?[]:[mode==='schedule'?'Include every scheduled guild raid time, even without a reply. No roster or participant information.':mode==='alarm'?'Include private display alarms '+alarms.join(', ')+' minutes before your Yes and Tentative raids. Your calendar app controls delivery.':'Only your Yes and Tentative raid times.']),
       revoke?'Saved copies in external clients are unaffected.':'Only save the new key in a trusted client. It will display once.'],
       actions:[{label:'Confirm '+verb.toLowerCase(),value:value+':'+until+':'+await sign(env.COOKIE_SECRET,consent,context)},back]};
   }
@@ -92,8 +103,8 @@ export async function feeds348(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   // for an empty slot cannot be replayed after the user has revoked a key.
   const secret=b64u(crypto.getRandomValues(new Uint8Array(32))),key=await digest(scope,secret);
   const retain=now()+(revoke?600:lifetime);
-  const raw=JSON.stringify({scope,state:revoke?'revoked':'active',retain,
-    proof:revoke?'':await sign(env.COOKIE_SECRET,authority,binding(env,a,key,retain))});
+  const raw=JSON.stringify({scope,mode,...(mode==='alarm'?{alarms}:{}),state:revoke?'revoked':'active',retain,
+    proof:revoke?'':await sign(env.COOKIE_SECRET,authority,binding(env,a,key,retain)+(mode==='personal'?'':'|'+mode)+(mode==='alarm'?'|'+JSON.stringify(alarms):''))});
   const args=[a.id,e.id,e.revision,key,raw,until];
   const access=[await privacySubjectKey(env,a.id),discordCommandOwner225(env,a.id,env.GUILD_ID)?1:0];
   const write=old?env.DB.prepare(`UPDATE site_settings SET key=?4,value=?5,updated_at=unixepoch()
@@ -151,13 +162,19 @@ export async function raidFeed348(request:Request,env:Env):Promise<Response>{
     // Revalidate the grant and account after the Discord reads, in the same
     // snapshot as the limited projection. A missing grant never yields a valid
     // empty calendar. A withdrawn or superseded RSVP is never carried forward.
-    const dates=await env.DB.prepare(`WITH mine AS (
+    const mode:Mode354=JSON.parse(a.value).mode??'personal';
+    const personal=`
       SELECT e.id event,e.starts_at starts,e.ends_at ends,max(e.updated_at,s.updated_at) updated,s.status rsvp
       FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
       WHERE s.discord_id=?1 AND s.status IN ('yes','tentative') AND s.rsvp_starts_at=e.starts_at
         AND e.status='scheduled' AND e.starts_at>unixepoch() AND e.starts_at<=unixepoch()+?7
         AND e.retain_until>unixepoch() AND ${guildDate}
-      ORDER BY e.starts_at,e.id LIMIT ?8)
+      ORDER BY e.starts_at,e.id LIMIT ?8`;
+    const schedule=`SELECT e.id event,e.starts_at starts,e.ends_at ends,e.updated_at updated,'scheduled' rsvp
+      FROM community_events e WHERE e.status='scheduled' AND e.starts_at>unixepoch()
+      AND e.starts_at<=unixepoch()+?7 AND e.retain_until>unixepoch() AND ${guildDate}
+      ORDER BY e.starts_at,e.id LIMIT ?8`;
+    const dates=await env.DB.prepare(`WITH mine AS (${mode==='schedule'?schedule:personal})
       SELECT d.* FROM site_settings f JOIN site_users u ON u.discord_id=f.updated_by
       LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id LEFT JOIN mine d ON 1
       WHERE f.updated_by=?1 AND f.key=?2 AND f.value=?3 AND json_extract(f.value,'$.retain')>unixepoch()
@@ -178,7 +195,9 @@ export async function raidFeed348(request:Request,env:Env):Promise<Response>{
     const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Olympus//Private raid calendar//EN'];
     for(const d of raids)lines.push('BEGIN:VEVENT','UID:'+d.uid+'@olympus','DTSTAMP:'+compact(d.updatedUtc),
       'DTSTART:'+compact(d.startUtc),'DTEND:'+compact(d.endUtc),'CLASS:PRIVATE',
-      'SUMMARY:Olympus raid ('+(d.rsvp==='yes'?'Yes':'Tentative')+')','END:VEVENT');
+      'SUMMARY:Olympus raid ('+(d.rsvp==='yes'?'Yes':d.rsvp==='tentative'?'Tentative':'Scheduled')+')',
+      ...(mode==='alarm'?(JSON.parse(a.value).alarms as number[]).flatMap(m=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Upcoming Olympus raid','TRIGGER:-PT'+m+'M','END:VALARM']):[]),
+      'END:VEVENT');
     return response(200,[...lines,'END:VCALENDAR',''].join('\r\n'),scope);
   }catch{return response(503);}
 }

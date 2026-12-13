@@ -15,6 +15,8 @@ import {checkedSeatPolicy335,seatPolicyLabel335,type SeatPolicy335} from './raid
 import {parseTargets333} from './raid-signup-details333';
 import {currentEmoji338,formSql338,readForm338,type Form338} from './raid-signup-form-data338';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
+import {readRaidTemplate340} from './raid-extra330';
+import {presetSlots340} from './raid-web-presets340';
 import {exportSetup350,importSetup350} from './raid-profile-file350';
 
 export type ProfileSetup349={
@@ -147,8 +149,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
   if(a.guild!==OLYMPUS_FOREVER_ID||!validForeverInstall(env)||!communityFeatures(env).has('events')||
     !e.own||e.status!=='scheduled'||!await guildStaffNow219(env,a))
     throw new OpsInput343('Open one of your own guild raids as a current Forever organizer.');
-  const account=new TextEncoder().encode(JSON.stringify(['raid-profile349',a.guild,a.id,a.birth,a.generation]));
-  const prefix='raid-tools343:profile349:'+b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',account)))+':';
+  const prefix=await profilePrefix(a);
   const draftKey=prefix+'0',args=[a.id,e.id,e.revision] as const;
   const [access,rows]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 WHERE ${gate}`).bind(...args),
     env.DB.prepare(`SELECT key,value FROM site_settings WHERE updated_by=?1 AND ${gate} AND key GLOB ?4 ORDER BY key LIMIT 12`)
@@ -274,4 +275,121 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
   }catch{
     throw new OpsInput343('Creation could not be confirmed. Check /raid list for the same title and start before scheduling again.');
   }
+}
+
+async function profilePrefix(a:GuildActor219){
+  const account=new TextEncoder().encode(JSON.stringify(['raid-profile349',a.guild,a.id,a.birth,a.generation]));
+  return 'raid-tools343:profile349:'+b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',account)))+':';
+}
+
+export const quickForm354:OpsForm343={title:'Preview a one-line raid',fields:[
+  ['line','Date, time, zone and options | Title | Notes',850,true]
+]};
+const quickTitle='Quick raid creator';
+const choices=[...presetSlots340,'blank'] as const;
+const instructions354=[
+  'Enter date, local time and zone followed by optional flags. Separate the title and public notes with |.',
+  'Example · 2027-01-08 20:00 America/Chicago min=120 cap=10 roles=2/2/6 lead=30 | Temple | Bring elixirs',
+  'Add slot=1 through 10 for a private profile or slot=farm, pickup or progression for a shared template. No slot starts blank. Roles are tank/healer/damage. Lead is minutes before the raid.',
+  'Open a starter below for an editable example. Use Advanced templates to change shared starters. No event or post is created by a preview.'
+];
+const quickInvalid=()=>new OpsInput343('Check the date and use each supported option once. Add | then a public title. Check the current slot and capacity.');
+function readQuick(line:string){
+  const [command,title,details,...extra]=line.split('|').map(v=>v.trim());
+  if(extra.length||!title||title.length>80||(details?.length??0)>500||/[\r\n]/.test(line))throw quickInvalid();
+  const [date,time,zone,...flags]=command!.split(/\s+/);
+  const options=new Map<string,string>();
+  for(const flag of flags){
+    const [name,v,...rest]=flag.split('=');
+    if(!name||!v||rest.length||options.has(name)||
+      !(name==='slot'?validSlot(v)||choices.some(k=>k===v):name==='roles'?/^\d{1,3}\/\d{1,3}\/\d{1,3}$/.test(v):
+        ['min','cap','lead'].includes(name)&&/^\d{1,5}$/.test(v)))throw quickInvalid();
+    options.set(name,v);
+  }
+  const slot=options.get('slot')??'blank';
+  const index=choices.findIndex(k=>k===slot),number=index===-1?Number(slot):11+index;
+  if(!zone)throw quickInvalid();
+  return {number,title,details:details??'',options,start:[date,time,zone].join(' ')};
+}
+
+// The roster menu exposes the current three shared slots plus the organizer's
+// private setups. No selector grants access or stores reusable provider tokens.
+export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(a.guild!==OLYMPUS_FOREVER_ID||!validForeverInstall(env)||!communityFeatures(env).has('events')||
+     !e.own||e.status!=='scheduled'||!await guildStaffNow219(env,a))throw stale();
+  const prefix=await profilePrefix(a),draftKey=prefix+'0',args=[a.id,e.id,e.revision] as const;
+  const [access,rows]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 WHERE '+gate).bind(...args),
+    env.DB.prepare('SELECT key,value FROM site_settings WHERE updated_by=?1 AND key GLOB ?2 LIMIT 12').bind(a.id,prefix+'*')]);
+  if(!access?.results.length)throw stale();
+  type Option={name:string;key:string;raw:string;setup:Setup};
+  const options=new Map<number,Option>();
+  // Shared templates accept questions that private creation profiles cannot
+  // store. Omit only that starter. Reads, actor checks and D1 errors still fail
+  // closed, and a request naming an omitted slot cannot fall back to blank.
+  const offer=(n:number,entry:Option)=>{
+    try{options.set(n,{...entry,setup:checkSetup(entry.setup)});}
+    catch(error){if(!(error instanceof OpsInput343))throw error;}
+  };
+  let draft:string|undefined;
+  for(const {key,value:raw} of rows!.results as {key:string;value:string}[]){
+    const entry=JSON.parse(raw) as Stored;
+    if(!Number.isSafeInteger(entry.retain)||entry.retain<=now())continue;
+    if(key===draftKey){draft=raw;continue;}
+    if(validSlot(String(entry.number))&&key===prefix+entry.number&&validName(entry.name)&&entry.starts===null)
+      offer(entry.number,{name:entry.name,key,raw,setup:entry.setup});
+  }
+  const base:Setup={title:'Guild raid',details:'',minutes:180,capacity:40,lead:0,composition:'',roleTargets:null,signupForm:null,seatPolicy:null};
+  for(const [i,slot] of presetSlots340.entries()){
+    const entry=await readRaidTemplate340(env,a,slot);
+    if(entry.raw&&entry.settings)offer(11+i,{name:slot+' v'+entry.revision,key:'raid-signup-template330:'+a.guild+':'+slot,
+      raw:entry.raw,setup:{...base,...entry.settings}});
+  }
+  options.set(14,{name:'Blank raid',key:draftKey,raw:'',setup:base});
+  const back={label:'Quick raid creator',value:'view'};
+  const choice=(n:number)=>choices[n-11]??String(n);
+  if(value==='view'){
+    const actions=Array.from(options,([n,s])=>({label:choice(n)+' · '+s.name,value:'start:'+n}));
+    return {title:quickTitle,lines:instructions354,form:true,actions};
+  }
+  const [verb,index,proof,...extra]=value.split(':');
+  const request=value==='form'?readQuick(fields.line!):null;
+  const n=request?.number??Number(index),source=options.get(n);
+  if(!source)throw quickInvalid();
+  const setup=source.setup;
+  if(value==='start:'+n){
+    return {title:quickTitle,lines:[...instructions354,source.name+' · '+setup.minutes+' min · '+(setup.capacity??'no cap')],
+      copy:utc(Math.max(e.starts_at,now())+7*86400)+' slot='+choice(n)+' | '+setup.title,actions:[back],form:true};
+  }
+  const signQuick=(raw:string)=>sign(env.COOKIE_SECRET,'raid-quick354',JSON.stringify([a.guild,a.birth,a.generation,a.version,...args,n,source.key,source.raw,raw]));
+  if(request){
+    const f=request.options,roles=f.get('roles')?.split('/').map(Number);
+    const data=checkSetup({...setup,title:request.title,details:request.details,minutes:Number(f.get('min')??setup.minutes),
+      capacity:f.has('cap')?Number(f.get('cap'))||null:setup.capacity,lead:Number(f.get('lead')??setup.lead),
+      roleTargets:roles?{tank:roles[0]!,healer:roles[1]!,damage:roles[2]!}:setup.roleTargets});
+    const starts=clock(request.start,data.lead),retain=Math.min(now()+180,a.deadline);
+    await available(env,data);
+    // A shared or empty starter still uses just the one private preview slot.
+    const record:Stored={number:n>10?1:n,name:'Quick raid',setup:data,starts,retain,nonce:randomToken()};
+    const raw=JSON.stringify(record);
+    const [write]=await guildActorBatch219(env,a,[env.DB.prepare('INSERT INTO site_settings(key,value,updated_by,updated_at) '+
+      'SELECT ?4,?5,?1,unixepoch() WHERE ?6>unixepoch() AND '+gate+
+      ' ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?1')
+      .bind(...args,draftKey,raw,retain)]);
+    if(write?.meta.changes!==1)throw stale();
+    return {title:'Review one new guild raid',lines:[source.name+' · '+request.start+' · '+utc(starts),
+      'Signups close '+utc(starts-60*data.lead),...description(record).slice(1),
+      'No existing response, series, post or reminder is copied. Confirm only your latest preview within three minutes.'],
+      actions:[{label:'Create one guild raid',value:'create:'+n+':'+await signQuick(raw)},back]};
+  }
+  if(verb!=='create'||extra.length||!draft||!proof||proof!==await signQuick(draft))throw stale();
+  const record=JSON.parse(draft) as Stored,data=checkSetup(record.setup);
+  if(!record.starts||record.starts-data.lead*60<=now()||record.retain<=now())throw stale();
+  await available(env,data);
+  try{
+    const event=await createCalendar219(env,a,{...data,starts:secondsToIso(record.starts)},{source:{
+      profile:source.key,saved:source.raw||draft,draftKey,draft,number:n,anchor:e.id,revision:e.revision,
+      lead:data.lead,composition:data.composition,shared:choices[n-11]}});
+    return {title:'Scheduled guild raid',lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
+      'Open this calendar event by ID. No signup post or reminder was sent.'],copy:event.id,actions:[back]};
+  }catch{throw new OpsInput343('Check /raid list for this title and time before trying again. The raid could not be confirmed.');}
 }

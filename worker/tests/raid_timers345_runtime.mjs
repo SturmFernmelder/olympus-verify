@@ -51,7 +51,7 @@ export async function checkTimers345(env,check,o,r){
     const saved=await raw(),visible=await run(r);
     check('one shared timer is visible in both clients and stores only the event clock, slots and version',
       changed.embeds[0].description.includes('Pull · <t:'+start+':F>')&&visible.copy.includes('Pull · <t:'+start+':F>')&&
-      !visible.actions.length&&JSON.parse(saved).retain===start+3600&&![o.id,r.id,save,'private note','America'].some(s=>saved.includes(s))&&
+      visible.actions.length===1&&visible.actions[0].value==='alarms'&&JSON.parse(saved).retain===start+3600&&![o.id,r.id,save,'private note','America'].some(s=>saved.includes(s))&&
       await held(()=>run(o,save)));
     const early=await preview(o,date(start-600));
     const changedList=await run(o,choose(early,'Save · Invites'));

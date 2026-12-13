@@ -1,7 +1,7 @@
 import {raidFeedRows348} from './raid-feeds-data348';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
-import {registerCommunityData, type ExportPlan} from './community-data-registry';
+import {registerCommunityData, RAID_COPY_PAGES354, RAID_COPY_ROWS354, type ExportPlan} from './community-data-registry';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 
 // Each row belongs to the person requesting the copy. Do not add other applicants,
@@ -26,6 +26,32 @@ const rosterRows = `
     'draft',key GLOB '*:0','number',json_extract(value,'$.number'),'name',json_extract(value,'$.name'),
     'settings',json_extract(value,'$.setup'),'startsAt',json_extract(value,'$.starts'),'expiresAt',json_extract(value,'$.retain'))
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:profile349:*'`;
+// Keep each packed value under the registry's 20,000-character limit. A page
+// of 128 longest absence records is under 12 KiB. The extra row is a sentinel
+// so an oversized history fails closed instead of returning a partial export.
+const pageSize354 = 128;
+function ownHistory354(name:'raidAbsences'|'raidRolePreferences', kind:'absence354'|'choice354', field:'category'|'choice') {
+  return `SELECT '${name}:'||printf('%03d',page),json_group_array(json_object(
+      'eventId',json_extract(value,'$.eventId'),'starts',json_extract(value,'$.starts'),'${field}',json_extract(value,'$.${field}')))
+    FROM (SELECT value,(row_number() OVER (ORDER BY key)-1)/${pageSize354} AS page
+      FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:${kind}:*'
+      ORDER BY key LIMIT ${pageSize354*RAID_COPY_PAGES354+1}) GROUP BY page`;
+}
+type Entry354 = {entry:string;value:unknown};
+function shapeRaidRows354(rows:readonly Entry354[]) {
+  const records:Entry354[] = [], histories = new Map<string,unknown[]>();
+  for (const row of rows) {
+    const match=/^(raidAbsences|raidRolePreferences):(\d{3})$/.exec(row.entry);
+    if (!match) { records.push(row); continue; }
+    const name=match[1]!, page=Number(match[2]);
+    let items=histories.get(name);
+    if (!items) { items=[]; histories.set(name,items); records.push({entry:name,value:items}); }
+    if (page>=RAID_COPY_PAGES354 || items.length!==page*pageSize354 || !Array.isArray(row.value) ||
+        !row.value.length || row.value.length>pageSize354) throw Error('privacy_copy_unconfirmed');
+    items.push(...row.value);
+  }
+  return {records};
+}
 const ownRows = `
   SELECT entry,value FROM (${rosterRows})
   UNION ALL SELECT 'raidPoints',CASE WHEN MIN(COALESCE(${validPointsSql339},0))<>1 THEN json_extract('privacy_copy_unconfirmed','$') ELSE json_object('balance',COALESCE(SUM(CASE WHEN subject=?1 THEN amount ELSE 0 END),0),'entries',COUNT(*),
@@ -34,6 +60,15 @@ const ownRows = `
        'relationship',CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END) value
      FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 ORDER BY id DESC LIMIT 25)))) END
     FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0
+  UNION ALL SELECT entry,value FROM (
+    SELECT 'raidInvitations' AS entry,json_group_array(json_object('event',substr(key,25,22),
+     'suggestedReply',json_extract(value,'$.choice'),'expiresAt',json_extract(value,'$.retain'))) AS value
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:invite354:*' HAVING COUNT(*)>0
+  UNION ALL ${ownHistory354('raidRolePreferences','choice354','choice')}
+  UNION ALL ${ownHistory354('raidAbsences','absence354','category')}
+  UNION ALL SELECT 'raidDesigns',json_group_array(json_object('categories',json_extract(value,'$.document'),
+     'draft',json_extract(value,'$.draft'),'sharedWith',json_extract(value,'$.display'),'layouts',json_extract(value,'$.gallery'),'expiresAt',json_extract(value,'$.retain')))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:designer354:*' HAVING COUNT(*)>0)
   UNION ALL ${raidFeedRows348}
   UNION ALL SELECT 'raidPreferences',json_group_array(json_object('zone',json_extract(value,'$.zone'),
      'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain')))
@@ -41,9 +76,8 @@ const ownRows = `
 function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
-    shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    // Preserve the 1,005 existing records plus ten creation profiles and one private preview.
-    packed:{selectSql:ownRows,maxRows:1016,shape:records=>({records})},
+    shape:results=>shapeRaidRows354(results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})),
+    packed:{selectSql:ownRows,maxRows:RAID_COPY_ROWS354,shape:shapeRaidRows354},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[

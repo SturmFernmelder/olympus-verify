@@ -5,6 +5,7 @@ import {now} from './db';
 import {guildActorBatch219,type GuildActor219} from './guild-command-authority219';
 import type {CalendarEvent219} from './guild-calendar219';
 import {cutoffSql332} from './raid-signup-deadline332';
+import {cadenceLabel354} from './raid-cadence354';
 import {nextSeries336,seriesView336,seriesProof349} from './raid-series336';
 import {publicationTime343,seriesSeal349} from './raid-recurring343';
 import {forumEnabled342,forumReceipt344,type ForumSnapshot344} from './raid-forum342';
@@ -55,7 +56,7 @@ export async function rollover349(env:Env,a:GuildActor219,e:CalendarEvent219,val
   if(s&&next){
     const parent=anchor!.results[0] as {signature:string;profile:string;lead:number;collision:number}|undefined;
     if(!parent||anchor!.results.length!==1)throw held();
-    lines.push((s.weeks===1?'Weekly':'Every two weeks')+' · '+s.zone+' · '+(s.status==='active'?'Active':'Held. Review My recurring series.'));
+    lines.push((s.weeks===1?'Weekly':cadenceLabel354(s.weeks))+' · '+s.zone+' · '+(s.status==='active'?'Active':'Held. Review My recurring series.'));
     lines.push('Next date to generate · '+stamp(next.at)+' · '+(s.due<=at&&s.check<=at?'due for a scheduler check':'check from '+stamp(Math.max(s.check,s.due))));
     const p=s.publication;
     if(parent.collision)lines.push('Generation held. Another Olympus raid already has this title and start. Review the series clock or the existing date.');

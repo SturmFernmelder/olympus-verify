@@ -1,4 +1,6 @@
 import {advanceBoard343,board343} from '../src/raid-board343';
+import {raidHub222,raidModal222} from '../src/raid-hub222';
+import {VERIFY_APP_ID} from '../src/forever-discord';
 import {contentOf} from '../src/community-event-delivery';
 import {FOREVER_RAID_CHANNEL as channel,OLYMPUS_FOREVER_ID as guild} from '../src/forever-discord';
 import {forumPayload342} from '../src/raid-forum342';
@@ -67,6 +69,33 @@ export async function checkBoard343(env,check,o,r){
     check('external message changes hold updates without overwriting or duplicating',await advanceBoard343(env)==='held'&&
       (await fixture()).edits===drift.edits&&(await fixture()).posts===1);
     await fixture('ok');await run(opt(await run()));
+    await db.prepare("UPDATE community_events SET status='scheduled',capacity=20 WHERE id=?").bind(e.id).run();
+    await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at) VALUES(?,?,'yes','accepted',?,unixepoch())")
+      .bind(e.id,r.id,e.starts_at).run();
+    const design=await run('preview:g7');
+    check('board options preview accepted seats and creator button without a provider write',
+      design.card.lines.some(l=>l.includes('1/20 seated'))&&!(await fixture()).message.embeds.length);
+    await run(opt(design));
+    const rich=await fixture(),button=rich.message.components[0].components[0],click=a=>({type:3,application_id:VERIFY_APP_ID,
+      message:rich.message,guild_id:guild,channel_id:channel,member:{user:{id:a.id}},data:{component_type:2,custom_id:button.custom_id}});
+    const opened=await raidHub222(env,o,click(o));
+    check('the opted-in creator opens existing private organizer controls only from the live, owned board',
+      rich.posts===1&&rich.message.id===message&&rich.message.embeds[0].color===0xd9a84c&&raidModal222(click(o),o)===null&&
+      opened.components[0].components.some(b=>b.label==='Farm')&&await denied(()=>raidHub222(env,r,click(r)))&&
+      await denied(()=>raidHub222(env,o,{...click(o),channel_id:'800000000000034309'})));
+    const changeStyle=opt(await run('preview:b7'));
+    await fixture('suppressed');
+    check('hidden rich board cannot authorize a public creator button or be overwritten',
+      await denied(()=>raidHub222(env,o,click(o)))&&await denied(()=>run(changeStyle))&&
+      (await fixture()).edits===rich.edits);
+    await fixture('ok');
+    await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=?").bind(e.id).run();
+    check('scheduled capacity refresh preserves the approved design and excludes bench seats',
+      await advanceBoard343(env)==='live'&&(await fixture()).message.embeds[0].description.includes('0/20 seated'));
+    await run(opt(await run('preview:p0')));
+    check('removing the launcher edits the original message and invalidates an old click',
+      !(await fixture()).message.components.length&&!(await fixture()).message.embeds.length&&await denied(()=>raidHub222(env,o,click(o))));
+    await db.prepare("DELETE FROM community_event_signups WHERE event_id=?").bind(e.id).run();
     await db.prepare('UPDATE site_settings SET updated_by=NULL WHERE key=?').bind(key).run();
     check('organizer erasure stops further updates',await advanceBoard343(env)==='held'&&!(await fixture()).unexpected);
   }finally{
