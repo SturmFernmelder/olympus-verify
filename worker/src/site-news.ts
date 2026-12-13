@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".356", date: "2026-12-13", lines: [
+    "Save raid dates to your own lists, opt into private raid notes and check your current planning access.",
+    "Owners can review optional Forever rooms, raid preparation roles and the transition from Raid-Helper."
+  ]},
   {build: ".355", date: "2026-12-13", lines: [
     "Forever raid organizers can preview a live signup card, schedule reminders and draw from accepted raiders in their voice channel. Open Raid operations on the date you want to manage.",
     "Raiders can recover a temporary role request, choose signup labels and exchange reserve lists with their organizers. Existing signups stay in place."

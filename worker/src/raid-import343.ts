@@ -1,3 +1,4 @@
+import {transitionMode356} from './raid-transition356';
 import type {Env} from './env';
 import {now} from './db';
 import {OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS} from './forever-discord';
@@ -104,6 +105,8 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
  ];
 }
 export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+ const mode=await transitionMode356(env);
+ if(mode==='local')throw new OpsInput343('Olympus only. Use the original Olympus date to respond.');
  const ref=await reference343(env,a,e,'transfer',value);
  const active=e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now();
  const connected=ref.valid?.data;
@@ -113,16 +116,20 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
    await ref.commit('');return {title,lines:['Disconnected. Existing Olympus responses are unchanged.']};
  }
  const setup=value==='form'||value.startsWith('c');
+ if(mode==='finish'){
+   if(setup)throw new OpsInput343('New connections are closed. Existing personal confirmations are still available.');
+   lines.push('Existing connections only. Do not disconnect until all replies have been reviewed.');
+ }
  if(setup&&(!ref.manager||!active))stale343();
  if(ref.manager&&ref.hasStoredPair){
-    if(!connected)lines.push('The previous connection no longer matches this date. Check the original signup, then disconnect it or review a new pairing.');
+    if(!connected)lines.push('The previous connection no longer matches this date. Check the original signup, then disconnect it if appropriate.');
     actions.push({label:'Disconnect this source',value:await ref.token('c','')});
  }
  const id=setup?value==='form'?fields.id!:value.slice(11).split(':')[0]!:connected;
  if(!id||!active){
     if(value!=='view')stale343();
-    lines.push(!active?'Transfers close with signups.':ref.manager?'Enter the numeric Raid-Helper event ID to review the pairing.':'The organizer has not connected a matching Raid-Helper event.');
-    return {title,lines,actions,form:active&&ref.manager};
+    lines.push(!active?'Transfers close with signups.':mode==='finish'?'No matching source. Use your Olympus signup.':ref.manager?'Enter the numeric Raid-Helper event ID to review the pairing.':'The organizer has not connected a matching Raid-Helper event.');
+    return {title,lines,actions,form:mode==='open'&&active&&ref.manager};
  }
  if(value.startsWith('c'))await ref.assert('c',id);
  let external:Awaited<ReturnType<typeof source>>;
@@ -130,7 +137,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  catch(err){
    if(value!=='view')throw err;
    return {title,lines:[...lines,'The source is unavailable. Check the original thread, access and start time. Transfers are held.'],
-     ...(ref.manager?{form:true,actions}:{})};
+     ...(ref.manager?{form:mode==='open',actions}:{})};
  }
  if(setup){
    if(value==='form')return {title,lines:[...lines,external.name+' → '+safeDiscordText219(e.title,80),new Date(e.starts_at*1000).toISOString(),
@@ -155,5 +162,5 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
    lines.push('Your response is '+mine+'. Confirm to add it here. No seat, reminder or character is assigned.');
    actions.unshift({label:'Confirm my '+mine+' RSVP',value:await ref.token('r',mine)});
  }
- return {title,lines,actions,form:ref.manager};
+ return {title,lines,actions,form:mode==='open'&&ref.manager};
 }

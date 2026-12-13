@@ -88,6 +88,11 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    await fixture('changed');
    check('fresh upstream read invalidates a changed preference', (await post(choice)).status!==200&&await count()===0);
    await fixture('ok');
+   await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES('raid-transition356:forever',?,unixepoch())")
+     .bind(JSON.stringify({mode:'finish',nonce:'a'.repeat(22)})).run();
+   check('closing to new transfers blocks the pairing form and preserves existing private confirmation',
+     !(await call(o,'transfer')).form&&await refused(()=>call(o,'transfer','form',{id:source}))&&
+     (await call(r,'transfer')).actions[0].value.startsWith('r'));
    const both=await Promise.all([post(choice),post(choice)]);
    const row=await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,r.id).first();
    check('racing confirmations create one unassigned personal RSVP with no character or reminder',
@@ -140,7 +145,7 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
      !(await forumOperation342(env,o,id,2,{action:'forumPreview'})).paired&&await refused(()=>afterMove(o,release))&&await count()===1);
  }finally{
    await fixture(null);
-   await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN('raid-tools343:loot:'||?1,'raid-tools343:transfer:'||?1)").bind(id),
+   await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN('raid-transition356:forever','raid-tools343:loot:'||?1,'raid-tools343:transfer:'||?1)").bind(id),
      db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
  }
 }

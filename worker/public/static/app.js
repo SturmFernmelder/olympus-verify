@@ -7228,7 +7228,7 @@
     { key: "workshop", label: "Crafters & Artisans", href: "#/community/workshop", visible: () => feat("crafting") && communityReader(), icon: "pos-professions",
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
     { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && communityReader(), icon: "icon-clock",
-      description: "Plan a Forever raid, find a roster place and open your team's Discord or Raid-Helper calendar." },
+      description: "Plan a Forever raid, find a roster place and open your team’s signup calendar." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "icon-friends",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",

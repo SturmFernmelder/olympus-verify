@@ -1,3 +1,4 @@
+import {mayConnectSql356} from './raid-transition356';
 import type {Env} from './env';
 import {now} from './db';
 import {sign} from './site-core';
@@ -29,7 +30,7 @@ export async function reference343(env:Env,a:GuildActor219,e:CalendarEvent219,to
    if(!m)stale343();
    // Prevent a pairing from racing a queued or already dispatched Olympus post.
    // A disconnection always remains possible, including for historical rows.
-   const unclaimed=tool==='transfer'&&data?` AND NOT EXISTS(
+   const unclaimed=tool==='transfer'&&data?` AND ${mayConnectSql356} AND NOT EXISTS(
      SELECT 1 FROM site_settings busy WHERE busy.key='raid-forum342:'||?1 AND
        CASE WHEN json_valid(busy.value) THEN json_extract(busy.value,'$.state') IS NOT 'none' ELSE 1 END)
      AND NOT EXISTS(SELECT 1 FROM site_settings n WHERE n.key='raid-native349:'||?1 AND
