@@ -21,6 +21,7 @@ import { guideLookup219, safeDiscordText219, plainDiscordLabel280, type GuildEmb
 import { teamHubButton, isTeamControl, raidTeamAttendanceModal339, raidTeamModal330, raidTeamHub330 } from './raid-team-discord330';
 import { copyRaidButton341,extraRaidButton330,isExtraRaid330,extraRaidModal330,extraRaidHub330 } from './raid-extra330';
 import {calendarEmbed357,eventEmbed357,pickLabel357,rosterEmbed357} from './raid-display357';
+import {palette357,raidIcon357,raidTheme357,roleOption357} from './raid-theme357';
 import { availabilityButton331,isAvailability331,availabilityModal331,availability331 } from './raid-availability331';
 import { raidExportButton331,isRaidExport331,raidExport331 } from './raid-exports331';
 import {signupButton333,isSignupDetail333,signupModal333,signupUi333} from './raid-signup-ui333';
@@ -132,7 +133,8 @@ async function searchResults357(env:Env,a:GuildActor219,query:string):Promise<Hu
  components.push(row(button('Search again…',cid(a,'find')),button('All upcoming events',cid(a,'hub'))));
  const title=matches.length?'Upcoming raids · '+matches.length+(more?'+':''):'No upcoming raids matched';
  const help='Try **Fri Hyjal**, **Dec 19**, **B1**, **10-man** or **healer**. Dates use Central time. Role targets describe the plan and do not guarantee openings.';
- return {embeds:[{title,description:(more?'Narrow the search or enter the exact event ID.\n':'')+help}],components};
+ return {embeds:[{...raidTheme357(raidIcon357(matches.length===1?matches[0]!.title:'')),title,color:palette357.gold,
+   description:(more?'Narrow the search or enter the exact event ID.\n':'')+help}],components};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  if(isPoint339(i))return pointsHub339(env,a,i);
@@ -231,7 +233,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const description=v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
    if(description.length>4096)throw Error('Narrow the result and retry.');
    const embeds:GuildEmbed219[]=[{title:v.title,color:0xe5b358,description}];
-   if(v.card)embeds.push({title:v.card.title,color:v.card.color,description:v.card.lines.join('\n')});
+   if(v.card)embeds.push({title:v.card.title,color:v.card.color,description:v.card.lines.join('\n'),
+      ...(v.card.author?{author:v.card.author,thumbnail:v.card.thumbnail}:{})});
    return {embeds,components:rows};
  }
  if(event&&['forum','forumwhen','forumqueue','forumclear'].includes(p.action)){
@@ -383,7 +386,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   else if(event.status==='scheduled'&&event.starts_at>now()){
    const lang=a.guild===OLYMPUS_FOREVER_ID?(await effective348(env,a,event)).lang:'en',labels=signupLabels348(lang),words=raidWords355(lang);
    const icons=event.signup_form?await currentEmoji338(env,readForm338(JSON.parse(event.signup_form))):{};
-   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:words.preference,min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:labels[choices.indexOf(value)]!,value,...(icons[value]?{emoji:icons[value]}:{}),description:value==='bench'?words.bench:event!.seat_policy?words.seat:words.review}))}));
+   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:words.preference,min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:labels[choices.indexOf(value)]!,value,
+      ...(icons[value]?{emoji:icons[value]}:roleOption357(value)),description:value==='bench'?words.bench:event!.seat_policy?words.seat:words.review}))}));
   }
   const details=[p.action==='roster'?button('Event details',cid(a,'event',event)):button('View roster',cid(a,'roster',event),1),button('Composition & history',cid(a,'overview',event))];
   if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));

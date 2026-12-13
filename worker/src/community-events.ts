@@ -5,6 +5,7 @@ import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-even
 import {cutoffSql332} from './raid-signup-deadline332';
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
+import { APPLICATION_SPECS_219 } from './application-specs219';
 import {attendingIntentSql335,automaticSeatSql335,captureWithdrawnHold335,forgetAutomaticSeat335,guildSeatStatements335,pruneSeatRecords335,recordAttending335,restoreWithdrawnHold335,seatPolicySql335} from './raid-seat-policy335';
 /**
  * .59 (1 Oct 2026): the guild calendar with sign-ups, capacity and attendance, consolidation batch 3 of Codex's adapter
@@ -497,8 +498,10 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const out = await admittedCommunityRead(env, ctx, [
       env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
       env.DB.prepare(
-        `SELECT s.discord_id, s.status, s.character_name, s.raid_role, s.updated_at, s.rsvp_starts_at, ${eventParticipantNameSql226(env,'u','')} AS display_name, (SELECT r.ref FROM community_refs r WHERE r.discord_id = s.discord_id) AS ref, s.decision, s.decision_revision
+        `SELECT s.discord_id, s.status, s.character_name, s.raid_role, s.updated_at, s.rsvp_starts_at, ${eventParticipantNameSql226(env,'u','')} AS display_name, (SELECT r.ref FROM community_refs r WHERE r.discord_id = s.discord_id) AS ref, s.decision, s.decision_revision,
+           d.class_name, d.spec
          FROM community_event_signups s JOIN site_users u ON u.discord_id = s.discord_id
+         LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id AND s.status IN ('yes','tentative')
          WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?2`,
       ).bind(id, limit + 1),
       env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
@@ -510,7 +513,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const e = (ev!.results as (EventRow & { creator_ok: number })[])[0];
     if (!e) return apiJson({ error: "event_not_found" }, 404);
     if (after && (after.revision !== e.revision || after.generation !== e.signup_generation)) return apiJson({ error: "cursor_stale" }, 409);
-    type SignupRow = { discord_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; updated_at: number; rsvp_starts_at: number; display_name: string; ref: string | null; decision: Decision | null; decision_revision: number };
+    type SignupRow = { discord_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; updated_at: number; rsvp_starts_at: number; display_name: string; ref: string | null; decision: Decision | null; decision_revision: number; class_name: string | null; spec: string | null };
     const all = signups!.results as SignupRow[];
     if (all.length > limit) return apiJson({ error: "events_too_large" }, 503);
     const counts = tally(all.map((r) => {
@@ -534,13 +537,26 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const hint = hintOf(hintRow);
     let shown = await shownViewer(env, ctx, [e.created_by], hint);
     const ownEvent = e.created_by !== null && e.created_by === viewer.id;
-    let proved = viewer.organizer || viewer.senior || (ownEvent && shown.officer) || (shown.anyOfficer && shown.roleSenior);
+    // Listed organizers receive refs for attendance on any event, but only
+    // manage their own. A display hint never proves cross-event authority.
+    let proved = shown.roleSenior || (ownEvent && (viewer.organizer || shown.officer));
     if (!proved && hint.warHead) { const warHead = await eventWarHeadNow(env, ctx); if (warHead) { shown = { ...shown, senior: true, warHead }; proved = true; } else shown = { ...shown, senior: shown.roleSenior || hint.council }; }
     if (!proved && hint.council) { shown = withRoles({ ...shown, senior: viewer.senior }, await rolesOnce(env, ctx)); proved = shown.roleSenior; } // a fresh answer replaces the hint
     const refs = viewer.organizer || proved;
+    const event = eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined);
+    // .357: show a declared build only to its owner or the manager of this
+    // specific upcoming raid. A ref alone is not management authority.
+    const declared = (r: SignupRow) => {
+      const cls = r.class_name;
+      if (!cls || !Object.hasOwn(APPLICATION_SPECS_219, cls) || r.status === "no" ||
+          e.status !== "scheduled" || e.starts_at <= now() || e.starts_at !== r.rsvp_starts_at ||
+          (viewer.id !== r.discord_id && !(event.canManage && proved))) return {};
+      const spec = APPLICATION_SPECS_219[cls]!.find(v => v.key === r.spec);
+      return { signupClass:cls, ...(spec ? { signupSpec:spec.key } : {}) };
+    };
     return apiJson({
-      event: eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
-      signups: page.map(({ r }) => ({ ...(refs ? { ref: r.ref, decisionRevision: r.decision_revision } : {}), displayName: r.display_name, status: r.status, character: r.character_name, raidRole: r.raid_role, updatedAt: secondsToIso(r.updated_at), changedSinceRsvp: r.rsvp_starts_at !== e.starts_at, decision: r.decision ?? null })),
+      event,
+      signups: page.map(({ r }) => ({ ...declared(r), ...(refs ? { ref: r.ref, decisionRevision: r.decision_revision } : {}), displayName: r.display_name, status: r.status, character: r.character_name, raidRole: r.raid_role, updatedAt: secondsToIso(r.updated_at), changedSinceRsvp: r.rsvp_starts_at !== e.starts_at, decision: r.decision ?? null })),
       nextCursor: remaining.length > EVENT_LIMITS.pageSize && last ? encodeCursor([1, "signups", id, e.revision, e.signup_generation, digest, ...last.key]) : null,
     });
   } catch (e) {

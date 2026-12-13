@@ -7,13 +7,15 @@ import {checkedSeatPolicy335,seatPolicyLabel335} from './raid-seat-policy335';
 import {now} from './db';
 import {siteMemberLink} from './site-return';
 import {localTime357} from './raid-search357';
+import {palette357,raidTheme357,raidIcon357,roleLabel357} from './raid-theme357';
 
-const gold=0xe5b358,teal=0x45c8b7,muted=0x95a9c0;
 const privateFooter='Private controls expire after three minutes. Reopen /raid hub to refresh.';
 const ratio=(n:number,capacity:number|null)=>capacity==null?String(n):n+' / '+capacity;
 const clock=(e:CalendarEvent219)=>'<t:'+e.starts_at+':f> – <t:'+(e.starts_at+60*e.duration_min)+':t>';
 const active=(e:CalendarEvent219)=>e.status==='scheduled'&&e.starts_at>now();
 const open=(e:CalendarEvent219)=>active(e)&&e.signup_cutoff>now();
+const color=(e:CalendarEvent219)=>e.status==='cancelled'?palette357.cancelled:!open(e)?palette357.closed:
+  e.capacity!=null&&e.yes>=e.capacity?palette357.full:palette357.open;
 function remaining(e:CalendarEvent219):string{
  if(e.capacity===null)return 'No signup cap';
  const left=Math.max(0,e.capacity-e.yes);
@@ -32,7 +34,7 @@ const own=(e:CalendarEvent219)=>{
  if(!e.my_answer)return '';
  if(e.my_answer==='no')return 'Absent';
  if(e.my_earlier)return 'Earlier start · '+nameOf(e.my_answer);
- const answer=e.my_role==='bench'?'Bench requested':e.my_role&&e.my_answer==='yes'?nameOf(e.my_role):nameOf(e.my_answer);
+ const answer=e.my_role==='bench'?'Bench requested':e.my_role&&e.my_answer==='yes'?roleLabel357(nameOf(e.my_role)):nameOf(e.my_answer);
  return answer+' · '+(e.my_decision==='accepted'?(e.my_answer==='yes'?'Confirmed':'Accepted tentative'):
   e.my_decision==='bench'?'Waitlisted':e.my_decision==='declined'?'Declined':'Awaiting decision');
 };
@@ -49,7 +51,7 @@ export function calendarEmbed357(events:CalendarEvent219[],url:string,page:numbe
    'Buttons apply to the first raid only. Use /raid hub to choose another date.':
    'Choose a date below or try `/raid hub find` with `Fri Hyjal`.';
  return {
-   title:(history?'Raid history':'Upcoming raids')+(page>1?' · Page '+page:''),url,color:history?muted:gold,
+   ...raidTheme357(raidIcon357()),title:(history?'Raid history':'Upcoming raids')+(page>1?' · Page '+page:''),url,color:history?palette357.closed:palette357.gold,
    description:available.length?hint:history?'No past events remain in the calendar history.':'No upcoming Olympus events are currently scheduled.',
    fields:available.map((e,n)=>({
      name:(n+1)+'  ·  '+title(e),
@@ -73,7 +75,7 @@ function headline(e:CalendarEvent219){
   clock(e)+(active(e)?' · <t:'+e.starts_at+':R>':''),
   statusLine(e),
   '**Roster**  '+rank(e)+(e.provisional?' · '+e.provisional+' accepted tentative':''),
-  confirmed?'Tank '+e.tank+'  ·  Healer '+e.healer+'  ·  Damage '+e.damage+(other>0?'  ·  Other '+other:''):'',
+  confirmed?roleLabel357('Tank')+' '+e.tank+'  ·  '+roleLabel357('Healer')+' '+e.healer+'  ·  '+roleLabel357('Damage')+' '+e.damage+(other>0?'  ·  Other '+other:''):'',
   e.earlier?e.earlier+' '+(e.earlier===1?'reply predates':'replies predate')+' the time change.':'',
   own(e)?'**You**  '+own(e)+(e.my_earlier&&e.my_answer!=='no'&&open(e)?' · Update your RSVP below.':''):'',
   e.own_attendance?'Your recorded attendance: '+clean(attendanceLabel339(e.attendance_labels,e.own_attendance,e.own_reason),25):''
@@ -86,7 +88,7 @@ export function eventEmbed357(e:CalendarEvent219,url:string,privateHub=false):Gu
  if(details)fields.push({name:'Preparation',value:details});
  if(e.seat_policy)fields.push({name:'Automatic seat rules',value:seatPolicyLabel335(checkedSeatPolicy335(JSON.parse(e.seat_policy)))});
  fields.push({name:'Event ID',value:'`'+e.id+'`'});
- return {title:title(e),url,color:open(e)?teal:muted,description:headline(e),fields,
+ return {...raidTheme357(raidIcon357(e.title)),title:title(e),url,color:color(e),description:headline(e),fields,
    footer:{text:'Bench requests require an organizer decision.'+(privateHub?' '+privateFooter:'')}};
 }
 
@@ -112,7 +114,7 @@ export function rosterEmbed357(e:CalendarEvent219,url:string,rows:Row[],page:num
      const player=clean(r.display_name,60)||'Member';
      const character=!privateHub&&r.character_name?' / '+clean(r.character_name,40)+' (declared)':'';
      const pick=r.status==='no'?'Absent':nameOf(r.preference??r.raid_role??r.status);
-     const choice=pick==='Bench'?'Bench request':pick;
+     const choice=pick==='Bench'?'Bench request':roleLabel357(pick);
      const previous=index===5&&r.decision?' · Previously '+(r.decision==='bench'?'waitlisted':nameOf(r.decision).toLowerCase()):'';
      const line='**'+player+'**'+character+' · '+choice+previous+
        (r.attendance_visible===1&&e.starts_at<=now()?' · Your attendance '+(r.attendance?clean(attendanceLabel339(e.attendance_labels,r.attendance,r.reason_code),25):'unrecorded'):'');
@@ -122,6 +124,6 @@ export function rosterEmbed357(e:CalendarEvent219,url:string,rows:Row[],page:num
    add();
  }
  const scope='Page '+page+' · '+people.length+' shown'+(rows.length>20?' · More on the next page':'');
- return {title:title(e)+' · Roster',url,color:teal,description:headline(e)+'\n\n'+(people.length?scope:'No current eligible signups on this page.'),fields,
+ return {...raidTheme357(raidIcon357(e.title)),title:title(e)+' · Roster',url,color:color(e),description:headline(e)+'\n\n'+(people.length?scope:'No current eligible signups on this page.'),fields,
    footer:{text:'Bench requests and waitlist decisions are separate.'+(privateHub?' '+privateFooter:'')}};
 }

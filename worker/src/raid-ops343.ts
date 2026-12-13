@@ -11,6 +11,7 @@ import {resources343} from './raid-resources343';
 import {recurring343,recurringForm343} from './raid-recurring343';
 import {templates343,templatesForm343} from './raid-templates343';
 import {lockouts343,lockoutsForm343} from './raid-lockouts343';
+import {bosses357,bossesForm357} from './raid-bosses357';
 import {signupImport343,signupImportForm343} from './raid-import343';
 import {connections343,connectionsForm343,exchange343,exchangeForm343} from './raid-loot343';
 import {reserve343,reserveForm343} from './raid-reserves343';
@@ -109,7 +110,8 @@ export const tools343:Tool[]=[
  {key:'grouproles',label:'Forever permission groups',run:groupSettings356,form:groupForm356,staff:true,owner:true},
  {key:'desks',label:'Raid workspaces',run:desks356,staff:true},
  {key:'desksadmin',label:'Forever workspace rooms',run:rooms356,form:roomsForm356,staff:true,owner:true},
- {key:'transition',label:'Raid-Helper transition',run:transition356,staff:true,owner:true}
+ {key:'transition',label:'Raid-Helper transition',run:transition356,staff:true,owner:true},
+ {key:'bosses',label:'Boss progression',run:bosses357,form:bossesForm357}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));

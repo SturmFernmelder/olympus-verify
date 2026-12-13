@@ -1,3 +1,4 @@
+import type {RaidTheme357} from './raid-theme357';
 /** The same actions render on the officer page and in a private Discord reply.
  * A label is never authority. Each service re-reads state on confirmation. */
 export interface OpsForm343 {
@@ -11,7 +12,7 @@ export interface OpsView343 {
   form?:boolean;
   copy?:string;
   jump?:string[];
-  card?:{title:string;color:number;lines:string[]};
+  card?:{title:string;color:number;lines:string[]} & Partial<RaidTheme357>;
   links?:{label:string;url:string}[];
 }
 export class OpsInput343 extends Error {}

@@ -1721,6 +1721,14 @@ main.shell:focus-visible { outline: none; }
 .rp-decision.rp-firm { color:#a3f7d9; background:#0d3b33; }
 .rp-decision.rp-wait { color:#cfe0ff; background:#273858; }
 .rp-decision.rp-before { color:#ffdf98; background:#47341c; }
+.rp-response { display:inline-block; max-width:100%; width:fit-content; border-radius:5px; padding:3px 8px; font-weight:600; background:#2d303b; color:#dbddea; overflow-wrap:anywhere; }
+.rp-response:is([data-answer="yes"],[data-answer="accepted"],[data-answer="confirmed"],[data-answer="present"]) { color:#a3f7d9; background:#0d3b33; }
+.rp-response:is([data-answer="tentative"],[data-answer="earlier"],[data-answer="late"]) { color:#ffdf98; background:#47341c; }
+.rp-response:is([data-answer="no"],[data-answer="absent"],[data-answer="declined"],[data-answer="unavailable"]) { color:#ffc4bb; background:#502521; }
+.rp-response:is([data-answer="waitlisted"],[data-answer="bench"],[data-answer="excused"],[data-answer="substitute"]) { color:#cfe0ff; background:#273858; }
+select.rp-attendance-state:has(option[value="present"]:checked) { border-left:4px solid #76d6b8; }
+select.rp-attendance-state:has(option[value="absent"]:checked) { border-left:4px solid #f38c7a; }
+select.rp-attendance-state:has(option[value="excused"]:checked) { border-left:4px solid #91b6fa; }
 .rp-decide { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:6px; }
 .rp-decide select { min-width:0; }
 .rp-overview { padding:16px; border:1px solid #514941; border-radius:10px; background:linear-gradient(140deg,#22252d,#14151b); }
@@ -1747,4 +1755,233 @@ main.shell:focus-visible { outline: none; }
 }
 @media(max-width:350px) {
   .rp-roster { grid-template-columns:minmax(0,1fr); }
+}
+
+/* Charter composition uses the same fixed five-player groups on every division. */
+.raid-teams .rd-view,.raid-teams .rd-board,.raid-teams .rd-edit { min-width:0; }
+.raid-teams .rd-view :is(h4,strong,small,dd),.raid-teams .rd-view .btn,.raid-teams .rd-tabs .btn {
+  overflow-wrap:anywhere; white-space:normal; min-width:0;
+}
+.raid-teams .rd-view h4 { margin:0; color:var(--gold); }
+.rd-tabs .btn { min-height:40px; }
+.rd-tabs .btn[aria-pressed="true"] { outline:2px solid #ffdc80; outline-offset:2px; }
+.rd-board { font:15px/1.4 "Segoe UI",system-ui,sans-serif; }
+.rd-board .rd-note { color:#ffcc86; }
+.rd-board .rd-note:empty,.rd-edit[hidden] { display:none; }
+.rd-board :is(button,select):focus-visible,.rd-board:focus-visible { outline:2px solid #ffda89; outline-offset:2px; }
+.rd-totals { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:0; padding:0; }
+.rd-totals li { display:flex; align-items:center; gap:6px; margin:0; background:#14171b; color:#ddd6cc;
+  font:14px/1.45 "Segoe UI",system-ui,sans-serif; padding:5px 9px 5px 6px; border:1px solid #59513f; border-radius:5px; }
+.rd-totals strong { color:#ffe6ac; font-variant-numeric:tabular-nums; }
+.rd-role-icon { width:22px; height:22px; flex:none; vertical-align:middle; }
+.rd-parties { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(225px,calc((100% - 30px)/4))),1fr)); gap:10px; }
+.rd-party,.rd-tray,.rd-edit {
+  min-width:0; padding:10px; margin:0;
+  border:5px solid transparent; border-image:url("/static/wow/frame-tooltip-gold.png") 16 / 14px / 0 round;
+  background:linear-gradient(165deg,#20212a,#101017) padding-box;
+}
+.rd-tray,.rd-edit { margin:10px 0; }
+.rd-edit { background:#252021 padding-box; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.rd-edit .field { flex:1; min-width:min(100%,140px); }
+.rd-edit p { width:100%; margin:0; }
+.rd-slots { display:grid; gap:5px; }
+.rd-tray .rd-slots { grid-template-columns:repeat(auto-fill,minmax(min(100%,204px),1fr)); }
+.rd-tray .rd-slots:empty::before { content:"Drop here to unassign"; color:#c0b8a8; padding:4px 0; font-size:.9em; }
+.raid-teams :is(.rd-party,.rd-tray) h4 {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0 0 9px; font:1rem/1.25 var(--font);
+}
+.rd-party h4 span,.rd-tray h4 span { color:#fff0d0; font:600 .9rem "Segoe UI",system-ui,sans-serif; }
+.rd-person,.rd-slot {
+  min-height:52px; box-sizing:border-box; display:flex; gap:9px; align-items:center; border-radius:5px;
+  min-width:0; color:#fff4d7; border:1px solid #42434e; background:#181922; padding:6px 8px;
+}
+.rd-person { width:100%; text-align:left; font:inherit; }
+.rd-person span { flex:1; min-width:0; }
+.rd-person small { display:block; color:#d2c8ba; font-size:.82rem; }
+.rd-slot { color:#b1b6c1; background:#0c0e15; border-style:dashed; font-size:.86rem; }
+button.rd-person { cursor:grab; }
+button.rd-person:active { cursor:grabbing; }
+button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301c; border-color:#ffcf7c; }
+.rd-target { outline:2px dashed #6bd7bf; outline-offset:-4px; }
+.rd-target:hover { background:#11302b padding-box; }
+@media (max-width:600px) {
+  .rd-tabs .btn,.rd-edit .btn,.rd-edit select { min-height:44px; }
+  .rd-tabs .btn { flex:1 0 min(100%,135px); }
+  .rd-edit .field { flex:auto; width:100%; }
+}
+
+/* Raid desk .357. Reuse the site's WoW interface chrome. Keep body copy
+   and numerals on a dark surface and pair every color with a text label. */
+.raid-teams .rd-tabs {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.raid-teams .rd-tabs .btn {padding:4px 6px;white-space:normal}
+@media(max-width:1000px){
+  .raid-teams .rd-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .raid-teams .rd-tabs .btn:first-child{grid-column:1/-1}
+}
+.raid-desk {--rp-dim:#d8d0c1;--rp-line:#807055}
+.raid-desk :is(.rp-hero,.rp-month,.rp-filters,.rp-event),.rp-overview {
+  border-radius:0;border:9px solid transparent;border-image:url("/static/wow/frame-tooltip-gold.png") 16 / 13px / 0 round;
+  background-clip:padding-box;box-shadow:0 5px 13px #0006;
+}
+.raid-desk .rp-hero {
+  border-image:url("/static/wow/frame-gold.png") 32 / 22px / 0 round;
+  background-image:linear-gradient(95deg,#080908f5 12%,#120c08d9 51%,#1c0d05a8),url("/static/wow/molten-core.jpg");
+  padding:20px 24px;
+}
+.raid-desk .rp-hero h2 {font-size:clamp(1.4rem,3vw,2.05rem);text-shadow:0 2px 2px #000}
+.raid-desk .rp-hero nav a {color:#ffe8ae}
+.raid-desk .rp-month,.raid-desk .rp-filters,.rp-signups .rp-menu {
+  background:linear-gradient(120deg,#141210e8,#101010ef),url("/static/wow/rock.jpg") center/cover;
+  background-clip:padding-box;
+}
+.raid-desk .rp-month {padding:13px;border-image:url("/static/wow/frame-dialog.png") 32 / 19px / 0 round}
+.raid-desk .rp-month-head {justify-content:center}
+.raid-desk .rp-month-head h3 {
+  width:100%;border:10px solid transparent;border-image:url("/static/wow/header.png") 22 fill / 11px / 0 stretch;
+  color:#ffdf93;text-align:center;padding:3px 5px;font-family:var(--font);text-shadow:1px 1px 2px #000;
+}
+.rp-month .rp-arrows {margin:7px 0 12px}
+.raid-desk .rp-btn,.rp-signups .rp-btn,.rp-roster button {
+  color:#ffe2a0;border:1px solid #806b48;border-radius:4px;background:linear-gradient(#33302b,#171615);
+  box-shadow:inset 0 0 0 1px #070707;line-height:1.3;
+}
+.raid-desk .rp-btn:is(:hover,[aria-pressed=true]),.rp-signups .rp-btn:is(:hover,[aria-pressed=true]),.rp-roster button:hover {
+  color:#fff6c7;border-color:#ffd367;background:linear-gradient(#62401d,#2c1c0c);
+}
+.raid-desk .rp-btn[aria-pressed=true]::before,.rp-signups .rp-btn[aria-pressed=true]::before {content:"✓ ";color:#a2ffc2}
+.raid-desk .rp-month-head .rp-btn {flex:1}
+.raid-desk .rp-month-foot {gap:6px}
+.raid-desk .rp-month-foot button {flex:1;padding-inline:5px}
+.raid-desk .rp-zone {width:100%;font-size:.81rem;text-align:center}
+.raid-desk .planner-day {flex-direction:column;min-height:46px;font-size:.9rem;line-height:1.1;gap:1px}
+.raid-desk .planner-day.rp-upcoming {background:linear-gradient(#174038,#0c201e);border-color:#4f9179}
+.rp-day-icon {border-radius:4px;box-shadow:0 0 0 1px #dabe78;object-fit:cover}
+.rp-day-titles,.rp-tip{display:none}
+.rp-wide .rp-layout {grid-template-columns:minmax(0,1fr)}
+.rp-wide .rp-month-body {max-width:none}
+.raid-desk.rp-wide .planner-day {align-items:flex-start;justify-content:flex-start;position:relative;min-height:76px;padding:7px}
+.raid-desk.rp-wide .rp-day-icon {position:absolute;top:5px;right:8px}
+.raid-desk.rp-wide .rp-day-titles {display:grid;min-width:0;max-width:100%;gap:6px;margin-top:10px;text-align:left;font-size:.81rem;line-height:1.3}
+.rp-day-titles span {overflow-wrap:anywhere}
+.rp-cancel {text-decoration:line-through;color:#ffc395}
+.raid-desk .planner-day:is(:hover,:focus-visible) {z-index:5}
+.raid-desk .planner-day:is(:hover,:focus-visible) .rp-tip {
+  display:block;position:absolute;inset:auto auto calc(100% + 3px) 50%;transform:translateX(-50%);
+  z-index:6;pointer-events:none;width:min(195px,58vw);background:#0d0b08fa;padding:6px;text-align:left;
+  white-space:pre-line;overflow-wrap:anywhere;font:14px/1.4 "Segoe UI",system-ui,sans-serif;text-decoration:none;
+  color:#ffebba;box-shadow:0 6px 16px #000b;border:7px solid transparent;
+  border-image:url("/static/wow/frame-tooltip-gold.png") 16 / 10px / 0 round;
+}
+.raid-desk .planner-day:nth-child(7n+1) .rp-tip,.raid-desk .planner-day:nth-child(7n+2) .rp-tip {left:0;transform:none}
+.raid-desk .planner-day:nth-child(7n) .rp-tip,.raid-desk .planner-day:nth-child(7n+6) .rp-tip {left:auto;right:0;transform:none}
+.raid-desk .rp-filters {padding:12px}
+:is(.raid-desk,.rp-signups) input[type=search],.rp-signups .rp-menu input[type=search] {
+  padding-left:31px;background:#0b0b0e url("/static/wow/search.png") 8px 50%/16px 16px no-repeat;
+}
+:is(.raid-desk,.rp-signups) :is(input[type=search],select) {border-color:#827054;border-radius:4px}
+.raid-desk .rp-summary {padding:9px 3px}
+.raid-desk .rp-summary h3 {font-size:1.3rem}
+.raid-desk .rp-results {gap:10px}
+.rp-framed {isolation:isolate;position:relative}
+.rp-framed .rp-scene {
+  position:absolute;inset:0 0 0 auto;height:100%;width:65%;max-width:100%;object-fit:cover;object-position:center;
+  pointer-events:none;mask-image:linear-gradient(to right,transparent,#000 85%);opacity:.34;z-index:-1;
+}
+.raid-desk .rp-event,.rp-overview {padding:15px 18px;background:#100f10 padding-box;text-shadow:0 1px 2px #000}
+.raid-desk .rp-event:hover,.raid-desk .rp-event:focus-within {box-shadow:0 0 10px #ffc46073}
+.raid-desk .rp-event h3 {font-size:1.38rem;line-height:1.24;margin:6px 0}
+.raid-desk .rp-event h3 a {color:#ffdc82;text-shadow:0 1px 3px #000}
+.rp-emblem,.rp-thumbnail {display:inline-block;object-fit:cover;flex:none;vertical-align:middle;border-radius:4px;box-shadow:0 0 0 1px #97753f,0 0 0 2px #080708}
+.rp-date .rp-emblem {margin:9px auto 1px;width:clamp(30px,6vw,42px);height:auto;aspect-ratio:1}
+.rp-date {border-color:#a68045;background:#12100c;box-shadow:0 2px 4px #0006}
+.rp-date small:first-child {background:linear-gradient(#7c2a1e,#43150f);color:#fff0c3}
+.rp-event .rp-bottom a.btn.small {font:15px var(--font);color:#ffe298;white-space:normal;min-height:37px;text-align:center}
+.rp-event .rp-bottom a.btn.small:hover {color:white;text-decoration:none}
+.rp-event progress.rp-used {height:8px;accent-color:#dcaa52}
+.rp-event progress.rp-used::-webkit-progress-value {background:linear-gradient(#ffdf74,#b97922)}
+.rp-slots {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px}
+.rp-slot {display:grid;min-width:0;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 7px;
+  border:1px solid #5c5141;border-radius:4px;padding:7px;background:#0d0c0cd9;font-size:.84rem;line-height:1.3}
+.rp-slot strong {font-weight:600;white-space:nowrap;color:#ffecbb}
+.rp-slot .rp-emblem {box-shadow:none}
+.rp-slot progress,.rp-boss-meter {grid-column:1/-1;width:100%;height:6px;border:none;display:block;margin:0;accent-color:var(--role-hue,#e5b453)}
+.rp-slot-tank {--role-hue:#84b4f9}
+.rp-slot-healer {--role-hue:#60db95}
+.rp-slot-damage {--role-hue:#ff877c}
+.rp-slot progress::-webkit-progress-bar,.rp-boss-meter::-webkit-progress-bar {background:#373535;border-radius:6px}
+.rp-slot progress::-webkit-progress-value,.rp-boss-meter::-webkit-progress-value {background:var(--role-hue,#e5b453);border-radius:6px}
+.rp-boss-meter{height:12px;margin:10px 0}
+.rp-boss-count {font:1.2rem var(--font);color:#ffdc97}
+.rp-encounter {--result:#c7cad5;display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:3px 10px;align-items:center;
+  margin-block:6px;padding:10px;background:#14171cef;border:1px solid #46403b;border-left:3px solid var(--result);border-radius:6px;
+  color:#ffedce;font:15px/1.4 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+.rp-encounter[data-result="down"] {--result:#81e5b7}
+.rp-encounter[data-result="active"] {--result:#ffcf75}
+.rp-encounter[data-result="skipped"] {--result:#9fbef9}
+.rp-encounter .rp-order {grid-row:1/3;align-self:center;text-align:center;color:var(--result);font:1.1rem var(--font)}
+.rp-encounter .rp-result {grid-column:3;grid-row:1/3;font-weight:600;color:var(--result)}
+.rp-encounter time {grid-column:2;font-size:.85rem;color:#d1d1d7}
+@media(max-width:480px){.rp-encounter{grid-template-columns:1.4em minmax(0,1fr)}.rp-encounter .rp-result {grid-column:2;grid-row:2}}
+.rp-brand {color:#fff1c6;font:1rem var(--font)}
+.rp-thumbnail {width:56px;height:56px;float:right;margin:3px}
+.rp-roster-toolbar,.rp-raider-class {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rp-raider-class {font-size:.82rem;margin-top:6px;line-height:1.4;color:#ede4d2;gap:5px}
+.rp-build-note {font:.84rem "Segoe UI",system-ui,sans-serif;color:#e1d8c2}
+.rp-signups tr[data-raider-class] td:first-child {font-weight:600;color:var(--class-tint)}
+[data-raider-class=warrior]{--class-tint:#e0b58b}
+[data-raider-class=paladin]{--class-tint:#f9a4c8}
+[data-raider-class=hunter]{--class-tint:#abd473}
+[data-raider-class=rogue]{--class-tint:#fff569}
+[data-raider-class=priest]{--class-tint:#fff}
+[data-raider-class=shaman]{--class-tint:#6daaff}
+[data-raider-class=mage]{--class-tint:#69ccf0}
+[data-raider-class=warlock]{--class-tint:#b3a0ee}
+[data-raider-class=druid]{--class-tint:#ffaa44}
+.rp-checks {position:relative;min-width:0;grid-column:span 2;font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+.rp-checks summary {cursor:pointer;color:#ffdd88;background:#191511;border:1px solid #816738;border-radius:4px;min-height:40px;padding:9px 12px}
+.rp-checks[open] summary {background:#35281a}
+.rp-checks .rp-menu {
+  position:absolute;z-index:18;top:calc(100% + 4px);left:0;width:min(340px,75vw);padding:12px;
+  background:#12100ffa;box-shadow:0 7px 22px #000b;border:8px solid transparent;border-image:url("/static/wow/frame-tooltip-gold.png") 16 / 10px / 0 round;
+}
+.rp-check-list {max-height:min(34vh,280px);overflow:auto;overscroll-behavior:contain;margin-block:9px}
+.rp-check-list label {display:flex;flex-direction:row;align-items:center;gap:7px;min-height:38px;cursor:pointer;color:#f3e8d6;padding:4px;font:14px/1.3 "Segoe UI",system-ui,sans-serif}
+.rp-check-list label:hover,.rp-check-list label:focus-within {background:#362d1f}
+.rp-check-list label[hidden],.rp-menu [hidden],.rp-roster-toolbar [hidden]{display:none!important}
+.rp-choices>.rp-density {grid-column:span 2}
+.rp-compact .rp-event {gap:10px;padding:9px 12px}
+.rp-compact .rp-date .rp-emblem,.rp-compact .rp-event .rp-used,.rp-compact .rp-slots,.rp-compact .rp-scene,.rp-compact .rp-build-note {display:none}
+.rp-compact .rp-event .rp-bottom,.rp-compact .rp-event .rp-numbers,.rp-compact .rp-needs,.rp-compact .rp-own {margin-top:4px}
+.rp-compact .rp-event h3 {font-size:1.1rem;margin:3px 0}
+.rp-compact .rp-raider-class {margin-top:1px;font-size:.78rem}
+.rp-compact table.data td {padding:4px 7px}
+@media(max-width:1080px){
+  .rp-choices>.rp-density,.rp-choices>.rp-checks {grid-column:auto}
+  .rp-slot {grid-template-columns:auto 1fr}
+  .rp-slot strong {grid-column:1/-1}
+}
+@media(max-width:860px){
+  .raid-desk .rp-event,.raid-desk .rp-month,.raid-desk .rp-filters,.rp-overview,.raid-desk .rp-hero {padding:10px}
+  .raid-desk .rp-layout,.raid-desk {gap:9px}
+  .raid-desk .rp-month-head h3 {width:auto;flex:1}
+  .raid-desk .rp-month-head .rp-btn {flex:0 0 auto}
+  .raid-desk .rp-month-head {justify-content:space-between;gap:6px}
+  .rp-wide .rp-day-titles {font-size:.75rem}
+  .rp-event .rp-bottom a.btn.small,.rp-checks summary,.rp-check-list label {min-height:44px}
+  .rp-choices .rp-checks {position:static}
+  .rp-choices {position:relative}
+  .rp-choices .rp-checks .rp-menu {width:100%}
+}
+@media(max-width:620px){
+  .rp-slots {grid-template-columns:1fr;gap:4px}
+  .rp-slot {grid-template-columns:20px minmax(0,1fr) auto;gap:3px 6px;padding:5px 7px}
+  .rp-slot strong {grid-column:auto}
+  .rp-slot progress {margin:0}
+  .rp-wide .planner-weekdays,.rp-wide .planner-days>span,.rp-wide .planner-day:not(:has(img)) {display:none}
+  .rp-wide .planner-days {grid-template-columns:1fr}
+  .raid-desk.rp-wide .planner-day {padding:12px;min-height:48px}
+  .raid-desk.rp-wide .rp-day-titles {margin-top:4px}
+  .raid-desk.rp-wide .rp-tip {display:none!important}
+  .rp-overview .rp-meta strong {font-size:.96rem}
+  .raid-desk .rp-event h3 {font-size:1.15rem}
 }

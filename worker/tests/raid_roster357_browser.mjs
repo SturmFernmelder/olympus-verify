@@ -8,11 +8,14 @@ export async function checkRoster357(root, check) {
     details:'Leave <strong>text</strong> as text.',roleTargets:{tank:1,healer:2,damage:7}};
   const rows=[
     {displayName:'Zulu',character:'Ñò Spirit',raidRole:'healer',status:'yes',changedSinceRsvp:true,ref:'z'},
-    {displayName:'Amber',character:'Meadow',raidRole:'damage',status:'tentative',decision:'bench',ref:'a'},
+    {displayName:'Amber',character:'Meadow',signupClass:'mage',signupSpec:'frost',raidRole:'damage',status:'tentative',decision:'bench',ref:'a'},
     {displayName:'Blue',status:'no',ref:'b'}
   ];
   const panel=signupsPanel(e.id,rows,'more',e);
   app.append(eventCard(e,false),panel);
+  const attendance=eventCard({...e,myAttendance:{state:"present",recordedAt:new Date().toISOString()}},false);
+  check('attendance and availability keep their text alongside distinct colors',attendance.querySelector('[data-answer=present]')?.textContent.includes("present")&&
+    getComputedStyle(panel.querySelector('[data-answer=no]')).backgroundColor!==getComputedStyle(panel.querySelector('[data-answer=tentative]')).backgroundColor);
   const visible=()=>[...panel.querySelectorAll('tbody tr')].filter(el=>!el.hidden);
   const controls=panel.querySelector('.rp-roster'),find=controls.querySelector('input');
   const [answer,role,decision,order]=controls.querySelectorAll('select');
@@ -36,6 +39,18 @@ export async function checkRoster357(root, check) {
   check('waitlist matches only the officer decision',visible().length===1&&visible()[0].textContent.includes('Amber'));
   controls.querySelector('button').click();
   check('reset restores source order and focus',visible().length===3&&visible()[0].contains(draft)&&document.activeElement===find);
+  for(let i=0;i<60&&!panel.querySelector('.rp-checks');i++)await new Promise(resolve=>setTimeout(resolve,10));
+  check('declared class and spec receive local icons and text, unknown builds have no invented badge',
+    panel.querySelectorAll('.rp-raider-class').length===1&&panel.querySelector('[data-raider-class="mage"] .rp-raider-class')?.textContent.includes('Frost')&&
+    panel.querySelector('.rp-raider-class img:last-of-type')?.getAttribute('src')==='/static/wow/talents/icon-spell_frost_frostbolt02.jpg');
+  const classList=panel.querySelector('.rp-checks');
+  classList.querySelector('summary').click();
+  classList.querySelector('input[value=mage]').click();
+  check('checkbox class filter and officer draft coexist',visible().length===1&&visible()[0].textContent.includes('Amber')&&draft.value==='accepted');
+  classList.querySelector('input[value=unknown]').click();
+  check('checking both restores all classes without discarding drafts',visible().length===3&&visible()[0].contains(draft));
+  controls.querySelector('button').click();
+  type(find,'frost');check('declared specialization is searchable',visible().length===1&&visible()[0].dataset.raiderClass==='mage');
   const reader=signupsPanel(e.id,rows,null,{...e,canManage:false});
   app.replaceChildren(reader);
   check('read-only roster search never offers a decision control',reader.querySelector('input[type=search]')&&!reader.querySelector('tbody select')&&!reader.querySelector('tbody button'));

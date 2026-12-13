@@ -41,20 +41,20 @@ type Entry354 = {entry:string;value:unknown};
 function shapeRaidRows354(rows:readonly Entry354[]) {
   const records:Entry354[] = [], histories = new Map<string,unknown[]>();
   for (const row of rows) {
-    const match=/^(raidAbsences|raidRolePreferences|raidAltSpecs|raidInbox):(\d{3})$/.exec(row.entry);
+    const match=/^(raidAbsences|raidRolePreferences|raidAltSpecs|raidInbox|raidBosses):(\d{3})$/.exec(row.entry);
     if (!match) { records.push(row); continue; }
     const name=match[1]!, page=Number(match[2]);
     let items=histories.get(name);
     if (!items) { items=[]; histories.set(name,items); records.push({entry:name,value:items}); }
-    const pageSize=name==='raidInbox'?16:name==='raidAltSpecs'?64:pageSize354;
+    const pageSize=name==='raidBosses'?8:name==='raidInbox'?16:name==='raidAltSpecs'?64:pageSize354;
     if (page>=RAID_COPY_PAGES354 || items.length!==page*pageSize || !Array.isArray(row.value) ||
         !row.value.length || row.value.length>pageSize) throw Error('privacy_copy_unconfirmed');
     items.push(...row.value);
   }
   return {records};
 }
-// D1 permits five terms per compound SELECT. Nest the inbox, bookmarks and
-// additional specs together so both privacy paths still take one snapshot.
+// D1 permits five terms per compound SELECT. Nest the inbox, bookmarks, boss
+// board and additional specs so both privacy paths still take one snapshot.
 const ownRows = `
   SELECT entry,value FROM (${rosterRows})
   UNION ALL SELECT 'raidPoints',CASE WHEN MIN(COALESCE(${validPointsSql339},0))<>1 THEN json_extract('privacy_copy_unconfirmed','$') ELSE json_object('balance',COALESCE(SUM(CASE WHEN subject=?1 THEN amount ELSE 0 END),0),'entries',COUNT(*),
@@ -83,6 +83,12 @@ const ownRows = `
     FROM (SELECT value,(row_number() OVER (ORDER BY key)-1)/16 AS page
       FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:inbox356:*'
       ORDER BY key LIMIT ${16*RAID_COPY_PAGES354+1}) GROUP BY page
+  UNION ALL SELECT 'raidBosses:'||printf('%03d',page),json_group_array(json_object(
+    'eventId',json_extract(value,'$.eventId'),'starts',json_extract(value,'$.starts'),'revision',json_extract(value,'$.revision'),
+    'kind',json_extract(value,'$.kind'),'bosses',json_extract(value,'$.bosses'),'expiresAt',json_extract(value,'$.retain')))
+    FROM (SELECT value,(row_number() OVER (ORDER BY key)-1)/8 AS page
+      FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:boss357:*'
+      ORDER BY key LIMIT ${8*RAID_COPY_PAGES354+1}) GROUP BY page
   UNION ALL SELECT 'raidAltSpecs:'||printf('%03d',page),json_group_array(json_object(
     'eventId',json_extract(value,'$.eventId'),'starts',json_extract(value,'$.starts'),'class',json_extract(value,'$.cls'),
     'primary',json_extract(value,'$.spec'),'additional',json_extract(value,'$.extras')))

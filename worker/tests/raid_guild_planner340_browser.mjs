@@ -48,7 +48,8 @@ export async function checkGuildPlanner340(root,check){
    if(tool==='review')return {title:'RSVP & attendance review',lines:['Totals'],copy:'Yes,No\r\n2,3'};
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
-   if((tool==='layout'||tool==='mirror')&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
+   if(tool==='bosses')return {title:'Boss progression',lines:['2 / 5 defeated','1. First · Defeated · <t:1797645600:f>','2. Second · Defeated','3. Third · In progress','4. Fourth · Planned','5. Fifth · Skipped','Check your actual instance save in WoW.']};
+   if((tool==='layout'||tool==='mirror')&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>'],thumbnail:{url:'https://example.invalid/a'},author:{name:'Olympus Forever'}}};
    if(tool==='brand'&&organizer)return {title:'Server image',lines:['Review'],definition:{title:'Review',fields:[]},
      ...(value==='form'&&fields.choice==='avatar'?{copy:'avatar:1797107400:'+'z'.repeat(43)}:{})};
    if(tool==='softres')return {title:'SoftRes bridge',lines:['Review your own reserve.'],definition:{title:'Preview',fields:[['data','Enter CSV',4000,true]]},copy:'ItemId,Name,Class,Note,Plus'};
@@ -229,7 +230,7 @@ export async function checkGuildPlanner340(root,check){
    {key:'desks',label:'Raid workspaces'},{key:'desksadmin',label:'Forever workspace rooms'},{key:'transition',label:'Raid-Helper transition'},
    {key:'groups',label:'My raid permissions & prep'},{key:'grouproles',label:'Forever permission groups'},
    {key:'inbox',label:'My raid inbox'},{key:'notes',label:'Welcome & RSVP notes'},{key:'access',label:'My raid access'},{key:'reference',label:'Raid links & my lists'},
-   {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
+   {key:'bosses',label:'Boss progression'},{key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
  read('Raid operations').click();
@@ -318,6 +319,12 @@ export async function checkGuildPlanner340(root,check){
  read('All raid operations').click();read('Raid card designer').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
  const card=root.querySelector('[aria-label="Raid card preview"]');
  check('raid card shows literal text, color and local date',card.textContent.includes('Roster <test>')&&card.style.borderLeftColor==='rgb(17, 102, 51)'&&card.querySelector('time')?.textContent.length>0&&!card.querySelector('test'));
+ check('preview ignores arbitrary thumbnail URLs and uses the fixed local art',card.querySelector('img')?.getAttribute('src')==='/static/wow/pos-raid_leader.png');
+ read('All raid operations').click();read('Boss progression').click();await until(()=>root.querySelector('.rp-boss-meter'));
+ check('organizer results show the recorded encounter total',root.querySelector('.rp-boss-meter').value===2&&root.querySelector('.rp-boss-meter').max===5);
+ check('bosses keep named statuses and local timestamps separate from the actual lockout',root.querySelectorAll('.rp-encounter').length===5&&
+   root.querySelector('.rp-encounter[data-result=down] time')?.dateTime===new Date(1797645600000).toISOString()&&
+   root.querySelector('.rp-encounter[data-result=active]')?.textContent.includes('In progress')&&root.textContent.includes('Check your actual instance save in WoW.'));
  read('All raid operations').click();read('Raid timers').click();await until(()=>read('Select export'));
  const stamps=root.querySelectorAll('time');
  check('timer shows local and relative times while preserving Discord syntax for export',

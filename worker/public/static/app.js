@@ -8213,7 +8213,7 @@
     if (!link) {
       const c = e.counts, open = e.status === "scheduled" && start > nowSec() && sec(e.signupClosesAt) > nowSec();
       const stat = (label, value) => h("div", null, h("span",{text:label}), h("strong",{text:String(value)}));
-      return h("section",{class:"rp-overview","aria-label":"Event summary"},
+      const overview=h("section",{class:"rp-overview","aria-label":"Event summary"},
         h("div",{class:"rp-meta"},h("strong",{text:fmtDateTime(start)+" · "+plural(e.durationMin,"minute")}),
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
         h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName+
@@ -8228,9 +8228,11 @@
           plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+". Your RSVP records availability. The organizer confirms your seat."}),
         mine && h("div",{class:"rp-own"},mine,e.mine.decision?(e.mine.changedSinceRsvp?" Previously ":" ")+(DECISION_WORDS[e.mine.decision]||e.mine.decision):"",
           e.mine.changedSinceRsvp?" · The start time changed. Check your answer below.":""),
-        e.myAttendance && h("p",{text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
+        e.myAttendance && h("p",{class:"rp-response","data-answer":e.myAttendance.state,text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
           (e.myAttendance.reasonCode?" ("+(REASON_WORDS[e.myAttendance.reasonCode]||e.myAttendance.reasonCode)+")":"")+" · "+fmtShort(sec(e.myAttendance.recordedAt))}),
         e.details && h("p",{class:"details",text:e.details}));
+      import("/static/raid-ui357.js").then(ui=>ui.eventArt357(h,overview,e)).catch(()=>{ /* Keep the complete text view. */ });
+      return overview;
     }
     return h("div", { class: "card event" }, head, e.details ? h("p", { class: "details", text: e.details }) : null, kv);
   }
@@ -8294,7 +8296,7 @@
           const reason = a.reasonCode ? ` (${REASON_WORDS[a.reasonCode] || a.reasonCode})` : "";
           tbody.appendChild(h("tr", null, h("td", { class: "wrap" }, label),
             h("td", { text: fmtDateTime(sec(event.startsAt)) }),
-            h("td", { text: `${ATTENDANCE_WORDS[a.state] || a.state}${reason} · ${fmtShort(sec(a.recordedAt))}` })));
+            h("td", null,h("span",{class:"rp-response","data-answer":a.state,text:(ATTENDANCE_WORDS[a.state]||a.state)+reason})," · "+fmtShort(sec(a.recordedAt)))));
         }
         cursor = data.nextCursor;
         more.hidden = !cursor;
@@ -8623,6 +8625,7 @@
     const controls=h("div",{class:"rp-roster"},labeled("Search roster",find),labeled("Reply",answer),labeled("Role",role),
       labeled("Officer decision",decisionFilter),labeled("Sort by",order),reset);
     const fold = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+    let selectedClasses=new Set(),paintBuilds=null;
     const sequence=new WeakMap();
     let nextRow=0;
     const status = h("p", { class: "muted small" });
@@ -8724,7 +8727,7 @@
       for (const s of rows) {
         const tr = organizerActionRow(columns, [
         h("td", { text: s.displayName || "(no name)" }),
-        h("td", null, RSVP_LABELS[s.status] || s.status, s.changedSinceRsvp ? [" ", h("span", { class: "badge warn", text: "before the time changed" })] : null),
+        h("td", null, h("span",{class:"rp-response","data-answer":s.changedSinceRsvp?"earlier":s.status,text:RSVP_LABELS[s.status] || s.status}), s.changedSinceRsvp ? [" ", h("span", { class: "badge warn", text: "before the time changed" })] : null),
         h("td", { text: s.character || "—" }),
         h("td", null, s.raidRole ? [rrIcon(s.raidRole), " ", RAID_ROLE_LABELS[s.raidRole] || s.raidRole] : "—"),
         rosterCell(s),
@@ -8746,8 +8749,9 @@
       let shown = 0;
       for (const tr of ranked) {
         const signup = byRow.get(tr);
-        const words=fold([signup.displayName,signup.character].filter(Boolean).join(" "));
+        const words=fold([signup.displayName,signup.character,signup.signupClass,signup.signupSpec?.replaceAll("-"," ")].filter(Boolean).join(" "));
         tr.hidden = (choice!=="all" && (signup.status==="no"||choice!==(signup.decision||"undecided"))) ||
+          (selectedClasses.size>0&&!selectedClasses.has(signup.signupClass||"unknown")) ||
           (answer.value!=="all" && (answer.value==="earlier"?!signup.changedSinceRsvp:answer.value!==signup.status)) ||
           (role.value!=="all" && role.value!==(signup.raidRole||"unset")) || !tokens.every(t=>words.includes(t));
         if(!tr.hidden){
@@ -8759,6 +8763,7 @@
       for(const value of suggestions)names.appendChild(h("option",{value}));
       more.hidden = !cursor;
       table.hidden = shown === 0;
+      if(paintBuilds)paintBuilds();
       summary.textContent = !rows.length&&!cursor?"Nobody has answered yet.":
         (shown?shown+" of "+rows.length+" signups shown.":"No matching signups.")+(cursor?" Only loaded rows are searched. Show more to include the next page.":"");
     };
@@ -8791,6 +8796,10 @@
     });
     const panel=frame("Signups, assignments & waitlist", counts, controls, names, summary, status, table, h("div", { class: "btn-row" }, more));
     panel.classList.add("rp-signups");
+    import("/static/raid-ui357.js").then(ui=>{
+      paintBuilds=ui.paintRoster357(h,panel,controls,
+        ()=>Array.from(tbody.rows,tr=>[tr,byRow.get(tr)]),set=>{selectedClasses=set;},finish);
+    }).catch(()=>{ /* Retain all standard filters even if optional art cannot load. */ });
     return panel;
   }
   // ---------- the own trial ----------
@@ -9227,12 +9236,13 @@
       const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: !cursor });
       const row = (a) => {
         const state = named(selectOf(ATTENDANCE_STATES.map((k) => ({ key: k, label: ATTENDANCE_WORDS[k] })), a.attendance ? a.attendance.state : "", { placeholder: "not recorded" }), "Attendance state");
+        state.classList.add("rp-attendance-state");
         const reason = named(selectOf([{ key: "late", label: REASON_WORDS.late }, { key: "left_early", label: REASON_WORDS.left_early }], a.attendance && a.attendance.reasonCode ? a.attendance.reasonCode : "", { placeholder: "no note" }), "Attendance note");
         const saveBtn = h("button", { class: "btn small", type: "button", text: a.attendance ? "Change" : "Record" });
         const note = h("span", { class: "muted small", text: a.attendance ? `recorded ${fmtShort(sec(a.attendance.recordedAt))}` : "" });
         const tr = organizerActionRow(columns, [
           h("td", { text: a.displayName || "(no name)" }),
-          h("td", { text: a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—" }),
+          h("td", null,h("span",{class:"rp-response","data-answer":a.rsvp||"unknown",text:a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—"})),
           h("td", null, state), h("td", null, reason), h("td", null, saveBtn, " ", note),
         ]);
         if (!started) { state.disabled = true; reason.disabled = true; saveBtn.disabled = true; }

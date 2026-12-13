@@ -1,5 +1,6 @@
 import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands219';
-import {rosterEmbed357} from '../src/raid-display357';
+import {eventEmbed357,rosterEmbed357} from '../src/raid-display357';
+import {raidIcon357,raidTheme357,readTheme357} from '../src/raid-theme357';
 import {readCalendar219} from '../src/guild-calendar219';
 
 export async function checkRaidCards357(env,check,o,r,api,cookie){
@@ -27,6 +28,12 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
       x.value.includes('<t:'+(start+5400)+':t>')&&x.value.includes('8 signup spots')&&x.value.includes('Healer · Awaiting decision'))&&
     fields(list).some(x=>x.value.includes(id))&&description(list).includes('first raid'));
    const mine=await run(r,'hub','find'),owner=await run(o,'hub','find');
+   const roleMenu=mine.components.flatMap(row=>row.components).find(c=>c.options?.some(item=>item.value==='tank'));
+   check('the private calendar and event carry the Olympus crest and role cues while retaining readable role text',
+    hub.embeds[0].author.icon_url==='https://olympus.roachcouncil.com/static/olympus-icon.png'&&
+    mine.embeds[0].thumbnail.url.endsWith('/wow/pos-raid_leader.png')&&
+    description(mine).includes('🛡️ Tank 1')&&description(mine).includes('💚 Healer 0')&&description(mine).includes('⚔️ Damage 0')&&
+    roleMenu.options.find(item=>item.value==='tank').emoji.name==='🛡️'&&roleMenu.options.find(item=>item.value==='melee').emoji.name==='🗡️');
    check('only the viewer sees their RSVP alongside the separate confirmed role mix and event ID',
      description(mine).includes('1 / 10 confirmed')&&description(mine).includes('Tank 1')&&description(mine).includes('Healer 0')&&
      description(mine).includes('Healer · Awaiting decision')&&!description(owner).includes('Healer · Awaiting decision')&&
@@ -53,6 +60,19 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('accepted tentative retains a separate group and cannot be reported as confirmed',
     description(provisional).includes('0 / 10 confirmed')&&fields(provisional).some(x=>x.name.startsWith('Accepted tentative')));
    const [e]=await readCalendar219(env,o,id,1,false,true);
+   const imageCase=title=>eventEmbed357({...e,title},'https://example.org/').thumbnail.url;
+   const hyjal=imageCase('Mount Hyjal (20) · B'),onyxia=imageCase("Onyxia's Lair"),unknown=imageCase('Raid https://example.org/custom?user=private');
+   check('multiple raids map to different immutable thumbnails shared between the detail and roster with no name data in the path',
+     hyjal.endsWith('/talents/icon-spell_nature_forceofnature.jpg')&&onyxia.endsWith('/talents/icon-inv_misc_head_dragon_black.jpg')&&
+     unknown.endsWith('/wow/pos-raid_leader.png')&&unknown.startsWith('https://raw.githubusercontent.com/SturmFernmelder/olympus-verify/')&&
+     rosterEmbed357({...e,title:'Hyjal'},'https://example.org/',[],1).thumbnail.url===hyjal&&![hyjal,onyxia,unknown].some(v=>/[?#]|private/.test(v)));
+   const visual=raidTheme357(raidIcon357('Hyjal')),fake={...visual.thumbnail,url:hyjal.replace('nature_forceofnature','private_name')};
+   let rejected=false;
+   try{assertGuildAnswer219({embeds:[{title:'Test',author:visual.author,thumbnail:fake}]});}catch{rejected=true;}
+   check('the private handler refuses unknown images, extra URLs and unapproved query data',
+     rejected&&!readTheme357(visual.author,{url:hyjal+'?x=1'})&&!readTheme357({...visual.author,url:hyjal},visual.thumbnail));
+   const colors=[e,{...e,yes:e.capacity},{...e,signup_cutoff:at},{...e,status:'cancelled'}].map(ev=>eventEmbed357(ev,'https://example.org/').color);
+   check('open, full, closed and cancelled embed accents remain distinct with text labels',new Set(colors).size===4);
    const full=rosterEmbed357(e,'https://example.org/',Array.from({length:21},(_,i)=>({
      status:'yes',decision:'accepted',display_name:(i===20?'HIDDEN':'Player')+'🏔'.repeat(34),
      character_name:'Á'.repeat(40),preference:'ranged'

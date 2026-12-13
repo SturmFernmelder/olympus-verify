@@ -1,3 +1,4 @@
+import {raidArt357} from "./raid-art357.js";
 const path="/api/community/raid-planning";
 const pendingKey="olympus.raidPlanner.pendingSchedule";
 const outcomeNames=["present","late","left_early","absent","excused","unknown"];
@@ -91,6 +92,31 @@ function operationLines345(box,lines,current,card=false){
  }
  if(clocks.length)tick();
 }
+// Decorate only the recognized display lines. Keep new wording and errors
+// readable, and leave all authority and mutation tokens on the server.
+function bossLines357(box,lines,current) {
+ const resultStyle={"Planned":"planned","In progress":"active","Defeated":"down","Skipped":"skipped"};
+ for(const text of lines){
+   const total=/^(\d+) \/ (\d+) defeated$/.exec(text);
+   const row=/^(\d+)\. (.+?) · (Planned|In progress|Defeated|Skipped)(?: · <t:(\d{1,12}):f>)?$/.exec(text);
+   if(total&&Number(total[2])>0){
+     const bar=node("progress",undefined,"rp-boss-meter");
+     bar.max=Number(total[2]);bar.value=Number(total[1]);bar.setAttribute("aria-label",text);
+     box.append(node("strong",text,"rp-boss-count"),bar);
+   }else if(row){
+     const entry=node("div",undefined,"rp-encounter");
+     entry.dataset.result=resultStyle[row[3]];
+     entry.append(node("span",row[1],"rp-order"),node("strong",row[2]),node("span",row[3],"rp-result"));
+     if(row[4]){
+       const date=new Date(Number(row[4])*1000);
+       const time=node("time",date.toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}));
+       time.dateTime=date.toISOString();
+       entry.append(time);
+     }
+     box.append(entry);
+   }else operationLines345(box,[text],current);
+ }
+}
 const cap=s=>s.replace(/(^|[ _-])([a-z])/g,(_,p,c)=>(p?" ":"")+c.toUpperCase());
 const errText=e=>e?.body?.message||e?.data?.message||"Refresh the current raid to check your access and the saved result.";
 const parsePage=n=>Number.isSafeInteger(n)&&n>0?n:1;
@@ -111,7 +137,7 @@ const operationHints357={
  transfer:"raidhelper migration import signup confirmation",exchange:"save file json",
  reference:"favorites shortcuts watch bookmark",groups:"checklist supplies summons voice",
  inbox:"welcome messages",access:"eligibility permissions",timers:"countdown pull",
- lockouts:"saved instances resets",links:"wcl reports",softres:"soft reserve loot csv",
+ lockouts:"saved instances resets",bosses:"progression encounters kills defeated resets lockout",links:"wcl reports",softres:"soft reserve loot csv",
  reserves:"soft reserve loot",itemlookup:"loot wowhead",draw:"roll lottery",
  prefs:"notifications",feeds:"ical ics subscribe sync",invites:"invitation",
  myrole:"opt in",absence:"unavailable away",labels:"sign up role",
@@ -306,7 +332,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see this raid’s details. Series and server settings can affect other dates.","muted small"));
      const sections=[
-       ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
+       ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","bosses","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
        ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
        ["Planning and publication",["desks","notes","readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
        ["Server settings",["desksadmin","grouproles","transition","brand","settings","notices","settingsfile","serverapi","serverhooks"]]
@@ -326,11 +352,17 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        const title=body.firstElementChild;title.tabIndex=-1;title.focus();
      }
      const loaded=seq;
-     operationLines345(body,v.lines,()=>active(loaded));
+     if(key==="bosses")bossLines357(body,v.lines,()=>active(loaded));
+     else operationLines345(body,v.lines,()=>active(loaded));
      if((key==="layout"||key==="board"||key==="mirror")&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
        const card=node("section",undefined,"panel stack");
        card.setAttribute("aria-label","Raid card preview");
        card.style.borderLeft="5px solid #"+v.card.color.toString(16).padStart(6,"0");
+       if(v.card.thumbnail){
+         const img=node("img",undefined,"rp-thumbnail");
+         img.src=raidArt357(v.card.title).icon;img.alt="";card.append(img);
+       }
+       if(v.card.author)card.append(node("strong","Olympus Forever","rp-brand"));
        card.append(node("h4",v.card.title));
        body.append(card);
        operationLines345(card,v.card.lines,()=>active(loaded),true);

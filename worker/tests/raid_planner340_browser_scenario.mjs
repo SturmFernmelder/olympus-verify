@@ -5,7 +5,7 @@ export async function checkPlannerLanding340(h,root,check){
   const local=(month,day,hour)=>new RealDate(2026,month-1,day,hour).toISOString();
   const event=(id,month,day,hour,minutes,extra={})=>({id:id.replace(/ /g,'').padEnd(22,'x'),title:id,startsAt:local(month,day,hour),signupClosesAt:local(month,day,hour),
     durationMin:minutes,status:'scheduled',capacity:10,organizer:{displayName:'Leader'},counts:{accepted:3,yes:4,no:1,tentative:2},mine:null,...extra});
-  const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes',changedSinceRsvp:true},
+  const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes',decision:'accepted',changedSinceRsvp:true},
     organizer:{displayName:'Ñò Life'},roleTargets:{healer:2,tank:1,damage:7},counts:{accepted:3,yes:4,no:1,tentative:2,byRole:{healer:2,tank:1,damage:1},confirmedByRole:{healer:1,tank:1,damage:1}}}),
     full=event('Full raid',7,18,10,120,{roleTargets:{healer:2},counts:{accepted:10,yes:10,no:0,tentative:1,confirmedByRole:{healer:1,tank:2,damage:7}}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
     august=event('August raid',8,1,12,60);
@@ -92,6 +92,8 @@ export async function checkPlannerLanding340(h,root,check){
     filterBy('Raid size','20');check('a contradictory size gives a recoverable empty result',!cards().length&&!!root.querySelector('.rp-empty'));
     reset.click();filterBy('Role still needed','healer');
     check('unconfirmed requests do not fill a target and a full group can still be short of healers',cards().join()==='Overnight raid,Full raid'&&root.textContent.includes('1 Healer'));
+    check('a seat accepted at an earlier start never displays a current confirmation badge',
+      root.querySelector('.rp-revisit')?.textContent.includes('Start changed')&&!root.querySelector('.rp-revisit .rp-response'));
     applyFilter('signup');check('combining open signups with role shortage excludes full groups',cards().join()==='Overnight raid');
     if(phone)toggleFilters.click();
     check('the mobile filter label keeps every applied constraint',toggleFilters.textContent.includes("Open signups")&&toggleFilters.textContent.includes("Needs healers"));
@@ -107,6 +109,26 @@ export async function checkPlannerLanding340(h,root,check){
     const showCalendar=by('button','Show calendar');
     if(showCalendar)showCalendar.click();
     const day=date=>root.querySelector('[data-date="2026-07-'+date+'"]');
+    const {raidThemes357,raidArt357}=await import('/static/raid-art357.js');
+    check('54 registered WoW themes are distinct, including both PRIME dates and ambiguous wings',
+      raidThemes357.length===54&&new Set(raidThemes357.map(t=>raidArt357(t.label).icon)).size===54&&
+      raidArt357('B/1 Barrows Deep (10)').key==='BD'&&raidArt357('B Hyjal Summit (20)').key==='HYJAL'&&
+      raidArt357('Dire Maul East').key==='DME'&&raidArt357('Unknown dragon').key==='raid');
+    check('the planner shows confirmed role progress and icon calendar without a provider read',
+      !!day(16).querySelector('.rp-day-icon')&&root.querySelector('.rp-slot-healer progress')?.max===2);
+    by('button','Show event titles').click();
+    check('expanded calendar shows the date titles and stays in bounds',day(16).querySelector('.rp-day-titles')?.getBoundingClientRect().height>0&&root.scrollWidth<=innerWidth+1);
+    by('button','Compact calendar').click();
+    if(phone&&toggleFilters.getAttribute('aria-expanded')==='false')toggleFilters.click();
+    const picker=root.querySelector('.rp-checks');picker.querySelector('summary').click();
+    const searchInstances=picker.querySelector('input[type=search]');searchInstances.value='hyjal';searchInstances.dispatchEvent(new Event('input'));
+    check('the instance picker searches its local icon list',picker.querySelectorAll('label:not([hidden])').length===1);
+    picker.querySelector('input[value=HYJAL]').click();
+    check('checking an absent instance yields a clear empty result',cards().length===0);
+    picker.querySelector('.btn').click();reset.click();
+    const compact=root.querySelector('.rp-density');compact.click();
+    check('compact presentation keeps every date and roster link',cards().length===4&&!!link('Roster & waitlist')&&root.querySelector('.rp-compact'));
+    compact.click();
     day(17).click();
     check('a raid crossing local midnight appears on the following day with day selection and keyboard focus retained',
       cards().join()==='Overnight raid'&&selected()?.dataset.date==='2026-07-17'&&document.activeElement===selected());

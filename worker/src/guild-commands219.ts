@@ -6,6 +6,7 @@ import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
 import {calendarEmbed357,eventEmbed357,rosterEmbed357} from './raid-display357';
+import {readTheme357,roleLabel357} from './raid-theme357';
 import {presetQuestionModal338} from './raid-extra330';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
 import { isRaidHub222, raidHub222, raidModal222, attendanceModal339, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
@@ -38,7 +39,7 @@ const options219=(i:Interaction):Record<string,unknown>=>{
 const page219=(value:unknown)=>{if(value===undefined)return 1;if(!Number.isSafeInteger(value)||Number(value)<1||Number(value)>100)throw Error('Choose a page from 1 to 100.');return Number(value);};
 export function rsvpComponents219(event:Pick<CalendarEvent219,'id'|'revision'>&Partial<Pick<CalendarEvent219,'signup_cutoff'>>,host:string, actor?:GuildActor219):ActionRow[] {
  const choices=event.signup_cutoff!==undefined&&event.signup_cutoff<=now()?['absent']:RSVP_CHOICES_219;
- const buttons=choices.map(choice=>({type:2 as const,style:choice==='absent'?2:3,label:choice[0]!.toUpperCase()+choice.slice(1),custom_id:`raid219:rsvp:${event.id}:${event.revision}:${choice}`}));
+ const buttons=choices.map(choice=>({type:2 as const,style:choice==='absent'?2:3,label:roleLabel357(choice[0]!.toUpperCase()+choice.slice(1)),custom_id:`raid219:rsvp:${event.id}:${event.revision}:${choice}`}));
  return [{type:1,components:buttons.slice(0,4)},{type:1,components:[...buttons.slice(4),actor ? {type:2,style:2,label:'Raid hub',custom_id:['r222',actor.id,actor.deadline,'hub','-',0,1].join(':')} : {type:2,style:5,label:'Open calendar',url:siteMemberLink(host,'community/calendar/'+event.id)}]}];
 }
 export interface Answer219 {content?:string;embeds?:GuildEmbed219[];components?:(ActionRow|HubRow222)[]}
@@ -46,6 +47,8 @@ export function assertGuildAnswer219(answer:Answer219):void {
  if((answer.content?.length??0)>2000||(answer.embeds?.length??0)>10||(answer.components?.length??0)>5)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
  let chars=0;
  for(const embed of answer.embeds??[]){
+  if((embed.author!==undefined||embed.thumbnail!==undefined)&&!readTheme357(embed.author,embed.thumbnail))throw Error('Invalid raid artwork.');
+  chars+=embed.author?.name.length??0;
   if(embed.title.length>256||(embed.description?.length??0)>4096||(embed.fields?.length??0)>25||(embed.footer?.text.length??0)>2048)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
   chars+=embed.title.length+(embed.description?.length??0)+(embed.footer?.text.length??0);
   for(const field of embed.fields??[]){if(field.name.length>256||field.value.length>1024)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');chars+=field.name.length+field.value.length;}

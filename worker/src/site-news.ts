@@ -80,7 +80,9 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".357", date: "2026-12-13", lines: [
     "Find raids by date, organizer, size or role. Search the roster by character or member and check who answered before a time change.",
-    "Try /raid hub find in Olympus Forever. Raid cards separate signup requests, confirmed seats and the officer waitlist."
+    "Try /raid hub find in Olympus Forever. Raid cards separate signup requests, confirmed seats and the officer waitlist.",
+    "Open the calendar to see instance icons, event titles and role targets. Use the instance and class filters or switch to compact view.",
+    "Team managers can drag or select a raider and review the move before saving. Check Boss progression for organizer updates and confirm your instance save in WoW."
   ]},
   {build: ".356", date: "2026-12-13", lines: [
     "Save raid dates to your own lists, opt into private raid notes and check your current planning access.",
