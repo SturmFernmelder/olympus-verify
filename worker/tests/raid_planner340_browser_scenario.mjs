@@ -4,9 +4,10 @@ export async function checkPlannerLanding340(h,root,check){
   const RealDate=Date, fixed=new RealDate(2026,6,15,12).getTime();
   const local=(month,day,hour)=>new RealDate(2026,month-1,day,hour).toISOString();
   const event=(id,month,day,hour,minutes,extra={})=>({id:id.replace(/ /g,'').padEnd(22,'x'),title:id,startsAt:local(month,day,hour),signupClosesAt:local(month,day,hour),
-    durationMin:minutes,status:'scheduled',capacity:10,counts:{accepted:3},mine:null,...extra});
-  const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes'}}),
-    full=event('Full raid',7,18,10,120,{counts:{accepted:10}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
+    durationMin:minutes,status:'scheduled',capacity:10,organizer:{displayName:'Leader'},counts:{accepted:3,yes:4,no:1,tentative:2},mine:null,...extra});
+  const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes',changedSinceRsvp:true},
+    organizer:{displayName:'Ñò Life'},roleTargets:{healer:2,tank:1,damage:7},counts:{accepted:3,yes:4,no:1,tentative:2,byRole:{healer:2,tank:1,damage:1},confirmedByRole:{healer:1,tank:1,damage:1}}}),
+    full=event('Full raid',7,18,10,120,{roleTargets:{healer:2},counts:{accepted:10,yes:10,no:0,tentative:1,confirmedByRole:{healer:1,tank:2,damage:7}}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
     august=event('August raid',8,1,12,60);
   let active=true,requests=[],scenario='normal',release=null,organizer=false,authorityReads=0,releaseAuthority=null;
   window.Date=class extends RealDate {
@@ -15,7 +16,7 @@ export async function checkPlannerLanding340(h,root,check){
   };
   const wait=async read=>{for(let i=0;i<100;i++){if(read())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error('Planner view did not settle');};
   const by=(tag,label)=>[...root.querySelectorAll(tag)].find(e=>e.textContent.trim()===label);
-  const cards=()=>[...root.querySelectorAll('.fixture-card')].map(el=>el.textContent);
+  const cards=()=>[...root.querySelectorAll('.rp-event h3 a')].map(el=>el.textContent);
   const selected=()=>root.querySelector('button[aria-pressed=true]');
   const link=label=>by('a',label);
   const schedule=()=>by('button','Schedule a raid');
@@ -51,7 +52,6 @@ export async function checkPlannerLanding340(h,root,check){
   const mount=async(tools=true)=>{
     root.replaceChildren();
     return renderRaidPlanner(root,{h,api,canUseTools:tools,live:()=>active,
-      eventCard:(e)=>h('a',{class:'fixture-card',href:'#/community/calendar/'+encodeURIComponent(e.id),text:e.title}),
       readFailureLine:(el,_err,label,retry)=>el.replaceChildren(label+' ',h('button',{text:'Retry month',onclick:retry}))});
   };
   try{
@@ -61,12 +61,51 @@ export async function checkPlannerLanding340(h,root,check){
     check('planner requests the month and then its isolated cursor, preserving all four unique events',requests.length===2&&requests[0].params==='from,to'&&requests[1].params==='cursor'&&cards().length===4);
     check('Forever Discord, Raid-Helper and teams link to their actual destinations',
       link('Forever #raid-signups').href==='https://discord.com/channels/1578862258392408185/1578862259348832438'&&
-      link('Forever Raid-Helper calendar').href==='https://raid-helper.dev/calendar/1578862258392408185'&&link('Raid teams').hash==='#/community/raid-teams'&&
+      link('Forever Raid-Helper calendar').href==='https://raid-helper.xyz/calendar/1578862258392408185'&&link('Raid teams').hash==='#/community/raid-teams'&&
       link('Mount Olympus rosters').hash==='#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5'&&
       link('Forever #raid-announcements').href==='https://discord.com/channels/1578862258392408185/1578863624179548270');
+    check('upcoming first exposes the next active raid ahead of expired dates',cards()[0]==='Overnight raid'&&cards().at(-1)==='Morning raid');
+    const toggleFilters=root.querySelector('[aria-controls="rp-choices"]'),toggleLinks=root.querySelector('[aria-controls="rp-links"]');
+    const visible=id=>!!root.querySelector('#'+id).getClientRects().length;
+    const phone=matchMedia('(max-width:860px)').matches;
+    check('the desktop shows all controls while mobile initially prioritizes the agenda',visible('rp-links')===!phone&&visible('rp-choices')===!phone);
+    if(phone){toggleFilters.click();toggleLinks.click();}
+    check('raid destinations and advanced filters are reachable',visible('rp-links')&&visible('rp-choices'));
+    if(phone)toggleLinks.click();
+    const search=root.querySelector('.rp-find input'),reset=root.querySelector('.rp-filters .rp-btn');
+    const query=s=>{search.value=s;search.dispatchEvent(new Event('input'));};
+    const filterBy=(label,value)=>{const c=root.querySelector('[aria-label="'+label+'"]');c.value=value;c.dispatchEvent(new Event('change'));};
+    const keyIn=key=>search.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}));
+    const initialReads=requests.length;
+    search.focus();query('07/10');
+    check('a numeric day cannot match a 10-player cap or a start hour',cards().length===0);
+    query('07/16 no life');
+    check('local numeric date combines with organizer terms',cards().join()==='Overnight raid');
+    query('2026-07-18');
+    check('a complete ISO date selects a single start day',cards().join()==='Full raid');
+    query('11pm');
+    check('short time matches local raid start',cards().join()==='Overnight raid');
+    query('no life 16');
+    check('name accents, dates and month-scoped suggestions match without another fetch',cards().join()==='Overnight raid'&&search.getAttribute('aria-expanded')==='true'&&requests.length===initialReads);
+    keyIn('ArrowDown');check('suggestion is announced and keeps keyboard focus',document.activeElement===search&&document.getElementById(search.getAttribute('aria-activedescendant')).textContent.includes('Overnight raid'));
+    keyIn('Escape');check('Escape closes suggestions without losing the typed query',search.value==='no life 16'&&search.getAttribute('aria-expanded')==='false');
+    filterBy('Raid size','20');check('a contradictory size gives a recoverable empty result',!cards().length&&!!root.querySelector('.rp-empty'));
+    reset.click();filterBy('Role still needed','healer');
+    check('unconfirmed requests do not fill a target and a full group can still be short of healers',cards().join()==='Overnight raid,Full raid'&&root.textContent.includes('1 Healer'));
+    applyFilter('signup');check('combining open signups with role shortage excludes full groups',cards().join()==='Overnight raid');
+    if(phone)toggleFilters.click();
+    check('the mobile filter label keeps every applied constraint',toggleFilters.textContent.includes("Open signups")&&toggleFilters.textContent.includes("Needs healers"));
+    if(phone)toggleFilters.click();
+    applyFilter('all');
+    filterBy('Role still needed','tank');check('a filled tank target is excluded',!cards().length);
+    reset.click();applyFilter('due');check('changed time and missing replies, excluding a withdrawal',cards().join()==='Overnight raid,Full raid');
+    reset.click();filterBy('Sort events','space');check('unlimited capacity sorts first by open space',cards()[0]==='Withdrawn signup');
+    reset.click();check('filter reset restores all events and their direct roster links',cards().length===4&&link('Roster & waitlist').hash.endsWith('/roster')&&requests.length===initialReads);
     const route=location.hash;schedule().click();await wait(()=>root.querySelector('details[data-create-raid]')?.open);
     check('a current Forever organizer opens the inline basic form with zero saved templates',location.hash===route&&!!by('button','Create raid')&&!!root.querySelector('input[type=datetime-local]'));
     check('the planner grid and navigation fit the tested viewport',root.scrollWidth<=innerWidth+1&&root.querySelector('.planner-days').getBoundingClientRect().right<=innerWidth+1);
+    const showCalendar=by('button','Show calendar');
+    if(showCalendar)showCalendar.click();
     const day=date=>root.querySelector('[data-date="2026-07-'+date+'"]');
     day(17).click();
     check('a raid crossing local midnight appears on the following day with day selection and keyboard focus retained',

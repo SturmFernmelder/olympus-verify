@@ -1535,3 +1535,216 @@ main.shell:focus-visible { outline: none; }
 .planner-tools summary { font-weight:600; cursor:pointer; }
 .planner-tools p:empty { display:none; }
 @media(max-width:440px) { .planner-day { padding:.3em .2em; flex-wrap:wrap; justify-content:center; } }
+
+/* Raid operations are a directory. Save and confirmation controls keep the red button. */
+.raid-tools357 { min-width:0; }
+.raid-tools357 .raid-tool-filters {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,15rem) auto; gap:.8rem;
+  align-items:end; margin-bottom:.65rem;
+}
+.raid-tools357 .raid-tool-search { position:relative; min-width:0; }
+.raid-tools357 .field { min-width:0; margin:0; }
+.raid-tools357 :is(input,select,.btn) { min-height:44px; }
+.raid-tools357 .field > span { color:var(--gold-soft); }
+.raid-tools357 input::placeholder { color:var(--muted); }
+.raid-tools357 .raid-tool-matches {
+  position:absolute; inset:calc(100% + 5px) 0 auto; z-index:5; background:#141719;
+  border:1px solid var(--brass); border-radius:6px; box-shadow:0 8px 18px #000b;
+  max-height: min(16rem,40vh); overflow:auto; overscroll-behavior:contain;
+}
+.raid-tools357 [role="option"] {
+  display:flex; align-items:center; min-height:44px; padding:.55rem .8rem;
+  cursor:pointer; overflow-wrap:anywhere;
+}
+.raid-tools357 [role="option"]:hover, .raid-tools357 [aria-selected="true"] {
+  background:#343022; color:var(--white); outline:2px solid var(--gold-soft); outline-offset:-2px;
+}
+.raid-tools357 .raid-tool-results h4 {
+  display:flex; align-items:center; gap:.8rem; margin:1.15rem 0 .55rem;
+  font:400 1.05rem/1.4 var(--font); color:var(--gold-soft);
+}
+.raid-tools357 .raid-tool-results h4::after { content:""; flex:1; border-bottom:1px solid var(--line); }
+.raid-tools357 .raid-tool-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.5rem; }
+.raid-tools357 .raid-tool-grid .btn {
+  min-width:0; justify-content:space-between; padding:.55rem .8rem; text-align:left;
+  line-height:1.35; white-space:normal; overflow-wrap:anywhere;
+  border:1px solid #63583e; border-image:none; border-radius:5px;
+  background:linear-gradient(#21282d,#151b20); color:var(--text);
+}
+.raid-tools357 .raid-tool-grid .btn::after {
+  content:""; width:.42rem; height:.42rem; flex:none; border-top:2px solid;
+  border-right:2px solid; transform:rotate(45deg); color:var(--gold-soft);
+}
+.raid-tools357 .raid-tool-grid .btn:is(:hover,:focus-visible) {
+  color:var(--white); background:#303742; border-color:var(--gold-soft);
+}
+.raid-tools357 .raid-tool-grid .btn:active:not(:disabled) {
+  padding:.55rem .8rem; background:#373022; border-image:none;
+}
+@media(max-width:760px) {
+  .raid-tools357 .raid-tool-filters { grid-template-columns:minmax(0,1fr) auto; }
+  .raid-tools357 .raid-tool-search { grid-column:1/-1; }
+  .raid-tools357 :is(input,select) { font-size:1rem; }
+}
+@media(max-width:520px) {
+  .raid-tools357 .raid-tool-filters { grid-template-columns:minmax(0,1fr); }
+}
+@media(forced-colors:active) {
+  .raid-tools357 .raid-tool-grid .btn, .raid-tools357 .raid-tool-matches { border:1px solid ButtonText; }
+  .raid-tools357 [aria-selected="true"] { outline-color:Highlight; }
+}
+
+/* Raid planner. Keep the themed gold headings, use system text for small controls,
+   date tiles and player status. Stack the filters before the list at phone widths. */
+.raid-desk,.rp-roster,.rp-overview { min-width:0; color:#f4ede1; font: 15px/1.45 "Segoe UI",system-ui,sans-serif; }
+.raid-desk { --rp-line:#50483c; --rp-dim:#c8c2b8; display:grid; gap:16px; margin-block:16px; }
+.raid-desk :is(h2,h3,p,nav), .rp-overview p { margin:0; }
+.raid-desk :is(h2,h3,a,div,p),.rp-roster label { min-width:0; overflow-wrap:anywhere; }
+.rp-hero,.rp-month,.rp-filters,.rp-event,.rp-empty { border:1px solid var(--rp-line); background:#17191f; border-radius:12px; }
+.rp-hero {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:center; padding:19px 22px;
+  background:linear-gradient(102deg,#131318 15%,rgba(29,22,23,.9) 53%,rgba(43,22,9,.66)),url("/static/wow/molten-core.jpg") center 40%/cover;
+  border-color:#8e6c38; box-shadow:inset 0 1px #ffc66125,0 8px 20px #0003;
+}
+.rp-hero h2 { font:400 clamp(1.3rem,3vw,1.75rem)/1.22 var(--font); color:#ffdb85; }
+.rp-hero p { margin-top:4px; color:#eadfcf; font-size:.92rem; }
+.rp-hero nav { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 22px; border-top:1px solid #ffe1a53a; padding-top:8px; }
+.rp-hero nav a { display:inline-flex; align-items:center; min-height:28px; font-size:.875rem; text-decoration:none; }
+.rp-hero nav a:hover,.rp-event a:hover { text-decoration:underline; color:white; }
+.rp-hero nav a[target]::after { content:"↗"; font-size:.8rem; padding-left:.35em; }
+.rp-layout { display:grid; gap:16px; align-items:start; grid-template-columns:minmax(320px,32%) minmax(0,1fr); }
+.rp-month,.rp-filters,.rp-empty { padding:16px; }
+.rp-month { background:linear-gradient(160deg,#242327,#111319 79%); }
+.rp-month-head,.rp-arrows,.rp-summary,.rp-meta,.rp-bottom,.rp-numbers,.rp-needs { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.rp-month-head,.rp-arrows,.rp-meta { justify-content:space-between; }
+.rp-month h3,.rp-summary h3 { color:#ffda88; font:400 1.15rem var(--font); }
+.rp-arrows { margin:12px 0; gap:6px; }
+.rp-arrows button { flex:1; }
+.rp-btn,.rp-roster button { background:#272932; border:1px solid #5b5960; font:600 .82rem "Segoe UI",system-ui,sans-serif; color:#ffdf94; cursor:pointer; border-radius:7px; padding:7px 11px; min-height:40px; }
+.rp-btn:hover,.rp-roster button:hover { background:#423828; border-color:#dfb66b; }
+.raid-desk .planner-day { position:relative; color:#dfdce0; justify-content:center; background:#101115; border:1px solid #36343b; padding:0; min-height:41px; font-variant-numeric:tabular-nums; border-radius:6px; }
+.raid-desk .planner-day.rp-upcoming { background:#163c3e; border-color:#35827e; color:#d4fffa; }
+.raid-desk .planner-day.rp-past { background:#302b29; color:#ddd1c2; }
+.raid-desk .planner-day:hover,.raid-desk .planner-day:focus-visible,.raid-desk .planner-day[aria-pressed="true"] { box-shadow:inset 0 0 0 2px #ffd56b; border-color:#ffd56b; }
+.raid-desk .planner-day[aria-pressed="true"] { background:#49391b; color:white; }
+.raid-desk .planner-day small { position:absolute; top:-4px; right:-2px; min-width:15px; background:#ffe2a0; color:#17151b; font-weight:700; font-size:10px; border-radius:6px; }
+.raid-desk .rp-zone { margin-top:14px; color:var(--rp-dim); font-size:.84rem; }
+.rp-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; }
+.rp-choices { grid-column:1/-1; display:grid; grid-template-columns:1.2fr .95fr 1.05fr 1.2fr; gap:9px; }
+.rp-roster { display:grid; grid-template-columns:1.25fr .92fr .85fr 1.1fr 1fr auto; gap:10px; align-items:end; margin:12px 0; }
+.rp-choices label,.rp-roster label { display:grid; min-width:0; gap:4px; color:#dbd4c7; font-size:.8rem; font-weight:600; }
+:is(.raid-desk,.rp-roster) :is(input[type=search],select) {
+  margin:0; width:100%; min-width:0; height:auto; min-height:42px; padding:8px; border:1px solid #686369;
+  border-image:none; border-radius:7px; background:#0e1016; color:#f5f3ec; font:400 .91rem/1.25 "Segoe UI",system-ui,sans-serif;
+}
+:is(.raid-desk,.rp-roster) input[type=search]::placeholder { color:#c0bac2; }
+.rp-find { position:relative; }
+.rp-find input[type=search] { font-size:1rem; padding-left:13px; }
+#rp-suggestions { position:absolute; inset:auto 0 auto 0; top:calc(100% + 6px); z-index:15; background:#1b1d24; border:1px solid #987845; padding:6px; box-shadow:0 12px 32px #0009; border-radius:8px; max-height:min(42vh,350px); overflow:auto; }
+#rp-suggestions [role=option] { display:grid; gap:3px; padding:9px; border-radius:5px; cursor:pointer; }
+#rp-suggestions [role=option]:is(:hover,[aria-selected=true]) { background:#413524; }
+#rp-suggestions small,.rp-count,.rp-host,.rp-numbers,.rp-empty { color:var(--rp-dim); }
+.rp-summary { padding:14px 2px; gap:12px; }
+.rp-count,.rp-host { font-size:.875rem; }
+.rp-results { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.rp-event { display:grid; gap:18px; grid-template-columns:62px minmax(0,1fr); padding:18px; background:linear-gradient(115deg,#20232b,#15171d); }
+.rp-event:focus-within,.rp-event:hover { border-color:#be9a56; }
+.rp-date { display:grid; text-align:center; align-self:start; background:#12141a; border:1px solid #796345; border-radius:9px; overflow:hidden; padding-bottom:6px; color:#ecd9b1; }
+.rp-date b { font-size:1.6rem; color:white; line-height:1.3; }
+.rp-date small { font-size:.76rem; font-weight:650; letter-spacing:.06em; text-transform:uppercase; }
+.rp-date small:first-child { background:#4a3520; color:#ffdb8a; padding:4px; margin-bottom:4px; }
+.rp-meta { color:#ede8e3; font-variant-numeric:tabular-nums; font-size:.88rem; font-weight:600; }
+.rp-phase { padding:3px 9px; border:1px solid #615d61; border-radius:6px; color:#e2dfe0; font-size:.8rem; }
+.rp-open { border-color:#347c70; background:#113936; color:#9ff2d9; }
+.rp-event h3 { font:400 1.15rem/1.35 var(--font); margin:6px 0 2px; }
+.rp-event h3 a { text-decoration:none; color:#ffdb85; }
+.rp-numbers { gap:3px 16px; font-size:.92rem; margin-top:12px; }
+.rp-event progress { display:block; margin-top:7px; height:6px; width:100%; accent-color:#66cebb; border:none; }
+.rp-event progress::-webkit-progress-bar { background:#383944; border-radius:6px; }
+.rp-event progress::-webkit-progress-value { background:#66cebb; border-radius:6px; }
+.rp-needs,.rp-own { margin-top:10px; font-size:.92rem; color:#f7e5c3; }
+.rp-own strong { color:#fff3ce; }
+.rp-revisit { color:#ffca87; }
+.rp-disclose { display:none; }
+.rp-needs span { display:inline-flex; align-items:center; gap:4px; }
+.rp-needs img { width:19px; height:19px; }
+.rp-bottom { gap:18px; margin-top:10px; }
+.rp-bottom a { font-size:.9rem; font-weight:600; color:#a4dcff; min-height:32px; display:inline-flex; align-items:center; }
+.rp-history { background:#17171c; }
+.rp-history h3 a { color:#e2d6bf; }
+.rp-history progress { opacity:.6; }
+@media(max-width:1080px) {
+  .rp-choices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:860px) {
+  .rp-layout { grid-template-columns:minmax(0,1fr); }
+  .rp-disclose { display:flex; justify-content:space-between; align-items:center; text-align:left; gap:8px; grid-column:1/-1; }
+  .rp-disclose::after { content:"＋"; }
+  .rp-disclose[aria-expanded=true]::after { content:"−"; }
+  .rp-disclose[aria-expanded=false] + :is(nav,.rp-choices) { display:none; }
+  .rp-month { padding:12px; }
+  .rp-month-body { max-width:460px; margin:auto; }
+  .rp-hero { grid-template-columns:minmax(0,1fr); gap:8px; padding:14px; }
+  .rp-hero nav { gap:2px 14px; }
+  .rp-bottom a,.rp-hero nav a,.rp-btn,.rp-roster button { min-height:44px; }
+  :is(.raid-desk,.rp-roster) :is(input[type=search],select) { min-height:44px; font-size:1rem; }
+}
+@media(max-width:520px) {
+  .rp-filters,.rp-event { padding:12px; gap:10px; }
+  .rp-event { grid-template-columns:46px minmax(0,1fr); }
+  .rp-bottom { gap:2px 12px; }
+  .rp-numbers { gap:3px 12px; }
+  .rp-date b { font-size:1.35rem; }
+  .rp-meta { gap:5px; }
+  .rp-event h3 { font-size:1.04rem; }
+  #rp-suggestions { right:-72px; }
+  .rp-roster { gap:7px; }
+}
+@media(max-width:370px) {
+  .rp-event { display:block; }
+  .rp-date { display:flex; align-items:center; gap:8px; padding:0 6px 0 0; width:max-content; margin-bottom:9px; }
+  .rp-date small:first-child { margin:0; }
+  .rp-date b { font-size:1rem; }
+  .rp-choices { grid-template-columns:minmax(0,1fr); }
+}
+
+:is(.raid-desk,.rp-roster) select { appearance:auto; }
+.rp-month-foot { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.raid-desk .rp-month-foot p { margin:0; }
+.rp-month-foot button { font-size:.78rem; }
+.rp-roster button { min-height:42px; }
+.rp-signups :is(h1,h2) { font:400 1.25rem/1.35 var(--font); color:#ffdc8f; }
+.rp-signups table.data :is(td,th),.rp-signups .muted { font-family:"Segoe UI",system-ui,sans-serif; }
+.rp-signups table.data td { font-size:.94rem; }
+.rp-signups p:empty { display:none; }
+.rp-decision { display:inline-block; border-radius:5px; font-size:.84rem; font-weight:600; padding:3px 8px; color:#dbddea; background:#2d303b; }
+.rp-decision.rp-firm { color:#a3f7d9; background:#0d3b33; }
+.rp-decision.rp-wait { color:#cfe0ff; background:#273858; }
+.rp-decision.rp-before { color:#ffdf98; background:#47341c; }
+.rp-decide { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:6px; }
+.rp-decide select { min-width:0; }
+.rp-overview { padding:16px; border:1px solid #514941; border-radius:10px; background:linear-gradient(140deg,#22252d,#14151b); }
+.rp-overview .rp-host { margin-top:6px; color:#c8c2b8; }
+.rp-overview .rp-meta strong { font:600 1.06rem "Segoe UI",system-ui,sans-serif; }
+.rp-stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin:16px 0; }
+.rp-stats div { display:grid; align-content:start; gap:3px; background:#101117; color:#c9c4bc; padding:10px 13px; border-radius:7px; font-size:.86rem; }
+.rp-stats strong { font-size:1.25rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.rp-stats div:last-child strong { color:#8cebd2; }
+.rp-role-strip,.rp-role-strip span { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.rp-role-strip { gap:8px 16px; font-size:.9rem; }
+.rp-overview p { margin-top:10px; }
+.rp-overview .details { border-top:1px solid #4a4441; padding-top:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+[aria-label="Raid card preview"] { max-width:100%; padding:16px; border-radius:7px; background:#22252e; color:#ececf1; font:15px/1.5 "Segoe UI",system-ui,sans-serif; gap:6px; }
+[aria-label="Raid card preview"] :is(p,h4) { margin:0; }
+[aria-label="Raid card preview"] strong { font-weight:650; }
+@media(max-width:1080px) {
+  .rp-roster { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:560px) {
+  .rp-roster label:first-child,.rp-roster button { grid-column:1/-1; }
+  .rp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+  .rp-overview { padding:12px; }
+}
+@media(max-width:350px) {
+  .rp-roster { grid-template-columns:minmax(0,1fr); }
+}

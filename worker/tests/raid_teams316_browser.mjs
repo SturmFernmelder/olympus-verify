@@ -460,6 +460,8 @@ async function browserScenario(progress) {
   assert('the B1 form sends only groups 5 and 6 and ten seats',mutations[1].capacity===10&&mutations[1].groups.join()==='5,6');
   await divisionView(['calendar','b1'],false);
   assert('ordinary team members see their roster calendar without manager controls',root.textContent.includes('Fixture Five')&&!by('summary','Schedule a raid')&&fits());
+  const {checkRoster357}=await import('/fixture-roster357.js');
+  await checkRoster357(root,assert);
   return {width:innerWidth,checks};
 }
 
@@ -526,6 +528,16 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:PRIME_CHARTER341,members,divisions:divisionRosters341(PRIME_CHARTER341,members,voice)}));return;
   }
   if(req.url==='/fixture-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner340_browser_scenario.mjs',import.meta.url)));return;}
+  if(req.url==='/fixture-roster357.js'){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end(await fs.readFile(new URL('./raid_roster357_browser.mjs',import.meta.url)));return;
+  }
+  if(req.url==='/fixture-event-ui.js'){
+    // Exercise the real IIFE's private views without booting the site or signing a member in.
+    const source=await fs.readFile(new URL('app.js',assets),'utf8');
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'return {signupsPanel,eventCard};})();'));return;
+  }
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/static/raid-planning340.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('raid-planning340.js',assets)));return;}

@@ -2,7 +2,7 @@
 const forever = "1578862258392408185";
 const signups = "https://discord.com/channels/" + forever + "/1578862259348832438";
 const announcements = "https://discord.com/channels/" + forever + "/1578863624179548270";
-const raidHelper = "https://raid-helper.dev/calendar/" + forever;
+const raidHelper = "https://raid-helper.xyz/calendar/" + forever;
 const key = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 const monthStart = (date, offset = 0) => new Date(date.getFullYear(), date.getMonth() + offset, 1);
 const monthName = date => date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
@@ -52,36 +52,131 @@ export function plannerSections(container, options) {
     async () => (await import("/static/raid-planner-tools340.js")).mountRaidPlannerTools340);
 }
 
+// Search is scoped to a fully read month. Never send a partial name or persist member search terms.
+const fold = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase()
+  .replace(/\b([a-z])\/(\d+)\b/g,"$1$2")
+  .replace(/\b(\d+)[ -]?(?:man|players?|p)\b/g,"$1p")
+  .replace(/\b(\d{1,2})(?::00)?\s*(am|pm)\b/g,"$1$2")
+  .replace(/[^\p{L}\p{N}]+/gu," ").trim();
+const timeText = d => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const shortDate = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const roles = { tank: "Tank", healer: "Healer", damage: "Damage" };
+const left = e => e.capacity === null ? Infinity : Math.max(0, e.capacity - e.counts.yes);
+const remaining = (e, role) => e.counts.confirmedByRole ? Math.max(0, (e.roleTargets?.[role] || 0) - e.counts.confirmedByRole[role]) : 0;
+const isOpen = (e, at) => e.status === "scheduled" && Date.parse(e.signupClosesAt) > at && Date.parse(e.startsAt) > at;
+function prepare(e) {
+  const start = new Date(e.startsAt), end = new Date(+start + e.durationMin * 60000);
+  const words = [e.title, e.organizer.displayName, dayName(start), shortDate(start), key(start), start.getDate(),
+    timeText(start), start.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}),
+    e.capacity ? e.capacity + " player " + e.capacity : "unlimited",
+    ...Object.keys(roles).filter(r => remaining(e,r)).map(r => r === "damage" ? "damage dps" : r)];
+  return { e, start, end, words: fold(words.join(" ")).split(" ") };
+}
+
+// Keep the local date, RSVP counts and the officer's decision together, even on a phone.
+function raidRow(h, item, at) {
+  const {e, start, end} = item, c = e.counts, stopped = e.status === "cancelled", open = isOpen(e, at);
+  const phase = stopped ? "Cancelled" : end <= at ? "Ended" : start <= at ? "In progress" : !open ? "Signups closed"
+    : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
+  const place = e.mine?.decision, own = e.mine && ({yes:"Yes", tentative:"Tentative", no:"No"})[e.mine.status];
+  const previous=e.mine?.changedSinceRsvp;
+  const decision=place ? ({bench:"Waitlisted",accepted:own==="Tentative"?"Accepted tentative":"Confirmed",declined:"Declined"})[place]
+    : own==="No"||previous?"":"Awaiting decision";
+  const link = "#/community/calendar/" + encodeURIComponent(e.id);
+  const needs = !stopped && start>at ? Object.keys(roles).filter(r => remaining(e,r)) : [];
+  const when = timeText(start) + " – " + timeText(end) + (key(end) === key(start) ? "" : " · " + shortDate(end));
+  return h("article", {class:"rp-event" + (stopped || end <= at ? " rp-history" : "")},
+    h("div", {class:"rp-date","aria-hidden":"true"},
+      h("small",{text:start.toLocaleDateString(undefined,{weekday:"short"})}),
+      h("b",{text:String(start.getDate())}), h("small",{text:start.toLocaleDateString(undefined,{month:"short"})})),
+    h("div",{class:"rp-content"},
+      h("div",{class:"rp-meta"}, h("time",{datetime:e.startsAt},h("span",{class:"sr",text:dayName(start)+" "}),when),
+        h("span",{class:"rp-phase"+(open && left(e) ? " rp-open" : ""),text:phase})),
+      h("h3",null,h("a",{href:link,text:e.title})),
+      h("div",{class:"rp-host",text:("Organizer · " + e.organizer.displayName) + " · " +
+        (e.capacity === null ? "No player limit" : e.capacity + " players")}),
+      h("div",{class:"rp-numbers"},h("strong",{text:c.yes+" Yes"}),h("span",{text:c.tentative+" tentative"}),
+        h("span",{text:c.no+" no"}),h("span",{text:c.confirmed==null?(c.accepted||0)+" accepted by organizer":c.confirmed+" confirmed"}),
+        c.waitlisted>0?h("span",{text:c.waitlisted+" waitlisted"}):null,
+        c.provisional>0?h("span",{text:c.provisional+" accepted tentative"}):null,
+        c.earlier>0?h("span",{text:c.earlier+" before time change"}):null),
+      e.capacity ? h("progress",{value:String(Math.min(e.capacity,c.yes)),max:String(e.capacity),
+        "aria-label":c.yes+" of "+e.capacity+" signup places used"}) : null,
+      needs.length ? h("div",{class:"rp-needs"},"Still needed",needs.map(r=>h("span",null,
+        h("img",{alt:"",src:"/static/wow/role-"+(r==="damage"?"dps":r)+".png"}),remaining(e,r)+" "+roles[r]+(remaining(e,r)>1&&r!=="damage"?"s":"")))) : null,
+      own && h("div",{class:"rp-own"+(previous?" rp-revisit":"")},
+        previous?"Previous RSVP · ":"Your RSVP · ",own,decision?[" · ",h("strong",{text:decision})]:null,
+        previous?" · Start changed, check your answer":""),
+      h("div",{class:"rp-bottom"}, h("a",{href:link,text:open ? "View raid & RSVP" : "View raid"}),
+        h("a",{href:link+"/roster",text:"Roster & waitlist"}))));
+}
+
 export async function renderRaidPlanner(body, options) {
-  const { h, api, live, eventCard, readFailureLine } = options;
-  const now = new Date(), today = key(now);
-  let month = monthStart(now), selected = "", filter = "all", generation = 0, events = [];
-  const title = h("h3"), grid = h("div", { class: "planner-days", role: "group", "aria-label": "Filter agenda by day" });
-  const status = h("p", { role: "status", class: "muted small" }), agenda = h("div", { class: "stack" }), heading = h("h3");
-  const button = (label, click) => h("button", { class: "btn small", type: "button", text: label, onclick: click });
-  const link = (label, href, external = false) => h("a", { class: "btn small", text: label, href, ...(external ? { target: "_blank", rel: "noopener noreferrer" } : {}) });
-  let createRaid = null;
+  const {h, api, live, readFailureLine} = options;
+  let month = monthStart(new Date()), selected = "", generation = 0, events = [], createRaid = null;
+  const title = h("h3"), grid = h("div", {class:"planner-days",role:"group","aria-label":"Filter agenda by day"});
+  const status = h("p", {role:"status",class:"rp-count"}), agenda = h("div",{class:"rp-results"}), heading = h("h3");
+  const button = (label, click) => h("button",{class:"rp-btn",type:"button",text:label,onclick:click});
+  const link = (label, href, external = false) => h("a",{text:label,href,...(external ? {target:"_blank",rel:"noopener noreferrer"} : {})});
   const schedule = button("Schedule a raid", () => { if (live() && createRaid) createRaid(); });
   schedule.hidden = true;
-  const allDays = button("Show full month", () => { selected = ""; draw(); });
-  const filters = h("select", { "aria-label": "Filter raid agenda" },
-    [["all","All events"],["mine","My signups"],["open","Open roster places"],["past","Past events"]].map(([value,text]) => h("option",{value,text})));
-  filters.addEventListener("change", () => { filter = filters.value; draw(); });
-  const actionRow = h("nav", { class: "btn-row", "aria-label": "Raid destinations" }, schedule,
-    options.canUseTools && link("Raid teams", "#/community/raid-teams"),
-    options.canUseTools && link("Mount Olympus rosters", "#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
-    link("Forever #raid-signups", signups, true), link("Forever #raid-announcements", announcements, true));
-  const otherCalendar = link("Forever Raid-Helper calendar", raidHelper, true);
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  body.append(h("section", { class: "frame raid-planner-intro" }, h("h2",{text:"Olympus Forever raid planner"}),
-    h("p",{text:"Open an Olympus event to sign up, review the roster or manage it as the organizer. Check the original signup before responding to a paired event."}), actionRow),
-    h("section", { class: "frame planner-month" }, h("div",{class:"planner-month-nav"}, title,
-      h("div",{class:"btn-row"}, button("Previous month",()=>move(-1)),button("This month",()=>{month=monthStart(new Date());loadMonth();}),button("Next month",()=>move(1)))),
-      h("div",{class:"planner-weekdays","aria-hidden":"true"},["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(text=>h("span",{text}))),
-      grid, h("p",{class:"muted small",text:"Times shown in " + (zone || "your local time zone") + "."})),
-    h("section",{class:"frame"},h("div",{class:"planner-month-nav"},heading,h("div",{class:"btn-row"},filters,allDays)),status,agenda));
+  schedule.className = "btn rp-create";
+  const allDays = button("Show full month", () => { selected = ""; draw(); search.focus(); });
+  const select = (label, entries) => h("select",{"aria-label":label}, entries.map(([value,text])=>h("option",{value,text})));
+  const filter = select("Filter raid agenda",[["all","All events"],["upcoming","Upcoming"],["mine","My signups"],
+    ["due","Needs my reply"],["open","Open roster places"],["signup","Open signups"],["past","Past events"],["cancelled","Cancelled"]]);
+  const size = select("Raid size",[["all","Any size"]]);
+  const role = select("Role still needed",[["all","Any role"],["tank","Needs tanks"],["healer","Needs healers"],["damage","Needs damage"]]);
+  const sort = select("Sort events",[["next","Upcoming first"],["time","Date ↑"],["late","Date ↓"],["space","Most signup space"],["name","Title A–Z"]]);
+  const search = h("input",{type:"search",role:"combobox",placeholder:"Find a raid, organizer or date…",maxlength:"90",
+    autocomplete:"off","aria-label":"Find a raid, organizer or date","aria-autocomplete":"list","aria-expanded":"false","aria-controls":"rp-suggestions"});
+  const suggestions = h("div",{id:"rp-suggestions",role:"listbox","aria-label":"Matching raids",hidden:true});
+  const reset = button("Reset", () => {
+    selected=""; search.value=""; filter.value=size.value=role.value="all"; sort.value="next"; draw(); search.focus();
+  });
+  const filterBox = (text, control) => h("label",null,h("span",{text}),control);
+  const nav = h("nav",{"aria-label":"Raid destinations",id:"rp-links"},
+    options.canUseTools && link("Raid teams","#/community/raid-teams"),
+    options.canUseTools && link("Mount Olympus rosters","#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
+    link("Forever #raid-signups",signups,true),link("Forever #raid-announcements",announcements,true));
+  const otherCalendar = link("Forever Raid-Helper calendar",raidHelper,true);
+  const disclose=(label,id)=>{
+    const control=button(label,()=>control.setAttribute("aria-expanded",String(control.getAttribute("aria-expanded")!=="true")));
+    control.classList.add("rp-disclose");
+    control.setAttribute("aria-expanded","false");
+    control.setAttribute("aria-controls",id);
+    return control;
+  };
+  const moreFilters=disclose("Filters & sort","rp-choices");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "your local time zone";
+  const days = h("div",{class:"rp-month-body"},h("div",{class:"planner-weekdays","aria-hidden":"true"},
+    ["Mo","Tu","We","Th","Fr","Sa","Su"].map(text=>h("span",{text}))),grid);
+  const toggleDays=button("Show calendar",()=>{
+    const wasHidden=days.hidden;
+    days.hidden=!wasHidden;
+    toggleDays.setAttribute("aria-expanded",String(wasHidden));
+    toggleDays.textContent=wasHidden?"Hide calendar":"Show calendar";
+  });
+  days.id="rp-days";
+  days.hidden=window.matchMedia("(max-width:860px)").matches;
+  toggleDays.setAttribute("aria-expanded",String(!days.hidden));
+  toggleDays.setAttribute("aria-controls",days.id);
+  if(!days.hidden)toggleDays.textContent="Hide calendar";
+  const calendar = h("section",{class:"rp-month"},h("div",{class:"rp-month-head"},title,
+    button("This month",()=>{month=monthStart(new Date());loadMonth();})),
+    h("div",{class:"rp-arrows"},button("Previous month",()=>move(-1)),button("Next month",()=>move(1))),
+    days,h("div",{class:"rp-month-foot"},toggleDays,h("p",{class:"rp-zone",text:"Times in "+zone.replaceAll("_"," ")})));
+  const searchBox = h("div",{class:"rp-find"},search,suggestions);
+  const controls = [search, filter, role, size, sort, reset];
+  const filters = h("div",{class:"rp-filters"},searchBox,reset,moreFilters,h("div",{class:"rp-choices",id:"rp-choices"},
+    filterBox("Show",filter),filterBox("Size",size),filterBox("Role target",role),filterBox("Sort",sort)));
+  body.append(h("div",{class:"raid-desk"},
+    h("header",{class:"rp-hero"},h("div",null,h("h2",{text:"Olympus Forever raid planner"}),
+      h("p",{text:"Keep your original signup for paired raids. The raid lead confirms your place."})),schedule,disclose("Raid links","rp-links"),nav),
+    h("div",{class:"rp-layout"},calendar,h("section",{class:"rp-agenda"},filters,
+      h("div",{class:"rp-summary"},heading,status,allDays),agenda))));
   if (options.canUseTools) plannerSections(body, { ...options, onCalendarMode(mode) {
-    if (mode === "open" || mode === "finish") actionRow.appendChild(otherCalendar);
+    if (mode==="open" || mode==="finish") nav.appendChild(otherCalendar);
     else otherCalendar.remove();
   }, onCreateReady(open) {
     if (!live()) return;
@@ -89,65 +184,144 @@ export async function renderRaidPlanner(body, options) {
     schedule.hidden = !createRaid;
   } });
 
-  function move(by) { month = monthStart(month, by); loadMonth(); }
+  let shown=[], index=-1, suggestionsFor=[];
+  function close() {
+    index=-1; suggestionsFor=[]; suggestions.hidden=true; suggestions.replaceChildren();
+    search.setAttribute("aria-expanded","false"); search.removeAttribute("aria-activedescendant");
+  }
+  function choose(item) {
+    if (!live() || !suggestionsFor.includes(item)) return;
+    close();
+    location.hash="#/community/calendar/"+encodeURIComponent(item.e.id);
+  }
+  function suggest() {
+    close();
+    if (!search.value.trim() || !shown.length || !live()) return;
+    suggestionsFor=shown.slice(0,6);
+    for(const [i,item] of suggestionsFor.entries()){
+      const opt=h("div",{role:"option",id:"rp-choice-"+i,"aria-selected":"false",onclick:()=>choose(item)},
+        h("strong",{text:item.e.title}), h("small",{text:shortDate(item.start)+" · "+timeText(item.start)+" · "+
+          (item.e.status==="cancelled" ? "Cancelled" : item.e.organizer.displayName)}));
+      opt.addEventListener("pointerdown",ev=>ev.preventDefault());
+      suggestions.appendChild(opt);
+    }
+    suggestions.hidden=false; search.setAttribute("aria-expanded","true");
+  }
+  search.addEventListener("input",()=>{draw();suggest();});
+  search.addEventListener("focus",suggest);
+  search.addEventListener("blur",close);
+  search.addEventListener("keydown",ev=>{
+    if(ev.isComposing)return;
+    if(ev.key==="Escape"&&!suggestions.hidden){ev.preventDefault();close();return;}
+    if(ev.key==="Enter" && index>=0){ev.preventDefault();choose(suggestionsFor[index]);return;}
+    if(ev.key!=="ArrowDown"&&ev.key!=="ArrowUp")return;
+    if(suggestions.hidden)suggest();
+    const opts=Array.from(suggestions.children);
+    if(!opts.length)return;
+    ev.preventDefault();
+    index=ev.key==="ArrowDown"?(index+1)%opts.length:index<=0?opts.length-1:index-1;
+    opts.forEach((opt,i)=>opt.setAttribute("aria-selected",String(index===i)));
+    search.setAttribute("aria-activedescendant",opts[index].id);
+    opts[index].scrollIntoView({block:"nearest"});
+  });
+  for(const input of [filter,size,role,sort])input.addEventListener("change",draw);
+  function move(by) { month = monthStart(month,by); loadMonth(); }
   function draw() {
     if (!live()) return;
-    const at = Date.now(), matches = events.filter(e => {
-      if (filter === "mine") return !!e.mine && e.mine.status !== "no";
-      if (filter === "open") return e.status === "scheduled" && Date.parse(e.signupClosesAt) > at &&
-        (e.capacity === null || e.counts.accepted < e.capacity);
-      if (filter === "past") return Date.parse(e.startsAt) + e.durationMin * 60000 <= at;
-      return true;
+    close();
+    const at = Date.now(), today=key(new Date(at)), raw=search.value.trim();
+    const active=[filter,size,role,sort].filter(input=>input.selectedIndex>0).map(input=>input.selectedOptions[0].textContent);
+    moreFilters.textContent="Filters & sort"+(active.length?" · "+active.join(" · "):"");
+    // Match a calendar date as a unit. A 20-player raid on the 18th must not match 12/20.
+    const date=raw.match(/(?:^|\s)(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?)(?=\s|$)/);
+    const tokens=fold(date?raw.replace(date[0]," "):raw).split(" ").filter(Boolean);
+    const matches = events.filter(({e,words,start,end})=>{
+      if(date && (start.getMonth()+1!==Number(date[2]||date[4]) || start.getDate()!==Number(date[3]||date[5]) ||
+         (date[1]||date[6]) && start.getFullYear()!==Number(date[1]||date[6])))return false;
+      if(!tokens.every((t,i)=>{
+        if(!/^\d+$/.test(t))return words.some(word=>word.includes(t));
+        const previous=tokens[i-1];
+        if(previous && previous.length>=3 && fold(start.toLocaleDateString(undefined,{month:"long"})).startsWith(previous))
+          return Number(t)===start.getDate() || Number(t)===start.getFullYear();
+        return words.includes(t);
+      }))return false;
+      if(size.value!=="all" && size.value!==String(e.capacity))return false;
+      if(role.value!=="all" && (e.status!=="scheduled" || start<=at || !remaining(e,role.value)))return false;
+      switch(filter.value){
+        case "mine": return !!e.mine && e.mine.status!=="no";
+        case "due": return isOpen(e,at) && (!e.mine || e.mine.changedSinceRsvp);
+        case "signup": return isOpen(e,at) && left(e)>0;
+        case "upcoming": return e.status==="scheduled" && end>at;
+        case "open": return isOpen(e,at) && (e.capacity===null || e.counts.accepted<e.capacity);
+        case "past": return end<=at;
+        case "cancelled": return e.status==="cancelled";
+        default: return true;
+      }
     });
-    // An overnight raid appears on each local day it overlaps.
-    const byDay = new Map(), first = monthStart(month), end = monthStart(month,1);
-    for (let date = new Date(first); date < end; date.setDate(date.getDate()+1)) {
-      const next = new Date(date); next.setDate(next.getDate()+1);
-      byDay.set(key(date), matches.filter(e => {
-        const start = Date.parse(e.startsAt);
-        return start < next && start + e.durationMin * 60000 > date;
-      }));
-    }
+    const tier = item => item.e.status==="cancelled" ? 2 : item.end<=at ? 1 : 0;
+    const space = item => isOpen(item.e,at) ? left(item.e) : -1;
+    matches.sort((a,b)=>{
+      if(sort.value==="time")return a.start-b.start;
+      if(sort.value==="late")return b.start-a.start;
+      if(sort.value==="space")return space(b)-space(a)||a.start-b.start;
+      if(sort.value==="name")return a.e.title.localeCompare(b.e.title)||a.start-b.start;
+      return tier(a)-tier(b)||(tier(a) ? b.start-a.start : a.start-b.start);
+    });
+    // Advance by local dates, including during daylight-saving transitions.
+    const end = monthStart(month,1), byDay=new Map();
     grid.replaceChildren();
-    for(let pad = 0; pad < (first.getDay()+6)%7; pad++) grid.appendChild(h("span",{"aria-hidden":"true"}));
-    for (let date = new Date(first); date < end; date.setDate(date.getDate()+1)) {
-      const day = key(date), count = byDay.get(day).length, label = dayName(date);
-      grid.appendChild(h("button",{type:"button",class:"planner-day"+(day===today?" is-today":""),
-        "aria-label":label+", "+count+(count===1?" event":" events"),"aria-pressed":String(day===selected),
-        onclick:()=>{ selected=selected===day?"":day; draw(); grid.querySelector('[data-date="'+day+'"]')?.focus(); }, "data-date":day},
-        h("span",{text:String(date.getDate())}), count ? h("small",{text:String(count),"aria-hidden":"true"}) : null));
+    for(let pad=0;pad<(month.getDay()+6)%7;pad++)grid.appendChild(h("span",{"aria-hidden":"true"}));
+    for(let date=new Date(month);date<end;date.setDate(date.getDate()+1)){
+      const next=new Date(date);next.setDate(next.getDate()+1);
+      const day=key(date),items=matches.filter(item=>item.start<next && item.end>date);
+      byDay.set(day,items);
+      const label=dayName(date)+", "+items.length+(items.length===1?" event":" events");
+      const preview=items.slice(0,3).map(r=>(r.e.status==="cancelled"?"Cancelled · ":"")+timeText(r.start)+" "+r.e.title).join("\n");
+      const state=items.length ? items.some(r=>tier(r)===0)?" rp-upcoming":" rp-past" : "";
+      grid.appendChild(h("button",{type:"button",class:"planner-day"+state+(day===today?" is-today":""),
+        "aria-label":label,"aria-pressed":String(day===selected),"aria-current":day===today?"date":null,
+        title:preview||label,"data-date":day,onclick:()=>{
+          selected=selected===day?"":day;draw();grid.querySelector('[data-date="'+day+'"]')?.focus();
+        }},h("span",{text:String(date.getDate())}),items.length?h("small",{text:String(items.length),"aria-hidden":"true"}):null));
     }
-    const rows = selected ? byDay.get(selected) || [] : matches;
-    heading.textContent = selected ? dayName(new Date(selected+"T12:00:00")) : "Month agenda";
-    allDays.hidden = !selected;
-    status.textContent = rows.length ? rows.length+(rows.length===1?" event":" events") : "No events match this view.";
-    agenda.replaceChildren(...rows.map(e=>eventCard(e,true)));
+    shown=selected?byDay.get(selected)||[]:matches;
+    heading.textContent=selected?dayName(new Date(selected+"T12:00:00")):"Month agenda";
+    allDays.hidden=!selected;
+    status.textContent=shown.length===1?"1 event":shown.length+" events";
+    agenda.replaceChildren(...shown.map(item=>raidRow(h,item,at)));
+    if(!shown.length)agenda.appendChild(h("p",{class:"rp-empty",text:!events.length?"No events this month. Try another month.":
+      selected?"No matching events on this day. Show the full month or reset the filters.":"No matching events. Try a shorter name or reset the filters."}));
   }
   async function loadMonth() {
-    const token = ++generation, current = () => token === generation && live();
-    selected=""; events=[]; title.textContent=monthName(month); heading.textContent="Month agenda";
-    allDays.hidden=true; filters.disabled=true; grid.replaceChildren(); agenda.replaceChildren();
+    const token=++generation,current=()=>token===generation&&live();
+    close();selected=""; events=[]; shown=[]; title.textContent=monthName(month);heading.textContent="Month agenda";
+    allDays.hidden=true;controls.forEach(input=>{input.disabled=true;});grid.replaceChildren();agenda.replaceChildren();
     status.textContent="Loading events…";
-    const bounds = new URLSearchParams({from:month.toISOString(), to:monthStart(month,1).toISOString()});
+    const bounds=new URLSearchParams({from:month.toISOString(),to:monthStart(month,1).toISOString()});
     try {
-      const rows = [], ids = new Set(), seen = new Set();
-      let query = bounds, cursor;
+      const rows=[],ids=new Set(),seen=new Set();
+      let query=bounds,cursor;
       do {
-        const data = await api("GET","/api/community/events?"+query,undefined,{live:current});
-        if (!current()) return;
-        if (!Array.isArray(data.events)) throw Error("Unreadable calendar");
-        for (const event of data.events) {
-          if (!event || typeof event.id !== "string" || !event.id || ids.has(event.id)) throw Error("Inconsistent calendar page");
-          ids.add(event.id);
-          rows.push(event);
+        const data=await api("GET","/api/community/events?"+query,undefined,{live:current});
+        if(!current())return;
+        if(!Array.isArray(data.events))throw Error("Unreadable calendar");
+        for(const event of data.events){
+          if(!event||typeof event.id!=="string"||!event.id||ids.has(event.id))throw Error("Inconsistent calendar page");
+          ids.add(event.id);rows.push(prepare(event));
         }
-        cursor = data.nextCursor;
-        if (cursor !== null && (typeof cursor !== "string" || !cursor || seen.has(cursor))) throw Error("Invalid calendar cursor");
-        if (cursor) { seen.add(cursor); query = new URLSearchParams({cursor}); }
-      } while (cursor);
-      events=rows; filters.disabled=false; draw();
+        cursor=data.nextCursor;
+        if(cursor!==null&&(typeof cursor!=="string"||!cursor||seen.has(cursor)))throw Error("Invalid calendar cursor");
+        if(cursor){seen.add(cursor);query=new URLSearchParams({cursor});}
+      }while(cursor);
+      events=rows;
+      const capacities=[...new Set([10,20,40,...events.map(r=>r.e.capacity)])].sort((a,b)=>(a??Infinity)-(b??Infinity));
+      const old=size.value;
+      size.replaceChildren(h("option",{value:"all",text:"Any size"}), ...capacities.map(n=>h("option",
+        {value:String(n),text:n===null?"Unlimited":n+" players"})));
+      size.value=capacities.some(n=>String(n)===old)?old:"all";
+      controls.forEach(input=>{input.disabled=false;});draw();
     } catch(err) {
-      if (current()) readFailureLine(status,err,"This month’s events could not be read.",loadMonth);
+      if(current())readFailureLine(status,err,"This month’s events could not be read.",loadMonth);
     }
   }
   await loadMonth();

@@ -1,4 +1,4 @@
-import {sign} from '../src/site-core';
+import {sign,b64u} from '../src/site-core';
 import {cleanupPrivacyMessages} from '../src/privacy-provider-messages';
 import {settlePublic355} from '../src/raid-custody355';
 const debt=(db,kind,id)=>db.prepare('SELECT * FROM privacy_provider_messages WHERE operation_id GLOB ?').bind('raid355:'+kind+':'+id+':*').first();
@@ -65,7 +65,9 @@ export async function checkMirror355(env,check,o,r){
      lost.state==='unknown'&&lost.purpose==='event_publication'&&!lost.message_id&&JSON.parse(lost.subjects)[0].id===o.id);
    check('card contains canonical gated signup controls, exact forum link, sorted roles and no privileged content',
      JSON.stringify(msg.components[0])===JSON.stringify(starter.message.components[0])&&msg.components[1].components[0].url.endsWith('/'+thread+'/'+thread)&&
-     msg.embeds[0].color===0x4102ab&&msg.embeds[0].description.startsWith('Accepted roles · Healer 1 · Tank 1')&&
+     msg.embeds[0].color===0x4102ab&&msg.embeds[0].description.startsWith('**Confirmed roles**  Healer 1 · Tank 1')&&
+     msg.embeds[0].description.includes('<t:'+starts+':F> – <t:'+(starts+3600)+':t>')&&
+     msg.embeds[0].description===card.card.lines.join('\n')&&msg.mention_everyone===false&&!msg.mentions.length&&!msg.mention_roles.length&&
      !/Secret/.test(JSON.stringify(msg))&&![r.id,o.id].some(id=>JSON.stringify(msg).includes(id)));
    await provider('foreign');
    check('a foreign message cannot be adopted',await denied(()=>form('','','',msg.id)));
@@ -78,11 +80,25 @@ export async function checkMirror355(env,check,o,r){
    const edited=await provider();
    check('concurrent design confirmations make one in-place edit and preserve the public seat total',
      attempts.filter(x=>x.status==='fulfilled').length===1&&edited.posts===1&&edited.edits===1&&edited.message.id===msg.id&&
-     edited.message.embeds[0].color===0xabcdef&&edited.message.embeds[0].description.startsWith('Accepted · 2 / 20'));
+     edited.message.embeds[0].color===0xabcdef&&edited.message.embeds[0].description.startsWith('**Confirmed**  2 / 20'));
    check('unchanged previews rotate without editing the original',await nextTick()==='unchanged'&&(await provider()).edits===1);
+   // A genuine pre-upgrade grant is still bound to its original rendering.
+   // Simulate that receipt in the local D1 fixture, then restore the live case.
+   const current=await state(),legacy=JSON.parse(current).r;
+   delete legacy.format;
+   legacy.grant=await sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([
+     id,o.version,legacy.issuer,legacy.revision,legacy.starts,legacy.thread,legacy.design,legacy.mark]));
+   const oldCard={title,description:'Accepted · 2 / 20 · 18 open\nAccepted roles · Tank 1 · Healer 1\n2 Yes · 0 tentative\nOlympus Forever · Card '+legacy.mark,color:0xabcdef};
+   legacy.digest=b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',
+     new TextEncoder().encode(JSON.stringify([oldCard,edited.message.components])))));
+   const replace=raw=>db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(raw,key).run();
+   await replace(JSON.stringify({r:legacy}));
+   check('a retained grant keeps the approved render without publishing or rewriting the original card',
+     await nextTick()==='unchanged'&&(await provider()).edits===1&&(await provider()).posts===1);
+   await replace(current);
    await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
    check('scheduled refresh recomputes seats in the original card, excluding the bench',await nextTick()==='live'&&
-     (await provider()).message.embeds[0].description.startsWith('Accepted · 1 / 20'));
+     (await provider()).message.embeds[0].description.startsWith('**Confirmed**  1 / 20'));
    const firstValue=first(await form());
    await provider('drift');
    check('outside edits hold a publisher without overwriting or duplicating the date',await denied(()=>view(firstValue))&&(await provider()).edits===2);

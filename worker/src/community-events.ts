@@ -197,11 +197,26 @@ export type Decision = (typeof ROSTER_DECISIONS)[number];
 type AcceptedRow = { event_id: string; n: number };
 const DECISION_MAX_ENTRIES = 25; // one statement per entry inside one admitted batch, so the capacity rule counts each acceptance against the ones before it
 const MINE_SELECT = "SELECT s.event_id, s.status, s.character_name, s.raid_role, s.revision, s.rsvp_starts_at, s.remind_mention, s.decision FROM community_event_signups s";
-type Counts = { yes: number; tentative: number; no: number; accepted: number; byRole: Record<RaidRole, number> };
-const tally = (rows: { status: RsvpStatus; raid_role: RaidRole | null; n: number }[], accepted = 0): Counts => {
-  const c: Counts = { yes: 0, tentative: 0, no: 0, accepted, byRole: { tank: 0, healer: 0, damage: 0 } };
+// The signup cap and accepted decisions include older replies. As in the Discord
+// view, only an accepted Yes for this start time counts as confirmed (.357).
+type CurrentRoster = { confirmed: number; provisional: number; waitlisted: number; earlier: number };
+const rosterTotals = `SELECT s.event_id,s.status,s.raid_role,COUNT(*) AS n,
+  COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status='yes' AND s.decision='accepted') AS confirmed,
+  COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status='tentative' AND s.decision='accepted') AS provisional,
+  COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status IN ('yes','tentative') AND s.decision='bench') AS waitlisted,
+  COUNT(*) FILTER(WHERE s.rsvp_starts_at IS NOT cal.starts_at AND s.status<>'no') AS earlier
+  FROM community_event_signups s JOIN community_events cal ON cal.id=s.event_id`;
+type Counts = CurrentRoster & { yes: number; tentative: number; no: number; accepted: number; byRole: Record<RaidRole, number>; confirmedByRole: Record<RaidRole, number> };
+const tally = (rows: Omit<CountRow,"event_id">[], accepted = 0): Counts => {
+  const c: Counts = { yes: 0, tentative: 0, no: 0, accepted, confirmed:0, provisional:0, waitlisted:0, earlier:0,
+    byRole: { tank: 0, healer: 0, damage: 0 }, confirmedByRole:{ tank:0, healer:0, damage:0 } };
   for (const r of rows) {
     c[r.status] += r.n;
+    c.confirmed += r.confirmed;
+    c.provisional += r.provisional;
+    c.waitlisted += r.waitlisted;
+    c.earlier += r.earlier;
+    if (r.raid_role) c.confirmedByRole[r.raid_role] += r.confirmed;
     if (r.status === "yes" && r.raid_role) c.byRole[r.raid_role] += r.n;
   }
   return c;
@@ -330,7 +345,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
 }
 const QUAL_CREATOR = `(e.created_by IS NOT NULL AND ${qualifiesSql("e.created_by")}) AS creator_ok`;
 
-type CountRow = { event_id: string; status: RsvpStatus; raid_role: RaidRole | null; n: number };
+type CountRow = CurrentRoster & { event_id: string; status: RsvpStatus; raid_role: RaidRole | null; n: number };
 type EventDto = ReturnType<typeof eventShape>;
 /** Events (already read, in their order) with counts over qualifying answers, the viewer's own answer and attendance, all from one batch. */
 const shapeFrom = (rows: (EventRow & { creator_ok: number })[], countRows: CountRow[], mineRows: MineRow[], ownRows: OwnAttendance[], viewer: Viewer, acceptedRows: AcceptedRow[] = []): EventDto[] =>
@@ -345,7 +360,7 @@ async function readEvent(env: Env, ctx: CommunityContext, id: string, known?: Vi
   const out = await admittedRead(env, ctx, "confirmedGuildData", [
     env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM community_event_signups s WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?2)`).bind(id, limit + 1),
-    env.DB.prepare(`SELECT s.event_id, s.status, s.raid_role, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(id),
+    env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(id),
     env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
     env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
     env.DB.prepare(`SELECT s.event_id, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id = ?1 AND s.decision = 'accepted' AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id`).bind(id),
@@ -429,7 +444,7 @@ export async function listEvents(request: Request, env: Env, ctx: CommunityConte
       env.DB.prepare("SELECT e.starts_at, e.id FROM community_events e WHERE e.op_id NOT LIKE 'team316:%' AND e.ends_at > ?1 AND e.starts_at < ?2 ORDER BY e.starts_at, e.id LIMIT ?3").bind(from, to, limit + 1),
       env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR} FROM community_events e WHERE e.id IN (${pageSql}) ORDER BY e.starts_at, e.id`).bind(...pageParams),
       env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM community_event_signups s WHERE s.event_id IN (${pageSql}) AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?7)`).bind(...pageParams, limit + 1),
-      env.DB.prepare(`SELECT s.event_id, s.status, s.raid_role, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id IN (${pageSql}) AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(...pageParams),
+      env.DB.prepare(`${rosterTotals} WHERE s.event_id IN (${pageSql}) AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(...pageParams),
       env.DB.prepare(`${MINE_SELECT} WHERE s.discord_id = ?7 AND s.event_id IN (${pageSql})`).bind(...pageParams, viewer.id),
       env.DB.prepare(`SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE discord_id = ?7 AND event_id IN (${pageSql})`).bind(...pageParams, viewer.id),
       env.DB.prepare(`SELECT s.event_id, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id IN (${pageSql}) AND s.decision = 'accepted' AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id`).bind(...pageParams),
@@ -498,7 +513,14 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     type SignupRow = { discord_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; updated_at: number; rsvp_starts_at: number; display_name: string; ref: string | null; decision: Decision | null; decision_revision: number };
     const all = signups!.results as SignupRow[];
     if (all.length > limit) return apiJson({ error: "events_too_large" }, 503);
-    const counts = tally(all.map((r) => ({ status: r.status, raid_role: r.raid_role, n: 1 })), all.filter((r) => r.decision === "accepted").length);
+    const counts = tally(all.map((r) => {
+      const current = r.rsvp_starts_at === e.starts_at;
+      return { status:r.status, raid_role:r.raid_role, n:1,
+        confirmed:Number(current && r.status==="yes" && r.decision==="accepted"),
+        provisional:Number(current && r.status==="tentative" && r.decision==="accepted"),
+        waitlisted:Number(current && r.status!=="no" && r.decision==="bench"),
+        earlier:Number(!current && r.status!=="no") };
+    }), all.filter((r) => r.decision === "accepted").length);
     const ordered = (await Promise.all(all.map(async (r) => ({ r, key: [RANK[r.status], fold(r.display_name), await tie(id, r.discord_id)] as OrderKey })))).sort((a, b) => cmp(a.key, b.key));
     const digest = await orderDigest(ordered.map((x) => x.key));
     if (after && after.digest !== digest) return apiJson({ error: "cursor_stale" }, 409);
@@ -865,7 +887,7 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     const war = warSql(viewer, 2);
     const out = await admittedRead(env, ctx, "confirmedGuildData", [
       env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR}, (${war.sql}) AS war_ok FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, ...war.values),
-      env.DB.prepare(`SELECT s.status, s.raid_role, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.status, s.raid_role`).bind(id),
+      env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id,s.status,s.raid_role`).bind(id),
       env.DB.prepare(`${unionSql226(env)} LIMIT ?2`).bind(id, limit + 1),
       env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
       env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
@@ -886,7 +908,7 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     const page = remaining.slice(0, EVENT_LIMITS.pageSize);
     const last = page.at(-1);
     return apiJson({
-      event: eventShape(e, tally(counts!.results as { status: RsvpStatus; raid_role: RaidRole | null; n: number }[]), (mine!.results as MineRow[])[0], viewer, e.creator_ok === 1, (own!.results as OwnAttendance[])[0]),
+      event: eventShape(e, tally(counts!.results as CountRow[]), (mine!.results as MineRow[])[0], viewer, e.creator_ok === 1, (own!.results as OwnAttendance[])[0]),
       attendance: page.map(({ r }) => staffRow(r)),
       nextCursor: remaining.length > EVENT_LIMITS.pageSize && last ? encodeCursor([1, "attendance", id, e.signup_generation, e.attendance_generation, digest, ...last.key]) : null,
       signupGeneration: e.signup_generation,

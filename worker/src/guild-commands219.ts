@@ -5,7 +5,7 @@ import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
-import {attendanceLabel339} from './raid-attendance-label-data339';
+import {calendarEmbed357,eventEmbed357,rosterEmbed357} from './raid-display357';
 import {presetQuestionModal338} from './raid-extra330';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
 import { isRaidHub222, raidHub222, raidModal222, attendanceModal339, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
@@ -17,7 +17,7 @@ import { runEventReminders } from './community-event-reminders';
 import { captureGuildActor219, currentGuildActor219, guildActorBatch219, type GuildActor219 } from './guild-command-authority219';
 import { GUILD_COMMAND_NAMES_228 } from './guild-command-definitions228';
 import { workshopOrderDraft221 } from './guild-workshop-order221';
-import { createCalendar219, readCalendar219, calendarRoster219, rsvpCalendar219, attendanceCalendar219, eventId219, raidCapacityText, type CalendarEvent219, ROSTER_PAGE_219 } from './guild-calendar219';
+import { createCalendar219, readCalendar219, calendarRoster219, rsvpCalendar219, attendanceCalendar219, eventId219, type CalendarEvent219 } from './guild-calendar219';
 import { consentCalendarReminder219 } from './guild-reminder219';
 import { RSVP_CHOICES_219 } from './guild-calendar-metadata219';
 import { guideLookup219, workshopLookup219, referenceLookup219, safeDiscordText219, type GuildEmbed219 } from './guild-utilities219';
@@ -53,7 +53,6 @@ export function assertGuildAnswer219(answer:Answer219):void {
  assertHubRows222(answer.components??[]);
  if(chars>6000)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
 }
-const eventEmbed219=(e:CalendarEvent219,host:string):GuildEmbed219=>({title:safeDiscordText219(e.title,80),url:siteMemberLink(host,'community/calendar/'+e.id),description:`<t:${e.starts_at}:F> · ${e.duration_min} minutes${e.status==='cancelled'?' · Cancelled':''}\n${raidCapacityText(e)}${e.signup_cutoff===e.starts_at?'':'\nSignups close <t:'+e.signup_cutoff+':F>.'}\nID: \`${e.id}\`\n${safeDiscordText219(e.details,500)}${e.own_attendance?'\nYour recorded attendance: '+safeDiscordText219(attendanceLabel339(e.attendance_labels,e.own_attendance,e.own_reason),25):''}`,footer:{text:'Your signup preference and the officer’s roster decision are shown separately.'}});
 export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interaction):Promise<Answer219> {
  if(isOlympusHub224(i))return olympusHub224(env,a,i);
  if(isRaidHub222(i))return raidHub222(env,a,i);
@@ -74,29 +73,22 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(!['raid','event'].includes(name))return {embeds:[await referenceLookup219(env,a,name)]};
  if(['schedule','create'].includes(sub)){
   const event=await createCalendar219(env,a,v);
-  return {content:'Raid scheduled. These private buttons update your own signup. Use /raid list or /raid roster to share the event ID; /raid remind explicitly arms the one public reminder.',embeds:[eventEmbed219(event,host)],components:rsvpComponents219(event,host,a)};
+  return {content:'Raid scheduled. These buttons update your own signup. Use /raid remind to arm a public reminder.',embeds:[eventEmbed357(event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
  }
  if(sub==='list'){
-  const events=await readCalendar219(env,a,undefined,page219(v.page));
+  const events=await readCalendar219(env,a,undefined,page219(v.page),false,true);
   const forum=foreverRaidForumLink332(a.guild,i.guild_id),rows=events[0]?rsvpComponents219(events[0],host,a):[];
   if(forum)rows.push({type:1,components:[{type:2,style:5,label:'Forever #raid-signups',url:forum}]});
-  return {content:events.length?(events.length>5?'More events: request the next page. ':'')+'Buttons below apply to the FIRST event shown. Open /raid roster with any other event ID for its own buttons.':'No upcoming Olympus events are currently scheduled.',embeds:events.slice(0,5).map(e=>eventEmbed219(e,host)),components:rows};
+  return {content:!events.length?'No upcoming Olympus events are currently scheduled.':events.length>5?'More dates on page '+(page219(v.page)+1)+'.':undefined,
+   embeds:events.length?[calendarEmbed357(events,siteMemberLink(host,'community/raid-planner'),page219(v.page),false,host)]:[],components:rows};
  }
- const id=eventId219(v.id),event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('This calendar event is unavailable.');
+ const id=eventId219(v.id),event=(await readCalendar219(env,a,id,1,false,sub==='roster'))[0];if(!event)throw Error('This calendar event is unavailable.');
  if(sub==='roster'){
   const rows=await calendarRoster219(env,a,id,page219(v.page));
   const rosterUrl=siteMemberLink(host,'community/calendar/'+id+'/roster');
   const components=event.status==='scheduled'&&event.starts_at>now()?rsvpComponents219(event,host,a):[];
   components.push({type:1,components:[{type:2,style:2,label:'Roster assignments & waitlist',custom_id:['r222',a.id,a.deadline,'assign',id,event.revision,1].join(':')}]});
-  const people=rows.slice(0,ROSTER_PAGE_219).map(row=>safeDiscordText219(row.display_name,60)
-   +(row.character_name?' / '+safeDiscordText219(row.character_name,40)+' (declared)':'')
-   +' — '+safeDiscordText219(row.preference??row.raid_role??row.status,20)
-   +(row.decision?' · officer: '+safeDiscordText219(row.decision,15):'')
-   +(row.attendance_visible===1?' · own attendance: '+safeDiscordText219(row.attendance?attendanceLabel339(event.attendance_labels,row.attendance,row.reason_code):'unrecorded',25):''));
-  return {embeds:[{title:safeDiscordText219(event.title,80)+' · roster',url:rosterUrl,
-   description:people.join('\n')||'No current eligible signups.',
-   fields:[{name:'Roster places',value:raidCapacityText(event)}],
-   footer:{text:(rows.length>ROSTER_PAGE_219?'More rows: use the next roster page. ':'')+'Signup preferences and officer decisions are shown separately. Only your own recorded attendance appears here.'}}],components};
+  return {embeds:[rosterEmbed357(event,rosterUrl,rows,page219(v.page))],components};
  }
  if(sub==='rsvp'){
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));

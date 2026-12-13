@@ -32,7 +32,7 @@ export const mirrorForm355:OpsForm343={title:'Preview or check a live card',fiel
  ['sort','Role order · role, name, most, least',5,false],
  ['message','Recovery only · original message ID',20,false]
 ]};
-type Receipt={state:'live'|'paused'|'held'|'sending'|'unknown';message:string|null;thread:string;digest:string;target:string;
+type Receipt={format?:357;state:'live'|'paused'|'held'|'sending'|'unknown';message:string|null;thread:string;digest:string;target:string;
   revision:number;starts:number;design:string;issuer:string;grant:string;mark:string;nonce:string;at:number;next:number};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;title:string;starts_at:number;duration_min:number;
   revision:number;ends:number;reminderClosed:number;cutoff:number;status:string;closed:number;capacity:number|null;retain:number;pool:string;prior:string|null;paired:number};
@@ -66,6 +66,19 @@ function buttons(id:string,rev:number,thread:string):ActionRow[]{
  return [...componentsOf(id,rev,'',false,true),{type:1,components:[
    {type:2,style:5,label:'Original signup',url:'https://discord.com/channels/'+guild+'/'+thread+'/'+thread}]}];
 }
+// Only a freshly reviewed publication adopts this rendering. An existing
+// signed live card keeps its original payload on every automatic refresh.
+export function liveLines357(s:Pick<Source,'starts_at'|'duration_min'|'cutoff'|'capacity'>,
+  yes:number,tentative:number,firm:number,bench:number,roles:string):Record<string,string>{
+ return {
+   D:'<t:'+s.starts_at+':F> – <t:'+(s.starts_at+s.duration_min*60)+':t> · <t:'+s.starts_at+':R>',
+   C:'**Requests**  '+yes+' Yes · '+tentative+' Tentative',
+   S:'**Confirmed**  '+firm+(s.capacity===null?'':' / '+s.capacity),
+   R:'**Confirmed roles**  '+(roles||'No seats yet'),
+   B:'**Officer waitlist**  '+bench,
+   K:s.cutoff>now()?'**Signup deadline**  <t:'+s.cutoff+':f>':'**Signups closed**'
+ };
+}
 function body(s:Source,r:Receipt,stop:boolean){
  const {order,color,sort}=layout(r.design);
  const seats=JSON.parse(s.pool) as Seat[];
@@ -76,7 +89,9 @@ function body(s:Source,r:Receipt,stop:boolean){
  })).filter(r=>r.count);
  if(sort!=='role')roles.sort((a,b)=>(sort==='most'?b.count-a.count:sort==='least'?a.count-b.count:0)||a.name.localeCompare(b.name));
  const yes=seats.filter(t=>t[0]==='yes').length;
- const rows:Record<string,string>={
+ const rows:Record<string,string>=r.format===357?
+    liveLines357(s,yes,seats.length-yes,accepted.length,seats.filter(t=>t[1]==='bench').length,
+      roles.map(x=>x.name+' '+x.count).join(' · ')):{
    D:'<t:'+s.starts_at+':F> · '+s.duration_min+' minutes',
    C:yes+' Yes · '+(seats.length-yes)+' tentative',
    S:'Accepted · '+accepted.length+(s.capacity===null?'':' / '+s.capacity+' · '+Math.max(0,s.capacity-accepted.length)+' open'),
@@ -114,7 +129,7 @@ async function message(env:Env,id:string,r:Receipt,msg:string){
  return got.status===200?verifyMessage(got.value,id,r,msg):null;
 }
 const issuer=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'mirror-owner355',JSON.stringify([guild,channel,s.id,s.actor,s.birth,s.generation]));
-const grant=(env:Env,s:Source,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([s.id,s.version,r.issuer,r.revision,r.starts,r.thread,r.design,r.mark]));
+const grant=(env:Env,s:Source,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-authority355',JSON.stringify([s.id,s.version,r.issuer,r.revision,r.starts,r.thread,r.design,r.mark,...(r.format===357?[357]:[])]));
 const seal=(env:Env,id:string,r:Receipt)=>sign(env.COOKIE_SECRET,'mirror-receipt355',JSON.stringify([id,r]));
 async function receipt(env:Env,s:Source){
  if(!s.prior)return null;
@@ -163,7 +178,7 @@ async function proposal(env:Env,s:Source,prior:Receipt|null,design:string){
  const post=await reactionPost348(env,s.id,s.revision).catch(()=>null);
  if(!post||prior&&post.thread!==prior.thread)return null;
  const mark=prior?.mark??(await sign(env.COOKIE_SECRET,'mirror-mark355',s.id)).slice(0,12);
- const r:Receipt={state:'paused',message:prior?.message??null,digest:prior?.digest??'',target:'',thread:post.thread,revision:s.revision,
+ const r:Receipt={format:357,state:'paused',message:prior?.message??null,digest:prior?.digest??'',target:'',thread:post.thread,revision:s.revision,
    starts:s.starts_at,design,mark,issuer:await issuer(env,s),grant:'',nonce:'',at:0,next:0};
  r.grant=await grant(env,s,r);
  return r;
