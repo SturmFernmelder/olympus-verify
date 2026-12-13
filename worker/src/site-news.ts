@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".352", date: "2026-12-12", lines: [
+    "When Discord accepts a raid update but the immediate check is unavailable, Olympus checks the original event again on a later pass. Open Discord Scheduled Event for the result.",
+  ]},
   {build: ".351", date: "2026-12-12", lines: [
     "Olympus checks the original Discord event against the current Forever Events list before moving or cancelling it. If a move paused, open Discord Scheduled Event and compare both times before resuming.",
     "Check client files accepts a Warcraft Logs report, its masterData object or a copy wrapped in masterData.",

@@ -9224,3 +9224,9 @@ For rollback inspect all pending claims, archive timers, native listings and pro
 Keep the .350 release gates and both paired dates intact. Test exact inventory ownership, vanished or edited rows, update and cancellation, independent readback and the three supported Logs formats. On the existing single-organizer pilot, compare the original ID, review and resume the approved time change, check automatic movement and cancellation, then close the test date. No extra listing or signup post. No binding, registration, permission or migration change.
 
 Before rollback compare all pending receipts with Discord. Never replay uncertain provider writes. A return to .350 can hold time changes and cancellations again.
+
+## 12 December 2026 — Build .352 Forever event confirmation
+
+Keep the .351 gates. Confirm that a verified success with delayed detail gets one later read, that conflicting records, authority loss and ambiguous writes stay held, and that no read sends a duplicate edit. Use only the approved second test listing. No migration, registration, permission, destination or external dispatch change.
+
+Before rollback inventory pending receipts. In .351 these require manual readback. Never retry a provider write based on an unknown result.
