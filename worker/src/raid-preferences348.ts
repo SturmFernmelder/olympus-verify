@@ -79,10 +79,7 @@ async function read(env:Env,a:GuildActor219){
   const server:Settings=JSON.parse(base??'{}'),own:Settings=JSON.parse(mine??'{}');
   return {key,base,mine,server,own:own.retain&&own.retain>now()?own:{}};
 }
-export async function serverView354(env:Env,a:GuildActor219):Promise<Pref>{
-  if(!owner(env,a)||!await guildStaffNow219(env,a))throw stale();
-  return {...defaults,...(await read(env,a)).server};
-}
+export {defaults as preferenceDefaults354,parse as parsePreferences354};
 export async function effective348(env:Env,a:GuildActor219):Promise<Pref>{
   const r=await read(env,a);return {...defaults,...r.server,...r.own};
 }

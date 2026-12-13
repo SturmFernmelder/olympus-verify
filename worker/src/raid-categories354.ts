@@ -8,7 +8,7 @@ import {communityFeatures,qualifiesSql,randomToken} from './community-context';
 import {guildActorBatch219,guildOrganizerMemberNow219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {specs333,classes333,change333} from './raid-signup-details333';
 import {cutoffSql332} from './raid-signup-deadline332';
-import {eventParticipantSql226} from './guild-event-owner226';
+import {currentShare354,type LabelProof354} from './raid-category-authority354';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {b64u,sign} from './site-core';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
@@ -172,6 +172,7 @@ const canonical=(p:string)=>p==='melee'||p==='ranged'?'damage':p;
 const nameOf=(r:Rule)=>[r.cls,r.spec,r.role].filter(Boolean).join(' / ');
 export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events'))throw invalidChoice();
+ const read=async()=>{
  const [found]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.created_by issuer,u.account_incarnation birth,p.generation,z.key,
    json_extract(z.value,'$.document') document,json_extract(z.value,'$.nonce') nonce,
    s.status,s.raid_role role,s.rsvp_starts_at start,s.revision sr,COALESCE(d.revision,0) dr,d.class_name cls,d.spec
@@ -181,25 +182,28 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    LEFT JOIN community_event_signups s ON s.event_id=e.id AND s.discord_id=?3
    LEFT JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=?3
    WHERE e.id=?1 AND e.revision=?2 AND e.starts_at=?4 AND e.status='scheduled' AND e.retain_until>unixepoch()
-     AND e.op_id NOT LIKE 'team316:%' AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
-     AND e.starts_at>unixepoch() AND ${cutoffSql332()}>unixepoch() AND json_extract(z.value,'$.retain')>unixepoch()
-     AND ${eventParticipantSql226(env,'u.discord_id')} AND ${eventParticipantSql226(env,'?3')}
-     AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id IN (?3,u.discord_id) AND j.state<>'complete')
-     AND EXISTS(SELECT 1 FROM characters WHERE discord_id=u.discord_id AND status='member' AND verified_at IS NOT NULL)
-     AND EXISTS(SELECT 1 FROM json_each(z.value,'$.display') d WHERE json_extract(d.value,'$[0]')=e.id
-       AND json_extract(d.value,'$[1]')=e.revision AND json_extract(d.value,'$[2]')=e.starts_at)
+     AND e.starts_at>unixepoch() AND ${cutoffSql332()}>unixepoch() AND ${currentShare354(env,'?3')}
    LIMIT 2`).bind(e.id,e.revision,a.id,e.starts_at)]);
- const x=found?.results[0] as Available|undefined;
- if(!x||found?.results.length!==1||x.key!==await personalKey354(a.guild,x.issuer,x.birth,x.generation)||
+ return found?.results.length===1?found.results[0] as Available:null;
+ };
+ const x=await read();
+ if(!x||x.key!==await personalKey354(a.guild,x.issuer,x.birth,x.generation)||
     !await guildOrganizerMemberNow219(env,x.issuer,a.guild)){
    if(value!=='view')throw invalidChoice();
    return {title:'Signup by category',lines:['No shared categories are available. Use the regular signup while replies are open.']};
  }
+ // Discord, signature checks and menu generation can span a revocation.
+ // Read the issuer, sharing and signup state again after those awaits. Writers
+ // also bind to this exact publication inside their own D1 statements.
+ const fresh=async()=>{
+   if(JSON.stringify(x)!==JSON.stringify(await read()))throw invalidChoice();
+ };
+ const show=async(view:OpsView343)=>{await fresh();return view;};
  const {title:heading,groups}=dictionary354(x.document),title=heading||'Signup by category';
  const stamp='Raid · <t:'+e.starts_at+':F>';
  if(x.status!==null&&(x.status==='no'||x.start!==e.starts_at)){
    if(value!=='view')throw invalidChoice();
-   return {title,lines:[stamp,'Your existing answer needs the regular signup controls before choosing a category.']};
+   return show({title,lines:[stamp,'Your existing answer needs the regular signup controls before choosing a category.']});
  }
  const signLabel=(command:string,until:number)=>sign(env.COOKIE_SECRET,'signup-label354',
     JSON.stringify([a.guild,a.id,a.version,a.birth,a.generation,e.id,e.revision,e.starts_at,x,command,until]));
@@ -207,10 +211,10 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    const until=Math.min(now()+180,a.deadline);
    return [command,until,await signLabel(command,until)].join(':');
  };
- if(value==='view')return {title,lines:[stamp,'Organizer-defined groups. Review the standard role or class and spec before confirming.',
+ if(value==='view')return show({title,lines:[stamp,'Organizer-defined groups. Review the standard role or class and spec before confirming.',
    x.sr?'Your existing reply stays in place. Use normal signup controls to change your role.':
     'First choose a role. After replying, reopen the group to declare your class and spec. Seating is separate.'],
-   actions:await Promise.all(groups.map(async(g,n)=>({label:g.label,value:await token('group'+n)})))};
+   actions:await Promise.all(groups.map(async(g,n)=>({label:g.label,value:await token('group'+n)})))});
  const [cmd,exp,mac,...extra]=value.split(':');
  const match=/^(group|choose|class|reply)(\d{1,2})(?:-(\d{1,2})(?:-([0-3]))?)?$/.exec(cmd??'');
  const until=Number(exp);
@@ -218,8 +222,8 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  const [,verb,g,r,p]=match;
  const group=groups[Number(g)];
  if(!group)throw invalidChoice();
- if(verb==='group')return {title,lines:[stamp,group.label+' · Choose the standard signup option to review.'],
-   actions:[...await Promise.all(group.rules.map(async(rule,i)=>({label:(i+1)+'. '+nameOf(rule),value:await token('choose'+g+'-'+i)}))),reopen]};
+ if(verb==='group')return show({title,lines:[stamp,group.label+' · Choose the standard signup option to review.'],
+   actions:[...await Promise.all(group.rules.map(async(rule,i)=>({label:(i+1)+'. '+nameOf(rule),value:await token('choose'+g+'-'+i)}))),reopen]});
  const target=group.rules[Number(r)];
  if(!target)throw invalidChoice();
  const lines=[stamp,group.label+' · '+nameOf(target)];
@@ -235,14 +239,17 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
      lines.push('Replace your current class and spec with '+nameOf(target)+'. A class change clears your reserve. Seat rules may reassign your place.');
      actions.unshift({label:'Confirm my declaration',value:await token('class'+g+'-'+r)});
    }
-   return {title,lines,actions};
+   return show({title,lines,actions});
  }
+ await fresh();
+ const labels:LabelProof354={issuer:x.issuer,birth:x.birth,generation:x.generation,key:x.key,
+   document:x.document,nonce:x.nonce,starts:e.starts_at};
  if(verb==='reply'&&!x.sr){
    const pick=choices[Number(p)];
-   if(!pick||target.role&&canonical(pick)!==target.role||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at}))throw invalidChoice();
-   return {title,lines:[...lines,'Saved your '+pick+' response. Check your actual seat in the roster. Reopen these categories to declare a class and spec.'],actions:[reopen]};
+   if(!pick||target.role&&canonical(pick)!==target.role||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
+   return {title:'Signup by category',lines:['Saved your '+pick+' response. Check your actual seat in the roster. Reopen these categories to declare a class and spec.'],actions:[reopen]};
  }
  if(verb!=='class'||!x.sr||!target.cls||target.role&&x.role!==target.role||
-   !await change333(env,a,e,until,x.sr,x.dr,{cls:target.cls,spec:target.spec??''}))throw invalidChoice();
- return {title,lines:[...lines,'Declaration saved. Check current seat status in the roster.'],actions:[reopen]};
+   !await change333(env,a,e,until,x.sr,x.dr,{cls:target.cls,spec:target.spec??''},labels))throw invalidChoice();
+ return {title:'Signup by category',lines:['Declaration saved. Check current seat status in the roster.'],actions:[reopen]};
 }

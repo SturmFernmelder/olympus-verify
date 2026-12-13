@@ -73,14 +73,19 @@ export async function checkPrefs348(env,check,o,r){
    const transfer=(v,fields={},actor=a)=>operations343(cfg,actor,e,'settingsfile',v,fields);
    const summary=await transfer('view'),document=JSON.parse(summary.copy);
    check('owner can review both policy groups and export only known defaults',summary.lines.some(x=>x.includes('New alert calendars'))&&
-     Object.keys(document).sort().join(',')==='clock,date,idle,lang,mentions,version,zone'&&await held(()=>transfer('view',{},o)));
+     Object.keys(document).sort().join(',')==='alarms,archive,clock,date,idle,lang,mentions,roles,version,zone'&&await held(()=>transfer('view',{},o)));
    const loadFile=extra=>transfer('form',{file:JSON.stringify({...document,...extra})});
    check('settings imports reject extra capability fields and invalid defaults',await held(()=>loadFile({roles:[]}))&&
      await held(()=>loadFile({version:2}))&&await held(()=>loadFile({idle:'3'}))&&await held(()=>loadFile({mentions:'everyone'})));
-   const review=await loadFile({...f,mentions:'accepted'});
+   const review=await loadFile({...f,mentions:'accepted',archive:'90',alarms:'45,10'});
    check('server preferences require an explicit owner review',!(await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(defaults).first()));
    const commit=review.actions[0].value;
    await transfer(commit);
+   const loaded=JSON.parse((await transfer('view')).copy);
+   check('both defaults applied in one action, replay refused',loaded.archive==='90'&&loaded.alarms==='45,10'&&loaded.lang==='de'&&await held(()=>transfer(commit)));
+   const staleReset=(await transfer('reset')).actions[0].value;
+   await notify((await notify('reset')).actions[0].value);
+   check('any intervening notification update prevents resetting either group',await held(()=>transfer(staleReset))&&JSON.parse((await transfer('view')).copy).lang==='de');
    check('shared defaults apply and replay is held',(await prefs(o)).lines[0].includes(f.zone)&&await held(()=>settings(commit)));
    await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at,remind_mention) VALUES(?1,?2,'yes','bench',?3,unixepoch(),1),(?1,?4,'yes','accepted',?3,unixepoch(),0)").bind(id,r.id,start,o.id).run();
    const mentions=async()=>JSON.parse(await db.prepare('SELECT '+mentionListSql(env)+' AS ids FROM (SELECT ? AS event_id) r').bind(id).first('ids'));
@@ -101,6 +106,11 @@ export async function checkPrefs348(env,check,o,r){
    check('only the owner may preview a supported thread inactivity period',await held(()=>defaults348(env,o,e,'idle:60',{}))&&await held(()=>settings('idle:12'))&&await interval()===undefined);
    await settings(idle.actions[0].value);
    check('confirmed forum idle limit preserves the mention policy',await interval()===4320&&(await mentions()).length===0);
+   const resetShared=(await transfer('reset')).actions[0].value;
+   await transfer(resetShared);
+   const restored=JSON.parse((await transfer('view')).copy);
+   check('owner reviewed reset restores both sets',restored.lang==='en'&&restored.idle==='channel'&&restored.alarms==='1440,60,15');
+   await settings((await settings('idle:4320')).actions[0].value);
    const reset=await settings((await settings('view')).actions[0].value);
    await settings(reset.actions[0].value);
    check('reviewed server reset restores consent rules',await interval()===undefined&&(await mentions()).join()===r.id&&(await prefs(r)).lines[0].includes('UTC'));
@@ -141,7 +151,7 @@ export async function checkPrefs348(env,check,o,r){
    const regular=await raidHub222(env,o,{type:3,guild_id:o.guild,data:{component_type:2,custom_id:mid}});
    check('organizer menu excludes owner-only configuration',!get(regular,'Forever bot appearance')&&!get(regular,'Forever raid defaults')&&get(regular,'Roster explorer'));
  }finally{
-   await db.prepare("DELETE FROM site_settings WHERE key IN ('raid-notification354:forever','raid-tools343:notify-preview354') OR key GLOB 'raid-tools343:absence354:*'").run();
+   await db.prepare("DELETE FROM site_settings WHERE key IN ('raid-notification354:forever','raid-tools343:notify-preview354','raid-tools343:shared-review354') OR key GLOB 'raid-tools343:absence354:*'").run();
    await db.prepare("DELETE FROM site_settings WHERE key IN (?,?) OR key GLOB 'raid-brand348:*' OR key GLOB 'raid-tools343:cleared348:*' OR key GLOB 'raid-tools343:prefs348:*'").bind(defaults,preview).run();
    await db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id).run();
    await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();

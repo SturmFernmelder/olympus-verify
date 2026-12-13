@@ -431,3 +431,13 @@ condition = "AND"
 paths = ['''^worker/tests/prime_application_review_fixture\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-raider-expired-timeout$''']
+
+# .354. sign() receives this public domain separator as argument two.
+# The signing key is read from the Worker environment, never from this literal.
+[[allowlists]]
+description = "Exact RSVP signature domain in the Forever category picker"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-categories354\.ts$''']
+regexTarget = "secret"
+regexes = ['''^signup-label354$''']

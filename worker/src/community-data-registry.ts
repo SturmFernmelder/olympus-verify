@@ -2,6 +2,11 @@
 import type {Env} from './env';
 // ---------- erasure and export registry ----------
 
+// 1,005 pre-profile records, ten profiles and one draft, one invitation aggregate,
+// one design aggregate and separate bounded pages for preferences and absences.
+export const RAID_COPY_PAGES354 = 64;
+export const RAID_COPY_ROWS354 = 1016 + 2 + 2 * RAID_COPY_PAGES354;
+
 export type Eraser = (env: Env, discordId: string) => D1PreparedStatement[];
 /** .74: a feature's section of the account copy: its statements, and the shaper that reads exactly their results, in order. */
 export type ExportPlan = { statements: D1PreparedStatement[]; shape: (results: D1Result[]) => Record<string, unknown>;
@@ -89,7 +94,7 @@ export function communityPackedExportPlan(env: Env, discordId: string, names: re
     const item = registry.find(row => row.name === name);
     if (!item) throw Error('community_packed_export_missing');
     const packed = item.export(env, discordId).packed;
-    if (!packed || typeof packed.selectSql !== 'string' || typeof packed.shape !== 'function' || !Number.isSafeInteger(packed.maxRows) || packed.maxRows < 1 || packed.maxRows > (name==='raid_teams'?1019:1002)) throw Error('community_packed_export_unqualified');
+    if (!packed || typeof packed.selectSql !== 'string' || typeof packed.shape !== 'function' || !Number.isSafeInteger(packed.maxRows) || packed.maxRows < 1 || packed.maxRows > (name==='raid_teams'?RAID_COPY_ROWS354:1002)) throw Error('community_packed_export_unqualified');
     return { name, packed };
   });
   const sql = parts.map((p, i) => 'SELECT ' + i + ' AS family,p.entry,p.value FROM (' + p.packed.selectSql + ') p').join(' UNION ALL ') + ' ORDER BY family,entry';

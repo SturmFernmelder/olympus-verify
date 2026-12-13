@@ -31,6 +31,7 @@ function parse(f:Record<string,string>):Policy{
    throw new OpsInput343('Use up to four distinct alerts 1–10080 minutes before start and an archive suggestion 0–10080 minutes after the end.');
  return {roles,alarms:alerts.length?alerts.map(Number).sort((a,b)=>b-a):base.alarms,archive:Number(delay)};
 }
+export {base as notificationDefaults354,parse as parseNotifications354};
 export async function policy354(env:Env){
  const raw=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?1 AND updated_by IS NULL').bind(policyKey).first<string>('value');
  if(!raw)return {policy:base,raw};

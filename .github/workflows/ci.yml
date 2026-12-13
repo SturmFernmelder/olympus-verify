@@ -177,6 +177,7 @@ jobs:
           node tests/role_put_refusal285_workerd_test.cjs --out "$RUNNER_TEMP/put-refusal285"
           node tests/role_delete_refusal280_workerd_test.cjs --only transition-put-refusal403,transition-put-refusal404,transition-put-refusal429,transition-put-unknown500 --out "$RUNNER_TEMP/put-writer285"
           node tests/verify_another354_workerd_test.cjs
+          node tests/raid_privacy354_workerd_test.cjs
           node tests/linked_proof_refresh285_workerd_test.cjs --out "$RUNNER_TEMP/fresh-proof285"
           node tests/verified_discord_names306_runtime.mjs
           node tests/strict_roster_display268_workerd_test.cjs

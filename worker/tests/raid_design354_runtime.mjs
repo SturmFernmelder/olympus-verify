@@ -82,13 +82,46 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     r=await captureGuildActor219(env,{type:2,data:{name:'raid'},guild_id:r.guild,member:{user:{id:r.id}}},issued,issued);
     const pick=option(await labels(group),'2. paladin / holy');
     const declaration=option(await labels(pick),'Confirm my declaration');
+    // Interleave a second real D1 commit just after reading the design or
+    // immediately before the actor's write batch. Do not synthesize results.
+    const revokeDuring=async(fn,mode,afterRead=false)=>{
+      const original=await db.prepare("SELECT key,value FROM site_settings WHERE key GLOB 'raid-tools343:designer354:*' AND updated_by=?").bind(o.id).first();
+      const v=JSON.parse(original.value);
+      if(mode==='nonce')v.nonce='new-publication';
+      if(mode==='date')v.display=[];
+      const update=db.prepare('UPDATE site_settings SET value=?,updated_by=? WHERE key=? AND value=?')
+        .bind(JSON.stringify(v),mode==='issuer'?r.id:o.id,original.key,original.value);
+      let interleaved=false;
+      env.DB={prepare:q=>db.prepare(q),async batch(statements){
+        if(!afterRead&&!interleaved&&statements.length>2)interleaved=(await update.run()).meta.changes===1;
+        const rows=await db.batch(statements);
+        if(afterRead&&!interleaved)interleaved=(await update.run()).meta.changes===1;
+        return rows;
+      }};
+      try{await fn();return false;}
+      catch(error){
+        if(!error.message.startsWith('Reopen Signup by category'))throw error;
+        return interleaved;
+      }finally{
+        env.DB=db;
+        await db.prepare('UPDATE site_settings SET value=?,updated_by=? WHERE key=?').bind(original.value,o.id,original.key).run();
+      }
+    };
+    check('issuer withdrawal after the initial read keeps the shared heading and menu private',
+      await revokeDuring(()=>labels(),'issuer',true));
+    const reserve=JSON.stringify(['reserve343','fixture',start,'priest']);
+    await db.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',?,unixepoch(),?)").bind(id,r.id,reserve).run();
+    const hasReserve=()=>db.prepare('SELECT 1 FROM community_event_changes WHERE event_id=? AND actor=? AND fields=?').bind(id,r.id,reserve).first();
+    check('unsharing this date during a class confirmation leaves the declaration and item reserve intact',
+      await revokeDuring(()=>labels(declaration),'date')&&await hasReserve()&&
+      await db.prepare("SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=? AND class_name='priest' AND revision=1").bind(id,r.id).first());
     const idx=tools343.findIndex(t=>t.key==='labels')+1;
     const choose=v=>raidHub222(env,r,{type:3,guild_id:r.guild,data:{component_type:3,values:[v],
       custom_id:['r222',r.id,r.deadline,'opschoose',id,e.revision,idx].join(':')}});
     const reply=await choose(declaration);
     assertGuildAnswer219(reply);
     check('a website category selection submits one canonical class and spec in Discord only for the original player',
-      menu.title==='Progression crew'&&reply.embeds[0].description.includes('Declaration saved')&&
+      menu.title==='Progression crew'&&!await hasReserve()&&reply.embeds[0].description.includes('Declaration saved')&&
       !JSON.stringify(menu).includes(o.id)&&await held(()=>labels(declaration))&&await held(()=>labels(declaration,o))&&
       await db.prepare("SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=? AND class_name='paladin' AND spec='holy'").bind(id,r.id).first());
     const firstReply=async()=>{
@@ -101,6 +134,9 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     check('hiding a shared list withdraws old signup controls',!(await publicList()).actions&&await held(()=>labels(outdated,o)));
     await share();
     const response=await firstReply();
+    check('an issuer or publication change at the RSVP write boundary leaves the player without a reply',
+      await revokeDuring(()=>labels(response,o),'nonce')&&await revokeDuring(()=>labels(response,o),'issuer')&&
+      !await db.prepare("SELECT 1 FROM community_event_signups WHERE event_id=? AND discord_id=?").bind(id,o.id).first());
     const posted=await website('labels',response);
     check('role aliases require a personally confirmed first reply and never overwrite one',
       posted.status===200&&await held(()=>labels(response,o))&&
