@@ -48,6 +48,12 @@ import {advanced355,advancedForm355} from './raid-advanced355';
 import {serverApi355} from './raid-feeds348';
 import {serverHooks355} from './raid-webhooks348';
 import {softRes355,softResForm355} from './raid-reserves343';
+import {groups356,groupSettings356,groupForm356} from './raid-groups356';
+import {reference356,referenceForm356} from './raid-reference356';
+import {inbox356,notes356,notesForm356} from './raid-inbox356';
+import {transition356,transitionMode356} from './raid-transition356';
+import {access356,desks356,rooms356,roomsForm356} from './raid-desks356';
+
 type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
@@ -94,10 +100,24 @@ export const tools343:Tool[]=[
  {key:'serverapi',label:'Forever calendar API',run:serverApi355,staff:true},
  {key:'serverhooks',label:'Forever webhooks',run:serverHooks355,staff:true,owner:true},
  {key:'softres',label:'SoftRes bridge',run:softRes355,form:softResForm355},
- {key:'reminders',label:'Raid reminders',run:reminders355,form:remindersForm355,staff:true}
+ {key:'reminders',label:'Raid reminders',run:reminders355,form:remindersForm355,staff:true},
+ {key:'access',label:'My raid access',run:access356},
+ {key:'inbox',label:'My raid inbox',run:inbox356},
+ {key:'notes',label:'Welcome & RSVP notes',run:notes356,form:notesForm356,staff:true},
+ {key:'reference',label:'Raid links & my lists',run:reference356,form:referenceForm356},
+ {key:'groups',label:'My raid permissions & prep',run:groups356},
+ {key:'grouproles',label:'Forever permission groups',run:groupSettings356,form:groupForm356,staff:true,owner:true},
+ {key:'desks',label:'Raid workspaces',run:desks356,staff:true},
+ {key:'desksadmin',label:'Forever workspace rooms',run:rooms356,form:roomsForm356,staff:true,owner:true},
+ {key:'transition',label:'Raid-Helper transition',run:transition356,staff:true,owner:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));
+export async function available356(env:Env,a:GuildActor219,staff:boolean){
+ // Keep ordinary planning available if an optional transfer setting is unreadable.
+ const local=await transitionMode356(env).catch(()=>'local')==='local';
+ return tools343.filter(t=>visible348(env,a,t,staff)&&(!local||t.key!=='transfer'));
+}
 function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
 export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events')||
@@ -116,5 +136,10 @@ export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,k
  }else if(Object.keys(input).length)invalid();
  const v:OpsView343=await t.run(env,a,e,value,fields);
  if(!await currentGuildActor219(env,a))invalid();
- return {...v,definition:v.form?t.form:undefined};
+ // A jump only opens another authorized tool. Resolve its index here rather
+ // than accepting a client-selected URL or an action from a stored setting.
+ const shortcuts=v.jump?.length?(await available356(env,a,t.staff===true||!!await retainedRaidOrganizer331(env,a,e,6)))
+   .filter(target=>v.jump!.includes(target.key)).slice(0,5)
+   .map(target=>({key:target.key,label:target.label,page:tools343.indexOf(target)+1})):undefined;
+ return {...v,shortcuts,definition:v.form?t.form:undefined};
 }

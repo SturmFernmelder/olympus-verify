@@ -70,17 +70,20 @@ export async function renderRaidPlanner(body, options) {
   const actionRow = h("nav", { class: "btn-row", "aria-label": "Raid destinations" }, schedule,
     options.canUseTools && link("Raid teams", "#/community/raid-teams"),
     options.canUseTools && link("Mount Olympus rosters", "#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
-    link("Forever #raid-signups", signups, true), link("Forever #raid-announcements", announcements, true),
-    link("Forever Raid-Helper calendar", raidHelper, true));
+    link("Forever #raid-signups", signups, true), link("Forever #raid-announcements", announcements, true));
+  const otherCalendar = link("Forever Raid-Helper calendar", raidHelper, true);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   body.append(h("section", { class: "frame raid-planner-intro" }, h("h2",{text:"Olympus Forever raid planner"}),
-    h("p",{text:"Open an Olympus event to sign up, review the roster or manage it as the organizer. Teams using Raid-Helper keep their signups on its calendar."}), actionRow),
+    h("p",{text:"Open an Olympus event to sign up, review the roster or manage it as the organizer. Check the original signup before responding to a paired event."}), actionRow),
     h("section", { class: "frame planner-month" }, h("div",{class:"planner-month-nav"}, title,
       h("div",{class:"btn-row"}, button("Previous month",()=>move(-1)),button("This month",()=>{month=monthStart(new Date());loadMonth();}),button("Next month",()=>move(1)))),
       h("div",{class:"planner-weekdays","aria-hidden":"true"},["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(text=>h("span",{text}))),
       grid, h("p",{class:"muted small",text:"Times shown in " + (zone || "your local time zone") + "."})),
     h("section",{class:"frame"},h("div",{class:"planner-month-nav"},heading,h("div",{class:"btn-row"},filters,allDays)),status,agenda));
-  if (options.canUseTools) plannerSections(body, { ...options, onCreateReady(open) {
+  if (options.canUseTools) plannerSections(body, { ...options, onCalendarMode(mode) {
+    if (mode === "open" || mode === "finish") actionRow.appendChild(otherCalendar);
+    else otherCalendar.remove();
+  }, onCreateReady(open) {
     if (!live()) return;
     createRaid = typeof open === "function" ? open : null;
     schedule.hidden = !createRaid;

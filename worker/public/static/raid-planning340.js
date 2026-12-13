@@ -95,7 +95,7 @@ function previousSunday(starts){
  return localMinute(date);
 }
 
-export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onSignupWindowChanged}){
+export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged}){
  const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
  const status=node("p","","muted small"),navigation=node("div",undefined,"btn-row"),body=node("div",undefined,"stack");
  status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
@@ -187,10 +187,10 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
-       ["Your raid",["transfer","exchange","timers","lockouts","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
+       ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
        ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
-       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
-       ["Server settings",["brand","settings","notices","settingsfile","serverapi","serverhooks"]]
+       ["Planning and publication",["desks","notes","readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
+       ["Server settings",["desksadmin","grouproles","transition","brand","settings","notices","settingsfile","serverapi","serverhooks"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
      sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
@@ -221,8 +221,15 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        const native=key==="native"&&/^https:\/\/discord\.com\/events\/1578862258392408185\/[1-9]\d{16,19}$/.test(link.url);
        const archived=key==="archive"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/([1-9]\d{16,19})\/\1$/.test(link.url);
        const item=key==="itemlookup"&&/^https:\/\/www\.wowhead\.com\/forever\/item=[1-9]\d{0,6}$/.test(link.url);
-       if(!native&&!item&&!archived&&!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
+       const desk=key==="desks"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/[1-9]\d{16,19}$/.test(link.url);
+       const planner=key==="inbox"&&link.url===location.origin+"/?to=community%2Fraid-planner";
+       const date=key==="reference"&&link.url.startsWith(location.origin+"/?to=community%2Fcalendar%2F")&&/^[\w-]{22}$/.test(link.url.slice((location.origin+"/?to=community%2Fcalendar%2F").length));
+       if(!desk&&!planner&&!date&&!native&&!item&&!archived&&!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
        const a=node("a",link.label,"btn");a.href=link.url;a.rel="noopener noreferrer";a.target="_blank";row.append(a);
+     }
+     for(const shortcut of v.shortcuts||[]){
+       const target=tools.find(t=>t.key===shortcut.key);
+       if(target)row.append(button(target.label,()=>operations(target.key)));
      }
      for(const item of v.actions||[])row.append(button(item.label,()=>operations(key,item.value)));
      if(row.childElementCount)body.append(row);
@@ -488,6 +495,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   });
  }
  function templates(v){
+  onCalendarMode?.(v.calendarMode);
   nav();if(!v.organizer){onCreateReady?.(null);body.append(node("p","Scheduling and signup templates are available to current raid organizers."));return;}
   draftKey=pendingKey+"."+v.viewer;
   try{const raw=sessionStorage.getItem(draftKey),op=raw&&JSON.parse(raw).operation;if(op)body.append(button("Check my last scheduling request",()=>recover(op)));}catch{}
@@ -615,7 +623,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
  }
  if(!eventId&&onCreateReady){
   initialPresets=read("templates");
-  initialPresets.then(v=>{if(live())onCreateReady(v.organizer?openCreate:null);},()=>{initialPresets=null;if(live())onCreateReady(null);});
+  initialPresets.then(v=>{if(live()){onCalendarMode?.(v.calendarMode);onCreateReady(v.organizer?openCreate:null);}},()=>{initialPresets=null;if(live())onCreateReady(null);});
  }
  details.addEventListener("toggle",()=>{if(details.open&&!started){started=true;load(mode);}});
  return details;

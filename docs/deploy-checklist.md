@@ -9252,3 +9252,11 @@ Preserve restricted Raider review, both weekly schedules and their existing sign
 The 0.6.62 addon accepts a new Initiate check only after the prior confirmed outcome and fresh proof for the new membership period. Ambiguous attempts remain held. Keep each promotion manual. Check the served ZIP against the installed source, preserving private configuration. A client restart or reload and fresh officer proof are separate acceptance steps. Do not exercise promotions or change a live raid to test the rollout.
 
 Reverting the Worker alone leaves existing personal settings, templates, signup receipts, alternative character links and published Discord resources in place. Inventory new opt-in rooms, series and boards before any rollback. Do not retry a provider request with unknown outcome.
+
+## 13 December 2026 — Build .356 Raid workspaces and publisher transition
+
+Review the [29 policy and vendor differences](raid-operations356.md). Confirm a clean typecheck, genuine Workerd and D1 cases for creator and reader privacy, room and role settings, authority loss, event changes, duplicate confirmations, moved transfers and the paired-date handoff hold. Exercise the authenticated planner, mobile and desktop layouts, existing qualification targets, offline Lua and Watcher tests. Use the reviewed commit workflow, hosted checks on both heads, fresh D1 backup and local restore before rollout. No new binding, schema object, installation or Discord command registration is needed.
+
+After deployment verify the serving version, public probes, first cron and audit, protected empty-note readback, the transition report in parallel mode and unchanged real dates. Inspect only the owner previews. Leave room shortcuts and group delegation unset, opt-in notes off, both publishers unchanged and outside delivery disabled. Keep participant acceptance separate from emulated provider tests.
+
+Roll back only to an approved artifact after recording the current transition mode, drafts and per-date settings. An older Worker could allow new pairings again or omit private exports and erasure. Prefer a forward fix preserving those guards once settings or private data exist. Never restore an old snapshot to reverse a UI change.

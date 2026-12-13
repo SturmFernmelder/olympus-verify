@@ -36,7 +36,7 @@ export async function checkPlannerLanding340(h,root,check){
       authorityReads++;
       if(scenario==='authority_failure')throw Error('Fixture role read unavailable');
       if(scenario==='await_authority')await new Promise(resolve=>{releaseAuthority=resolve;});
-      return {organizer,viewer:'private-viewer-scope',slots:[]};
+      return {organizer,viewer:'private-viewer-scope',slots:[],calendarMode:scenario==='local'?'local':'open'};
     }
     if(parsed.pathname!=='/api/community/events')throw Error('Unexpected planner request');
     requests.push({params:[...query.keys()].sort().join(','),c:query.get('cursor')});
@@ -86,7 +86,9 @@ export async function checkPlannerLanding340(h,root,check){
       check('planner holds partial events and schedule permission on '+mode,!!by('button','Retry month')&&cards().length===0&&schedule().hidden&&requests.length<=2);
       scenario='normal';by('button','Retry month').click();await wait(()=>cards().length===4);
     }
-    scenario='authority_failure';const beforeFailure=authorityReads;await mount();await wait(()=>authorityReads>beforeFailure);
+    scenario='local';organizer=true;await mount();await wait(()=>!schedule().hidden);
+    check('Olympus-only mode retains scheduling and Forever destinations without a vendor link',!!link('Forever #raid-signups')&&!link('Forever Raid-Helper calendar'));
+    scenario='authority_failure';organizer=false;const beforeFailure=authorityReads;await mount();await wait(()=>authorityReads>beforeFailure);
     by('summary','Guild raid templates and points').click();await wait(()=>by('button','Check current access'));
     check('failed Forever authority leaves scheduling hidden while calendar browsing works',cards().length===4&&schedule().hidden);
     scenario='normal';const priorReads=authorityReads;await mount(false);

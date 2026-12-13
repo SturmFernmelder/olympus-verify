@@ -25,6 +25,7 @@ const board343=require('../tests/raid_board343_provider.cjs')();
 const brand348=require('../tests/raid_brand348_provider.cjs')();
 const hooks348=require('../tests/raid_webhooks348_provider.cjs')();
 const raidResources343=require('../tests/raid_resources343_provider.cjs')();
+const raidGroups356=require('../tests/raid_groups356_provider.cjs')();
 const raidCutover330=require('../tests/raid_cutover_provider330.cjs')();
 const availability331=require('../tests/raid_availability_provider331.cjs')();
 const teamAccounts=['800000000000000861','800000000000000862','800000000000000863','800000000000000864'];
@@ -51,6 +52,7 @@ async function run(){
         const brandReply=await brand348(request,u,p);if(brandReply)return brandReply;
         const hookReply=await hooks348(request,u);if(hookReply)return hookReply;
         const raidResources343Reply=await raidResources343(request,u,p);if(raidResources343Reply)return raidResources343Reply;
+        const groups356Reply=await raidGroups356(request,u,p);if(groups356Reply)return groups356Reply;
         const board343Reply=await board343(request,u,p);if(board343Reply)return board343Reply;
         const import343Reply=await import343(request,u,p);if(import343Reply)return import343Reply;
         const forumReply=await forum342(request,u,p);if(forumReply)return forumReply;

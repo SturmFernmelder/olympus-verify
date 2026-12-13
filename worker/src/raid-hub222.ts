@@ -37,7 +37,8 @@ import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 
 import {raidWords355} from './raid-language355';
 import {effective348,signupLabels348} from './raid-preferences348';
-import {operations343,tools343,visible348} from './raid-ops343';
+import {roomPriority356} from './raid-desks356';
+import {operations343,tools343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
@@ -175,7 +176,10 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const ev=event,back=button('Raid hub',cid(a,'hub'));
    if(p.action==='raidops'){
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
-     const choices=tools343.map((t,j)=>visible348(env,a,t,!!manager)?button(t.label,cid(a,'opsview',ev,j+1)):null).filter((x):x is Button222=>x!==null);
+     const priority=manager&&i.channel_id?await roomPriority356(env,i.channel_id):[];
+     const tools=await available356(env,a,!!manager);
+     const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>Number(priority.includes(y.key))-Number(priority.includes(x.key)))
+       .map(t=>button(t.label,cid(a,'opsview',ev,tools343.indexOf(t)+1)));
      // Reserve the fifth component row for navigation. Keep the original tool
      // indices on every button so existing private controls still resolve.
      const count=Math.ceil(choices.length/16),page=p.page;
@@ -184,8 +188,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      const groups=[];for(let j=0;j<slice.length;j+=width)groups.push(row(...slice.slice(j,j+width)));
      const pages=[...(page>1?[button('Previous tools',cid(a,'raidops',ev,page-1))]:[]),
        ...(page<count?[button('More tools',cid(a,'raidops',ev,page+1),1)]:[])];
-     return {embeds:[{title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\nChoose a tool to see the current record.'}],
-       components:[...groups,row(...pages,button('Back to raid',cid(a,'roster',ev)),back)]};
+     return {embeds:[{title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:plainDiscordLabel280(ev.title,80)+' · <t:'+ev.starts_at+':F>\n'+(priority.length?'This room’s tools appear first. Only you see this reply.':'Choose a tool to see the current record.')}],
+       components:[...groups,row(...pages,button('My raid access',cid(a,'opsview',ev,tools343.findIndex(t=>t.key==='access')+1)),button('Back to raid',cid(a,'roster',ev)),back)]};
    }
    const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
    const pick=p.action==='ry'||p.action==='rn';
@@ -195,7 +199,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[],4000):{};
    const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
    const v=await operations343(env,a,ev,t.key,value,fields).catch(err=>{
-     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined};
+     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,shortcuts:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined};
      throw err;
    });
    const rows:HubRow222[]=[];
@@ -205,6 +209,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      if(match)rows.push(row(button(option.label,cid({...a,deadline:Number(match[2])},match[1]==='yes'?'ry':'rn',ev,p.page,match[3]),1)));
    }
    if(v.definition)rows.push(row(button(v.definition.title,cid(a,'opsform',ev,p.page),1)));
+   if(t.key==='inbox'&&v.actions?.some(x=>x.value==='guide'))rows.push(row(button('Schedule an event…',cid(a,'create'),1)));
+   if(v.shortcuts?.length)rows.push(row(...v.shortcuts.map(x=>button(x.label,cid(a,'opsview',ev,x.page)))));
    if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
    rows.push(nav);
    const description=v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
@@ -418,7 +424,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(a.guild===OLYMPUS_FOREVER_ID){
    const forum=foreverRaidForumLink332(a.guild,i.guild_id);
    components.push(row(availabilityButton331(a),walletButton339(a),raidExportButton331(a,'calendar'),...(staff?[seriesIndex336(a)]:[]),
-     ...(forum?[{type:2 as const,style:5,label:'Existing Raid-Helper signups',url:forum}]:[])));
+     ...(forum?[{type:2 as const,style:5,label:'Forever #raid-signups',url:forum}]:[])));
    if(!history)components.push(raidTimeTools341(a));
   }
  }

@@ -1,8 +1,12 @@
 # Raid-Helper replacement inventory
 
-13 December 2026 · Olympus Forever · Through Build .355 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+13 December 2026 · Olympus Forever · Through Build .356 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Build .356 · 13 December 2026
+
+[The 29 remaining actions and the organizer handoff](raid-operations356.md) list the 26 policy differences and three vendor-owned license actions individually. The 94 previous workflows remain available for pilots. Olympus now offers private room workspaces, scoped preparation roles, personal lists, opt-in notes, an access check and a reversible transition. A workspace does not relocate a Discord thread or send reports to the new room. No vendor license is changed. Keep the original schedules until the organizers complete acceptance and agree on the last date for each publisher.
 
 ## Build .355 · 13 December 2026
 

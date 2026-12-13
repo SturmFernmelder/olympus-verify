@@ -32,6 +32,17 @@ export async function checkGuildPlanner340(root,check){
   if(data.action==='stopSeries'&&data.seriesRevision===recurring?.revision){recurring=null;return {saved:true};}
   if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
    const {value,tool,fields}=data;
+   if(tool==='desks')return {title:'Raid workspaces',lines:['Private view'],links:[
+      {label:'Open Forever room',url:'https://discord.com/channels/1578862258392408185/800000000000035601'},
+      {label:'Wrong guild',url:'https://discord.com/channels/999999999999999999/800000000000035601'}],
+     shortcuts:[{key:'groups',label:'Untrusted copy'},{key:'secret',label:'Missing tool'}]};
+   if(tool==='groups')return {title:'My raid permissions & prep',lines:['Shared checklist']};
+   if(tool==='reference')return {title:'Raid links & my lists',lines:['This date'],links:[
+     {label:'Open original raid',url:location.origin+'/?to=community%2Fcalendar%2F'+'x'.repeat(22)},
+     {label:'Wrong route',url:location.origin+'/?to=admin'}]};
+   if(tool==='inbox')return {title:'My raid inbox',lines:['No notes'],links:[
+     {label:'Open raid planner',url:location.origin+'/?to=community%2Fraid-planner'},
+     {label:'Wrong origin',url:'https://other.invalid/?to=community%2Fraid-planner'}]};
    if(tool==='clients')return {title:'Check client files',lines:['Calendar'],copy:'BEGIN:VCALENDAR\r\nEND:VCALENDAR',definition:{title:'Preview file',fields:[['file','Client file',4000,true]]}};
    if(tool==='profilefile')return {title:'Raid profile',lines:['Private'],copy:'{"version":1}',definition:{title:'Preview profile',fields:[['file','Profile file',3900,true]]}};
    if(tool==='review')return {title:'RSVP & attendance review',lines:['Totals'],copy:'Yes,No\r\n2,3'};
@@ -215,6 +226,9 @@ export async function checkGuildPlanner340(root,check){
    {key:'profiles',label:'Creation profiles'},{key:'rollover',label:'Series and signup status'},{key:'exchange',label:'Import or export my RSVP'},
    {key:'advanced',label:'Advanced raid settings'},{key:'mirror',label:'Live raid card'},{key:'serverapi',label:'Forever calendar API'},
    {key:'serverhooks',label:'Forever webhooks'},{key:'softres',label:'SoftRes bridge'},{key:'reminders',label:'Raid reminders'},
+   {key:'desks',label:'Raid workspaces'},{key:'desksadmin',label:'Forever workspace rooms'},{key:'transition',label:'Raid-Helper transition'},
+   {key:'groups',label:'My raid permissions & prep'},{key:'grouproles',label:'Forever permission groups'},
+   {key:'inbox',label:'My raid inbox'},{key:'notes',label:'Welcome & RSVP notes'},{key:'access',label:'My raid access'},{key:'reference',label:'Raid links & my lists'},
    {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
@@ -225,7 +239,15 @@ export async function checkGuildPlanner340(root,check){
    root.textContent.includes('Your raid')&&root.textContent.includes('Roster and attendance')&&root.textContent.includes('Planning and publication')&&
    ['Raid timers','Raid history & CSV','Dice & seat draw'].every(s=>read(s).getBoundingClientRect().right<=innerWidth+1));
  check('new tools fit and keep owner controls separate',root.textContent.includes('Server settings')&&operations.every(t=>read(t.label).getBoundingClientRect().right<=innerWidth+1));
- read('Forever bot appearance').click();await until(()=>read('Review image'));
+ read('Raid workspaces').click();await until(()=>read('Open Forever room'));
+ check('workspaces filter unexpected rooms and shortcut keys',!read('Wrong guild')&&!read('Untrusted copy')&&!read('Missing tool'));
+ read('My raid permissions & prep').click();await until(()=>root.textContent.includes('Shared checklist'));
+ check('a shortcut loads a fresh operation for this event',last.tool==='groups'&&last.value==='view'&&last.event===id);
+ read('All raid operations').click();read('My raid inbox').click();await until(()=>read('Open raid planner'));
+ check('signed-in guidance keeps the original origin',!read('Wrong origin'));
+ read('All raid operations').click();read('Raid links & my lists').click();await until(()=>read('Open original raid'));
+ check('saved dates link to the reviewed calendar route only',!read('Wrong route'));
+ read('All raid operations').click();read('Forever bot appearance').click();await until(()=>read('Review image'));
  const img=document.createElement('canvas');img.width=200;img.height=100;
  img.getContext('2d').fillRect(0,0,200,100);
  const files=new DataTransfer(),artPicker=root.querySelector('input[type=file]');

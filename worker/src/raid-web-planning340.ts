@@ -1,3 +1,4 @@
+import {transitionMode356} from './raid-transition356';
 import type {Env} from './env';
 import type {CommunityContext} from './community-context';
 import {browserEventId340,captureWebRaidPlanner340,webPlannerScope340} from './raid-web-authority340';
@@ -19,7 +20,7 @@ import {webEventPoints340,webWallet340,writeWebPoints340} from './raid-web-point
 import {now} from './db';
 import {forumOperation342,forumEnabled342,ForumInput342} from './raid-forum342';
 
-import {operations343,tools343,visible348} from './raid-ops343';
+import {operations343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
@@ -37,7 +38,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
      signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
      canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,
      canForum:staff&&e.own===1&&forumEnabled342(env),
-     tools:tools343.filter(t=>visible348(env,a,t,staff)).map(({key,label})=>({key,label})),
+     tools:(await available356(env,a,staff)).map(({key,label})=>({key,label})),
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
      questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
@@ -122,7 +123,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
       const id=await browserEventId340(env,actor,string340(u.searchParams.get('operation'),36));
       const [result]=await guildActorBatch219(env,actor,[env.DB.prepare("SELECT id,title,revision FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND retain_until>unixepoch()").bind(id,actor.id)]);
       data={event:result?.results[0]??null};
-    }else if(view==='templates')data=await websitePresets340(env,actor);
+    }else if(view==='templates')data={...await websitePresets340(env,actor),calendarMode:await transitionMode356(env).catch(()=>'local')};
     else if(view==='wallet')data=await webWallet340(env,actor,page);
     else {const e=await eventRead(env,actor,u.searchParams.get('event'));if(!e)return apiJson({error:'raid_unavailable'},404);
      data=await currentEvent340(env,actor,e,view,page,integer340(Number(r),0,20));}
