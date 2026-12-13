@@ -40,7 +40,7 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   const choosing=v.state==='none'&&input.action==='forumPreview'&&input.due!==undefined;
   const due=choosing?input.due:v.due;
   const status={
-    none:choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
+    none:v.paired?'Raid-Helper owns this signup. Use Bring my Raid-Helper RSVP for personal confirmation.':choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
     queued:'Scheduled for this raid only. Check back here for the result.',
     stale:'This schedule is no longer valid. Cancel it and review this raid again before scheduling.',
     claimed:'Posting is in progress. Check again before taking any action.',
@@ -49,7 +49,7 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
     unknown:'Delivery is uncertain. Check #raid-signups with a moderator before making another post.'
   }[v.state];
   const latest=60*Math.floor(Math.min(e.starts_at-300,e.signup_cutoff-1)/60);
-  if(v.state==='none'&&e.status==='scheduled'&&!e.publication_closed&&latest>=now()+300){
+  if(v.state==='none'&&!v.paired&&e.status==='scheduled'&&!e.publication_closed&&latest>=now()+300){
     if(choosing)confirm('forumqueue','Confirm one #raid-signups post','Schedule this post for '+new Date(due!*1000).toISOString().slice(0,16).replace('T',' ')+' UTC',due+':'+v.token);
     buttons.push({type:2,style:2,label:choosing?'Change time…':'Choose post time…',custom_id:id('forumtime')});
   }

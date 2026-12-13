@@ -17,6 +17,7 @@ import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOI
 import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+import {profileInsert349,type ProfileSource349} from './raid-profiles349-source';
 
 export interface CalendarEvent219 { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
@@ -60,7 +61,7 @@ export function calendarStartUtc219(value:string):string {
  }
 }
 type EventSource219={slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number};
-type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true}|{slot:string;value:string}|{event:string;revision:number}};
+type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true}|{slot:string;value:string}|{event:string;revision:number}}|{source:ProfileSource349};
 export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:EventRequest219):Promise<CalendarEvent219> {
  if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
  const at=now(),title=parseField('title',v.title,at) as string,details=parseField('details',v.details??'',at) as string;
@@ -73,25 +74,31 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  if(request){
   const web=originalWebRaidPlanner340(env,a);
   const valid='webOperation' in request?web&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(request.webOperation):
-   !web&&/^[1-9]\d{16,19}$/.test(request.interaction);
+   'interaction' in request?!web&&/^[1-9]\d{16,19}$/.test(request.interaction):'profile' in request.source;
   if(!valid)throw Error('Open the current scheduling form.');
  }
  const poll=request&&'poll' in request.source?request.source:null;
+ const profile=request&&'profile' in request.source?await profileInsert349(env,a,request.source,startsAt,capacity):null;
  if(poll&&(!['progression','farm','pickup'].includes(poll.poll)||!/^[A-Za-z0-9_-]{20,24}$/.test(poll.ref)||
     !Number.isSafeInteger(poll.until)||poll.until<=at||poll.until>a.deadline))throw Error('Open the original availability poll.');
  // Multiple organizers or tied options share one event identity for this
  // original poll, including retry after a lost interaction response.
  const id=poll?(await sign(env.COOKIE_SECRET,'raid-poll-event336',a.guild+'/'+poll.poll+'/'+poll.ref)).slice(0,22):
   request&&'webOperation' in request?await browserEventId340(env,a,request.webOperation):
-  request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):randomToken();
+  request&&'interaction' in request?(await sign(env.COOKIE_SECRET,'raid-create-330',a.guild+'/'+a.id+'/'+request.interaction)).slice(0,22):profile?.id??randomToken();
  const pollKey=poll?'raid-availability331:'+a.guild+':'+poll.poll:'';
  const seatPolicy=request&&v.seatPolicy?checkedSeatPolicy335(v.seatPolicy):null;
  const signupForm=request&&v.signupForm?readForm338(v.signupForm):null;
- const nonce=randomToken(),endsAt=startsAt+durationMin*60,hash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})});
+ const nonce=randomToken(),endsAt=startsAt+durationMin*60,baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets});
+ const hash=profile?await profile.hash(baseHash,seatPolicy,signupForm):baseHash;
  let sourceSql='',sourceArgs:(number|string)[]=[];
  if(request){
   const source=request.source;
-  if('basic' in source){
+  if('profile' in source){
+   if(!profile)throw Error('Review the current creation profile.');
+   sourceSql=profile.sql;
+   sourceArgs=profile.args;
+  }else if('basic' in source){
    if(!('webOperation' in request)||v.seatPolicy||v.signupForm)throw Error('Open the basic website raid form.');
   }else if('slot' in source){
    if(!['progression','farm','pickup'].includes(source.slot))throw Error('Choose a current signup template.');
@@ -109,6 +116,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),
+   ...(profile?profile.rows(nonce):[]),
   ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
    EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(pollKey,poll.raw,id,nonce)]:[]),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);
@@ -116,21 +124,29 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   const replay=request&&await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND op_hash=?3').bind(id,a.id,hash)]);
   if(!replay||!replay[0]?.results.length)throw Error('The event creation could not be confirmed. Check /raid list before scheduling again.');
  }
- const event=(await readCalendar219(env,a,id))[0];if(!event)throw Error('The created event readback is held. Check /raid list.');return event;
+ const event=(await readCalendar219(env,a,id))[0];
+ if(!event||profile&&(event.revision!==1||event.status!=='scheduled'||event.starts_at!==startsAt||!event.own))throw Error('The created event readback is held. Check /raid list.');
+ return event;
 }
-export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string):Promise<boolean> {
+export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number}):Promise<boolean> {
  if(!communityFeatures(env).has('events')||!(RSVP_CHOICES_219 as readonly string[]).includes(choice))throw Error('Choose Tank, Healer, Melee, Ranged, Tentative, Bench or Absent.');
  const pick=choice as RsvpChoice219,status=pick==='absent'?'no':['tentative','bench'].includes(pick)?'tentative':'yes';
  const raidRole=pick==='tank'?'tank':pick==='healer'?'healer':['melee','ranged'].includes(pick)?'damage':null;
  const nonce=randomToken(),at=now(),event=eventId219(id),success=`EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2 AND write_nonce=?3)`;
  // An external RSVP is a new preference ONLY. Never replace an existing
  // response or apply a seat decision. The source must still be connected.
- if(importNonce!==undefined&&!/^[A-Za-z0-9_-]{22}$/.test(importNonce))return false;
- const source=importNonce?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
+ const portable=typeof importNonce==='object'&&importNonce;
+ if(importNonce!==undefined&&!portable&&(typeof importNonce!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(importNonce)))return false;
+ if(portable&&(!Number.isSafeInteger(portable.starts)||!Number.isSafeInteger(portable.until)||portable.until<=at))return false;
+ const source=portable?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
+   AND e.starts_at=CAST(?18 AS INTEGER) AND e.retain_until>unixepoch() AND unixepoch()<?14
+   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)
+   AND EXISTS(SELECT 1 FROM characters WHERE discord_id=?2 AND verified_at IS NOT NULL AND status='member')
+   AND ${cutoffSql332()}>unixepoch()`:importNonce?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
    AND EXISTS(SELECT 1 FROM site_settings WHERE key='raid-tools343:transfer:'||?1
      AND json_extract(value,'$.nonce')=?18 AND json_extract(value,'$.starts')=e.starts_at AND json_extract(value,'$.retain')>unixepoch())
    AND ${cutoffSql332()}>unixepoch()`:'';
- const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:importNonce,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:a.deadline,remindMention:null});
+ const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:portable?String(portable.starts):typeof importNonce==='string'?importNonce:undefined,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:portable?Math.min(portable.until,a.deadline):a.deadline,remindMention:null});
  const result=await guildActorBatch219(env,a,[...statements,
   env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2 AND ${markerPrefix219('rsvp219')} AND ${success}`).bind(event,a.id,nonce),
   env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,?4,?5 WHERE ${success}`).bind(event,a.id,nonce,at,JSON.stringify(['rsvp219',pick,nonce]))]);

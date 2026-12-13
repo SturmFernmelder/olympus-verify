@@ -27,10 +27,17 @@ export async function reference343(env:Env,a:GuildActor219,e:CalendarEvent219,to
    await assert('c',data);
    const m=manager&&await retainedRaidOrganizer331(env,a,e,7);
    if(!m)stale343();
+   // Prevent a pairing from racing a queued or already dispatched Olympus post.
+   // A disconnection always remains possible, including for historical rows.
+   const unclaimed=tool==='transfer'&&data?` AND NOT EXISTS(
+     SELECT 1 FROM site_settings busy WHERE busy.key='raid-forum342:'||?1 AND
+       CASE WHEN json_valid(busy.value) THEN json_extract(busy.value,'$.state') IS NOT 'none' ELSE 1 END)
+     AND NOT EXISTS(SELECT 1 FROM site_settings n WHERE n.key='raid-native349:'||?1 AND
+       CASE WHEN json_valid(n.value) THEN coalesce(json_extract(n.value,'$.mode'),'') NOT IN ('closed','refused') ELSE 1 END)`:'';
    const next=JSON.stringify({data,nonce:randomToken(),starts:e.starts_at,retain:e.retain_until});
    const [changed]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?3,?4,unixepoch() FROM community_events e WHERE e.id=?1 AND e.revision=?2 AND e.retain_until>unixepoch()
-    AND e.status='scheduled' AND e.op_id NOT LIKE 'team316:%' AND ?6=e.starts_at
+    AND e.status='scheduled' AND e.op_id NOT LIKE 'team316:%' AND ?6=e.starts_at${unclaimed}
     AND (${m.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)} AND unixepoch()<?${8+m.values.length}
     AND (SELECT value FROM site_settings WHERE key=?3) IS ?${7+m.values.length}
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=NULL`)

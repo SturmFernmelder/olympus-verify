@@ -33,6 +33,15 @@ export async function checkGuildPlanner340(root,check){
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
    if(tool==='layout'&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
    if(tool==='feeds')return {title:'My feeds',lines:['Do not share'],copy:'test-only'};
+   if(tool==='native'&&organizer)return {title:'Discord Scheduled Event',lines:['Native event linked'],links:[
+    {label:'Open Discord event',url:'https://discord.com/events/1578862258392408185/123456789012345678'},
+    {label:'Other guild',url:'https://discord.com/events/999999999999999999/123456789012345678'}]};
+   if(tool==='archive'&&organizer)return {title:'Archive signup thread',lines:['Review the delay'],links:[
+    {label:'Original thread',url:'https://discord.com/channels/1578862258392408185/123456789012345678/123456789012345678'},
+    {label:'Unrelated message',url:'https://discord.com/channels/1578862258392408185/123456789012345678/123456789012345679'}]};
+   if(tool==='exchange')return value==='view'?{title:'My file',lines:['Fill in your choice.'],copy:'{"choice":""}',
+    definition:{title:'Preview my RSVP file',fields:[['file','Olympus RSVP JSON',500,true]]}}:
+    {title:'Your proposal',lines:['Confirm the choice first.'],actions:[{label:'Confirm my tank reply',value:'fake'}]};
    if(tool==='draw')return {title:'Dice & seat draw',lines:['Private dice only']};
    if(tool==='readiness'&&organizer&&value==='view')return {title:'Forever raid readiness',lines:['Signup forum · Ready to post.'],actions:[{label:'Check again',value:'view'}]};
    if(tool==='unsigned'&&organizer)return value==='view'?{title:'Missing replies',lines:['Choose your earlier date.'],
@@ -180,6 +189,8 @@ export async function checkGuildPlanner340(root,check){
    {key:'feeds',label:'Calendar & API keys'},{key:'layout',label:'Raid card designer'},
    {key:'explorer',label:'Roster explorer'},{key:'prefs',label:'My raid preferences'},{key:'dkp',label:'DKP adjustments'},
    {key:'webhook',label:'Signed raid webhook'},{key:'brand',label:'Forever bot appearance'},{key:'settings',label:'Forever raid defaults'},
+   {key:'native',label:'Discord Scheduled Event'},{key:'archive',label:'Archive signup thread'},
+   {key:'profiles',label:'Creation profiles'},{key:'rollover',label:'Series and signup status'},{key:'exchange',label:'Import or export my RSVP'},
    {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
@@ -224,6 +235,24 @@ export async function checkGuildPlanner340(root,check){
    HTMLAnchorElement.prototype.click=anchorClick;
    if(downloaded)URL.revokeObjectURL(downloaded.url);
  }
+ read('All raid operations').click();read('Discord Scheduled Event').click();await until(()=>read('Open Discord event'));
+ check('native listing opens exactly the Forever event',!read('Other guild')&&read('Open Discord event').rel.includes('noreferrer'));
+ read('All raid operations').click();read('Archive signup thread').click();await until(()=>read('Original thread'));
+ check('archive points only to the original signup starter',!read('Unrelated message')&&read('Original thread').href.endsWith('/123456789012345678/123456789012345678'));
+ read('All raid operations').click();read('Import or export my RSVP').click();await until(()=>read('Download RSVP (.json)'));
+ const picker=input('Load my RSVP (.json)'),proposed=input('Olympus RSVP JSON'),beforeFile=postCount;
+ const loadLocal=async content=>{
+    const dt=new DataTransfer();
+    dt.items.add(new File([content],'reply.json',{type:'application/json'}));
+    picker.files=dt.files;picker.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ await loadLocal('x'.repeat(502));await until(()=>root.textContent.includes('did not fit'));
+ check('oversize input is refused as a whole',proposed.value===''&&postCount===beforeFile);
+ await loadLocal('{"choice":"tank"}');await until(()=>proposed.value.includes('tank'));
+ check('offline client input awaits a signed preview and fits on narrow screens',postCount===beforeFile&&
+   proposed.value==='{"choice":"tank"}'&&picker.getBoundingClientRect().right<=innerWidth+1);
+ read('Preview my RSVP file').click();await until(()=>read('Confirm my tank reply'));
+ check('preview never submits confirmation',postCount===beforeFile+1&&last.value==='form'&&last.fields.file==='{"choice":"tank"}');
  read('All raid operations').click();read('Dice & seat draw').click();await until(()=>root.textContent.includes('Private dice only'));
  check('draw tool opens without submitting a roll',last.value==='view'&&!read('Download this page (.csv)'));
  read('All raid operations').click();

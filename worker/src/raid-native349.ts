@@ -1,0 +1,270 @@
+/** One opt-in external Discord event per retained guild occurrence. The
+ * authority, native ID and approved field digests are sealed per raid. No
+ * title, account identifier, signup, attendance or private details in D1. */
+import type {Env} from './env';
+import type {CalendarEvent219} from './guild-calendar219';
+import {now} from './db';
+import {sign,verify} from './site-core';
+import {randomToken,qualifiesSql} from './community-context';
+import {discord,knownRefusal} from './community-event-delivery';
+import {guildActorBatch219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
+import {OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discord';
+import {privacySubjectKey,privacySubjectWritableSql} from './privacy-serving-authority';
+import {foreverMember343,sourceAccess343,snow343} from './raid-resources343-provider';
+import {forumEnabled342} from './raid-forum342';
+import {OpsInput343,type OpsView343} from './raid-ops-types343';
+import {eventsPath349,inventory349,nativeBot349,nativeDigest349,nativePayload349,ownedNative349,readNative349,
+  type NativePlan349} from './raid-native349-provider';
+
+const title='Discord Scheduled Event',prefix='raid-native349:';
+const valid=/^[\w-]{22}$/;
+const enabled=(env:Env)=>forumEnabled342(env)&&!!env.DISCORD_BOT_TOKEN;
+const changed=()=>new OpsInput343('Reopen this guild raid as its verified creator. Check the current schedule and review again before confirming.');
+const blocked=()=>new OpsInput343('The Discord event no longer matches the approved copy. Check its original title, times, creator and description with a moderator.');
+const refresh={label:'Check current status',value:'view'};
+const url=(id:string)=>'https://discord.com/events/'+guild+'/'+id;
+const links=(id:string|null)=>id?[{label:'Open Discord event',url:url(id)}]:undefined;
+const stamp=(n:number)=>new Date(n*1000).toISOString().slice(0,16).replace('T',' ')+' UTC';
+const when=(p:NativePlan349)=>stamp(p.starts)+' · '+(p.ends-p.starts)/60+' minutes';
+
+type Source=NativePlan349&{id:string;revision:number;actor:string;birth:string;generation:string|null;version:number;
+  closed:number;status:string;paired:number;raw:string|null};
+type Receipt={mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+  issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
+type Review={a:GuildActor219;until:number;status?:number};
+const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
+  AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
+const source=(env:Env,id:string,marker:string|null=null)=>env.DB.prepare(`SELECT e.id,e.title name,e.revision,e.starts_at starts,e.ends_at ends,
+  e.created_by actor,e.status,e.publication_closed closed,u.account_incarnation birth,u.session_version version,p.generation,
+  EXISTS(SELECT 1 FROM site_settings x WHERE x.key='raid-tools343:transfer:'||e.id
+    AND CASE WHEN json_valid(x.value) THEN json_extract(x.value,'$.data') IS NOT '' ELSE 1 END) paired,
+  (SELECT value FROM site_settings WHERE key=?2) raw
+  FROM community_events e JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
+  WHERE ${scope} AND ${qualifiesSql('e.created_by')} AND ${privacySubjectWritableSql('e.created_by')}
+  AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=e.created_by AND c.status='member' AND c.verified_at IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=e.created_by AND j.state<>'complete')
+  AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers m WHERE m.subject_key=?3 AND m.retain_until>unixepoch())`)
+  .bind(id,prefix+id,marker);
+const canPublish=(s:Source)=>s.status==='scheduled'&&!s.closed&&!s.paired&&
+  s.starts>now()&&s.starts<=now()+366*86400&&[s.starts,s.ends].every(Number.isSafeInteger)&&
+  s.ends-s.starts>=900&&s.ends-s.starts<=43200&&s.name.trim()===s.name&&s.name.length>0&&s.name.length<=80&&
+  !/[@<>\p{Cc}\p{Cf}\p{Cs}]|https?:|discord\.gg/iu.test(s.name);
+const identity=(s:Source)=>[guild,bot,s.id,s.actor,s.birth,s.generation];
+const issuer=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'raid-native-organizer349',JSON.stringify(identity(s)));
+const authority=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'raid-native-consent349',JSON.stringify([...identity(s),s.version]));
+const seal=(env:Env,id:string,q:Receipt)=>sign(env.COOKIE_SECRET,'raid-native-receipt349',JSON.stringify([guild,bot,id,{...q,seal:undefined}]));
+async function parse(env:Env,id:string,raw:string){
+  const q:Receipt=JSON.parse(raw);
+  if(!q||!valid.test(id)||q.seal!==await seal(env,id,q)||q.id!==null&&!snow343(q.id))throw changed();
+  return q;
+}
+
+async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review){
+  const raw=JSON.stringify({...q,seal:await seal(env,id,q)});
+  const stmt=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+    SELECT ?1,?2,unixepoch() WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?3
+      AND (?4 IS NULL OR unixepoch()<?4)
+    ON CONFLICT(key) DO UPDATE SET value=?2,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?3`)
+    .bind(prefix+id,raw,old,review?.until??null);
+  const result=review?(await guildActorBatch219(env,review.a,[stmt]))[0]:await stmt.run();
+  if(result?.meta.changes!==1)throw changed();
+  return raw;
+}
+
+async function authorize(env:Env,s:Source){
+  const [staff,forever,source]=await Promise.all([guildOrganizerMemberNow219(env,s.actor,guild),
+    foreverMember343(env,s.actor),sourceAccess343(env,s.actor)]);
+  if(!staff||!forever?.ok||!source)throw changed();
+}
+// The last check runs after the provider inventory and claim. Recheck the
+// exact event and the account incarnation, including the web session witness.
+async function current(env:Env,s:Source,claim:string,review?:Review){
+  const stmt=source(env,s.id,await privacySubjectKey(env,s.actor));
+  const check=review?(await guildActorBatch219(env,review.a,[stmt]))[0]?.results[0] as Source|undefined:await stmt.first<Source>();
+  if(!check||!enabled(env)||review&&review.until<=now()||check.raw!==claim||
+     (Object.keys(s) as (keyof Source)[]).some(k=>k!=='raw'&&check[k]!==s[k]))throw changed();
+}
+
+async function owned(env:Env,s:Source,q:Receipt){
+  if(!q.id)throw changed();
+  const event=await readNative349(env,s.id,q.mark,q.id);
+  if(event.digest!==q.digest)throw blocked();
+  return event;
+}
+
+// 'sending' survives process death. Neither it nor 'unknown' can authorize
+// another POST. An attended exact readback is the only way out of that state.
+async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,review?:Review){
+  const id=q?.id??null;
+  if(!enabled(env)||(!id&&(!review||stop))||!stop&&!canPublish(s))throw changed();
+  const target=stop?'':await nativeDigest349(env,s);
+  const next:Receipt={mode:'sending',revision:s.revision,at:now(),mark,id,issuer:await issuer(env,s),
+    authority:await authority(env,s),digest:q?.digest??'',target,nonce:randomToken()};
+  const claim=await save(env,s.id,s.raw,next,review);
+  let result:Receipt={...next,mode:id?'held':'refused'};
+  try{
+    await Promise.all([authorize(env,s),nativeBot349(env,!id)]);
+    if(!stop)await inventory349(env,s.id,mark,s,id??undefined);
+    const event=q&&id?await owned(env,s,q):null;
+    if(event&&((review&&event.status!==review.status)||event.status!==1&&!(stop&&event.status===2)))throw blocked();
+    await current(env,s,claim,review);
+    if(stop||canPublish(s)){
+      if(event&&!stop&&event.digest===target){
+        result={...next,mode:'live',target:''};
+      }else{
+        const plan=nativePayload349(s,s.id,mark);
+        const terminal=event?.status===2?3:4;
+        const body=stop?{status:terminal}:id?{name:plan.name,scheduled_start_time:plan.scheduled_start_time,scheduled_end_time:plan.scheduled_end_time}:plan;
+        result={...next,mode:'unknown'};
+        const sent=await discord(env,id?'PATCH':'POST',eventsPath349+(id?'/'+id:''),body);
+        if(knownRefusal(sent.status)&&sent.status!==429)result={...next,mode:id?'held':'refused'};
+        else if(sent.status===200||sent.status===201){
+          const written=await ownedNative349(env,s.id,mark,id,sent.value);
+          if(written.status===(stop?terminal:1)&&written.digest===(stop?next.digest:target)){
+            result.id=written.id;
+            const read=await readNative349(env,s.id,mark,written.id);
+            if(read.status===written.status&&read.digest===written.digest)
+              result={...next,id:read.id,mode:stop?'closed':'live',digest:read.digest,target:''};
+          }
+        }
+      }
+    }
+  }catch{/* Keep the point of uncertainty. Never infer success from the write alone. */}
+  await save(env,s.id,claim,result);
+  return result;
+}
+
+async function recover(env:Env,s:Source,q:Receipt,a:GuildActor219){
+  if(q.mode!=='unknown'&&!(q.mode==='sending'&&q.at<=now()-180))throw changed();
+  await authorize(env,s);
+  const id=q.id??await inventory349(env,s.id,q.mark);
+  if(!id)throw blocked();
+  const record=await readNative349(env,s.id,q.mark,id);
+  if(record.digest!==q.target&&record.digest!==q.digest)throw blocked();
+  const next:Receipt={...q,id,digest:record.digest,mode:record.status>=3?'closed':'held',target:'',nonce:randomToken()};
+  await save(env,s.id,s.raw,next,{a,until:a.deadline});
+  return next;
+}
+
+const messages={
+  live:'Confirmed in Discord. Approved time changes and cancellations will follow the calendar.',
+  closed:'The Discord event ended or was cancelled. Its receipt is retained. The Olympus signup is separate.',
+  held:'Automatic updates paused. Compare the original event with this date and review the change to resume.',
+  sending:'A request is still pending. Check the original Discord event. Readback becomes available after three minutes.',
+  unknown:'Delivery is uncertain. Check the original Discord event. Use readback before taking any further action.',
+  refused:'No event confirmed. Check Create Events and the original date in Forever, then review again.'
+};
+const statusView=(q:Receipt):OpsView343=>({title,lines:[messages[q.mode]],actions:[refresh],links:links(q.id)});
+
+export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(a.guild!==guild||!enabled(env)||!valid.test(e.id)||Object.keys(fields).length)throw changed();
+  const [row]=await guildActorBatch219(env,a,[source(env,e.id,await privacySubjectKey(env,a.id))]);
+  const s=row?.results[0] as Source|undefined;
+  if(!s||s.actor!==a.id||s.birth!==a.birth||s.version!==a.version||s.generation!==a.generation||s.revision!==e.revision)throw changed();
+  const q=s.raw===null?null:await parse(env,s.id,s.raw);
+  if(q&&q.issuer!==await issuer(env,s))throw changed();
+  if(value==='recover'&&q)return statusView(await recover(env,s,q,a));
+  if(q&&['sending','unknown','closed'].includes(q.mode)){
+    if(value!=='view')throw changed();
+    const view=statusView(q);
+    if(q.mode==='unknown'||q.mode==='sending'&&q.at<=now()-180)
+      view.actions!.unshift({label:'Read back original Discord event',value:'recover'});
+    return view;
+  }
+  const mark=q?.mark??(await sign(env.COOKIE_SECRET,'raid-native-mark349',JSON.stringify(identity(s)))).slice(0,12);
+  const event=q?.id?await owned(env,s,q):null;
+  const watching=q?.mode==='live'&&q.authority===await authority(env,s);
+  const apply=event?'update':'create';
+  const actions:NonNullable<OpsView343['actions']>=[];
+  const lines=[event?'Discord · '+event.name+' · '+when(event):q?messages[q.mode]:'Off for this occurrence.'];
+  if(event&&event.status>2){
+    lines.push('The original event has ended. It cannot be reopened.');
+  }else{
+    if(event)lines.push(watching?'Automatic time changes and cancellations are enabled.':messages.held);
+    if(s.paired)lines.push('This date is paired with Raid-Helper. Use an unpaired guild date for native publication.');
+    else if(canPublish(s)&&(!event||event.status===1)){
+      lines.push('Olympus · '+s.name+' · '+when(s));
+      if(!watching||!event||event.digest!==await nativeDigest349(env,s))
+        actions.push({label:event?'Review update and resume':'Preview Discord event',value:apply});
+    }else if(!event)lines.push('Choose a future, open guild raid. Use a plain title without links or mentions.');
+    if(event)actions.push({label:event.status===1?'Review cancellation in Discord':'Review ending the active event',value:'stop'});
+  }
+  if(value==='view')return {title,lines,actions:[...actions,refresh],links:links(q?.id??null)};
+  const [op,time,mac,...extra]=value.split(':');
+  if(!op||extra.length||!actions.some(item=>item.value===op))throw changed();
+  const stop=op==='stop';
+  const until=time===undefined?Math.min(now()+180,a.deadline):Number(time);
+  const intent=JSON.stringify([identity(s),s.version,s.revision,s.raw,s.status,s.closed,s.paired,s.name,s.starts,s.ends,mark,op,event?.status,until]);
+  if(time===undefined){
+    await nativeBot349(env,!event);
+    if(!stop)await inventory349(env,s.id,mark,s,event?.id);
+    const details=stop?['End only the Discord listing. The Olympus raid, signups and seats will stay in place. This listing cannot be reopened.']:[
+      'Visible to the Forever server. Discord may notify interested users. Interested does not grant an RSVP, seat or role.',
+      'Location · World of Warcraft · Olympus Forever',nativePayload349(s,s.id,mark).description,
+      'This date only. Its time, duration and cancellation will follow Olympus. A title change pauses updates for review.'
+    ];
+    const sig=await sign(env.COOKIE_SECRET,'raid-native-intent349',intent);
+    return {title,lines:[...lines,...details],links:links(q?.id??null),actions:[
+      {label:stop?'Confirm ending in Discord':event?'Confirm update and resume':'Confirm publishing in Forever',value:op+':'+until+':'+sig},
+      {label:'Back without changes',value:'view'}]};
+  }
+  if(!mac||!/^[-\w]{42}[AEIMQUYcgkosw048]$/.test(mac)||!/^\d{10}$/.test(time)||until<=now()||until>now()+180||
+    !await verify(env.COOKIE_SECRET,'raid-native-intent349',intent,mac))throw changed();
+  return statusView(await publish(env,s,q,mark,stop,{a,until,status:event?.status}));
+}
+
+// A moved occurrence may outlive its first retention deadline. Never sweep a
+// receipt on the original clock. Check the retained event in the DELETE itself.
+const retained=`EXISTS(SELECT 1 FROM community_events e
+  WHERE e.id=substr(site_settings.key,${prefix.length+1}) AND e.retain_until>unixepoch()`;
+export const nativeDue349=`key GLOB '${prefix}*' AND (NOT ${retained}) OR
+  CASE WHEN json_valid(value) THEN json_extract(value,'$.mode')='live' AND ${retained}
+    AND (e.revision<>json_extract(site_settings.value,'$.revision') OR e.status='cancelled'
+      OR e.publication_closed=1 OR e.created_by IS NULL OR e.ends_at<=unixepoch())) END)`;
+
+// One changed date per existing signed continuation. Only the approved name
+// can move automatically. No edited free text is ever published by the timer.
+export async function advanceNative349(env:Env){
+  if(!enabled(env))return 'disabled';
+  const db=env.DB;
+  const row=await db.prepare('SELECT key,value FROM site_settings WHERE '+nativeDue349+' ORDER BY updated_at,key LIMIT 1')
+    .first<{key:string;value:string}>();
+  if(!row)return 'idle';
+  const id=row.key.slice(prefix.length),raw=row.value;
+  const expired=await db.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2 AND NOT '+retained+')').bind(row.key,raw).run();
+  if(expired.meta.changes)return 'expired';
+  let q:Receipt;
+  try{q=await parse(env,id,raw);}catch{
+    await db.prepare("UPDATE site_settings SET value=json_set(value,'$.mode','damaged') WHERE key=? AND value=?").bind(row.key,raw).run();
+    return 'held';
+  }
+  if(q.mode!=='live'||!q.id)return 'idle';
+  const hold=async()=>{
+    // A concurrent writer may already have a pending effect. Never overwrite it.
+    const held={...q,mode:'held' as const};
+    const sealed=JSON.stringify({...held,seal:await seal(env,id,held)});
+    const res=await db.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?')
+      .bind(sealed,row.key,raw).run();
+    return res.meta.changes?'held':'raced';
+  };
+  const s=await source(env,id).first<Source>();
+  if(!s||s.raw!==raw||q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return hold();
+  const stop=s.status==='cancelled'||!!s.closed;
+  try{
+    const before=await owned(env,s,q);
+    if(before.status>2){
+      await save(env,id,raw,{...q,mode:'closed'});
+      return 'closed';
+    }
+    if(!stop){
+      if(before.name!==s.name||s.paired)return hold();
+      if(before.starts===s.starts&&before.ends===s.ends){
+        if(s.ends<=now())return hold();
+        await save(env,id,raw,{...q,revision:s.revision});
+        return 'unchanged';
+      }
+      if(!canPublish(s)||before.status!==1)return hold();
+    }
+    return (await publish(env,s,q,q.mark,stop)).mode;
+  }catch{return hold();}
+}

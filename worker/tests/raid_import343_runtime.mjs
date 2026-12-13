@@ -2,6 +2,7 @@ import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
+import {forumOperation342} from '../src/raid-forum342';
 import {operations343} from '../src/raid-ops343';
 
 export async function checkImport343(env,check,api,officerCookie,regularCookie,o,r){
@@ -32,7 +33,12 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
      check('no source consent on '+mode,await refused(()=>call(o,'transfer',token)));
    }
    await fixture('ok');
+   const before=await forumOperation342(env,o,id,1,{action:'forumPreview',due:at+1800});
    await press(o,save.custom_id,token);
+   check('an active vendor pairing holds both an earlier forum approval and a new manual request',
+     (await forumOperation342(env,o,id,1,{action:'forumPreview'})).paired&&
+     await refused(()=>forumOperation342(env,o,id,1,{action:'forumSchedule',due:at+1800,token:before.token}))&&
+     await refused(()=>forumOperation342(env,o,id,1,{action:'forumPreview',due:at+1800})));
    check('pairing is once-only and writes no response',await count()===0&&await refused(()=>call(o,'transfer',token)));
    await fixture('failed');
    const unavailable=await call(o,'transfer');
@@ -113,6 +119,12 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    await call(o,'links',commit);
    check('only approved canonical URLs round trip and stale confirmation fails',(await call(r,'links')).links.length===2&&await refused(()=>call(o,'links',commit)));
    const fields={format:'SOFTRES',rows:'ItemId,Name,Class,Note,Plus\n19364,Sample Mage,mage,MS,0',more:'',end:''};
+   const quoted={...fields,rows:'"ItemId","Name","Class","Note","Plus"\r\n"19364","Sample Mage","Mage","my ""main"", only","0"'};
+   const match=await call(o,'compare','form',quoted);
+   check('quoted CSV supports commas and escaped quotes while rejecting missing fields without leaking notes',
+     match.lines[0].includes('1 distinct items')&&!JSON.stringify(match).includes('main')&&
+     await refused(()=>call(o,'compare','form',{...quoted,rows:quoted.rows.slice(0,-1)}))&&
+     await refused(()=>call(o,'compare','form',{...quoted,rows:quoted.rows+',extra'})));
    check('CSV and Logs are comparison only, require organizer and reject ambiguous formatting',
     (await call(o,'compare','form',fields)).lines[0].includes('1 distinct items')&&await refused(()=>call(r,'compare','form',fields))&&
     (await call(o,'compare','form',{...fields,format:'LOGS',rows:'Sample Mage'})).lines[0].includes('0 unique matches')&&await count()===1);

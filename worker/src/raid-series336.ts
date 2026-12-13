@@ -31,6 +31,7 @@ export async function seriesDue336(env:Env){
  return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') LIMIT 1').first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
+export {proof as seriesProof349};
 export function seriesRule336(zone:string,wall:string,weeks:number){
  if(![1,2].includes(weeks)||typeof zone!=='string'||zone.length>64)throw Error('Choose one or two weeks and a valid IANA time zone.');
  let canonical:string;
@@ -201,7 +202,8 @@ async function advanceNextDate343(env:Env){
     AND h.actor IS NULL AND ${shape('h',tag)} AND json_extract(h.fields,'$[1]')=?5 AND json_extract(h.fields,'$[2]')=?10 AND e.retain_until>unixepoch())`;
  const rows=[
    env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?6 AND ${gate} AND ${guard} AND ?7>unixepoch()
-      AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?8 OR (created_by=?2 AND op_id=?9))`)
+      AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?8 OR (created_by=?2 AND op_id=?9)
+        OR (status='scheduled' AND starts_at=?7 AND title=json_extract(?10,'$.title') COLLATE NOCASE AND op_id NOT LIKE 'team316:%'))`)
     .bind(raw.key,parent.actor,JSON.stringify(nextState),s.anchor,parent.signature,raw.value,occurrence.at,newId,'series336:'+id+':'+occurrence.wall,parent.profile),
    env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'scheduled',?11,1,?12,unixepoch(),unixepoch(),?13 WHERE changes()=1`)

@@ -44,8 +44,8 @@ export async function checkRecurring343(env,check,o,r){
   async function start(label,days){
     const e={id:('recurring343'+label).padEnd(22,'x'),revision:1};
     await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-      VALUES(?1,?1,'Recurring 343 fixture','Private preparation',?2,60,?2+3600,?3,?4,?4,?2+2592000)`)
-      .bind(e.id,now+day,o.id,now).run();
+      VALUES(?1,?1,'Recurring 343 fixture '||?5,'Private preparation',?2,60,?2+3600,?3,?4,?4,?2+2592000)`)
+      .bind(e.id,now+day,o.id,now,label).run();
     const view=()=>seriesView336(env,o,e.id);
     const change=async d=>configureSeries336(env,o,e.id,1,(await view()).s?.revision??0,d?
       {zone:'UTC',wall:new Date((now+d*day)*1000).toISOString().slice(0,16),weeks:1}:null);
@@ -140,7 +140,7 @@ export async function checkRecurring343(env,check,o,r){
   }finally{
     await fixture('off');
     env.EVENT_DISCORD_DELIVERY=prev;
-    const pending=await db.prepare("SELECT id FROM community_events WHERE title='Recurring 343 fixture'").all();
+    const pending=await db.prepare("SELECT id FROM community_events WHERE title IN ('Recurring 343 fixture first','Recurring 343 fixture second')").all();
     const cleanup=seriesKeys.map(k=>db.prepare('DELETE FROM site_settings WHERE key=?').bind(k));
     for(const {id} of pending.results)cleanup.push(db.prepare('DELETE FROM site_settings WHERE key=?').bind(key(id)),
       db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
