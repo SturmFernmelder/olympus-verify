@@ -43,6 +43,11 @@ export async function checkClients350(env,check,o,r,api,officerCookie,regularCoo
       await denied(()=>compare(other))&&await denied(()=>compare(gargul.slice(0,-8)))&&await denied(()=>compare(large))&&
       await denied(()=>compare('z'.repeat(4001))));
     const logs=JSON.stringify({data:{reportData:{report:{masterData:{actors:[{type:'Player',name},{type:'Pet',name:'Other'},...Array.from({length:18},()=>({type:'NPC',name:'Ignored'}))]}}}}});
+    const wrapped=JSON.parse(logs).data.reportData.report;
+    check('Logs accepts a masterData wrapper but holds conflicting or incomplete sources',
+      (await lines(JSON.stringify(wrapped))).includes('1 unique seat matches')&&
+      await denied(()=>compare(JSON.stringify({...wrapped,actors:[]})))&&
+      await denied(()=>compare(JSON.stringify({masterData:{...wrapped.masterData,errors:[]}}))));
     const duplicate=JSON.stringify({actors:[{type:'Player',name},{type:'Player',name}]});
     check('only unique Logs players are matched, never pets, NPCs, incomplete reports or ambiguous players',
       (await lines(logs)).includes('1 unique seat matches')&&(await lines(duplicate)).includes('0 unique seat matches')&&

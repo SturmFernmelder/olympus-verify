@@ -5,13 +5,13 @@ const assert=require('node:assert/strict');
 module.exports=()=>{
   const guild='1578862258392408185',bot='1550176895671341076',role='800000000000034910';
   const base='/guilds/'+guild,path=base+'/scheduled-events';
-  let mode='off',writes=0,posts=0,unexpected=0,events=[],other=null;
+  let mode='off',writes=0,posts=0,unexpected=0,events=[],other=null,trace=[];
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/raid-native349'){
       const input=await request.json();
-      if(input.mode)mode=input.mode;
+      if(input.mode){mode=input.mode;trace=[];}
       other=input.other??null;
-      return Response.json({writes,posts,unexpected,last:events.at(-1)});
+      return Response.json({writes,posts,unexpected,last:events.at(-1),trace});
     }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
@@ -22,8 +22,24 @@ module.exports=()=>{
       if(p===base)return Response.json({id:guild,owner_id:'800000000000034999',roles:[
         {id:guild,permissions:'0'},{id:role,permissions:mode==='deny'?'0':String(1n<<44n)}]});
       if(p===base+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
-      if(p===path)return Response.json([...events.filter(e=>e.status<=2),...(other?[other]:[])]);
+      if(p===path){
+        trace.push('inventory');
+        // Simulate a change between the initial detail GET and the claimed
+        // delivery. The detail endpoint continues to show the approved copy.
+        const active=events.filter(e=>e.status<=2&&mode!=='inventory-missing').map(e=>{
+          if(mode==='inventory-foreign')return {...e,creator_id:role};
+          if(mode==='inventory-edited')return {...e,name:'Edited after review'};
+          if(mode==='inventory-started')return {...e,status:2};
+          if(mode==='inventory-replaced')return {...e,id:'800000000000034915'};
+          return e;
+        });
+        return Response.json([...active,...(other?[other]:[])]);
+      }
       if(!p.startsWith(path+'/'))return null;
+      const duplicate=trace.includes('detail')&&!trace.includes('patch');
+      trace.push('detail');
+      if(mode==='single-read'&&duplicate)return Response.json({},{status:429});
+      if(mode==='lost-readback'&&trace.includes('patch'))return Response.json({},{status:503});
       const e=events.find(x=>p===path+'/'+x.id);
       if(!e||mode==='missing')return Response.json({},{status:404});
       if(mode==='foreign')return Response.json({...e,creator_id:role});
@@ -49,6 +65,7 @@ module.exports=()=>{
       events.push({...data,id:String(800000000000034910n+BigInt(posts)),guild_id:guild,creator_id:bot,status:1,
         recurrence_rule:null,image:null});
     }else{
+      trace.push('patch');
       if(data.status!==undefined)assert.deepEqual(data,{status:4});
       else assert.deepEqual(Object.keys(data).sort(),['name','scheduled_end_time','scheduled_start_time']);
       Object.assign(event,data);

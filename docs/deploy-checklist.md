@@ -9218,3 +9218,9 @@ Before rollback, inventory active Discord listings, pending archive deadlines, p
 Keep the .349 gates. No schema, binding, registration, permission or destination changes. Exercise the planner on Workerd, including the shared organizer check, pending privacy jobs, review pagination, file validation, import, conflict, explicit confirmations and provider holds. Test narrow and desktop layouts. Check the original pilot IDs, protected dates and no external dispatch. Keep both vendor schedules active.
 
 For rollback inspect all pending claims, archive timers, native listings and profiles before restoring .349. Have users reopen their menus. Never replay a delivery, erase a receipt, modify paired signups or restore the whole database for a presentation issue.
+
+## 12 December 2026 — Build .351 Forever raid listing updates
+
+Keep the .350 release gates and both paired dates intact. Test exact inventory ownership, vanished or edited rows, update and cancellation, independent readback and the three supported Logs formats. On the existing single-organizer pilot, compare the original ID, review and resume the approved time change, check automatic movement and cancellation, then close the test date. No extra listing or signup post. No binding, registration, permission or migration change.
+
+Before rollback compare all pending receipts with Discord. Never replay uncertain provider writes. A return to .350 can hold time changes and cancellations again.

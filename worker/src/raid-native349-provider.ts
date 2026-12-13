@@ -63,22 +63,28 @@ export async function ownedNative349(env:Env,id:string,mark:string,expected:stri
 }
 
 // An external event has no POST idempotency key. List only for collision
-// detection or read-only recovery of our exact, marked, bot-created event.
+// detection, original ownership or recovery of our marked, bot-created event.
+// An update must find that exact ID in the same fresh inventory used to
+// clear collisions. A missing row can never turn an update into a create.
 export async function inventory349(env:Env,id:string,mark:string,p?:NativePlan349,exclude?:string){
   const {status,value}=await discord(env,'GET',eventsPath349);
   if(status!==200||!Array.isArray(value)||value.length>100)throw unavailable();
   const ids=new Set<string>(),found:string[]=[];
+  let original:NativeEvent349|undefined;
   for(const item of value){
     if(!obj(item)||!snow343(item.id)||ids.has(item.id)||item.guild_id!==guild||typeof item.name!=='string'||
        !Number.isFinite(Date.parse(String(item.scheduled_start_time)))||item.description!=null&&typeof item.description!=='string')throw unavailable();
     ids.add(item.id);
-    if(item.id===exclude)continue;
+    if(item.id===exclude){
+      original=await ownedNative349(env,id,mark,exclude,item);
+      continue;
+    }
     if(p&&((item.description??'').includes(id)||item.name.trim().toLowerCase()===p.name.toLowerCase()&&
       Date.parse(String(item.scheduled_start_time))===p.starts*1000))
       throw new OpsInput343('Another Forever event has this raid reference or the same title and start. Check the Events list before publishing.');
     if(item.description===description(id,mark))found.push(item.id);
   }
   if(p&&!exclude&&value.length>=100)throw new OpsInput343('Forever already has 100 scheduled or active events. Wait for a place to open.');
-  if(!p&&found.length!==1)throw unavailable();
-  return found[0];
+  if(exclude?!original:!p&&found.length!==1)throw unavailable();
+  return {original,found:found[0]};
 }

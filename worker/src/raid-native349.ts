@@ -43,7 +43,7 @@ const checks350={
 };
 type Receipt={issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
-type Review={a:GuildActor219;until:number;status?:number};
+type Review={a:GuildActor219;until:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
 const source=(env:Env,id:string,marker:string|null=null)=>env.DB.prepare(`SELECT e.id,e.title name,e.revision,e.starts_at starts,e.ends_at ends,
@@ -104,7 +104,7 @@ async function owned(env:Env,s:Source,q:Receipt){
 
 // 'sending' survives process death. Neither it nor 'unknown' can authorize
 // another POST. An attended exact readback is the only way out of that state.
-async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,review?:Review){
+async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,expectedStatus:number|undefined,review?:Review){
   const id=q?.id??null;
   if(!enabled(env)||(!id&&(!review||stop))||!stop&&!canPublish(s))throw changed();
   const target=stop?'':await nativeDigest349(env,s);
@@ -119,10 +119,13 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
       throw changed();
     }
     result.issue='inventory';
-    if(!stop)await inventory349(env,s.id,mark,s,id??undefined);
+    // The opening detail read and the fresh list after the claim must
+    // independently agree. Do not repeat a detail GET before PATCH. The
+    // post-write detail read below is still required for confirmation.
+    const {original:event}=await inventory349(env,s.id,mark,stop?undefined:s,id??undefined);
     result.issue='original';
-    const event=q&&id?await owned(env,s,q):null;
-    if(event&&((review&&event.status!==review.status)||event.status!==1&&!(stop&&event.status===2)))throw blocked();
+    if(id&&(!event||event.id!==id||event.digest!==q?.digest||
+       event.status!==expectedStatus||event.status!==1&&!(stop&&event.status===2)))throw blocked();
     result.issue='changed';
     await current(env,s,claim,review);
     if(stop||canPublish(s)){
@@ -155,7 +158,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
 async function recover(env:Env,s:Source,q:Receipt,a:GuildActor219){
   if(q.mode!=='unknown'&&!(q.mode==='sending'&&q.at<=now()-180))throw changed();
   await authorize(env,s);
-  const id=q.id??await inventory349(env,s.id,q.mark);
+  const id=q.id??(await inventory349(env,s.id,q.mark)).found;
   if(!id)throw blocked();
   const record=await readNative349(env,s.id,q.mark,id);
   if(record.digest!==q.target&&record.digest!==q.digest)throw blocked();
@@ -228,7 +231,7 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const intent=JSON.stringify([identity(s),s.version,s.revision,s.raw,s.status,s.closed,s.paired,s.name,s.starts,s.ends,mark,op,event?.status,until]);
   if(time===undefined){
     await nativeBot349(env,!event);
-    if(!stop)await inventory349(env,s.id,mark,s,event?.id);
+    await inventory349(env,s.id,mark,stop?undefined:s,event?.id);
     const details=stop?['End only the Discord listing. The Olympus raid, signups and seats will stay in place. This listing cannot be reopened.']:[
       'Visible to the Forever server. Discord may notify interested users. Interested does not grant an RSVP, seat or role.',
       'Location · World of Warcraft · Olympus Forever',nativePayload349(s,s.id,mark).description,
@@ -241,7 +244,7 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
   }
   if(!mac||!/^[-\w]{42}[AEIMQUYcgkosw048]$/.test(mac)||!/^\d{10}$/.test(time)||until<=now()||until>now()+180||
     !await verify(env.COOKIE_SECRET,'raid-native-intent349',intent,mac))throw changed();
-  return statusView(await publish(env,s,q,mark,stop,{a,until,status:event?.status}));
+  return statusView(await publish(env,s,q,mark,stop,event?.status,{a,until}));
 }
 
 // A moved occurrence may outlive its first retention deadline. Never sweep a
@@ -296,6 +299,6 @@ export async function advanceNative349(env:Env){
       }
       if(!canPublish(s)||before.status!==1)return hold();
     }
-    return (await publish(env,s,q,q.mark,stop)).mode;
+    return (await publish(env,s,q,q.mark,stop,before.status)).mode;
   }catch{return hold();}
 }
