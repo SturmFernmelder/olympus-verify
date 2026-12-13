@@ -9225,6 +9225,12 @@ Keep the .350 release gates and both paired dates intact. Test exact inventory o
 
 Before rollback compare all pending receipts with Discord. Never replay uncertain provider writes. A return to .350 can hold time changes and cancellations again.
 
+## 12 December 2026 — Build .352 Forever event confirmation
+
+Keep the .351 gates. Confirm that a verified success with delayed detail gets one later read, that conflicting records, authority loss and ambiguous writes stay held, and that no read sends a duplicate edit. Use only the approved second test listing. No migration, registration, permission, destination or external dispatch change.
+
+Before rollback inventory pending receipts. In .351 these require manual readback. Never retry a provider write based on an unknown result.
+
 ## 12 December 2026 — Build .353 Scoped Raider application review
 
 Owner-approved access for Ztriplex uses the separate `SITE_RAIDER_REVIEWERS` nonsecret setting and `/api/raider-applications`; keep `SITE_ADMINS` unchanged. No schema, binding, dependency, registration, schedule or Discord permission change. Pure Raider applications, including historical Core Raider intent, are available for read and accept-for-trial/decline decisions; mixed role choices remain with administrators because the outcome applies to the whole application. No actual rank grant or applicant decision is part of this release. See [scope and reviewer instructions](raider-application-review353.md).

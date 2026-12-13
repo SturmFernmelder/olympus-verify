@@ -40,9 +40,12 @@ module.exports=()=>{
       trace.push('detail');
       if(mode==='single-read'&&duplicate)return Response.json({},{status:429});
       if(mode==='lost-readback'&&trace.includes('patch'))return Response.json({},{status:503});
+      if(mode==='limited-readback'&&(trace.includes('post')||trace.includes('patch')))return Response.json({},{status:429});
       const e=events.find(x=>p===path+'/'+x.id);
       if(!e||mode==='missing')return Response.json({},{status:404});
       if(mode==='foreign')return Response.json({...e,creator_id:role});
+      if(mode==='wrong-id')return Response.json({...e,id:'800000000000034915'});
+      if(mode==='started')return Response.json({...e,status:2});
       if(mode==='drift')return Response.json({...e,name:'Changed elsewhere'});
       if(mode==='repeating')return Response.json({...e,recurrence_rule:{}});
       return Response.json(e);
@@ -56,6 +59,7 @@ module.exports=()=>{
     assert(!JSON.stringify(data).match(/private|@|[0-9]{17,20}/i));
     writes++;
     if(create){
+      trace.push('post');
       posts++;
       assert.equal(data.channel_id,null);
       assert.equal(data.privacy_level,2);

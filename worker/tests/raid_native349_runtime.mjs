@@ -3,11 +3,66 @@ import {raidHub222} from '../src/raid-hub222';
 import {readCalendar219} from '../src/guild-calendar219';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {seriesDue336} from '../src/raid-series336';
+import {sign} from '../src/site-core';
+import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 
 const provider=async(mode,other)=>(await fetch('https://discord.com/__fixture/raid-native349',{
   method:'POST',body:JSON.stringify({mode,other})
 })).json();
 const refused=async f=>{try{await f();return false;}catch{return true;}};
+// Move only this synthetic receipt's clock. Each case starts from the actual
+// successful Discord write and its failed confirmation, never a forged result.
+async function ageReceipt(env,id,receipt){
+  const at=Math.floor(Date.now()/1000)-60, q={...receipt,at,seal:undefined};
+  const seal=await sign(env.COOKIE_SECRET,'raid-native-receipt349',JSON.stringify([OLYMPUS_FOREVER_ID,VERIFY_APP_ID,id,q]));
+  await env.DB.prepare('UPDATE site_settings SET value=?,updated_at=? WHERE key=?')
+    .bind(JSON.stringify({...q,seal}),at,'raid-native349:'+id).run();
+}
+
+async function checkDelayedCreation(env,check,o,at,before){
+  const db=env.DB,id='late352'.padEnd(22,'b'),key='raid-native349:'+id;
+  const receipt=async()=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first()).value);
+  const call=async value=>native349(env,o,(await readCalendar219(env,o,id))[0],value,{});
+  await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
+    VALUES(?1,?1,'Delayed date','',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
+  try{
+    await provider('ok');
+    const preview=await call('create');
+    await provider('limited-readback');
+    await call(preview.actions[0].value);
+    const created=await provider(),pending=await receipt();
+    check('A confirmed POST with a limited readback waits for a later tick on the exact returned ID',
+      created.trace.join()==='inventory,post,detail'&&pending.mode==='unknown'&&pending.id===created.last.id&&
+      pending.pendingStatus===1&&await advanceNative349(env)==='idle');
+    await ageReceipt(env,id,pending);
+    await provider('ok');
+    check('One later read confirms the new listing and never repeats the POST',
+      await advanceNative349(env)==='live'&&await advanceNative349(env)==='idle'&&
+      (await provider()).trace.join()==='detail'&&(await receipt()).mode==='live');
+    await db.prepare("UPDATE community_events SET revision=revision+1,status='cancelled' WHERE id=?").bind(id).run();
+    await provider('limited-readback');
+    const closing=await advanceNative349(env),cancel=await receipt();
+    check('A verified cancellation response waits for independent confirmation after a 429',
+      closing==='unknown'&&cancel.mode==='unknown'&&cancel.pendingStatus===4&&cancel.id===created.last.id&&
+      (await provider()).trace.join()==='detail,inventory,patch,detail'&&await advanceNative349(env)==='idle');
+    await ageReceipt(env,id,cancel);
+    await provider('missing');
+    check('A missing listing cannot confirm a cancellation',
+      await advanceNative349(env)==='unknown'&&!(await receipt()).pendingStatus&&await advanceNative349(env)==='idle');
+    await ageReceipt(env,id,cancel);
+    await provider('ok');
+    check('Only an exact delayed terminal read closes the original listing',
+      await advanceNative349(env)==='closed'&&await advanceNative349(env)==='idle');
+    const after=await provider(),done=await receipt();
+    check('One POST and one PATCH cover both delayed confirmations',
+      after.trace.join()==='detail'&&after.posts===before.posts+1&&after.writes===before.writes+2&&
+      !after.unexpected&&done.id===created.last.id&&done.mode==='closed'&&!done.pendingStatus);
+  }finally{
+    await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
+  }
+}
+
 export async function checkNative349(env,check,o,r,api,officerCookie,regularCookie){
   const db=env.DB,at=Math.floor(Date.now()/1000),was=env.EVENT_DISCORD_DELIVERY;
   const id='native349'.padEnd(22,'a'),key='raid-native349:'+id;
@@ -81,6 +136,11 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     const original=await web(officerCookie,owner.viewer,token);
     check('An unknown create stays claimed and never republishes',original.status===200&&(await receipt()).mode==='unknown'&&!(await receipt()).issue&&
       await refused(()=>call(token))&&await advanceNative349(env)==='idle'&&(await provider()).posts===1);
+    const lost=await receipt();
+    await ageReceipt(env,id,lost);
+    await provider('ok');
+    check('No delayed read or second POST after a malformed write response',
+      !lost.pendingStatus&&await advanceNative349(env)==='idle'&&!(await provider()).trace.length&&(await provider()).writes===1);
     await provider('foreign');
     check('A matching title from another bot cannot settle a claim',await refused(()=>call('recover')));
     const state=await provider('ok'),native=state.last;
@@ -136,9 +196,34 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     await provider('lost-readback');
     await call(resume);
     const uncertain=await provider();
+    const pending=await receipt();
     check('Even a successful PATCH needs an independent detail read before automatic updates resume',
-      uncertain.trace.join()===confirmed&&uncertain.writes===4&&(await receipt()).mode==='unknown'&&
+      uncertain.trace.join()===confirmed&&uncertain.writes===4&&pending.mode==='unknown'&&pending.pendingStatus===1&&
       await advanceNative349(env)==='idle'&&await refused(()=>call(resume)));
+    for(const mode of ['foreign','wrong-id','drift','started','missing','timed-out','revision']){
+      await ageReceipt(env,id,pending);
+      if(mode==='revision')await db.prepare('UPDATE community_events SET revision=revision+1 WHERE id=?').bind(id).run();
+      await provider(mode);
+      const outcome=await advanceNative349(env),held=await receipt();
+      check('Delayed PATCH confirmation stops after a '+mode+' mismatch',
+        outcome==='unknown'&&held.mode==='unknown'&&!held.pendingStatus&&await advanceNative349(env)==='idle');
+      const after=await provider();
+      check('No second change or repeated read for '+mode,after.posts===1&&after.writes===4&&
+        (['timed-out','revision'].includes(mode)?after.trace.length<=1:after.trace.join()==='detail'));
+      if(mode==='revision')await db.prepare('UPDATE community_events SET revision=? WHERE id=?').bind(pending.revision,id).run();
+    }
+    await ageReceipt(env,id,pending);
+    await provider('ok');
+    check('The signed continuation confirms the PATCH once after a transient 503',
+      await seriesDue336(env)&&await advanceNative349(env)==='live'&&await advanceNative349(env)==='idle');
+    const later=await provider(),confirmedMove=await receipt();
+    check('One delayed detail read settles the changed date without a second PATCH',
+      later.trace.join()==='detail'&&later.writes===4&&confirmedMove.mode==='live'&&
+      !confirmedMove.pendingStatus&&confirmedMove.id===native.id);
+    // Exercise the original attended recovery path after an inconclusive recheck.
+    await ageReceipt(env,id,pending);
+    await provider('missing');
+    await advanceNative349(env);
     await provider('ok');
     await call('recover');
     await call(await action('update'));
@@ -156,6 +241,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     await db.prepare('UPDATE community_events SET retain_until=unixepoch() WHERE id=?').bind(id).run();
     check('Native receipt is removed only after the retained occurrence expires',await advanceNative349(env)==='expired'&&
       !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first());
+    await checkDelayedCreation(env,check,o,at,final);
   }finally{
     await provider('off');
     env.EVENT_DISCORD_DELIVERY=was;

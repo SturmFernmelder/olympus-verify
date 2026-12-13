@@ -8,6 +8,10 @@ Use this for a guild raid you created. On Discord, open **/raid hub**, choose th
 
 The signed scheduler checks one changed listing per pass. A time or duration change updates that same upcoming listing. A new title requires the creator’s **Review update and resume** approval. Changes to the creator’s account or access can pause automatic edits. A cancelled Olympus occurrence closes the linked listing while authority remains current. To end only the Discord listing choose **Review cancellation in Discord** or **Review ending the active event**, then **Confirm ending in Discord**. This is final for the listing. The Olympus date and its responses remain unchanged.
 
+## When Discord accepts a change
+
+Olympus checks the exact event again after each successful write. If that read is temporarily unavailable or still shows the approved previous version, the scheduler can make one more read on a later pass. Wait for that result before intervening. This applies only after a complete matching Discord success response. A missing write response, failed second check or conflicting listing still needs manual inspection. No confirmation attempt can send an edit or create an event.
+
 ## When a check stops
 
 - Check the original listing before retrying. A matching title and start, an existing raid reference or a full Events list can prevent publication.
