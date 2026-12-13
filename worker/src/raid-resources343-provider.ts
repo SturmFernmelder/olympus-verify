@@ -1,7 +1,7 @@
 import type {Env} from './env';
 import {now} from './db';
 import {discord} from './community-event-delivery';
-import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot,holdsForeverQuarantine338} from './forever-discord';
+import {validForeverInstall,ASMONGOLD_ID,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot,holdsForeverQuarantine338} from './forever-discord';
 import {heldBlockingRole} from './roles';
 import {hasCanonicalMemberAccess233} from './canonical-ranks233';
 import {discordCommandOwner225} from './discord-command-owner225';
@@ -78,6 +78,24 @@ function member(m:unknown,id:string,isBot=false){
   return {roles:m.roles,expired,ok:(m.pending??false)===false&&
     (m.communication_disabled_until==null||expired)&&!holdsForeverQuarantine338(m.roles)};
 }
+// Consume the same two fresh replies for staff, membership and timeout
+// checks. Do not keep a user cache across requests, dates or writes.
+export async function deliveryRoles350(env:Env,id:string){
+  if(!validForeverInstall(env)||!snow343(id))return null;
+  const [forever,source]=await Promise.all([path,'/guilds/'+ASMONGOLD_ID].map(async base=>{
+    const reply=await resourceRead(env,base+'/members/'+id);
+    const m=reply.value;
+    if(reply.status!==200||!obj(m)||!obj(m.user)||m.user.bot!==undefined&&m.user.bot!==false||
+       m.pending!==undefined&&m.pending!==false)return null;
+    const result=member(m,id);
+    if(!result.ok||base===path&&(typeof m.user.username!=='string'||!m.user.username))return null;
+    return result.roles;
+  }));
+  return forever&&source&&sourceAllowed350(env,id,source)?source:null;
+}
+function sourceAllowed350(env:Env,id:string,roles:string[]){
+  return !heldBlockingRole(env,roles)&&(hasCanonicalMemberAccess233(env,roles)||discordCommandOwner225(env,id,ASMONGOLD_ID));
+}
 export async function foreverMember343(env:Env,id:string){
   if(!snow343(id))throw hold();
   const result=await resourceRead(env,path+'/members/'+id);
@@ -91,7 +109,7 @@ async function sourceSeat(env:Env,id:string){
   if(result.status===404)return null;
   if(result.status!==200)throw hold();
   const m=member(result.value,id);
-  return {expired:m.expired,ok:m.ok&&!heldBlockingRole(env,m.roles)&&(hasCanonicalMemberAccess233(env,m.roles)||discordCommandOwner225(env,id,ASMONGOLD_ID))};
+  return {expired:m.expired,ok:m.ok&&sourceAllowed350(env,id,m.roles)};
 }
 export async function sourceAccess343(env:Env,id:string){
   return (await sourceSeat(env,id))?.ok===true;

@@ -12,6 +12,8 @@ import {FOREVER_RAID_CHANNEL as notices,FOREVER_RAID_SIGNUPS as forum,OLYMPUS_FO
 import {memberAllows,raidPublisherAllows342,raidViewerAllows341} from './raid-poll-audience340';
 import {forumEnabled342,forumReceipt344,type ForumSnapshot344} from './raid-forum342';
 import {forumPreview342,usableForum} from './raid-forum-provider342';
+import {listingSummary350} from './raid-native349';
+import {archiveSummary350} from './raid-archive349';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 
@@ -63,11 +65,15 @@ async function permissions(env:Env,a:GuildActor219):Promise<string[]>{
     'Bot can view, read and post. You can read the board.';
   const temp=roleAccess(g,m)?'Server permission check passed. Room inventory and role hierarchy are checked at confirmation.':
     'Cannot confirm full bot access. Ask a moderator to review the bot role and hierarchy.';
-  return ['#raid-signups · '+signup,'#raid-announcements · '+board,'Temporary role & voice · '+temp];
+  const listing=memberAllows(bot,g,m,{guild_id:guild,id:guild,permission_overwrites:[]},1n<<44n);
+  const archive=f?.id===forum&&f.type===15&&memberAllows(bot,g,m,f,read|(1n<<34n));
+  return ['#raid-signups · '+signup,'#raid-announcements · '+board,'Temporary role & voice · '+temp,
+    'Discord Events · '+(listing?'Create Events available.':'Check Create Events on the bot role.'),
+    'Thread archive · '+(!f?'Forum read unavailable.':archive?'Manage Threads available.':'Check Manage Threads in #raid-signups.')];
 }
 
 type Snapshot=ForumSnapshot344&{
-  own:number;open:number;inWindow:number;room:string|null;
+  nativeRaw:string|null;archiveRaw:string|null;own:number;open:number;inWindow:number;room:string|null;
   board:string|null;series:string|null;pair:string|null;notice:string|null;
 };
 function record(raw:string|null){
@@ -118,6 +124,8 @@ export async function readiness344(env:Env,a:GuildActor219,e:CalendarEvent219,va
           AND json_extract(rule.value,'$.publication.seal')=json_extract(f.value,'$.seal') END) ELSE 0 END activeRule,
     (SELECT value FROM site_settings WHERE key='raid-resources343:'||e.id) room,
     (SELECT value FROM site_settings WHERE key='raid-board343') board,
+    (SELECT value FROM site_settings WHERE key='raid-native349:'||e.id) nativeRaw,
+    (SELECT value FROM site_settings WHERE key='raid-tools343:archive349:'||e.id) archiveRaw,
     (SELECT value FROM site_settings WHERE key='raid-tools343:transfer:'||e.id) pair,
     (SELECT s.value FROM community_event_changes h JOIN site_settings s
        ON s.key='raid-series336:'||CASE WHEN json_valid(h.fields) THEN json_extract(h.fields,'$[1]') END
@@ -146,6 +154,11 @@ export async function readiness344(env:Env,a:GuildActor219,e:CalendarEvent219,va
   lines.push('Signup post · '+signupStatus(await forumReceipt344(env,s)),'Series · '+seriesStatus(record(s.series)));
   lines.push('Announcement · '+(s.notice===null||s.notice==='removed'?'No active receipt.':
     s.notice==='posted'?'Posted receipt recorded.':'Check Announcement and the original message. Do not repost.'));
+  if(s.own){
+    const listing=await listingSummary350(env,s.id,s.revision,s.nativeRaw).catch(()=>'Check the original listing with a moderator before publishing.');
+    const timer=await archiveSummary350(env,s.id,s.archiveRaw,s.starts_at+s.duration_min*60).catch(()=>'Check the original thread with a moderator.');
+    lines.push('Listing · '+listing,'Archive · '+timer);
+  }
   const b=record(s.board);
   lines.push('Upcoming raids board · '+(!b||b.state==='paused'?'Updates off.':b.state==='live'?'Updates configured.':
     'Check the original message under Upcoming raids board. Do not repost.'));

@@ -2,6 +2,7 @@ export async function checkGuildPlanner340(root,check){
  const {mountGuildPlanning340}=await import('/static/raid-planning340.js');
  let viewer='example-account-A',saved=null,last=null,postCount=0,getCount=0,drop=true,stalePage=false,declared='Old note';
  let organizer=false,paused=false,revision=1,expired=false;
+ let recurring={wall:'2033-05-22T19:30',zone:'America/Chicago',weeks:2,revision:27,status:'active'};
  let forumOwner=false,posting=null,uncertain=false;
  let transferred=false,linked=false,operations=[];
  const transfer='Bring my Raid-Helper RSVP',forumField='Event ID in the Forever signup forum';
@@ -15,6 +16,7 @@ export async function checkGuildPlanner340(root,check){
  const api=async(method,url,data)=>{
   if(method==='GET'){
     getCount++;const view=new URL(url,location.href).searchParams.get('view');
+    if(view==='series')return {viewer,revision,series:recurring};
     if(view==='templates')return {viewer,organizer:true,slots:[slot]};
     if(view==='operation')return {viewer,event:saved};
     if(view==='signup')return {viewer,eventId:id,revision,tools:operations,starts:forumOwner?forumStart:2000000000,signupCutoff:forumOwner?forumStart:paused?1900000000:1999998200,closed:false,manager:organizer,canForum:forumOwner,
@@ -27,8 +29,12 @@ export async function checkGuildPlanner340(root,check){
   postCount++;last=data;
   if(stalePage)throw Object.assign(Error('updated'),{status:409,data:{error:'reload'}});
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
+  if(data.action==='stopSeries'&&data.seriesRevision===recurring?.revision){recurring=null;return {saved:true};}
   if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
    const {value,tool,fields}=data;
+   if(tool==='clients')return {title:'Check client files',lines:['Calendar'],copy:'BEGIN:VCALENDAR\r\nEND:VCALENDAR',definition:{title:'Preview file',fields:[['file','Client file',4000,true]]}};
+   if(tool==='profilefile')return {title:'Raid profile',lines:['Private'],copy:'{"version":1}',definition:{title:'Preview profile',fields:[['file','Profile file',3900,true]]}};
+   if(tool==='review')return {title:'RSVP & attendance review',lines:['Totals'],copy:'Yes,No\r\n2,3'};
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
    if(tool==='layout'&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
@@ -177,19 +183,31 @@ export async function checkGuildPlanner340(root,check){
     postCount===beforePost+1&&last.token==='r'.repeat(43)&&posting===last.due&&!read('Confirm one signup post'));
  read('Check signup post status').click();await until(()=>read('Cancel scheduled post'));
  check('a lost response is recovered with a preview only',last.action==='forumPreview'&&!last.token&&!last.due&&!read('Confirm one signup post'));
- const originalConfirm=window.confirm;
- try{
-   window.confirm=()=>false;read('Cancel scheduled post').click();
-   check('declining cancellation leaves the schedule intact',!!posting&&last.action==='forumPreview');
-   window.confirm=()=>true;read('Cancel scheduled post').click();await until(()=>read('Use previous Sunday at noon'));
-   check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
- }finally{window.confirm=originalConfirm;}
+ const beforeCancel=postCount;
+ read('Cancel scheduled post').click();
+ check('signup cancellation review is in-page and defaults to keeping the post',root.querySelector('dialog[open]')&&document.activeElement===read('Go back'));
+ read('Go back').click();await until(()=>!root.querySelector('dialog'));
+ check('declining cancellation leaves the schedule intact',!!posting&&last.action==='forumPreview'&&beforeCancel===postCount);
+ read('Cancel scheduled post').click();read('Confirm post cancellation').click();await until(()=>read('Use previous Sunday at noon'));
+ check('only the fresh cancellation token is submitted',!posting&&last.action==='forumCancel'&&last.token==='q'.repeat(43)&&last.due===undefined);
+ read('Recurring series').click();await until(()=>read('Stop future dates'));
+ const beforeStop=postCount;
+ read('Stop future dates').click();
+ const stopDialog=root.querySelector('dialog[open]');
+ check('stop identifies the saved cadence and time zone before any change',stopDialog?.textContent.includes('Every two weeks · 2033-05-22 19:30 · America/Chicago')&&beforeStop===postCount);
+ const discarded=read('Confirm stop');
+ stopDialog.close();await until(()=>!root.querySelector('dialog'));discarded.click();
+ check('a closed confirmation cannot stop the series',beforeStop===postCount&&!!recurring);
+ read('Stop future dates').click();const confirmStop=read('Confirm stop');confirmStop.click();confirmStop.click();
+ await until(()=>root.textContent.includes('No recurring schedule is active'));
+ check('one in-page confirmation stops only the reviewed revision',last.action==='stopSeries'&&last.seriesRevision===27&&last.event===id&&last.revision===revision&&postCount===beforeStop+1);
  operations=[{key:'transfer',label:transfer},{key:'posts',label:'Recurring signup posts'},{key:'presets',label:'Advanced templates'},
    {key:'readiness',label:'Check raid readiness'},{key:'unsigned',label:'Missing replies'},
    {key:'feeds',label:'Calendar & API keys'},{key:'layout',label:'Raid card designer'},
    {key:'explorer',label:'Roster explorer'},{key:'prefs',label:'My raid preferences'},{key:'dkp',label:'DKP adjustments'},
    {key:'webhook',label:'Signed raid webhook'},{key:'brand',label:'Forever bot appearance'},{key:'settings',label:'Forever raid defaults'},
    {key:'native',label:'Discord Scheduled Event'},{key:'archive',label:'Archive signup thread'},
+   {key:'clients',label:'Check client files'},{key:'review',label:'RSVP & attendance review'},{key:'profilefile',label:'Import or export a raid profile'},
    {key:'profiles',label:'Creation profiles'},{key:'rollover',label:'Series and signup status'},{key:'exchange',label:'Import or export my RSVP'},
    {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
@@ -235,6 +253,12 @@ export async function checkGuildPlanner340(root,check){
    HTMLAnchorElement.prototype.click=anchorClick;
    if(downloaded)URL.revokeObjectURL(downloaded.url);
  }
+ read('All raid operations').click();read('RSVP & attendance review').click();await until(()=>read('Download review totals (.csv)'));
+ check('review export is clearly identified as totals',input('Export').readOnly&&input('Export').value.includes('Yes,No'));
+ read('All raid operations').click();read('Check client files').click();await until(()=>read('Download this date (.ics)'));
+ check('client files use a bounded preview and support calendar imports',input('Client file').maxLength===4000&&input('Load SoftRes, Gargul, Warcraft Logs or calendar file').accept.includes('.ics'));
+ read('All raid operations').click();read('Import or export a raid profile').click();await until(()=>read('Download raid profile (.json)'));
+ check('profile file has its own preview field and picker',input('Profile file').maxLength===3900&&input('Load raid profile (.json)').accept==='.json');
  read('All raid operations').click();read('Discord Scheduled Event').click();await until(()=>read('Open Discord event'));
  check('native listing opens exactly the Forever event',!read('Other guild')&&read('Open Discord event').rel.includes('noreferrer'));
  read('All raid operations').click();read('Archive signup thread').click();await until(()=>read('Original thread'));

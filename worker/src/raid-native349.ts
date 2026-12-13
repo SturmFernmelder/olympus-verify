@@ -7,10 +7,10 @@ import {now} from './db';
 import {sign,verify} from './site-core';
 import {randomToken,qualifiesSql} from './community-context';
 import {discord,knownRefusal} from './community-event-delivery';
-import {guildActorBatch219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
+import {guildActorBatch219,deliveryOrganizer350,type GuildActor219} from './guild-command-authority219';
 import {OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discord';
 import {privacySubjectKey,privacySubjectWritableSql} from './privacy-serving-authority';
-import {foreverMember343,sourceAccess343,snow343} from './raid-resources343-provider';
+import {SeatRead344,snow343} from './raid-resources343-provider';
 import {forumEnabled342} from './raid-forum342';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {eventsPath349,inventory349,nativeBot349,nativeDigest349,nativePayload349,ownedNative349,readNative349,
@@ -29,7 +29,19 @@ const when=(p:NativePlan349)=>stamp(p.starts)+' · '+(p.ends-p.starts)/60+' minu
 
 type Source=NativePlan349&{id:string;revision:number;actor:string;birth:string;generation:string|null;version:number;
   closed:number;status:string;paired:number;raw:string|null};
-type Receipt={mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+// Only a fixed stage is sealed with a refused/held receipt. Neither response
+// bodies nor the organizer's identity, error text or credentials are retained.
+const checks350={
+  read:'The organizer check was unavailable. No change was sent. Wait, then review the original event again.',
+  access:'Could not confirm current organizer access in both servers. Check your membership and organizer role.',
+  bot:'Check Create Events on Olympus Verify in Forever and ask a moderator to check for a hold.',
+  inventory:'Could not clear the Events list. Compare the reference and start there before reviewing again.',
+  original:'The existing listing could not be matched. Check the original Discord event with a moderator.',
+  changed:'The date or review changed. Reopen the raid and compare the current start before reviewing again.',
+  rejected:'Discord refused the request. Compare the title, date and location with the original before trying again.',
+  forbidden:'Discord denied publication. Ask a moderator to check the bot’s current event permissions.'
+};
+type Receipt={issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
 type Review={a:GuildActor219;until:number;status?:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
@@ -72,9 +84,7 @@ async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review){
 }
 
 async function authorize(env:Env,s:Source){
-  const [staff,forever,source]=await Promise.all([guildOrganizerMemberNow219(env,s.actor,guild),
-    foreverMember343(env,s.actor),sourceAccess343(env,s.actor)]);
-  if(!staff||!forever?.ok||!source)throw changed();
+  if(!await deliveryOrganizer350(env,s.actor,guild))throw changed();
 }
 // The last check runs after the provider inventory and claim. Recheck the
 // exact event and the account incarnation, including the web session witness.
@@ -103,10 +113,17 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
   const claim=await save(env,s.id,s.raw,next,review);
   let result:Receipt={...next,mode:id?'held':'refused'};
   try{
-    await Promise.all([authorize(env,s),nativeBot349(env,!id)]);
+    const [access,botAccess]=await Promise.allSettled([authorize(env,s),nativeBot349(env,!id)]);
+    if(access.status==='rejected'||botAccess.status==='rejected'){
+      result.issue=access.status==='rejected'?(access.reason instanceof SeatRead344?'read':'access'):'bot';
+      throw changed();
+    }
+    result.issue='inventory';
     if(!stop)await inventory349(env,s.id,mark,s,id??undefined);
+    result.issue='original';
     const event=q&&id?await owned(env,s,q):null;
     if(event&&((review&&event.status!==review.status)||event.status!==1&&!(stop&&event.status===2)))throw blocked();
+    result.issue='changed';
     await current(env,s,claim,review);
     if(stop||canPublish(s)){
       if(event&&!stop&&event.digest===target){
@@ -117,7 +134,8 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
         const body=stop?{status:terminal}:id?{name:plan.name,scheduled_start_time:plan.scheduled_start_time,scheduled_end_time:plan.scheduled_end_time}:plan;
         result={...next,mode:'unknown'};
         const sent=await discord(env,id?'PATCH':'POST',eventsPath349+(id?'/'+id:''),body);
-        if(knownRefusal(sent.status)&&sent.status!==429)result={...next,mode:id?'held':'refused'};
+        if(knownRefusal(sent.status)&&sent.status!==429)
+          result={...next,mode:id?'held':'refused',issue:sent.status===403||sent.status===401?'forbidden':'rejected'};
         else if(sent.status===200||sent.status===201){
           const written=await ownedNative349(env,s.id,mark,id,sent.value);
           if(written.status===(stop?terminal:1)&&written.digest===(stop?next.digest:target)){
@@ -152,9 +170,19 @@ const messages={
   held:'Automatic updates paused. Compare the original event with this date and review the change to resume.',
   sending:'A request is still pending. Check the original Discord event. Readback becomes available after three minutes.',
   unknown:'Delivery is uncertain. Check the original Discord event. Use readback before taking any further action.',
-  refused:'No event confirmed. Check Create Events and the original date in Forever, then review again.'
+  refused:'No event confirmed. Check the original date in Forever before reviewing again.'
 };
-const statusView=(q:Receipt):OpsView343=>({title,lines:[messages[q.mode]],actions:[refresh],links:links(q.id)});
+const issue350=(q:Receipt|null)=>q?.issue&&(q.mode==='held'||q.mode==='refused')?[checks350[q.issue]]:[];
+const statusView=(q:Receipt):OpsView343=>({title,lines:[messages[q.mode],...issue350(q)],actions:[refresh],links:links(q.id)});
+
+// This is a signed local receipt, never fresh evidence of provider access.
+export async function listingSummary350(env:Env,id:string,revision:number,raw:string|null){
+  if(!raw)return 'No listing receipt. Preview an unpaired date in Discord Scheduled Event.';
+  const q=await parse(env,id,raw);
+  if(q.mode==='live')return q.revision===revision?'Linked receipt. Open Discord Scheduled Event to verify the original.':
+    'The calendar changed. Check Discord Scheduled Event after the next scheduler run.';
+  return [messages[q.mode],...issue350(q)].join(' ');
+}
 
 export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   if(a.guild!==guild||!enabled(env)||!valid.test(e.id)||Object.keys(fields).length)throw changed();
@@ -176,11 +204,14 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const watching=q?.mode==='live'&&q.authority===await authority(env,s);
   const apply=event?'update':'create';
   const actions:NonNullable<OpsView343['actions']>=[];
-  const lines=[event?'Discord · '+event.name+' · '+when(event):q?messages[q.mode]:'Off for this occurrence.'];
+  const lines=[event?'Discord · '+event.name+' · '+when(event):q?messages[q.mode]:'Off for this occurrence.',...issue350(q)];
   if(event&&event.status>2){
     lines.push('The original event has ended. It cannot be reopened.');
   }else{
-    if(event)lines.push(watching?'Automatic time changes and cancellations are enabled.':messages.held);
+    if(event)lines.push((event.status===2?'In progress. ':'Scheduled. ')+(watching?
+      (event.name!==s.name?'Title change requires organizer review.':
+       event.digest!==await nativeDigest349(env,s)?'Time change pending. Check after the next scheduler run.':
+      'Automatic time changes and cancellations are enabled.'):messages.held));
     if(s.paired)lines.push('This date is paired with Raid-Helper. Use an unpaired guild date for native publication.');
     else if(canPublish(s)&&(!event||event.status===1)){
       lines.push('Olympus · '+s.name+' · '+when(s));

@@ -1,8 +1,16 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .349 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+12 December 2026 · Olympus Forever · Through Build .350 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Changes in Build .350
+
+The [organizer guide](raid-operations350.md) maps the shared tools to scheduling and closing a raid. The working inventory counts 33 equivalents ready for pilot, 61 partial, 26 restricted by Olympus policy and three provider-specific actions. It covers the same 123 actions. This is a workflow comparison. It does not certify that every command ran in production.
+
+- `/custom import` and `/custom show` now cover interactive inspection, preview and confirmed import of an Olympus raid setup with the existing class, question and emoji validator. A Raid-Helper file still needs translation into the [Olympus format](raid-profiles349.md).
+- `/export` has historical aggregate CSV plus date and filtered page reports for the original organizer. The [review](raid-review350.md) distinguishes old answers, walk-ins, absences, overlapping seats and undecided requests. It excludes private notes and account IDs. The server-wide attendance comparison remains partial.
+- [Client exchange](raid-clients350.md) compares files and exports a UTC date. Connected accounts, vendor writes and automatic awarding from file contents stay out of scope. Do not treat an import preview as proof of identity, attendance or membership.
 
 ## Changes in Build .349
 

@@ -13,6 +13,15 @@ A Forever organizer can keep ten private setups and reuse them on both Discord a
 
 The numbered list belongs to you. Open a profile to inspect it, or choose **Review deletion** and then **Delete this profile**. Profiles expire one year after saving. Your latest save or scheduling preview lasts up to three minutes. A newer preview in either client replaces it. Private setups and drafts are included in your account copy and cleared on account erasure.
 
+## Share a setup with another organizer
+
+1. Open **Raid operations → Import or export a raid profile** in the same section as **Creation profiles**. Choose **Export** for the saved slot. On the website, download the JSON file. In Discord, copy just the JSON from the private reply.
+2. Review the title, guild notes and signup questions. Remove anything private before sharing the file yourself. The export omits your private slot name and number, organizer, start date, event and account IDs, participants, answers, permissions, reminders and post destinations. Each downloaded copy stays with its holder, including after account erasure.
+3. The receiving organizer opens the same tool on one of their own guild raids. Choose a slot from 1 to 10, supply a new private name, then load the file on the website or paste the JSON into Discord. Choose **Preview profile import**.
+4. Review the complete setup and any existing profile named for replacement. Confirm **Save profile** or **Replace profile**. Imported profiles are independent. Later edits stay in that organizer’s account. Return to **Creation profiles** to schedule a date.
+
+The file format is `olympus-raid-profile-v1`. A UTF-8 file must fit the 3,900-character form. Duration and signup lead time use whole minutes. A lead of zero closes signups at the start. Class and specialization goals use entries such as `priest/holy=2`. Automatic seating limits travel with the setup. Unicode icons travel as text. Custom icons use their Forever name and animation flag. If an icon is missing, ambiguous or restricted, choose an available icon or use Unicode before sharing. A raw Discord emoji ID cannot be imported.
+
 ## Schedule one date
 
 1. From any of your retained, uncancelled guild raids, return to **Creation profiles**. Enter the saved number, leave the name blank, and enter a future time such as `2027-01-08 20:00 America/Chicago` or `2027-01-09 02:00 UTC`. Choose an unambiguous time within a year with the signup deadline still ahead.

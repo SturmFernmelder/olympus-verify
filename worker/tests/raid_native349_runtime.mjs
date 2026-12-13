@@ -50,12 +50,36 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     await provider('ok',{id:'800000000000034915',guild_id:o.guild,name:'Native date',scheduled_start_time:new Date((at+14400)*1000).toISOString()});
     check('A second event with the same name and start holds creation',await refused(()=>call('create')));
     await provider('ok');
+    const deniedRead=await action('create');
+    await provider('unavailable');
+    const unavailable=await call(deniedRead);
+    check('A failed Discord GET is distinct from missing access and does not write',
+      (await receipt()).issue==='read'&&unavailable.lines.some(l=>l.includes('unavailable'))&&!(await provider()).writes);
+    await provider('ok');
+    const signed=await action('create');
+    await provider('timed-out');
+    const timedOut=await call(signed);
+    check('A current organizer timeout blocks the listing and identifies the access check',
+      (await receipt()).issue==='access'&&timedOut.lines.some(l=>l.includes('organizer access'))&&!(await provider()).writes);
+    await provider('ok');
+    const denied=await action('create');
+    await provider('deny');
+    const why=await call(denied);
+    check('A permission lost after preview identifies the failed check without writing to Discord',
+      (await receipt()).issue==='bot'&&why.lines.some(l=>l.includes('Create Events'))&&!(await provider()).writes);
+    await provider('ok');
+    const collision=await action('create');
+    await provider('ok',{id:'800000000000034915',guild_id:o.guild,name:'Native date',scheduled_start_time:new Date((at+14400)*1000).toISOString()});
+    const warning=await call(collision);
+    check('A collision after preview points to the inventory and requires another review',
+       (await receipt()).issue==='inventory'&&warning.lines.some(l=>l.includes('Events list'))&&!(await provider()).writes);
+    await provider('ok');
     const token=(await web(officerCookie,owner.viewer,'create')).data.actions[0].value;
     check('Changed or padded confirmations are refused',await refused(()=>call(token+'x'))&&
       await refused(()=>call(token+'='))&&!(await provider()).writes);
     await provider('lost');
     const original=await web(officerCookie,owner.viewer,token);
-    check('An unknown create stays claimed and never republishes',original.status===200&&(await receipt()).mode==='unknown'&&
+    check('An unknown create stays claimed and never republishes',original.status===200&&(await receipt()).mode==='unknown'&&!(await receipt()).issue&&
       await refused(()=>call(token))&&await advanceNative349(env)==='idle'&&(await provider()).posts===1);
     await provider('foreign');
     check('A matching title from another bot cannot settle a claim',await refused(()=>call('recover')));
@@ -69,12 +93,15 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     const move=()=>db.prepare(`UPDATE community_events SET revision=revision+1,starts_at=starts_at+900,
       ends_at=ends_at+900,retain_until=retain_until+900 WHERE id=?`).bind(id).run();
     await move();
+    check('The organizer sees the pending clock change on the same event before the scheduler edits Discord',
+      (await call()).lines.some(l=>l.includes('Time change pending')));
     check('A stale cancellation is held and the signed continuation detects the move',
       await refused(()=>call(old))&&await seriesDue336(env)&&await advanceNative349(env)==='live');
     const moved=await provider();
     check('Automatic move edits one existing native event',moved.posts===1&&moved.writes===2&&moved.last.id===native.id&&
       Date.parse(moved.last.scheduled_start_time)===(at+15300)*1000&&await advanceNative349(env)==='idle');
     await db.prepare("UPDATE community_events SET revision=revision+1,title='New title' WHERE id=?").bind(id).run();
+    check('A title edit needs separate approval', (await call()).lines.some(l=>l.includes('Title change requires')));
     check('New free text never publishes on an automatic tick',await advanceNative349(env)==='held'&&(await provider()).writes===2);
     await call(await action('update'));
     check('Creator confirms a title change on the same event',(await provider()).last.name==='New title');

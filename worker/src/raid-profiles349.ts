@@ -15,11 +15,13 @@ import {checkedSeatPolicy335,seatPolicyLabel335,type SeatPolicy335} from './raid
 import {parseTargets333} from './raid-signup-details333';
 import {currentEmoji338,formSql338,readForm338,type Form338} from './raid-signup-form-data338';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
+import {exportSetup350,importSetup350} from './raid-profile-file350';
 
-type Setup={
+export type ProfileSetup349={
   title:string; details:string; minutes:number; capacity:number|null; lead:number; composition:string;
   roleTargets:{tank:number;healer:number;damage:number}|null; signupForm:Form338|null; seatPolicy:SeatPolicy335|null;
 };
+type Setup=ProfileSetup349;
 type Stored={number:number;name:string;setup:Setup;starts:number|null;nonce:string;retain:number};
 type Entry={raw:string;record:Stored};
 const title='Creation profiles';
@@ -35,10 +37,24 @@ export const profilesForm349:OpsForm343={title:'Save or schedule from profile',f
   ['title','Optional guild raid title override',80,false],
   ['details','Optional guild notes · use - to clear',500,false]
 ]};
+export const profileFileForm350:OpsForm343={title:'Preview profile import',fields:[
+  ['slot','Destination profile number · 1–10',2,true],
+  ['name','Your private profile name',32,true],
+  ['file','Olympus raid profile JSON',3900,true]
+]};
 
 // Never retain the old raid notes, URLs, participant references, destination,
 // permissions, series, signup answers or temporary access in a new setup.
 const unsafe=/[@<>`\p{Cs}\u202a-\u202e\u2066-\u2069]|https?:|discord\.gg|www\.|\d{10}|[a-zA-Z0-9_\-]{28}|\b(?:token|password|passphrase|secret|credential|api key)\b/iu;
+// Discord also turns bare domains into links. Check a normalized copy only,
+// preserving the actual text, Unicode icons, 20:30 times and p.m. notation.
+function privateText(text:string){
+  const value=text.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\u3002\uff61]/gu,'.');
+  return unsafe.test(text)||unsafe.test(value)||
+    /:\/\/|(?:^|[\s(\[])\/\/\S|\b(?:mailto|ftps?|file|javascript|discord|tel):|\bdata:\S|\/api\/webhooks?\//iu.test(value)||
+    /[\p{L}\p{N}]\.(?:\p{L}{2,63}|xn--[a-z0-9-]{2,59})(?![\p{L}\p{N}-])|\b(?:\d{1,3}\.){3}\d{1,3}\b/iu.test(value)||
+    /\b(?:(?:api|access|auth|refresh|bot|client)[\s_-]*(?:keys?|tokens?|secret)|authorization|bearer\s+\S+|(?:gh[pousr]|github_pat|sk_live)_\w+)\b/iu.test(value);
+}
 function checkSetup(s:Setup):Setup{
   try{
     const title=parseField('title',s.title,now()) as string,details=parseField('details',s.details,now()) as string;
@@ -49,7 +65,7 @@ function checkSetup(s:Setup):Setup{
     if(typeof s.composition!=='string'||s.composition.length>600||!Number.isSafeInteger(s.lead))throw stale();
     const targets=s.composition?parseTargets333(s.composition,capacity):[];
     const signupForm=s.signupForm===null?null:readForm338(s.signupForm);
-    if([title,details,...(signupForm?.questions??[])].some(text=>unsafe.test(text)))
+    if([title,details,...(signupForm?.questions??[])].some(privateText))
       throw new OpsInput343('Use public raid text. Remove links, mentions, IDs and credentials from the title, notes and questions.');
     return {title,details,minutes,capacity,roleTargets:t,lead:signupLead332(String(s.lead)),
       composition:targets.map(t=>t.cls+(t.spec?'/'+t.spec:'')+'='+t.seats).join('\n'),
@@ -100,8 +116,9 @@ async function available(env:Env,s:Setup){
 function description(p:Stored){
   const s=p.setup,t=s.roleTargets;
   const lines=['Profile '+p.number+' · '+p.name,'Raid · '+safeDiscordText219(s.title,160),
-    s.minutes+' minutes · '+(s.capacity===null?'No cap':s.capacity+' seats')+' · Signups close '+(s.lead?s.lead+' minutes before':'at')+' the start',
-    t?t.tank+' tanks · '+t.healer+' healers · '+t.damage+' damage':'No role targets',
+    s.minutes+' minutes · '+(s.capacity===null?'No cap':s.capacity+(s.capacity===1?' seat':' seats'))+
+      ' · Signups close '+(s.lead?s.lead+(s.lead===1?' minute before':' minutes before'):'at')+' the start',
+    t?t.tank+(t.tank===1?' tank · ':' tanks · ')+t.healer+(t.healer===1?' healer · ':' healers · ')+t.damage+' damage':'No role targets',
     s.seatPolicy?'Automatic seating · '+seatPolicyLabel335(s.seatPolicy):'Manual seating'];
   if(s.composition)lines.push('Class goals · '+s.composition.replaceAll('\n',' · '));
   if(s.signupForm?.questions.length)lines.push('Questions · '+s.signupForm.questions.map(q=>safeDiscordText219(q,90)).join(' · '));
@@ -120,7 +137,13 @@ const gate=`${qualifiesSql('?1')} AND EXISTS(SELECT 1 FROM characters WHERE disc
 /** One private preview per account and ten independent saved slots. A session
  * change, a later preview, or replacement of that exact slot invalidates the
  * confirmation. Never treat a slot number alone as authority to mutate. */
-export async function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+export function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>){
+  return profileOperation(env,a,e,value,fields,false);
+}
+export function profileFile350(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>){
+  return profileOperation(env,a,e,value,fields,true);
+}
+async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>,file:boolean):Promise<OpsView343>{
   if(a.guild!==OLYMPUS_FOREVER_ID||!validForeverInstall(env)||!communityFeatures(env).has('events')||
     !e.own||e.status!=='scheduled'||!await guildStaffNow219(env,a))
     throw new OpsInput343('Open one of your own guild raids as a current Forever organizer.');
@@ -144,28 +167,40 @@ export async function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,val
     live.set(number,{raw:row.value,record});
   }
   if(value==='view'){
-    const lines=[rules,instructions,'Use a public title and notes. Old notes, signups, pauses and posting rules stay with the original raid.'];
+    const lines=file?['Choose a saved setup to export, or preview an Olympus profile file for one of your ten private slots.',
+      'Check the title, notes and questions for private details before sharing. The file leaves out your profile name, raid date, participants and permissions.']:
+      [rules,instructions,'Use a public title and notes. Old notes, signups, pauses and posting rules stay with the original raid.',
+       'To share a setup or load a file, choose Import or export a raid profile in Raid operations.'];
     const actions=[];
     for(let i=1;i<=10;i++){
       const entry=live.get(i);
       if(!entry)continue;
       const p=entry.record;
       lines.push(i+' · '+p.name+' · '+p.setup.minutes+' min · '+(p.setup.capacity??'no cap'));
-      actions.push({label:'Open '+i+' · '+p.name,value:'show:'+i});
+      actions.push(file?{label:'Export '+i+' · '+p.name,value:'export:'+i}:{label:'Open '+i+' · '+p.name,value:'show:'+i});
     }
-    if(!actions.length)lines.push('All ten profiles are empty. Use the form and enter a number and a name to save your first setup.');
+    if(!actions.length)lines.push(file?'No saved profiles yet. Load a file here or save a setup in Creation profiles.':
+      'All ten profiles are empty. Use the form and enter a number and a name to save your first setup.');
     return {title,lines,actions,form:true};
   }
   const [op,key,until,mac,...extra]=value.split(':');
   const numberText=value==='form'?fields.slot!:key!;
   if(!validSlot(numberText))throw new OpsInput343('Choose a profile number from 1 to 10.');
   const n=Number(numberText),saved=live.get(n),recordKey=prefix+n,old=prior.get(n)??null;
-  const purpose='raid-profile-preview349';
+  const purpose=file?'raid-profile-import350':'raid-profile-preview349';
   const intent=(kind:string,expiry:number,raw:string)=>JSON.stringify([kind,recordKey,a.version,e.id,e.revision,expiry,old,raw]);
   const signature=(kind:string,expiry:number,raw:string)=>sign(env.COOKIE_SECRET,purpose,intent(kind,expiry,raw));
   const confirmed=(verb:string,raw:string)=>!!until&&/^\d{10}$/.test(until)&&+until>now()&&!extra.length&&
     !!mac&&/^[\w-]{42}[AEIMQUYcgkosw048]$/.test(mac)&&verify(env.COOKIE_SECRET,purpose,intent(verb,+until,raw),mac);
   const expiry=Math.min(a.deadline,now()+180);
+  if(file){
+    if(saved&&value==='export:'+n){
+      const copy=await exportSetup350(env,checkSetup(saved.record.setup));
+      return {title:'Export profile '+n,copy,actions:[back],lines:[
+        'Copy just the JSON. Review the title, notes and questions before sharing. Each organizer saves a separate copy.']};
+    }
+    if(value!=='form'&&op!=='save')throw stale();
+  }
   if(saved&&value==='show:'+n){
     const p=saved.record;
     return {title,lines:[...description(p),'Expires '+utc(p.retain)+'. '+rules,instructions],
@@ -185,14 +220,15 @@ export async function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,val
   }
   if(value==='form'){
     if(!!fields.name===!!fields.start)throw new OpsInput343(rules);
-    if(fields.name&&!validName(fields.name))throw new OpsInput343('Use a short, private profile name with letters, digits, spaces, periods, apostrophes or hyphens.');
+    if(fields.name&&(!validName(fields.name)||privateText(fields.name)))throw new OpsInput343('Use a short, private profile name without links, mentions or credentials.');
     if(fields.start&&!saved)throw new OpsInput343('Profile '+n+' is empty. Enter a name instead of a date to save this setup first.');
     const schedule=!!fields.start;
     const previous=saved?.record.setup;
-    const setup=schedule?checkSetup({...previous!,title:fields.title||previous!.title,details:fields.details==='-'?'':fields.details||previous!.details}):
+    const setup=file?await importSetup350(env,fields.file!,checkSetup):
+      schedule?checkSetup({...previous!,title:fields.title||previous!.title,details:fields.details==='-'?'':fields.details||previous!.details}):
       await sourceSetup(env,a,e,fields);
     const starts=schedule?clock(fields.start!,setup.lead):null;
-    await available(env,setup);
+    if(!file)await available(env,setup);
     const draft:Stored={number:n,name:fields.name||saved!.record.name,setup,starts,retain:expiry,nonce:randomToken()};
     const raw=JSON.stringify(draft);
     const [written]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
@@ -214,6 +250,7 @@ export async function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const setup=checkSetup(draft.record.setup);
   await available(env,setup);
   if(op==='save'){
+    if(privateText(draft.record.name))throw stale();
     const stored={...draft.record,setup,retain:now()+365*86400,nonce:randomToken()};
     const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
       SELECT ?4,?5,?1,unixepoch() WHERE ${gate} AND ?6>unixepoch()
@@ -223,6 +260,7 @@ export async function profiles349(env:Env,a:GuildActor219,e:CalendarEvent219,val
       .bind(...args,recordKey,JSON.stringify(stored),Number(until),draftKey,draft.raw,old),
       env.DB.prepare('DELETE FROM site_settings WHERE key=? AND updated_by=? AND value=? AND changes()=1').bind(draftKey,a.id,draft.raw)]);
     if(write?.meta.changes!==1)throw stale();
+    if(file)return {title,lines:['Imported profile '+n+' · '+stored.name+'. Open Creation profiles to choose a date. No raid was created or posted.'],actions:[back]};
     return {title,lines:['Saved profile '+n+' · '+stored.name+'. Enter its number and a start time in the form to schedule a raid.',instructions],
       actions:[open(n),back],form:true};
   }

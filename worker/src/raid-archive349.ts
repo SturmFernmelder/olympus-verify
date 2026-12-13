@@ -6,12 +6,12 @@ import {now} from './db';
 import {sign,verify} from './site-core';
 import {randomToken} from './community-context';
 import type {CalendarEvent219} from './guild-calendar219';
-import {guildActorBatch219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
+import {guildActorBatch219,deliveryOrganizer350,type GuildActor219} from './guild-command-authority219';
 import {discordMemberFenceSql} from './discord-member-fence219';
 import {privacySubjectKey} from './privacy-serving-authority';
 import {FOREVER_RAID_SIGNUPS as forum, OLYMPUS_FOREVER_ID as guild,validForeverInstall} from './forever-discord';
 import {forumApproval349,forumEnabled342} from './raid-forum342';
-import {foreverMember343,sourceAccess343,snow343} from './raid-resources343-provider';
+import {snow343} from './raid-resources343-provider';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {sendArchive349,type ArchiveResult349} from './raid-archive349-provider';
 
@@ -105,15 +105,21 @@ async function context(env:Env,s:Snapshot){
 }
 
 async function organizer(env:Env,id:string){
-  const [staff,member,allowed]=await Promise.all([guildOrganizerMemberNow219(env,id,guild),
-    foreverMember343(env,id),sourceAccess343(env,id)]);
-  return staff&&member?.ok===true&&allowed;
+  return deliveryOrganizer350(env,id,guild);
 }
 
 const refresh={label:'Check archive status',value:'view'};
 const stamp=(seconds:number)=>new Date(seconds*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
 const impact='Archives only the original Olympus thread in #raid-signups. No lock, deletion or change to replies. A new message can reopen it.';
 const timing='First available check after the deadline, normally within five minutes. Discord may archive a quiet thread earlier.';
+
+export async function archiveSummary350(env:Env,id:string,raw:string|null,end:number){
+  const date=await parse(env,dateKey+id,raw);
+  if(!date)return 'No date override. Check inherited rules in Archive signup thread.';
+  if(date.mode!=='armed')return messages[date.mode];
+  return date.due===end+60*date.minutes?'Requested for '+stamp(date.due)+'. Check delivery under Archive signup thread.':
+    'Schedule moved. Review the deadline under Archive signup thread.';
+}
 
 export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   if(!validForeverInstall(env)||a.guild!==guild||!idOk(e.id)||Object.keys(fields).length)throw changed();
@@ -247,9 +253,8 @@ export async function advanceArchive349(env:Env){
         manual?1:0,s.seriesRaw,s.publication,s.series,await privacySubjectKey(env,s.actor)).first();
     return !!fresh;
   };
-  let mode:ArchiveResult349='access';
-  if(await current().catch(()=>false)){
-    mode=await sendArchive349(env,{event:s,thread:q.threadId,actor:s.actor},current);
-  }
+  const verified=await current().catch(()=>null);
+  const mode:ArchiveResult349=verified===null?'read':!verified?'access':
+    await sendArchive349(env,{event:s,thread:q.threadId,actor:s.actor},current);
   return await cas(await encode(env,key,{...job,mode}),pending)?mode:'raced';
 }
