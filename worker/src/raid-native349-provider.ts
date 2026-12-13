@@ -4,7 +4,7 @@ import type {Env} from './env';
 import {discord} from './community-event-delivery';
 import {OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot,holdsForeverQuarantine338} from './forever-discord';
 import {memberAllows} from './raid-poll-audience340';
-import {snow343} from './raid-resources343-provider';
+import {snow343,resourceRead} from './raid-resources343-provider';
 import {OpsInput343} from './raid-ops-types343';
 import {sign} from './site-core';
 
@@ -45,7 +45,7 @@ export async function nativeBot349(env:Env,creating:boolean){
 
 export async function readNative349(env:Env,id:string,mark:string,expected:string){
   if(!snow343(expected))throw unavailable();
-  const reply=await discord(env,'GET',eventsPath349+'/'+expected);
+  const reply=await resourceRead(env,eventsPath349+'/'+expected);
   if(reply.status!==200)throw unavailable();
   return ownedNative349(env,id,mark,expected,reply.value);
 }
