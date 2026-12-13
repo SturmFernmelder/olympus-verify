@@ -473,7 +473,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     if(view.e.own&&(s||e.status==='scheduled'&&e.startsAt>now()))actions.push(button(s?'Change future dates…':'Start private series…','seriesrule',id,c.rev,(s?.rev??0)+1));
     if(s)actions.push(button('Stop future dates…','seriesstop',id,c.rev,s.rev+1));
     return {content:s?(s.held?'Scheduling is on hold. Check the originating manager’s team and Discord access, subgroup seats and calendar limits, or choose a free time for this subgroup. ':'')+
-      cadenceLabel354(s.weeks)+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
+      'Repeats '+cadenceLabel354(s.weeks).toLowerCase()+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
       'Start a private recurring series from this raid. Olympus stages dates 21 days ahead, invites current members of the selected subgroup and leaves each RSVP to its player. Repeated or skipped local hours are omitted.',
       components:[row(...actions)]};
   }
