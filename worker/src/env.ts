@@ -91,6 +91,7 @@ export interface Env {
   SITE_LEGACY_HOSTS?: string;       // build .49: former site hosts, comma-separated; a GET there is a 301 to SITE_HOST, anything else 404
   SITE_GUILD_ID?: string;           // the server whose members may sign in (Asmongold's)
   SITE_ADMINS?: string;             // Discord user ids that see results, applications and the admin pages (comma-separated)
+  SITE_RAIDER_REVIEWERS?: string;   // account-specific Raider application review only; never Site Administrator
   SITE_JOIN_URL?: string;           // invite link shown to someone who is not in SITE_GUILD_ID ("" = no link)
   COMMUNITY_FEATURES?: string;      // .56: comma list of community modules switched on (community-context.ts); "" = none
   COMMUNITY_DIRECTORY_LIMIT?: string; // .57: listed profiles the directory holds and one read evaluates (default 2500; community-directory.ts); .59: also the calendar's member bound

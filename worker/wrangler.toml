@@ -125,6 +125,7 @@ SITE_HOST = "olympus.roachcouncil.com"   # the preferred site host: attached onl
 SITE_LEGACY_HOSTS = "guild.roachcouncil.com"  # .49: the former site host; a GET there is a 301 to SITE_HOST, sign-in and OAuth paths an uncached 302 to its front page
 SITE_GUILD_ID = "236932545793490944"   # Asmongold's server: only its members can sign in
 SITE_ADMINS = "472099715253796864"     # Viktor (owner of the Olympus server); comma-separate to add more
+SITE_RAIDER_REVIEWERS = "207680002987130880" # Ztriplex: owner-authorized Raider reviews only, 12 December 2026
 # .56: community modules ported from Olympus Forever, named here when switched on (directory, crafting, events,
 # attendance, trials, departures, contributions, privacy_intake, rights). "" = none; each lands behind this list.
 COMMUNITY_FEATURES = "directory,crafting,events,attendance,trials,restrictions,departures,privacy_intake,contributions,census"

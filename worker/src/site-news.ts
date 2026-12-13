@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".353", date: "2026-12-12", lines: [
+    "Authorized Raider reviewers have a separate application queue under Guilds. Review decisions stay private, and actual Trial or Raider ranks are applied separately.",
+  ]},
   {build: ".352", date: "2026-12-12", lines: [
     "When Discord accepts a raid update but the immediate check is unavailable, Olympus checks the original event again on a later pass. Open Discord Scheduled Event for the result.",
   ]},

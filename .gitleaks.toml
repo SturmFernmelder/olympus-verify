@@ -420,3 +420,14 @@ condition = "AND"
 paths = ['''^worker/tests/raid_webhooks348_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^0123456789abcdef$''', '''^fedcba9876543210$''']
+
+# .353: this exact marker selects an expired timeout in the local Workerd provider
+# substitute. It never authenticates to Discord. Keep the rule, one fixture path
+# and complete marker together; changed values and every historical commit remain scanned.
+[[allowlists]]
+description = "Exact synthetic expired-timeout selector in the scoped Raider review fixture"
+targetRules = ["discord-client-secret"]
+condition = "AND"
+paths = ['''^worker/tests/prime_application_review_fixture\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-raider-expired-timeout$''']
