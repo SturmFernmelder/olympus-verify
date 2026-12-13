@@ -251,7 +251,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const composition=['tank','healer','damage','unassigned'].map(role=>{const r=roles.find(x=>x.role===role);
    return role+' · '+(r?.signed??0)+' signed · '+(r?.accepted??0)+' assigned'+(targets?.[role]!==undefined?' · '+targets[role]+' wanted':'');});
   return {embeds:[{title:safeDiscordText219(event.title,80)+' · planning',fields:[{name:'Raid composition',value:composition.join('\n')},
-    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'roster',event)),
+    {name:'Event history',value:history.map(h=>'<t:'+h.at+':f> · '+h.action).join('\n')||'No retained changes.'}]}],components:[row(button('Event details',cid(a,'event',event)),
       ...(a.guild===OLYMPUS_FOREVER_ID?[roundButton337(a,event.id,event.revision),pointButton339(a,event.id,event.revision),
         ...(staff?[copyRaidButton341(a,event.id,event.revision)]:[])]:[])),...(archiveForms.length?[row(...archiveForms)]:[])]};
  }
@@ -272,7 +272,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const nav=[];if(p.page>1)nav.push(button('Previous characters',cid(a,'options',event,p.page-1)));if(characters.length>25&&p.page<100)nav.push(button('More characters',cid(a,'options',event,p.page+1)));
    if(nav.length)rows.push(row(...nav));
   }
-  rows.push(row(...(a.guild===OLYMPUS_FOREVER_ID&&signup?[signupButton333(a,event),...(event.signup_form&&readForm338(JSON.parse(event.signup_form)).questions.length?[questionButton338(a,event)]:[])]:[]),button('Event details',cid(a,'roster',event))));
+  rows.push(row(...(a.guild===OLYMPUS_FOREVER_ID&&signup?[signupButton333(a,event),...(event.signup_form&&readForm338(JSON.parse(event.signup_form)).questions.length?[questionButton338(a,event)]:[])]:[]),button('Event details',cid(a,'event',event))));
   return {content:note||undefined,embeds:[{title:'Your raid signup',description:signup?'Character: '+safeDiscordText219(signup.character_name||'Unspecified',80)+'\nChannel reminder mentions: '+(signup.remind_mention?'on':'off'):'Choose a signup preference for this event first.'}],components:rows};
  }
  if(event&&(p.action==='closesign'||p.action==='resumesign')){

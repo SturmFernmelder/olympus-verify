@@ -69,6 +69,18 @@ export async function checkRaidSearch357(env,check,organizer,member){
    assertGuildAnswer219(selected);
    check('modal search returns to guarded event details without a signup',
      choice.options.length===1&&JSON.stringify(selected).includes(id(2))&&!(await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(id(2)).first()));
+   const follow=async(view,label)=>{
+     const button=view.components.flatMap(r=>r.components).find(c=>c.label===label);
+     const result=await raidHub222(env,member,{type:3,guild_id:member.guild,data:{custom_id:button.custom_id,component_type:2}});
+     assertGuildAnswer219(result);
+     return result;
+   };
+   for(const label of ['Composition & history','My signup options']){
+     const back=await follow(await follow(selected,label),'Event details');
+     check(label+' returns directly to the original date without a signup',
+       back.components.some(r=>r.components.some(c=>c.label==='View roster'))&&JSON.stringify(back).includes(id(2))&&
+       !(await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(id(2)).first()));
+   }
    await db.prepare("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<502) "+
      "INSERT INTO community_events (id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) "+
      "SELECT printf('Search357Wide%09d',x),printf('Search357Wide%09d',x),?1,?2+x,60,?2+x+3600,?3,?2,?2,?2+90000 FROM n")

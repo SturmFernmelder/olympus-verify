@@ -8,6 +8,7 @@ const root = path.join(__dirname, '..');
 const transpile = (file) => ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 function load(name, own = {}) {
   if (name === 'node:async_hooks') return require(name);
+  if (name === '../public/static/raid-art357.js') return require(name);
   const file = path.join(root, 'src', name.replace(/^\.\//, '') + '.ts');
   if (own[file]) return own[file].exports;
   const mod = { exports: {} };
