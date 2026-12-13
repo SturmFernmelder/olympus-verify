@@ -296,7 +296,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.';
    else if(choice==='absent'&&a.guild===OLYMPUS_FOREVER_ID){
      const prompted=await import('./raid-notify354').then(m=>m.followup354(env,a)).catch(()=>false);
-     note='Your withdrawal was recorded.'+(prompted?' Please choose a category in Raid operations → My absence. Personal details are optional.':'');
+     note=((await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your withdrawal was recorded.')+(prompted?' Please choose a category in Raid operations → My absence. Personal details are optional.':'');
    }else note=(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your preference was saved. Bench is a request, not an organizer decision.';
  }
  if(p.action==='record'&&event){const state=selected(i);if(!p.target||!outcomes339.some(s=>s===state))throw Error('Choose an observed attendance state.');const ok=await attendanceCalendar219(env,a,event.id,'record',p.target,state,event);note=ok?'Attendance recorded as '+attendanceLabel339(event.attendance_labels,state,null)+'.':'Nothing changed. Choose an existing signup in a started, unlocked event.';}
