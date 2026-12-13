@@ -4,7 +4,7 @@ Open a retained guild raid in Olympus Forever, then **Raid operations**. The web
 
 ## Forever calendar API
 
-A current organizer can choose **Create my server key** or **Refresh my server key**, review the scope and confirm. Save the private bearer in a trusted client immediately. **Show key status** displays its fingerprint and expiry. Losing the key requires rotation. **Revoke my server key** ends that grant. Administrator access does not reveal another person’s key.
+A current organizer can choose **Create my server key** or **Refresh my server key**, review the scope and confirm. Save the private bearer in a trusted client immediately. Opening the panel again displays its fingerprint and expiry. Losing the key requires rotation. **Revoke my server key** ends that grant. Administrator access does not reveal another person’s key.
 
 Send `GET https://olympus.roachcouncil.com/api/raid-rsvps` with `Authorization: Bearer <private key>`. Never put this key in a URL, chat or screenshot. Each server key is personal and read-only. Rotation and revocation leave that organizer’s personal RSVP and calendar subscriptions alone. Signing out invalidates the grants. An active key expires in 30 days and each read checks the holder’s current organizer and guild access.
 

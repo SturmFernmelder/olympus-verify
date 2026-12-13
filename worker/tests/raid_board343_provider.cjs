@@ -16,7 +16,11 @@ module.exports=()=>{
   }
   if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
   assert.equal(u.origin,'https://discord.com');
+  if(original&&mode==='cleanup'&&request.method==='DELETE'&&message&&p===messages+'/'+message.id){
+    message=null;return new Response(null,{status:204});
+  }
   if(request.method==='GET'){
+    if(original&&mode==='cleanup'&&p==='/users/@me')return Response.json({id:bot,bot:true});
     if(original&&p==='/channels/'+original.thread.id)return Response.json(original.thread);
     if(original&&p==='/channels/'+original.thread.id+'/messages/'+original.thread.id)return Response.json(
       mode==='starter-mismatch'?{...original.message,content:'Someone changed this'}:original.message);

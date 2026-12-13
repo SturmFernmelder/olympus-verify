@@ -129,9 +129,14 @@ export async function checkRaidResources343(env,check,o,r){
       check('after a signed private choice only the caller’s original check reaction is cleared and no automatic withdrawal occurs',
         cleaned.lines[1].includes('was cleared')&&(await provider()).seat&&
         (await provider()).writes.at(-1)[1]==='/channels/'+thread+'/messages/'+thread+'/reactions/%E2%9C%85/'+r.id&&await refused(()=>personal(clear)));
-      await personal((await personal()).actions[0].value);
-      await test.consent('sync');
-      check('explicit private withdrawal revokes a recovered seat',!(await provider()).seat);
+      await provider('reactionPartial');await due(id);
+      const duringHold=await personal();
+      check('a held reaction sweep still offers withdrawal of a private yes only',JSON.parse(await read(id)).state==='held'&&
+        duringHold.actions.length===1&&duringHold.actions[0].value.startsWith('no:'));
+      await personal(duringHold.actions[0].value);
+      await due(id);
+      check('private withdrawal revokes a recovered seat even during a reaction outage',!(await provider()).seat&&JSON.parse(await read(id)).stage==='reaction');
+      await provider('ok');await test.consent('sync');
       await provider('clear403');
       const failed=(await personal()).actions.find(x=>x.value.startsWith('clear:')).value;
       check('a refused cleanup cannot replace a withdrawal or replay',(await personal(failed)).lines[1].includes('unconfirmed')&&await refused(()=>personal(failed)));

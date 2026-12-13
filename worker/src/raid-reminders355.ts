@@ -1,6 +1,7 @@
 /** Silent, opt-in channel notices. Separate from the legacy one-hour opt-in
  * mention control. Never materialize a recipient list or contact a member. */
 import type {Env} from './env';
+import {claimPublic355,settlePublic355,publicExpiry355} from './raid-custody355';
 import type {CalendarEvent219} from './guild-calendar219';
 import {guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {now} from './db';
@@ -65,7 +66,7 @@ async function save(env:Env,s:Date355,raw:string|null,p:Plan,a?:GuildActor219,un
  const first=p.slots.find(t=>t.state==='queued');
  p.next=!prior(p)&&first?when(p,first.lead):0;
  const next=JSON.stringify({p,proof:await seal(env,s.id,p)});
- const result=await env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+ const write=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
  SELECT ?2,?3,unixepoch() WHERE ${mirrorActor355(env,s,a).sql}
  AND (?9=0 OR ?9>unixepoch()) AND (SELECT value FROM site_settings WHERE key=?2) IS ?4
  AND EXISTS(SELECT 1 FROM community_events e JOIN site_users u ON e.created_by=u.discord_id
@@ -76,13 +77,14 @@ async function save(env:Env,s:Date355,raw:string|null,p:Plan,a?:GuildActor219,un
      AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id))
  ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
   WHERE site_settings.value=?4 AND site_settings.updated_by IS NULL`)
- .bind(s.actor,prefix+s.id,next,raw,s.id,s.revision,s.starts_at,s.version,until).run();
- if(result.meta.changes!==1)throw held();
+ .bind(s.actor,prefix+s.id,next,raw,s.id,s.revision,s.starts_at,s.version,until);
+ const sending=p.slots.find(t=>t.state==='sending');
+ const ok=sending?await claimPublic355(env,write,s,'notice',sending.nonce):(await write.run()).meta.changes===1;
+ if(!ok)throw held();
  return next;
 }
-const expired=`NOT EXISTS(SELECT 1 FROM community_events re WHERE re.id=substr(site_settings.key,length('${prefix}')+1)
- AND re.retain_until>unixepoch())`;
-export const remindersDue355=`key GLOB '${prefix}*' AND (${expired} OR CASE WHEN json_valid(value) THEN
+const expiry=publicExpiry355(prefix,'notice');
+export const remindersDue355=`(${expiry.due}) OR (key GLOB '${prefix}*' AND CASE WHEN json_valid(value) THEN
  json_extract(value,'$.blocked') IS NULL AND json_extract(value,'$.p.next') BETWEEN 1 AND unixepoch() END)`;
 
 // A delayed one-hour job can still be armed inside the last hour. Give it
@@ -97,11 +99,11 @@ async function conflict(env:Env,id:string,p:Plan){
 }
 
 export async function advanceReminders355(env:Env):Promise<string>{
- if(!feature(env))return 'disabled';
- const row=await env.DB.prepare('SELECT key,value FROM site_settings WHERE '+remindersDue355+
-   " ORDER BY json_extract(value,'$.p.next'),key LIMIT 1").first<{key:string;value:string}>();
- if(!row)return 'idle';
- if((await env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2 AND '+expired).bind(row.key,row.value).run()).meta.changes)return 'expired';
+ const enabled=feature(env);
+ const row=await env.DB.prepare('SELECT key,value,('+expiry.due+') expired FROM site_settings WHERE '+(enabled?remindersDue355:expiry.due)+
+   " ORDER BY json_extract(value,'$.p.next'),key LIMIT 1").first<{key:string;value:string;expired:number}>();
+ if(!row)return enabled?'idle':'disabled';
+ if(row.expired)return expiry.run(env,row);
  const id=row.key.slice(prefix.length);
  try{
    const s=await mirrorSource355(env,id);
@@ -123,22 +125,27 @@ export async function advanceReminders355(env:Env):Promise<string>{
    const b=payload(s,p,t);
    // Once claimed, never re-issue this POST on a failure, timeout or crash.
    // An uncertain result also holds all subsequent leads for the date.
-   if(!await mirrorReady355(env,s)||!await mirrorStarter355(env,s,p))throw held();
-   const fresh=await mirrorSource355(env,id);
-   if(!fresh||!open(env,fresh)||fresh.revision!==s.revision||fresh.starts_at!==p.starts||fresh.title!==s.title||
-      fresh.version!==s.version||await mirrorIssuer355(env,fresh)!==p.issuer||await read(env,id)!==claim||now()>=expires)throw held();
-   if(await conflict(env,id,p)){
+   try{
+     if(!await mirrorReady355(env,s)||!await mirrorStarter355(env,s,p))throw held();
+     const fresh=await mirrorSource355(env,id);
+     if(!fresh||!open(env,fresh)||fresh.revision!==s.revision||fresh.starts_at!==p.starts||fresh.title!==s.title||
+        fresh.version!==s.version||await mirrorIssuer355(env,fresh)!==p.issuer||await read(env,id)!==claim||await conflict(env,id,p)||now()>=expires)throw held();
+   }catch{
+     await settlePublic355(env,id,'notice',t.nonce,'refused');
      t.state='held';await save(env,s,claim,p);return 'held';
    }
    t.state='unknown';
+   let pointer:string|null=null;
    try{
      const result=await discord(env,'POST',room,{...b,nonce:t.nonce,enforce_nonce:true});
      if(knownRefusal(result.status))t.state='held';
      else if(result.status===200&&ownMessage(result.value,{guild,channel,host:''},bot)&&
-       matches(result.value,result.value.id,b)&&await verify(env,result.value.id,b)){
-       t.state='posted';t.message=result.value.id;
+       matches(result.value,result.value.id,b)){
+       pointer=result.value.id;
+       if(await verify(env,pointer,b)){t.state='posted';t.message=pointer;}
      }
    }catch{/* Require a verified readback rather than retrying. */}
+   await settlePublic355(env,id,'notice',t.nonce,pointer?'known':t.state==='held'?'refused':'unknown',pointer);
    await save(env,s,claim,p);
    return t.state;
  }catch{
@@ -171,6 +178,7 @@ export async function reminders355(env:Env,a:GuildActor219,e:CalendarEvent219,va
    if(value==='view')return {title,lines:[...lines,'Unconfirmed delivery · '+uncertain.nonce.slice(0,10)+'. No retries. Enter only the original message ID after three minutes.'],form:can,actions:[home]};
    if(value!=='form'||!can||f.leads||!/^[1-9]\d{16,19}$/.test(f.message)||!await mirrorReady355(env,s,a)||
       !await boardRoom355(env,a.id)||!await verify(env,f.message,payload(s,p,uncertain)))throw held();
+   await settlePublic355(env,s.id,'notice',uncertain.nonce,'known',f.message);
    uncertain.state='posted';uncertain.message=f.message;
    await save(env,s,raw,p,a);
    return result('Original notice verified. Earlier times are never repeated.');

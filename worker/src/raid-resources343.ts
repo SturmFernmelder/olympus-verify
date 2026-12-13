@@ -221,11 +221,14 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
           // withdrawal. Existing holders still need both guild access checks.
           if(!(err instanceof ReactionUnavailable348||err instanceof SeatRead344))throw err;
           reactionHold=err;
+          // Preserve uncertain holders and forbid new grants during an
+          // outage. A saved private withdrawal remains independently valid.
+          optIns=await selectedSeats354(env,id,q,seats,new Set([...seats.values()].map(s=>s.id)));
         }
       }
       const candidates=[...seats].filter(([hash,s])=>s.eligible||q.grants.includes(hash));
       const choices=q.choice?await selectedSeats354(env,id,q,seats):null;
-      const wanted=(s:Seat)=>s.eligible&&(!choices||choices.has(s.id))&&(!q.reaction||!!reactionHold||optIns?.has(s.id));
+      const wanted=(s:Seat)=>s.eligible&&(!choices||choices.has(s.id))&&(!q.reaction||optIns?.has(s.id));
       const revoke=candidates.filter(([hash,s])=>q.grants.includes(hash)&&(!s.eligible||!mustRevoke&&!wanted(s)));
       const rest=mustRevoke&&q.reaction?[]:candidates.filter(([hash,s])=>wanted(s)&&
         ((!missing.length&&!reactionHold)||q.grants.includes(hash)));
@@ -258,7 +261,7 @@ async function process(env:Env,id:string,q:Entry,old:string|null,action:'start'|
           if(!current||current.eligible!==s.eligible||current.birth!==s.birth||current.generation!==s.generation)throw changed();
           if(q.reaction&&s.eligible&&(grant||!wanted(s))){
             stage='reaction';
-            const reacted=await readReactions348(env,id,q.revision,q.reaction);
+            const reacted=reactionHold?new Set([s.id]):await readReactions348(env,id,q.revision,q.reaction);
             const latest=await selectedSeats354(env,id,q,new Map([[hash,current]]),reacted);
             if(latest.has(s.id)!==grant)throw changed();
             await guard();
@@ -481,8 +484,9 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const [resources,events,rows]=await guildActorBatch219(env,a,[record(env,e.id),source(env,e.id),seatRows(env,e.id,a.id)]);
   const raw=(resources!.results[0] as {value:string}|undefined)?.value;
   const q=raw?await parse(env,e.id,raw):null,s=events!.results[0] as Source|undefined,seat=rows!.results[0] as Seat|undefined;
+  const withdrawalOnly=!!q?.reaction&&q.state==='held'&&q.stage==='reaction';
   if(!q||!s||!current(s)||s.revision!==e.revision||q.owner!==await ownerProof(env,s)||
-     (!q.choice&&!q.reaction)||!q.role||q.state!=='active'||q.closingHold||q.expires<=now()){
+     (!q.choice&&!q.reaction)||!q.role||q.state!=='active'&&!withdrawalOnly||q.closingHold||q.expires<=now()){
     if(value!=='view')throw changed();
     return {title,lines:[q?.reaction?'The organizer needs to check the original signup post and temporary access.':'This raid has no active private opt-in. Ask the organizer which temporary access rule applies.']};
   }
@@ -496,8 +500,12 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
   if(q.reaction&&q.revision!==e.revision)throw changed();
   // Preserve ordinary withdrawal by unreacting until the raider explicitly
   // saves a private override. Never infer an opt-in from a deleted reaction.
-  const reacted=q.reaction?(await readReactions348(env,e.id,e.revision,q.reaction)
-    .catch(()=>{throw new OpsInput343('Cannot check the original signup post. Reopen My temporary role after Discord is available.');})).has(a.id):false;
+  const reactions=q.reaction&&!withdrawalOnly?await readReactions348(env,e.id,e.revision,q.reaction).catch(()=>null):null;
+  const reacted=!!reactions?.has(a.id);
+  if(q.reaction&&!reactions&&(!old||JSON.parse(old).choice!=='yes')){
+    if(value!=='view')throw changed();
+    return {title,lines:[old?'Your withdrawal is saved.':'The reaction list is unavailable.','Ask the organizer to check the original post and run seat sync. New requests are paused.']};
+  }
   const yes=old?JSON.parse(old).choice==='yes':reacted,verb=yes?'no':'yes';
   const expAt=Math.min(a.deadline,now()+180);
   const recovery=async(op:string,at:number)=>op+':'+at+':'+await sign(env.COOKIE_SECRET,'reaction-recovery355',
@@ -510,6 +518,7 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
       if(!old)actions.push({label:'Keep my access privately and leave ✅',value:await recovery('remember',expAt)});
       actions.push({label:'Save my current choice and clear my ✅',value:await recovery('clear',expAt)});
     }
+    if(!reactions)return {title,lines:['Reactions are on hold. You can still withdraw your saved temporary access.'],actions};
     return {title,lines:[yes?'Opted in.':'No active request.',old?'Your private choice overrides ✅. Use this menu to change it.':
       reacted?'Removing ✅ withdraws access unless you save a private choice.':'You can restore a lost reaction here, even if the original ✅ disappeared.',
       'Saving a choice makes it private for this temporary role. Clear removes only your own ✅ from the original post. The next seat check applies access. Your signup stays unchanged.'],actions};

@@ -61,6 +61,19 @@ export async function checkDraw345(env,check,o,r){
     try{
       await mode('reset');
       const voice=(await tool(o,'form',{dice:'voice 1'})).actions[0].value;
+      await mode('voiceAuthorized');
+      // The captured actor is scoped to this exact Env object. Change only
+      // the synthetic policy and prove we reached the second provider read.
+      const admins=env.SITE_ADMINS,organizers=env.COMMUNITY_ORGANIZERS,leader=env.ROLE_RAID_LEADER;
+      try{
+        env.SITE_ADMINS='';env.COMMUNITY_ORGANIZERS='';env.ROLE_RAID_LEADER='800000000000000889';
+        check('an organizer who loses the raid role during a live voice check cannot spend the draw',
+          await refused(()=>tool(o,voice))&&(await mode()).lapseObserved&&!(await read()));
+      }finally{
+        env.SITE_ADMINS=admins;
+        if(organizers===undefined)delete env.COMMUNITY_ORGANIZERS;else env.COMMUNITY_ORGANIZERS=organizers;
+        if(leader===undefined)delete env.ROLE_RAID_LEADER;else env.ROLE_RAID_LEADER=leader;
+      }
       await mode('movedVoice');
       check('a changed voice audience invalidates a preview without drawing',await refused(()=>tool(o,voice))&&await refused(()=>tool(o,'voice:2'))&&!(await read()));
       for(const m of ['badVoice','voiceRate']){

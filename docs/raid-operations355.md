@@ -36,6 +36,10 @@ Only an accepted Yes seat for the current start can opt in. In reaction mode use
 
 Voice draws check the organizer and eligible seats in Olympus Forever on preview and again on confirmation. A changed pool, an unreadable voice state or an expired confirmation requires a new preview. The one-draw limit per start is shared with regular seat draws. The receipt stores the drawn seat positions and a count, without a voice channel ID or list of listeners. A changed roster hides the names. No loot, seats or points change.
 
+## Message cleanup
+
+Each approved public post has a separate delivery record. If Discord does not confirm delivery, use the original message ID to check it. Do not publish another copy. When the organizer requests erasure or the date expires, known posts enter the existing Discord cleanup process. Delivery and deletion outcomes that cannot be verified stay open for moderator review.
+
 ## Retirement decision
 
 Use a separate guild date to test the organizer and participant flows. A successful single-account preview does not establish multi-member acceptance. Before stopping any real schedule, have a consenting raider confirm a transfer, exercise a temporary role, withdraw and verify the final roster and access. Check imported files with the actual clients used by organizers. Run one complete raid through attendance and archival. Agree on a cutover date and verify that each future raid has exactly one publisher. Keep subscription and webhook credentials out of screenshots, exports and shared logs.

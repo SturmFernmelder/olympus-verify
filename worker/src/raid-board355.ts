@@ -2,6 +2,7 @@
  * remains the authority. Only the public title and aggregate counts can
  * reach the card. No participant list survives a render. */
 import type {Env} from './env';
+import {claimPublic355,settlePublic355,publicExpiry355} from './raid-custody355';
 import type {GuildActor219} from './guild-command-authority219';
 import {guildActorFence219,guildStaffNow219} from './guild-command-authority219';
 import type {CalendarEvent219} from './guild-calendar219';
@@ -127,17 +128,19 @@ function actor(env:Env,s:Source,a?:GuildActor219){
    discordMemberFenceSql(1,s.generation,s.birth,discordCommandOwner225(env,s.actor,env.GUILD_ID));
  return {id:s.actor,sql};
 }
+const cardRef=(r:Receipt)=>r.mark+':'+r.nonce;
 async function save(env:Env,s:Source,r:Receipt,a?:GuildActor219){
  const next=JSON.stringify({r,proof:await seal(env,s.id,r)});
- const result=await env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+ const write=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
   SELECT ?2,?3,unixepoch() WHERE ${actor(env,s,a).sql} AND
    (SELECT value FROM site_settings WHERE key=?2) IS ?4 AND
    EXISTS(SELECT 1 FROM community_events e JOIN site_users u ON u.discord_id=e.created_by
     WHERE e.id=?5 AND e.created_by=?1 AND e.revision=?6 AND e.starts_at=?7 AND e.retain_until>unixepoch() AND u.session_version=?8)
    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
     WHERE site_settings.value=?4 AND site_settings.updated_by IS NULL`)
-  .bind(s.actor,prefix+s.id,next,s.prior,s.id,s.revision,s.starts_at,s.version).run();
- if(result.meta.changes!==1)throw held();
+  .bind(s.actor,prefix+s.id,next,s.prior,s.id,s.revision,s.starts_at,s.version);
+ const ok=r.state==='sending'&&!r.message?await claimPublic355(env,write,s,'card',cardRef(r)):(await write.run()).meta.changes===1;
+ if(!ok)throw held();
  return {...s,prior:next};
 }
 export {read as mirrorSource355,ready as mirrorReady355,issuer as mirrorIssuer355,actor as mirrorActor355,
@@ -187,7 +190,7 @@ async function publish(env:Env,s:Source,r:Receipt,stop:boolean,a?:GuildActor219,
     (stop||signup(fresh)&&await digest(body(fresh,r,false))===target&&
        (await reactionPost348(env,s.id,s.revision))?.thread===r.thread);
  };
- let final:Receipt={...next,state:'held',target:''};
+ let final:Receipt={...next,state:'held',target:''},pointer:string|null=null;
  try{
    if(await ready(env,s,a)&&(!old||await message(env,s.id,r,old)===r.digest)&&await same()&&(!a||until>now())){
      final={...next,state:'unknown'};
@@ -195,27 +198,29 @@ async function publish(env:Env,s:Source,r:Receipt,stop:boolean,a?:GuildActor219,
        await discord(env,'POST',room,{...payload,nonce:next.nonce,enforce_nonce:true});
      if(knownRefusal(result.status))final={...next,state:'held',target:''};
      else if(result.status===200&&ownMessage(result.value,{guild,channel,host:''},bot)&&(!old||old===result.value.id)&&
-         await verifyMessage(result.value,s.id,r,result.value.id)===target&&await message(env,s.id,r,result.value.id)===target&&
-         await ready(env,s,a)&&await same()){
-       final={...base,digest:target,message:result.value.id};
+         await verifyMessage(result.value,s.id,r,result.value.id)===target){
+       pointer=result.value.id;
+       if(await message(env,s.id,r,pointer)===target&&await ready(env,s,a)&&await same())
+         final={...base,digest:target,message:pointer};
      }
    }
  }catch{/* Ambiguous success stays unknown. */}
+ if(!old)await settlePublic355(env,s.id,'card',cardRef(next),pointer?'known':final.state==='held'?'refused':'unknown',pointer);
  await save(env,claim,final);
  return final.state;
 }
-const expired=`NOT EXISTS(SELECT 1 FROM community_events me WHERE me.id=substr(site_settings.key,length('${prefix}')+1)
- AND me.retain_until>unixepoch())`;
-export const mirrorDue355=`key GLOB '${prefix}*' AND (${expired} OR CASE WHEN json_valid(value) THEN
+const expiry=publicExpiry355(prefix,'card');
+export const mirrorDue355=`(${expiry.due}) OR (key GLOB '${prefix}*' AND CASE WHEN json_valid(value) THEN
   json_extract(value,'$.blocked') IS NULL AND json_extract(value,'$.r.state')='live' AND json_extract(value,'$.r.next')<=unixepoch() END)`;
 
 // One due mirror per sweep. Unchanged snapshots rotate to the end, preventing
 // an old date or unavailable organizer from starving other approved dates.
 export async function advanceMirror355(env:Env):Promise<string>{
- if(!forumEnabled342(env))return 'disabled';
- const row=await env.DB.prepare('SELECT key,value FROM site_settings WHERE '+mirrorDue355+
-   ' ORDER BY updated_at,key LIMIT 1').first<{key:string;value:string}>();
- if(!row)return 'idle';
+ const enabled=forumEnabled342(env);
+ const row=await env.DB.prepare('SELECT key,value,('+expiry.due+') expired FROM site_settings WHERE '+(enabled?mirrorDue355:expiry.due)+
+   ' ORDER BY updated_at,key LIMIT 1').first<{key:string;value:string;expired:number}>();
+ if(!row)return enabled?'idle':'disabled';
+ if(row.expired)return expiry.run(env,row);
  const id=row.key.slice(prefix.length),s=await read(env,id);
  const block=async()=>{
    // Preserve a pre-existing message ID and its receipt on an account hold.
@@ -223,10 +228,7 @@ export async function advanceMirror355(env:Env):Promise<string>{
      WHERE key=?1 AND value=?2`).bind(row.key,row.value).run();
    return 'held';
  };
- if(!s){
-   const cleared=await env.DB.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2 AND '+expired).bind(row.key,row.value).run();
-   return cleared.meta.changes?'expired':block();
- }
+ if(!s)return block();
  if(s.prior!==row.value)return 'raced';
  const r=await receipt(env,s).catch(()=>null);
  if(!r||r.state!=='live'||!r.message)return block();
@@ -264,6 +266,7 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
       !await ready(env,s,a)||!await boardRoom355(env,a.id,true))throw held();
    const got=await message(env,s.id,old,f.message);
    if(!got||got!==old.target&&got!==old.digest)throw held();
+   if(!old.message)await settlePublic355(env,s.id,'card',cardRef(old),'known',f.message);
    await save(env,s,{...old,state:'held',message:f.message,digest:got,target:'',nonce:randomToken()},a);
    return notice('Original card identified. Refresh to review the next edit or replace its contents with a pause notice.');
  }

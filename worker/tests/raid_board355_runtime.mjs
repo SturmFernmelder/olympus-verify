@@ -1,4 +1,8 @@
 import {sign} from '../src/site-core';
+import {cleanupPrivacyMessages} from '../src/privacy-provider-messages';
+import {settlePublic355} from '../src/raid-custody355';
+const debt=(db,kind,id)=>db.prepare('SELECT * FROM privacy_provider_messages WHERE operation_id GLOB ?').bind('raid355:'+kind+':'+id+':*').first();
+const clear=(db,kind,id)=>db.prepare('DELETE FROM privacy_provider_messages WHERE operation_id GLOB ?').bind('raid355:'+kind+':'+id+':*');
 import {componentsOf} from '../src/community-event-delivery';
 import {readCalendar219} from '../src/guild-calendar219';
 import {VERIFY_APP_ID as bot,OLYMPUS_FOREVER_ID as guild,FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
@@ -56,6 +60,9 @@ export async function checkMirror355(env,check,o,r){
    const firstPost=await provider('ok'),msg=firstPost.message;
    check('one uncertain Discord send remains on hold without a second dispatch or an automatic retry',
      firstPost.posts===1&&await denied(()=>view(publish))&&await advanceMirror355(env)==='idle'&&(await view()).form);
+   const lost=await debt(db,'card',id);
+   check('a lost initial card POST is linked to creator custody before the officer can resolve it',
+     lost.state==='unknown'&&lost.purpose==='event_publication'&&!lost.message_id&&JSON.parse(lost.subjects)[0].id===o.id);
    check('card contains canonical gated signup controls, exact forum link, sorted roles and no privileged content',
      JSON.stringify(msg.components[0])===JSON.stringify(starter.message.components[0])&&msg.components[1].components[0].url.endsWith('/'+thread+'/'+thread)&&
      msg.embeds[0].color===0x4102ab&&msg.embeds[0].description.startsWith('Accepted roles · Healer 1 · Tank 1')&&
@@ -85,9 +92,20 @@ export async function checkMirror355(env,check,o,r){
    check('a cancelled date retires its controls on the original message and stops the continuation',
      done==='paused'&&!paused.message.components.length&&paused.message.embeds[0].description.startsWith('This raid card is inactive')&&
      paused.posts===1&&paused.edits===3&&!paused.unexpected&&await advanceMirror355(env)==='idle');
+   const prior=await debt(db,'card',id);
+   await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();
+   const off={...env,EVENT_DISCORD_DELIVERY:'off'};
+   check('expired mirror queues cleanup even with posting disabled and holds the original pointer',
+     prior.state==='known'&&prior.message_id===msg.id&&!prior.cleanup_requested&&await advanceMirror355(off)==='cleanup'&&
+     (await debt(db,'card',id)).cleanup_requested===1&&JSON.parse(await state()).expired355===1&&await advanceMirror355(off)==='disabled');
+   await provider('cleanup');
+   const deleted=await cleanupPrivacyMessages(env);
+   check('only confirmed provider cleanup releases the expired card receipt',
+     deleted.removed===1&&!(await provider()).message&&(await debt(db,'card',id)).state==='removed'&&
+     await advanceMirror355(off)==='expired'&&!await state());
    await reminderTests(env,check,o,r);
  }finally{
-   await db.batch([db.prepare('DELETE FROM site_settings WHERE key IN (?,?)').bind(key,'raid-forum342:'+id),
+   await db.batch([clear(db,'card',id),db.prepare('DELETE FROM site_settings WHERE key IN (?,?)').bind(key,'raid-forum342:'+id),
      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
  }
 }
@@ -126,7 +144,7 @@ async function reminderTests(env,check,o,r){
      await plan(proof);
      if(n===1)check('three approved silent lead times are queued with one consent and no immediate post',
        (await read()).p.slots.length===3&&!(await provider()).posts&&await denied(()=>plan(proof)));
-     await provider(mode);
+     await provider(mode==='erase'?'lost':mode);
      if(mode==='legacy'){
        await db.prepare(`INSERT INTO community_event_reminders(event_id,event_revision,starts_at,guild_id,channel_id,host,op_id,state,created_at,updated_at,retain_until)
           VALUES(?1,1,?2,?3,?4,'',?1,'armed',?5,?5,?6)`).bind(id,starts,guild,FOREVER_RAID_CHANNEL,at,retain).run();
@@ -143,6 +161,26 @@ async function reminderTests(env,check,o,r){
      }
      const sent=await Promise.all([advanceReminders355(env),advanceReminders355(env)]);
      const got=await provider('ok');
+     if(mode==='erase'){
+       const notice=await debt(db,'notice',id),slot=(await read()).p.slots[0];
+       const request=await cleanupPrivacyMessages(env,o.id);
+       await db.prepare('UPDATE community_events SET created_by=NULL WHERE id=?').bind(id).run();
+       await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();
+       const off={...env,EVENT_DISCORD_REMINDERS:'off'};
+       check('creator erasure adopts a lost silent reminder before anonymization and expiry cannot discard it',
+          notice.state==='unknown'&&notice.purpose==='event_reminder'&&!request.removed&&
+          (await debt(db,'notice',id)).cleanup_requested===1&&await advanceReminders355(off)==='cleanup'&&
+          (await read()).p.slots[0].state==='unknown'&&await advanceReminders355(off)==='disabled');
+       await settlePublic355(env,id,'notice',slot.nonce,'known',got.message.id);
+       const adopted=await debt(db,'notice',id);
+       await provider('cleanup');
+       const done=await cleanupPrivacyMessages(env);
+       check('late reminder acknowledgement after anonymization preserves cleanup and cannot revive a removed post',
+          adopted.state==='known'&&adopted.cleanup_requested===1&&done.removed===1&&!(await provider()).message&&
+          await denied(()=>settlePublic355(env,id,'notice',slot.nonce,'known',got.message.id))&&
+          await advanceReminders355(off)==='expired'&&!await read());
+       return;
+     }
      if(mode==='lost'){
        check('lost notice readback stops the schedule without a blind retry or replacement',
          sent.includes('unknown')&&got.posts===1&&await advanceReminders355(env)==='idle'&&await denied(()=>preview('30')));
@@ -161,11 +199,11 @@ async function reminderTests(env,check,o,r){
      check('stopping unsent notices keeps the original sent receipt without a repeated action',
        await denied(()=>plan(cancel))&&(await read()).p.slots.length===1&&(await read()).p.next===0&&(await provider()).posts===1);
    }finally{
-     await db.batch([db.prepare('DELETE FROM site_settings WHERE key IN (?,?,?)').bind(key,'raid-forum342:'+id,'raid-tools343:transfer:'+id),
+     await db.batch([clear(db,'notice',id),db.prepare('DELETE FROM site_settings WHERE key IN (?,?,?)').bind(key,'raid-forum342:'+id,'raid-tools343:transfer:'+id),
        db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
    }
  };
  try{
-   env.EVENT_DISCORD_REMINDERS='on';await test('ok',1);await test('lost',2);await test('paired',3);await test('legacy',4);
+   env.EVENT_DISCORD_REMINDERS='on';await test('ok',1);await test('lost',2);await test('paired',3);await test('legacy',4);await test('erase',5);
  }finally{env.EVENT_DISCORD_REMINDERS=enabled;}
 }

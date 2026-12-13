@@ -160,11 +160,15 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   const saved=JSON.stringify({...data,seal:await sign(env.COOKIE_SECRET,'raid-draw345',evidence(data))});
   // Compare the exact current roster again inside the one-shot insert. A
   // racing confirmation or a lost reply can only reopen the saved result.
-  const k=argsWithManager.length;
+  // Discord authority may change during a multi-batch voice read.
+  const current=voice?await retainedRaidOrganizer331(env,a,e,7):manager;
+  if(!current)throw held();
+  const values=[...args,a.id,key,...current.values],k=values.length;
+  const stillEligible=`${scope} AND ${qualifiesSql('?5')} AND (${current.sql})`;
   const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
-    SELECT ?6,?${k+1},unixepoch() FROM community_events e WHERE ${where} AND e.ends_at>unixepoch()
+    SELECT ?6,?${k+1},unixepoch() FROM community_events e WHERE ${stillEligible} AND e.ends_at>unixepoch()
       AND unixepoch()<?${k+2} AND ${pool(env)}=?${k+3} ON CONFLICT(key) DO NOTHING`)
-    .bind(...argsWithManager,saved,until,row.seats)]);
+    .bind(...values,saved,until,row.seats)]);
   if(write?.meta.changes!==1)throw held();
   return draw345(env,a,e,'view',{});
 }
