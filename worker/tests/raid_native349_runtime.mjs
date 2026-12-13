@@ -96,25 +96,60 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('The organizer sees the pending clock change on the same event before the scheduler edits Discord',
       (await call()).lines.some(l=>l.includes('Time change pending')));
     check('A stale cancellation is held and the signed continuation detects the move',
-      await refused(()=>call(old))&&await seriesDue336(env)&&await advanceNative349(env)==='live');
+      await refused(()=>call(old))&&await seriesDue336(env));
+    await provider('single-read');
+    check('An automatic time change succeeds when a repeated pre-write detail read would be limited',
+      await advanceNative349(env)==='live');
     const moved=await provider();
+    const confirmed='detail,inventory,patch,detail';
+    check('The scheduler matches the inventory and independently reads the edited original',
+      moved.trace.join()===confirmed);
     check('Automatic move edits one existing native event',moved.posts===1&&moved.writes===2&&moved.last.id===native.id&&
       Date.parse(moved.last.scheduled_start_time)===(at+15300)*1000&&await advanceNative349(env)==='idle');
+    await provider('ok');
     await db.prepare("UPDATE community_events SET revision=revision+1,title='New title' WHERE id=?").bind(id).run();
     check('A title edit needs separate approval', (await call()).lines.some(l=>l.includes('Title change requires')));
     check('New free text never publishes on an automatic tick',await advanceNative349(env)==='held'&&(await provider()).writes===2);
-    await call(await action('update'));
-    check('Creator confirms a title change on the same event',(await provider()).last.name==='New title');
+    for(const [op,change] of [['update','missing'],['update','foreign'],['update','edited'],['update','started'],
+      ['stop','replaced'],['stop','started']]){
+      await provider('ok');
+      const reviewed=await action(op);
+      await provider('inventory-'+change);
+      await call(reviewed);
+      const blocked=await provider();
+      check('A '+change+' inventory original holds the reviewed '+op+' without a write',
+        blocked.trace.join()==='detail,inventory'&&blocked.writes===2&&(await receipt()).mode==='held');
+    }
+    await provider('ok');
+    const update=await action('update');
+    await provider('single-read');
+    await call(update);
+    const edited=await provider();
+    check('Creator confirms a title change on the same event',
+      edited.last.name==='New title'&&edited.trace.join()===confirmed&&(await receipt()).mode==='live');
     await move();await provider('repeating');
     check('A converted series cannot be edited by an occurrence approval',await advanceNative349(env)==='held'&&(await provider()).writes===3);
     await provider('drift');
     check('An externally edited native listing is left alone',await refused(()=>call('stop')));
     await provider('ok');
+    const resume=await action('update');
+    await provider('lost-readback');
+    await call(resume);
+    const uncertain=await provider();
+    check('Even a successful PATCH needs an independent detail read before automatic updates resume',
+      uncertain.trace.join()===confirmed&&uncertain.writes===4&&(await receipt()).mode==='unknown'&&
+      await advanceNative349(env)==='idle'&&await refused(()=>call(resume)));
+    await provider('ok');
+    await call('recover');
     await call(await action('update'));
+    check('Readback and review of an already-applied edit do not repeat it',
+      (await receipt()).mode==='live'&&(await provider()).writes===4);
     await db.prepare("UPDATE community_events SET revision=revision+1,status='cancelled' WHERE id=?").bind(id).run();
+    await provider('single-read');
     check('Olympus cancellation closes the one linked Discord event once',await advanceNative349(env)==='closed'&&
       await advanceNative349(env)==='idle'&&(await provider()).last.status===4);
     const final=await provider();
+    check('Cancellation also requires fresh inventory and an independent detail read',final.trace.join()===confirmed);
     check('Native receipts store no title or user ID and never fetch interested users',
       !JSON.stringify(await receipt()).includes('New title')&&!JSON.stringify(await receipt()).includes(o.id)&&
       final.posts===1&&final.writes===5&&!final.unexpected);

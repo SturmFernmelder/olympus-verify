@@ -88,7 +88,10 @@ function parse(text:string):unknown{
 function players(text:string){
   const report=object(parse(text));
   if('errors' in report)throw wrong();
-  const master='data' in report?object(object(object(object(report.data).reportData).report).masterData):report;
+  if(['data','masterData','actors'].filter(k=>k in report).length!==1)throw wrong();
+  const master='data' in report?object(object(object(object(report.data).reportData).report).masterData):
+    'masterData' in report?object(report.masterData):report;
+  if('errors' in master)throw wrong();
   const actors=master.actors;
   if(!Array.isArray(actors)||actors.length>200)throw wrong();
   const names:string[]=[];
