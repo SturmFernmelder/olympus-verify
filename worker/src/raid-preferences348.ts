@@ -1,5 +1,6 @@
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
+import {override355} from './raid-options355';
 import {now} from './db';
 import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
@@ -80,8 +81,9 @@ async function read(env:Env,a:GuildActor219){
   return {key,base,mine,server,own:own.retain&&own.retain>now()?own:{}};
 }
 export {defaults as preferenceDefaults354,parse as parsePreferences354};
-export async function effective348(env:Env,a:GuildActor219):Promise<Pref>{
-  const r=await read(env,a);return {...defaults,...r.server,...r.own};
+export async function effective348(env:Env,a:GuildActor219,e?:CalendarEvent219):Promise<Pref>{
+  const r=await read(env,a),lang=e?(await override355(env,e)).lang:undefined;
+  return {...defaults,...r.server,...(lang?{lang}:{}),...r.own};
 }
 export function local348(at:number,p:Pref){
   const f=new Intl.DateTimeFormat(p.lang,{timeZone:p.zone,calendar:'gregory',numberingSystem:'latn',
@@ -103,16 +105,24 @@ async function preferences(env:Env,a:GuildActor219,e:CalendarEvent219,value:stri
   const auth=async(until:number,command:string)=>sign(env.COOKIE_SECRET,'raid-defaults348',JSON.stringify([a.id,a.version,a.birth,a.generation,e.id,e.revision,key,r.base,raw,command,until]));
   if(value==='view'){
     const until=now()+120;
+    const active=admin?current:await effective348(env,a,e);
     return {title,form:true,lines:[...format(current),
       'Your raid start above uses these date settings. Raid timers use this zone for entries without a time zone. Discord timestamps still use the viewer’s own device.',
       'Enter the complete set. Blank fields use '+(admin?'the original defaults.':'the server defaults. Your override lasts one year.'),
-      'Date and RSVP languages · '+langs.join(', '),'Signup choices · '+signupLabels348(current.lang).join(' · '),...(admin?['Consent mentions only opted-in Yes replies. Accepted further limits them to accepted seats. None suppresses all mentions. No new reminder is created.']:[])],
+      'Date, RSVP and absence languages · '+langs.join(', '),'Signup choices · '+signupLabels348(active.lang).join(' · '),'This date · '+active.lang+' · '+local348(e.starts_at,active),...(admin?['Consent mentions only opted-in Yes replies. Accepted further limits them to accepted seats. None suppresses all mentions. No new reminder is created.']:[])],
       actions:[{label:admin?'Review reset to original defaults':'Use server settings',value:'reset:'+until+':'+await auth(until,'reset')},
+        ...await Promise.all(langs.filter(lang=>lang!==current.lang).map(async lang=>({label:(admin?'Review language · ':'Set language · ')+
+          new Intl.DisplayNames([lang],{type:'language'}).of(lang)+' ('+lang+')',value:'lang:'+lang+':'+until+':'+await auth(until,'lang:'+lang)}))),
         ...(admin?Object.entries(idleOptions).filter(([v])=>v!==current.idle).map(([v,label])=>({label:'Review inactive threads · '+label,value:'idle:'+v})):[])]};
   }
   let p:Settings,preview:string|null=null;
-  if(value==='form'||admin&&value.startsWith('idle:')){
-    if(value!=='form'){
+  if(value==='form'||value.startsWith('lang:')||admin&&value.startsWith('idle:')){
+    if(value.startsWith('lang:')){
+      const [,lang,expiry]=value.split(':'),until=Number(expiry);
+      if(!lang||!langs.includes(lang)||until<=now()||!Number.isSafeInteger(until)||value!=='lang:'+lang+':'+until+':'+await auth(until,'lang:'+lang))throw stale();
+      const {zone,date,clock,mentions,idle}=bits;
+      p=parse({zone:zone??'',lang,date:date??'',clock:clock??'',mentions:mentions??'',idle:idle??''},admin);
+    }else if(value!=='form'){
       const idle=value.slice(5);
       if(!isIdle(idle))throw stale();
       const {zone,lang,date,clock,mentions}=current;
@@ -148,12 +158,13 @@ async function preferences(env:Env,a:GuildActor219,e:CalendarEvent219,value:stri
   const saved=JSON.stringify({...p,nonce:randomToken(),...(admin?{}:{retain:now()+(Object.keys(p).length?365*86400:300)})});
   const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
    SELECT ?1,?2,?3,unixepoch() WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?4
+    AND (SELECT value FROM site_settings WHERE key='raid-defaults348:forever' AND updated_by IS NULL) IS ?8
     AND (?3 IS NOT NULL OR EXISTS(SELECT 1 FROM site_settings WHERE key='raid-tools343:defaults-preview'
       AND value=?7 AND json_extract(value,'$.retain')>unixepoch()))
     AND EXISTS(SELECT 1 FROM community_events WHERE id=?5 AND revision=?6 AND retain_until>unixepoch())
    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
     WHERE site_settings.updated_by IS excluded.updated_by AND site_settings.value=?4`)
-    .bind(key,saved,admin?null:a.id,raw,e.id,e.revision,preview)]);
+    .bind(key,saved,admin?null:a.id,raw,e.id,e.revision,preview,r.base)]);
   if(!result?.meta.changes)throw stale();
   return {title,lines:['Saved.',...format({...base,...p})],actions:[{label:'Review settings',value:'view'}]};
 }

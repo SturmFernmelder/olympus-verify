@@ -37,10 +37,11 @@ export async function checkGuildPlanner340(root,check){
    if(tool==='review')return {title:'RSVP & attendance review',lines:['Totals'],copy:'Yes,No\r\n2,3'};
    if(tool==='timers')return {title:'Raid timers',lines:['Raid starts · <t:1797107400:F> · <t:1797107400:R>'],copy:'<t:1797107400:F>'};
    if(tool==='history'&&organizer)return {title:'Raid history',lines:['One guild raid'],copy:'UTC,Yes\r\n2026-12-12,1'};
-   if(tool==='layout'&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
+   if((tool==='layout'||tool==='mirror')&&organizer)return {title:'Raid card designer',lines:['Private preview'],card:{title:'Roster <test>',color:0x116633,lines:['Countdown <t:1797107400:R>']}};
    if(tool==='brand'&&organizer)return {title:'Server image',lines:['Review'],definition:{title:'Review',fields:[]},
      ...(value==='form'&&fields.choice==='avatar'?{copy:'avatar:1797107400:'+'z'.repeat(43)}:{})};
-   if(tool==='feeds')return {title:'My feeds',lines:['Do not share'],copy:'test-only'};
+   if(tool==='softres')return {title:'SoftRes bridge',lines:['Review your own reserve.'],definition:{title:'Preview',fields:[['data','Enter CSV',4000,true]]},copy:'ItemId,Name,Class,Note,Plus'};
+   if(tool==='feeds'||tool==='serverapi')return {title:'My feeds',lines:['Do not share'],copy:'test-only'};
    if(tool==='native'&&organizer)return {title:'Discord Scheduled Event',lines:['Native event linked'],links:[
     {label:'Open Discord event',url:'https://discord.com/events/1578862258392408185/123456789012345678'},
     {label:'Other guild',url:'https://discord.com/events/999999999999999999/123456789012345678'}]};
@@ -212,6 +213,8 @@ export async function checkGuildPlanner340(root,check){
    {key:'native',label:'Discord Scheduled Event'},{key:'archive',label:'Archive signup thread'},
    {key:'clients',label:'Check client files'},{key:'review',label:'RSVP & attendance review'},{key:'profilefile',label:'Import or export a raid profile'},
    {key:'profiles',label:'Creation profiles'},{key:'rollover',label:'Series and signup status'},{key:'exchange',label:'Import or export my RSVP'},
+   {key:'advanced',label:'Advanced raid settings'},{key:'mirror',label:'Live raid card'},{key:'serverapi',label:'Forever calendar API'},
+   {key:'serverhooks',label:'Forever webhooks'},{key:'softres',label:'SoftRes bridge'},{key:'reminders',label:'Raid reminders'},
    {key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
@@ -246,6 +249,14 @@ export async function checkGuildPlanner340(root,check){
  const cached=input('Private key · shown once');
  window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
  check('the browser cannot restore an issued key from a cached page',cached.disabled&&cached.value==='');
+ read('All raid operations').click();read('Forever calendar API').click();await until(()=>read('Select private key'));
+ const organizerFeed=input('Private key · shown once');
+ read('Hide now').click();
+ check('organizer feed shares the private key controls and cannot export',organizerFeed.disabled&&!organizerFeed.value&&!read('Select export'));
+ read('All raid operations').click();read('SoftRes bridge').click();await until(()=>read('Download reserves (.csv)'));
+ check('the SoftRes bridge exposes a CSV picker and reviewed export',root.querySelector('input[type=file]')?.accept==='.csv'&&input('Enter CSV').maxLength===4000);
+ read('All raid operations').click();read('Live raid card').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
+ check('an editable mirror has a safe preview',root.querySelector('[aria-label="Raid card preview"]').textContent.includes('Roster <test>')&&!root.querySelector('test'));
  read('All raid operations').click();read('Raid card designer').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
  const card=root.querySelector('[aria-label="Raid card preview"]');
  check('raid card shows literal text, color and local date',card.textContent.includes('Roster <test>')&&card.style.borderLeftColor==='rgb(17, 102, 51)'&&card.querySelector('time')?.textContent.length>0&&!card.querySelector('test'));

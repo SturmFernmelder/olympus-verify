@@ -5,10 +5,10 @@ import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from './forever-d
 import {b64u} from './site-core';
 
 export const plain354='p0';
-export const boardStyle354=(s:unknown):s is string=>typeof s==='string'&&/^[pgbv][0-7]$/.test(s);
+export const boardStyle354=(s:unknown):s is string=>typeof s==='string'&&/^[pgbv][0-9c-f]$/.test(s);
 export function boardFeatures354(style:string){
- const mask=Number(style[1]),color=style[0]==='g'?0xd9a84c:style[0]==='b'?0x7389e6:style[0]==='v'?0x24a38a:null;
- return {color,creator:!!(mask&1),alphabetical:!!(mask&2),seats:!!(mask&4)};
+ const mask=parseInt(style[1]!,16),color=style[0]==='g'?0xd9a84c:style[0]==='b'?0x7389e6:style[0]==='v'?0x24a38a:null;
+ return {color,creator:!!(mask&1),order:(mask&2?1:0)+(mask&8?2:0),seats:!!(mask&4)};
 }
 const heading='Olympus Forever · Upcoming guild raids';
 function launcher(mark:string):ActionRow[]{

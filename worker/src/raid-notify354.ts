@@ -1,6 +1,9 @@
 /** Additional opt-in Forever defaults. This policy never authorizes access,
  * stops a withdrawal or creates an outbound message. */
 import type {Env} from './env';
+import {effective348} from './raid-preferences348';
+import {raidWords355} from './raid-language355';
+import {override355} from './raid-options355';
 import {now} from './db';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {randomToken,qualifiesSql} from './community-context';
@@ -44,7 +47,7 @@ export async function notifications354(env:Env,a:GuildActor219,e:CalendarEvent21
  const lines=(p:Policy)=>['Absence follow-up roles · '+(p.roles.join(', ')||'off'),
    'New alert calendars · '+p.alarms.join(', ')+' minutes before each raid',
    'Suggested thread archive · '+p.archive+' minutes after raid end',
-   'Members can always withdraw. Selected roles are prompted for a private category. Calendar alerts require personal opt-in. Archiving requires an organizer confirmation.'];
+   'Members can always withdraw. Selected roles can be prompted for a private category. Adaptive calendars can follow a per-raid subset. Calendar alerts require personal opt-in. Archiving requires an organizer confirmation.'];
  const proof=(candidate:Policy,nonce:string,retain:number)=>sign(env.COOKIE_SECRET,'notify354',
    JSON.stringify([a.id,a.birth,a.generation,a.version,e.id,e.revision,raw,candidate,nonce,retain]));
  if(value==='view')return {title,lines:[...lines(policy),'Enter the whole policy. Blanks restore defaults. Use Forever raid defaults for mentions, language and forum inactivity.'],
@@ -72,14 +75,19 @@ export async function notifications354(env:Env,a:GuildActor219,e:CalendarEvent21
 }
 const why=['Schedule conflict','Away','Other','Prefer to keep private'];
 const absentKey='raid-tools343:absence354:';
-export async function followup354(env:Env,a:GuildActor219){
+export async function notificationTargets355(env:Env,e?:CalendarEvent219){
  const {policy}=await policy354(env);
- if(!policy.roles.length||a.guild!==guild)return false;
+ const subset=e?(await override355(env,e)).roles:undefined;
+ return policy.roles.filter(id=>!subset||subset.includes(id));
+}
+export async function followup354(env:Env,a:GuildActor219,e?:CalendarEvent219){
+ const roles=await notificationTargets355(env,e);
+ if(!roles.length||a.guild!==guild)return false;
  const m=await foreverMember343(env,a.id);
- return !!m?.ok&&m.roles.some(r=>policy.roles.includes(r));
+ return !!m?.ok&&m.roles.some(r=>roles.includes(r));
 }
 export async function absence354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
- const title='My absence',prefix=absentKey+e.id+':';
+ const w=raidWords355((await effective348(env,a,e)).lang),title=w.absence,prefix=absentKey+e.id+':';
  const key=prefix+await sign(env.COOKIE_SECRET,'absence354',JSON.stringify([a.id,a.birth,a.generation]));
  const predicate=`s.event_id=?1 AND s.discord_id=?2 AND s.status='no' AND e.status='scheduled' AND e.ends_at>unixepoch()
   AND e.revision=?3 AND e.starts_at=s.rsvp_starts_at AND ${eventParticipantSql226(env,'s.discord_id')}`;
@@ -89,13 +97,13 @@ export async function absence354(env:Env,a:GuildActor219,e:CalendarEvent219,valu
  const row=source!.results[0] as {nonce:string;starts:number;raw:string|null}|undefined;
  if(!row||!row.nonce){
    if(value!=='view')throw missing();
-   return {title,lines:['Choose Absent for this time before sharing a category. This tool never changes your signup.']};
+   return {title,lines:[w.first,w.optional]};
  }
  const receipt=row.raw?JSON.parse(row.raw):null;
  const current=receipt?.nonce===row.nonce&&receipt.starts===row.starts?receipt.category:null;
  const tag=async(i:number)=>i+':'+await sign(env.COOKIE_SECRET,'reason354',JSON.stringify([key,row,i,e.revision]));
- if(value==='view')return {title,lines:['Current category · '+(current||'none'),await followup354(env,a)?'Your raid role requests a reason. You can keep details private.':'Sharing a reason is optional.',
-   'Organizers see category totals only. Your reply stays Absent.'],actions:await Promise.all(why.map(async(label,i)=>({label,value:await tag(i)})))};
+ if(value==='view')return {title,lines:[w.current+' · '+(w.reasons[why.indexOf(current)]??w.none),w.optional,
+    ...await followup354(env,a,e)?[w.ask]:[]],actions:await Promise.all(w.reasons.map(async(label,i)=>({label,value:await tag(i)})))};
  const i=Number(value.split(':')[0]);
  if(!Number.isInteger(i)||!why[i]||value!==await tag(i))throw missing();
  const entry=JSON.stringify({eventId:e.id,starts:row.starts,nonce:row.nonce,category:why[i],revision:randomToken(),retain:e.retain_until});
@@ -105,7 +113,7 @@ export async function absence354(env:Env,a:GuildActor219,e:CalendarEvent219,valu
    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?2`)
    .bind(e.id,a.id,e.revision,key,entry,row.nonce,row.raw)]);
  if(result?.meta.changes!==1)throw missing();
- return {title,lines:['Saved · '+why[i]],actions:[{label:'Check category',value:'view'}]};
+ return {title,lines:[w.saved+' · '+w.reasons[i]],actions:[{label:w.check,value:'view'}]};
 }
 export async function absenceTotals354(env:Env,a:GuildActor219,e:CalendarEvent219){
  const scope=await retainedRaidOrganizer331(env,a,e,6);

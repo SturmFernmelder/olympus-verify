@@ -30,12 +30,41 @@ export async function checkFeeds348(env,check,o,r,feedFetch){
     const run=(v='view',a=r)=>operations343(env,a,e,'feeds',v,{});
     const preview=async v=>(await run(v)).actions[0].value;
     const commit=async v=>run(await preview(v));
+    const server=(v,actor=o)=>operations343(env,actor,e,'serverapi',v,{});
+    const confirm=async v=>server((await server(v)).actions[0].value);
+    const first=(await server('refresh')).actions[0].value;
+    check('server key management requires a live organizer and explicit confirmation',
+      await held(()=>server('view',r))&&await held(()=>server(first,r))&&!(await server('view')).copy);
+    const privileged=(await server(first)).copy,serverRead=await read(privileged);
+    const data355=await serverRead.json();
+    check('server projection exposes aggregate metadata, with no team dates, titles, accounts or secret retrieval',
+      /^sf_[\w-]{43}$/.test(privileged)&&serverRead.status===200&&data355.raids.some(d=>d.revision===1&&
+        d.accepted===0&&d.bench===0&&Date.parse(d.startUtc)===start(4)*1000&&Date.parse(d.signupClosesUtc)===start(4)*1000)&&
+      !data355.raids.some(d=>Date.parse(d.startUtc)===start(2)*1000)&&
+      ![o.id,r.id,'Private',privileged].some(v=>JSON.stringify(data355).includes(v))&&
+      !JSON.stringify(await server('view')).includes(privileged)&&await held(()=>server(first)));
+    const fresh=(await confirm('refresh')).copy;
+    const ownProjection=JSON.stringify(await db.prepare(raidFeedRows348).bind(o.id).first());
+    check('server refresh revokes previous bearer, rejects query keys and coexists with personal keys',
+      (await read(privileged)).status===404&&(await read(fresh)).status===200&&(await access(api+'?key='+fresh)).status===404&&
+      !JSON.stringify(await run('view',o)).includes(fresh)&&
+      ownProjection.includes('server')&&!ownProjection.includes(fresh));
+    const admins=env.SITE_ADMINS;env.SITE_ADMINS='';
+    const suspended=(await read(fresh)).status;
+    env.SITE_ADMINS=admins;
+    await confirm('revoke');
+    check('organizer permission loss and explicit revocation deny further reads',suspended===404&&(await read(fresh)).status===404);
     const create=await preview('issue:ics');
     check('private feed requires an explicit, original actor confirmation and keeps previews side-effect free',
       create.length<=100&&await held(()=>run(create,o))&&await held(()=>run(create.replace('ics','api')))&&!await projected());
     const all=(await commit('schedule:api')).copy,allDates=(await (await read(all)).json()).raids;
     const allWhen=allDates.map(d=>Date.parse(d.startUtc)/1000);
     check('guild time feed includes unsigned dates but never team or cancelled dates',allWhen.includes(start(4))&&!allWhen.includes(start(2))&&!allWhen.includes(start(3))&&allDates.every(d=>d.rsvp==='scheduled')&&!JSON.stringify(allDates).includes('Private'));
+    await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())")
+      .bind('raid-tools343:advanced355:'+id(0),JSON.stringify({starts:start(0),revision:1,retain:start(0),options:{alarms:[23],trigger:'yes'}})).run();
+    const dynamic=(await commit('dynamic:ics')).copy,adaptive=await (await access(dynamic)).text();
+    check('adaptive personal calendar follows raid choices privately and never exposes role data',
+      adaptive.includes('TRIGGER:-PT23M')&&!adaptive.includes('advanced355')&&!adaptive.includes(r.id)&&await held(()=>run('dynamic:api')));
     const alarm=(await commit('alarm:ics')).copy,alertText=await (await access(alarm)).text();
     check('private calendar contains three opt-in alarms per response and no Discord alerts',(alertText.match(/BEGIN:VALARM/g)||[]).length===6&&alertText.includes('TRIGGER:-PT1440M')&&await held(()=>run('alarm:api')));
     check('different scope invalidates an earlier empty-slot preview',await held(()=>run(create)));
@@ -124,6 +153,7 @@ export async function checkFeeds348(env,check,o,r,feedFetch){
   }finally{
     await provider('off');
     await db.batch([
+      db.prepare("DELETE FROM site_settings WHERE key=?1 OR (key GLOB 'raid-tools343:feed348:server:*' AND updated_by=?2)").bind('raid-tools343:advanced355:'+id(0),o.id),
       db.prepare('DELETE FROM privacy_serving_jobs WHERE operation_id=?1').bind(job),
       db.prepare('UPDATE site_users SET session_version=?2 WHERE discord_id=?1').bind(r.id,r.version),
       db.prepare("DELETE FROM site_settings WHERE key GLOB 'raid-tools343:cleared348:*' OR key='raid-tools343:prefs348:fixture' OR ("+key+" AND updated_by=?)").bind(r.id),

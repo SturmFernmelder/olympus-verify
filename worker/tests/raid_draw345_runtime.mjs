@@ -57,6 +57,38 @@ export async function checkDraw345(env,check,o,r){
     check('a changed seat cancels consent and leaves only one eligible pick',
       await refused(()=>tool(o,token))&&(await tool(o)).actions.length===1&&!(await read()));
     await decision('accepted');
+    const mode=async mode=>await (await fetch('https://discord.com/__fixture/resources343',{method:'POST',body:JSON.stringify({mode})})).json();
+    try{
+      await mode('reset');
+      const voice=(await tool(o,'form',{dice:'voice 1'})).actions[0].value;
+      await mode('voiceAuthorized');
+      // The captured actor is scoped to this exact Env object. Change only
+      // the synthetic policy and prove we reached the second provider read.
+      const admins=env.SITE_ADMINS,organizers=env.COMMUNITY_ORGANIZERS,leader=env.ROLE_RAID_LEADER;
+      try{
+        env.SITE_ADMINS='';env.COMMUNITY_ORGANIZERS='';env.ROLE_RAID_LEADER='800000000000000889';
+        check('an organizer who loses the raid role during a live voice check cannot spend the draw',
+          await refused(()=>tool(o,voice))&&(await mode()).lapseObserved&&!(await read()));
+      }finally{
+        env.SITE_ADMINS=admins;
+        if(organizers===undefined)delete env.COMMUNITY_ORGANIZERS;else env.COMMUNITY_ORGANIZERS=organizers;
+        if(leader===undefined)delete env.ROLE_RAID_LEADER;else env.ROLE_RAID_LEADER=leader;
+      }
+      await mode('movedVoice');
+      check('a changed voice audience invalidates a preview without drawing',await refused(()=>tool(o,voice))&&await refused(()=>tool(o,'voice:2'))&&!(await read()));
+      for(const m of ['badVoice','voiceRate']){
+        await mode(m);
+        check('incomplete voice check refuses to quietly drop a seat · '+m,await refused(()=>tool(o,'voice:1')));
+      }
+      await mode('absentVoice');
+      const consent=(await tool(o,'voice:1')).actions[0].value;
+      await tool(o,consent);
+      const result=await read();
+      check('only accepted seats in the organizer’s room are drawn, with no live channel or identity retained',
+        JSON.parse(result).voiceCount===1&&JSON.parse(result).picks[0]===0&&!result.includes(o.id)&&!result.includes('800000000000000891')&&
+        await refused(()=>tool(o,'pick:1'))&&(await tool(o)).lines.some(l=>l.includes('1 in voice of 2')));
+      await db.prepare('DELETE FROM site_settings WHERE key=?').bind(key).run();
+    }finally{await mode('off');}
     const confirm=(await tool(o,'pick:2')).actions[0].value;
     const race=await Promise.allSettled([tool(o,confirm),tool(o,confirm)]);
     const raw=await read(),row=JSON.parse(raw),view=(await tool(o)).lines;

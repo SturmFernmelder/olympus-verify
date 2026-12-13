@@ -8,14 +8,14 @@ import {sign,verify} from './site-core';
 import {communityFeatures,randomToken} from './community-context';
 import {destination} from './community-event-delivery';
 import {OLYMPUS_FOREVER_ID as guild,validForeverInstall} from './forever-discord';
-import {guildActorBatch219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
+import {deliveryOrganizer350,guildActorBatch219,guildOrganizerMemberNow219,type GuildActor219} from './guild-command-authority219';
 import {foreverMember343,sourceAccess343} from './raid-resources343-provider';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {privacySubjectKey} from './privacy-serving-authority';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
-import {receiver348,dispatch348} from './raid-webhook-provider348';
+import {receiver348,dispatch348,testVector355} from './raid-webhook-provider348';
 
 const prefix='raid-tools343:webhook:',title='Signed raid webhook';
 const changed=()=>new OpsInput343('The raid, connection or access changed. Reopen the webhook as the original organizer.');
@@ -26,16 +26,86 @@ const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepo
 const admitted=(env:Env,id:string)=>`${eventParticipantSql226(env,id)}
   AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=${id} AND j.state<>'complete')`;
 
+// The server gate is independent of the short-lived event receipts. No
+// identities, endpoints, root secrets or externally supplied text are stored.
+const policyKey='raid-webhook355:forever',serverTitle='Forever webhooks';
+type Server355={mode:'prepared'|'enabled'|'off';epoch:string;target:string;seal:string};
+const serverSeal=(env:Env,p:Omit<Server355,'seal'>)=>sign(env.COOKIE_SECRET,'raid-webhook-server355',
+  JSON.stringify([guild,p.mode,p.epoch,p.target]));
+async function policy355(env:Env,raw:string|null){
+  if(raw===null)return null;
+  const p=JSON.parse(raw) as Server355;
+  if(!p||!['prepared','enabled','off'].includes(p.mode)||!validEvent.test(p.epoch)||p.seal!==await serverSeal(env,p))throw changed();
+  return p;
+}
+async function approved355(env:Env,raw:string|null){
+  const p=await policy355(env,raw);
+  if(p?.mode!=='enabled')return null;
+  const to=await receiver348(env);
+  if(!to||p.target!==to.tag)return null;
+  return {...to,epoch:p.epoch,tag:await sign(env.COOKIE_SECRET,'raid-webhook-target355',JSON.stringify([p.epoch,to.tag]))};
+}
+
+export async function serverHooks355(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(!enabled(env)||a.guild!==guild||!validEvent.test(e.id)||Object.keys(fields).length||
+    !discordCommandOwner225(env,a.id,env.GUILD_ID)||!await deliveryOrganizer350(env,a.id,guild))throw changed();
+  const [row]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?2) raw
+    FROM community_events e WHERE ${scope} AND e.revision=?3`).bind(e.id,policyKey,e.revision)]);
+  const record=row?.results[0] as {raw:string|null}|undefined;
+  if(!record)throw changed();
+  const raw=record.raw,p=await policy355(env,raw),to=await receiver348(env);
+  const on=!!to&&p?.mode==='enabled'&&p.target===to.tag;
+  const back={label:'Show server status',value:'view'};
+  const actions=[{label:to?'Set approved receiver':'Prepare with delivery off',value:'set'},
+    ...(p&&p.mode!=='off'?[{label:'Refresh signing generation',value:'refresh-key'},{label:'Reset server webhooks',value:'reset'}]:[])];
+  const report={version:1,delivery:on?'enabled':'off',review:p?.mode??'unset',receiverConfigured:!!to,
+    generation:p?.epoch.slice(-8)??null,scope:'Forever · individual organizer approval',schema:'raid.snapshot v1'};
+  if(value==='view')return {title:serverTitle,lines:[
+    on?'Approved receiver active. Each raid still needs organizer consent.':'Delivery is off. Setup alone never authorizes a raid.',
+    to?'Deployment has an eligible receiver. Review its configuration before setting it.':'Only an owner-approved HTTPS receiver and signing secret in deployment configuration can enable delivery.',
+    'Set or refresh replaces the signing generation. Older approvals pause until every organizer reviews the new setup.',
+    'No free-text addresses, player names, notes or Discord IDs. The sample signs fictitious data offline.'
+  ],copy:JSON.stringify(report),actions:[...actions,{label:'Export offline signature test',value:'vector'}]};
+  if(value==='vector')return {title:'Webhook test vector',lines:[
+    'Offline fixture only. The 32-byte all-zero test root is prohibited in production. No request was sent.',
+    'Derive HMAC-SHA256(root, olympus.raid.v1.EVENT.KEY_ID). Sign TIMESTAMP.DELIVERY.BODY with the raw result. Use unpadded base64url.'
+  ],copy:await testVector355(),actions:[back]};
+  const m=/^(set|reset|refresh-key)(?::([0-9]{10}):([a-zA-Z0-9_-]{43}))?$/.exec(value);
+  const option=actions.find(x=>x.value===m?.[1]);
+  if(!option||!m)throw changed();
+  const op=m[1],until=m[2]?Number(m[2]):Math.min(now()+120,a.deadline);
+  // Refresh can't silently enable a prepared deployment or approve a changed target.
+  const mode=op==='reset'?'off':op==='set'?to?'enabled':'prepared':on?'enabled':'prepared';
+  const context=JSON.stringify([guild,e.id,e.revision,a.id,a.birth,a.version,a.generation,op,raw,to?.tag,mode,until]);
+  const token=await sign(env.COOKIE_SECRET,'raid-webhook-intent355',context);
+  if(!m[2])return {title:serverTitle,lines:[option.label+'?',
+    mode==='enabled'?'Use only the reviewed, fixed deployment receiver. Each event needs new consent.':
+      'Delivery will remain off, even if deployment credentials change. Set an eligible receiver separately.',
+    'Existing authorizations stop. Requests already in flight may still arrive.'
+  ],actions:[{label:'Confirm · '+option.label,value:op+':'+until+':'+token},back]};
+  if(m[3]!==token||until<=now())throw changed();
+  const next:Omit<Server355,'seal'>={mode,epoch:randomToken(),target:mode==='enabled'?to!.tag:''};
+  const data=JSON.stringify({...next,seal:await serverSeal(env,next)});
+  const [save]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+    SELECT ?2,?3,unixepoch() FROM community_events e WHERE ${scope} AND e.revision=?4 AND unixepoch()<?5
+      AND (SELECT value FROM site_settings WHERE key=?2) IS ?6
+    ON CONFLICT(key) DO UPDATE SET value=?3,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?6`)
+    .bind(e.id,policyKey,data,e.revision,until,raw)]);
+  if(save?.meta.changes!==1)throw changed();
+  return {title:serverTitle,lines:[mode==='enabled'?'Server setup saved. Organizers must approve each event.':
+    mode==='prepared'?'Prepared offline. Delivery remains off.':'Server authorizations reset. Delivery is off.'],actions:[back]};
+}
+
 type Source={
   id:string;actor:string;birth:string;version:number;generation:string|null;revision:number;
   starts:number;ends:number;cutoff:number;capacity:number|null;accepted:number;bench:number;
-  status:'cancelled'|'scheduled';retain:number;raw:string|null;
+  status:'cancelled'|'scheduled';retain:number;raw:string|null;policy:string|null;
 };
 const snapshot=(env:Env,id:string,owner?:string,marker?:string)=>env.DB.prepare(`SELECT e.id,e.created_by actor,u.account_incarnation birth,
   u.session_version version,p.generation,e.revision,e.status,e.starts_at starts,e.ends_at ends,
   ${cutoffSql332()} cutoff,e.capacity,MIN(e.retain_until,e.ends_at+86400) retain,
   COUNT(CASE WHEN s.decision='accepted' THEN 1 END) accepted,COUNT(CASE WHEN s.decision='bench' THEN 1 END) bench,
-  (SELECT value FROM site_settings WHERE key=?2) raw
+  (SELECT value FROM site_settings WHERE key=?2) raw,(SELECT value FROM site_settings WHERE key='${policyKey}') policy
   FROM community_events e JOIN site_users u ON e.created_by=u.discord_id
   LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
   LEFT JOIN community_event_signups s ON s.event_id=e.id AND s.status='yes' AND s.rsvp_starts_at=e.starts_at
@@ -82,8 +152,9 @@ async function save(env:Env,id:string,q:Receipt,old:string|null,actor?:{a:GuildA
   const statement=actor?env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?2,?3,unixepoch() FROM community_events e WHERE ${scope} AND e.created_by=?4 AND e.revision=?5
       AND unixepoch()<?6 AND (SELECT value FROM site_settings WHERE key=?2) IS ?7
+      AND (SELECT value FROM site_settings WHERE key='${policyKey}') IS ?8
     ON CONFLICT(key) DO UPDATE SET value=?3,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?7`)
-    .bind(id,prefix+id,raw,actor.a.id,actor.s.revision,actor.until,old):
+    .bind(id,prefix+id,raw,actor.a.id,actor.s.revision,actor.until,old,actor.s.policy):
     env.DB.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?')
       .bind(raw,prefix+id,old);
   const result=actor?(await guildActorBatch219(env,actor.a,[statement]))[0]:await statement.run();
@@ -96,7 +167,7 @@ export async function webhooks348(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const [row]=await guildActorBatch219(env,a,[await checkedSnapshot(env,e.id,a.id)]);
   const s=row?.results[0] as Source|undefined;
   if(!s||s.actor!==a.id||s.revision!==e.revision)throw changed();
-  const to=await receiver348(env),q=s.raw===null?null:await parse(env,s.id,s.raw);
+  const to=await approved355(env,s.policy),q=s.raw===null?null:await parse(env,s.id,s.raw);
   const active=q?.mode==='watching'&&to&&q.approval===await approval(env,s,q.kid,to.tag);
   const actions:NonNullable<OpsView343['actions']>=[];
   if(to&&running(s)&&q?.mode!=='pending'){
@@ -138,7 +209,9 @@ export async function webhooks348(env:Env,a:GuildActor219,e:CalendarEvent219,val
      !await verify(env.COOKIE_SECRET,'raid-webhook-intent348',intent(until),mac))throw changed();
   const revoke=op==='revoke';
   if(!revoke&&(!to||!await organizer(env,a.id)))throw changed();
-  const kid=randomToken();
+  // Include the server generation in the opaque event key ID, keeping
+  // the receiver's existing v1 per-event derivation format.
+  const kid=revoke?randomToken():(await sign(env.COOKIE_SECRET,'raid-webhook-kid355',JSON.stringify([to!.epoch,s.id,randomToken()]))).slice(0,22);
   const next:Receipt={mode:revoke?'revoked':'watching',kid,nonce:randomToken(),next:revoke?0:now(),retain:s.retain,
     approval:revoke?'':await approval(env,s,kid,to!.tag),digest:q?.digest??'',delivery:q?.delivery??'',
     last:q?.last??'none',at:q?.at??0};
@@ -165,9 +238,9 @@ export async function advanceWebhooks348(env:Env){
     return;
   }
   const hold=()=>save(env,id,{...q,mode:'held',next:0},raw);
-  const to=await receiver348(env);
-  if(!to||!enabled(env)){await hold();return;}
   const s=await snapshot(env,id).first<Source>();
+  const to=s&&enabled(env)?await approved355(env,s.policy):null;
+  if(!to){await hold();return;}
   if(!s||s.raw!==raw||q.approval!==await approval(env,s,q.kid,to.tag)){await hold();return;}
   const data=payload(s);
   if(!data){await hold();return;}
@@ -179,7 +252,7 @@ export async function advanceWebhooks348(env:Env){
   const claim=await save(env,id,pending,raw);
   if(!claim)return;
   const fresh=await (await checkedSnapshot(env,id,s.actor)).first<Source>();
-  if(!fresh||fresh.raw!==claim||q.approval!==await approval(env,fresh,q.kid,to.tag)){
+  if(!fresh||fresh.policy!==s.policy||fresh.raw!==claim||q.approval!==await approval(env,fresh,q.kid,to.tag)){
     await save(env,id,{...q,mode:'held',next:0},claim);
     return;
   }

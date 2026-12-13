@@ -317,6 +317,14 @@ export async function eventDeliveryPreview(request: Request, env: Env, ctx: Raid
 /** Exactly one bounded credential-bearing request. Error bodies, tokens and provider text are neither stored nor returned. */
 export async function discord(env: Env, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; value: unknown }> {
   const response = await credentialFetch(API + path, { method, headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), ...(signal?{signal}:{}) });
+  // Only the explicit Discord unknown-voice-state code means absent. A
+  // route, permission or generic 404 cannot silently shrink a draw pool.
+  if(method==='GET'&&response.status===404&&path.startsWith('/guilds/'+OLYMPUS_FOREVER_ID+'/voice-states/')){
+    try{
+      const body=await readJsonBounded(response,2048) as {code?:number};
+      return {status:404,value:body?.code===10065?10065:null};
+    }catch{return {status:404,value:null};}
+  }
   if (response.status === 204 || !response.ok) { await response.body?.cancel(); return { status: response.status, value: null }; }
   // The complete guild role list and announcement channel overwrites can exceed a message-sized response.
   const metadata = method === 'GET' && (path === '/guilds/' + OLYMPUS_FOREVER_ID || path === '/guilds/' + OLYMPUS_FOREVER_ID + '/channels' ||

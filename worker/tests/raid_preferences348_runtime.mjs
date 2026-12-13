@@ -1,3 +1,7 @@
+export const ownerFixture348='synthetic-brand348';
+import {notificationTargets355} from '../src/raid-notify354';
+import {effective348} from '../src/raid-preferences348';
+import {override355,alertMinutes355} from '../src/raid-options355';
 import {readCalendar219} from '../src/guild-calendar219';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {DISCORD_BOT_OWNER_225} from '../src/discord-command-owner225';
@@ -13,7 +17,7 @@ const held=async fn=>{try{await fn();return false;}catch{return true;}};
 export async function checkPrefs348(env,check,o,r){
  const db=env.DB,id='preferences348'.padEnd(22,'p'),start=Math.floor(Date.now()/1000)+7200;
  const uid=DISCORD_BOT_OWNER_225,defaults='raid-defaults348:forever',preview='raid-tools343:defaults-preview';
- const cfg={...env,SITE_ADMINS:uid,DISCORD_BOT_TOKEN:'synthetic-brand348',ASSETS:{fetch: async url=>
+ const cfg={...env,SITE_ADMINS:uid,DISCORD_BOT_TOKEN:ownerFixture348,ASSETS:{fetch: async url=>
     new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':url.endsWith('olympus-icon.png')?'image/png':'image/webp'}})}};
  const hadMember=!!await db.prepare("SELECT 1 FROM members WHERE discord_id=?").bind(uid).first();
  const existed=!!await db.prepare('SELECT 1 FROM site_users WHERE discord_id=?').bind(uid).first();
@@ -43,6 +47,12 @@ export async function checkPrefs348(env,check,o,r){
    check('erasure clears private preferences without touching other users',!(await prefs(r)).lines[0].includes(f.zone));
    const mine354=(v,actor=r)=>absence354(env,actor,e,v);
    await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?1,?2,'no',?3,unixepoch(),'absence354')").bind(id,r.id,start).run();
+   const language=(await prefs(r)).actions.find(x=>x.label.endsWith('(de)')).value;
+   await prefs(r,language);
+   const localized=await mine354('view');
+   check('signed language choice localizes absence choices and resists replay',
+     localized.title==='Meine Abwesenheit'&&localized.actions[0].label==='Terminkonflikt'&&await held(()=>prefs(r,language)));
+   await prefs(r,(await prefs(r)).actions[0].value);
    const absence=(await mine354('view')).actions[0].value;
    await mine354(absence);
    check('anonymous absence totals bind to an existing withdrawal and cannot cross actors',await absenceTotals354(env,o,e)==='Schedule conflict 1'&&await held(()=>mine354(absence,o))&&await held(()=>mine354(absence)));
@@ -60,7 +70,33 @@ export async function checkPrefs348(env,check,o,r){
    await notify(apply);
    const firstPolicy=(await policy354(cfg)).policy;
    check('policy confirmation stores role, alarm and delay, no replay',firstPolicy.roles[0]===o.id&&firstPolicy.alarms.join()==='90,30'&&firstPolicy.archive===43&&await held(()=>notify(apply)));
+   const advanced=(v,fields={},actor=o)=>operations343(env,actor,e,'advanced',v,fields);
+   const overrides={lang:'fr',roles:o.id,alarms:'90,20',trigger:'roles',specs:'2'};
+   check('raid overrides require organizer access and owner-approved role IDs',
+     await held(()=>advanced('view',{},r))&&await held(()=>advanced('form',{...overrides,roles:r.id}))&&
+     await held(()=>advanced('form',{...overrides,specs:'4'})));
+   const review355=(await advanced('form',overrides)).actions[0].value;
+   const state355=()=>override355(env,e);
+   check('date settings preview is private and does not apply changes',(await state355()).lang===undefined);
+   await advanced(review355);
+   const d=await state355(),reply={status:'yes',decision:'accepted',role:'healer'};
+   check('the selected date combines language, spec limits and role-specific alert settings',
+     (await effective348(env,r,e)).lang==='fr'&&(await effective348(env,r)).lang==='en'&&
+     d.specs===2&&alertMinutes355(d,[10],reply,true).join()==='90,20'&&!alertMinutes355(d,[10],reply,false).length&&
+     !alertMinutes355(d,[10],{...reply,status:'no'},true).length&&await held(()=>advanced(review355)));
+   const privateMenu=await raidHub222(env,r,{type:3,guild_id:r.guild,data:{component_type:2,custom_id:['r222',r.id,r.deadline,'event',id,e.revision,1].join(':')}});
+   assertGuildAnswer219(privateMenu);
+   check('date-specific localized RSVP descriptions retain the original reply choices',
+     privateMenu.components.some(row=>row.components.some(c=>c.placeholder==='Votre inscription'&&
+       c.options.some(opt=>opt.label==='Soigneur'&&opt.value==='healer'&&opt.description.startsWith('La direction')))));
+   await advanced((await advanced('reset:lang')).actions[0].value);
+   check('resetting language preserves the remaining overrides',!(await state355()).lang&&(await state355()).specs===2);
+   const pending355=(await advanced('reset:all')).actions[0].value;
    await notify((await notify('roles')).actions[0].value);
+   check('withdrawing shared role policy removes targets and invalidates the old date preview',
+     !(await notificationTargets355(env,e)).length&&await held(()=>advanced(pending355)));
+   await advanced((await advanced('reset:all')).actions[0].value);
+   check('the whole date can return to inherited settings',Object.keys(await state355()).length===0);
    check('role reset preserves alarm selection',!(await policy354(cfg)).policy.roles.length&&(await policy354(cfg)).policy.archive===43);
    await notify((await notify('reset')).actions[0].value);
    check('notification reset restores default alarms',(await policy354(cfg)).policy.alarms.join()==='1440,60,15');
@@ -151,7 +187,7 @@ export async function checkPrefs348(env,check,o,r){
    const regular=await raidHub222(env,o,{type:3,guild_id:o.guild,data:{component_type:2,custom_id:mid}});
    check('organizer menu excludes owner-only configuration',!get(regular,'Forever bot appearance')&&!get(regular,'Forever raid defaults')&&get(regular,'Roster explorer'));
  }finally{
-   await db.prepare("DELETE FROM site_settings WHERE key IN ('raid-notification354:forever','raid-tools343:notify-preview354','raid-tools343:shared-review354') OR key GLOB 'raid-tools343:absence354:*'").run();
+   await db.prepare("DELETE FROM site_settings WHERE key IN ('raid-notification354:forever','raid-tools343:notify-preview354','raid-tools343:shared-review354') OR key GLOB 'raid-tools343:absence354:*' OR key GLOB 'raid-tools343:advanced355:*' OR key GLOB 'raid-tools343:advreview355:*'").run();
    await db.prepare("DELETE FROM site_settings WHERE key IN (?,?) OR key GLOB 'raid-brand348:*' OR key GLOB 'raid-tools343:cleared348:*' OR key GLOB 'raid-tools343:prefs348:*'").bind(defaults,preview).run();
    await db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id).run();
    await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();

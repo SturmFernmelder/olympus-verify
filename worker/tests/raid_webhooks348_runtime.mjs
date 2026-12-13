@@ -1,4 +1,7 @@
+import {ownerFixture348} from './raid_preferences348_runtime.mjs';
 import {advanceWebhooks348,webhooksDue348,webhooks348} from '../src/raid-webhooks348';
+import {DISCORD_BOT_OWNER_225 as owner} from '../src/discord-command-owner225';
+import {captureGuildActor219} from '../src/guild-command-authority219';
 import {receiver348} from '../src/raid-webhook-provider348';
 import {operations343} from '../src/raid-ops343';
 import {readCalendar219} from '../src/guild-calendar219';
@@ -13,6 +16,9 @@ export async function checkWebhooks348(env,check,o,r){
   const marker=await privacySubjectKey(env,o.id);
   const url='https://hooks.olympus.example/raid',secret='0123456789abcdef'.repeat(4);
   const vars={RAID_WEBHOOK_ENABLED:'on',RAID_WEBHOOK_URL:url,RAID_WEBHOOK_SECRET:secret};
+  const cfg={...env,SITE_ADMINS:owner,DISCORD_BOT_TOKEN:ownerFixture348};
+  const hadMember=!!await db.prepare("SELECT 1 FROM members WHERE discord_id=?").bind(owner).first();
+  const existed=!!await db.prepare("SELECT 1 FROM site_users WHERE discord_id=?").bind(owner).first();
   const old=Object.entries(env).filter(([k])=>k in vars);
   const read=()=>db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value');
   const receipt=async()=>JSON.parse(await read());
@@ -32,6 +38,33 @@ export async function checkWebhooks348(env,check,o,r){
     await db.prepare(`INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at)
       VALUES(?1,?2,'yes','accepted',?3,?4),(?1,?5,'yes','bench',?3,?4)`).bind(id,r.id,at+7200,at,o.id).run();
     const [e]=await readCalendar219(env,o,id);
+    const admin=await captureGuildActor219(cfg,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:owner}}},at,at);
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO members(discord_id,banned) VALUES(?,0)").bind(owner),
+      db.prepare("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) VALUES('hookadmin355','Hook fixture','Player-3555-CFFEABCD',?1,'member',?2,?2)").bind(owner,at)
+    ]);
+    const gate=(v,f={})=>operations343(cfg,admin,e,'serverhooks',v,f);
+    const review=async op=>(await gate(op)).actions[0].value;
+    const apply=async op=>gate(await review(op));
+    check('server webhook controls refuse other organizers or arbitrary receiver addresses',
+      await refused(()=>operations343(env,o,e,'serverhooks','view',{}))&&await refused(()=>gate('set',{url})));
+    const vector=JSON.parse((await gate('vector')).copy);
+    const fixture=await crypto.subtle.importKey('raw',new Uint8Array(32),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const mac=(key,data)=>crypto.subtle.sign('HMAC',key,new TextEncoder().encode(data));
+    const sub=await mac(fixture,'olympus.raid.v1.'+JSON.parse(vector.body).eventId+'.'+vector.headers['X-Olympus-Key-Id']);
+    const fixtureKey=await crypto.subtle.importKey('raw',sub,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const sig=await mac(fixtureKey,vector.headers['X-Olympus-Timestamp']+'.'+vector.headers['Idempotency-Key']+'.'+vector.body);
+    const encoded=btoa(String.fromCharCode(...new Uint8Array(sig))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+    check('offline signing vector independently verifies with its public all-zero test key',
+      vector.testOnly&&clean(vector)&&vector.headers['X-Olympus-Signature']==='v1='+encoded);
+    await apply('set');
+    const before=JSON.parse((await gate('view')).copy),request=await review('refresh-key');
+    await gate(request);
+    const after=JSON.parse((await gate('view')).copy);
+    check('offline webhook preparation, refresh and export stay off, inert and single use',
+      before.delivery==='off'&&before.review==='prepared'&&after.generation!==before.generation&&clean(after)&&
+      await refused(()=>gate(request))&&!(await provider()).posts.length);
+    await apply('reset');
     const act=(value,actor=o,fields={})=>operations343(env,actor,e,'webhook',value,fields);
     const preview=async op=>(await act(op)).actions[0].value;
     const confirm=async op=>act(await preview(op));
@@ -41,6 +74,13 @@ export async function checkWebhooks348(env,check,o,r){
     const preview354=await act('view');
     check('disabled webhook gives a local anonymous snapshot with no credentials or dispatch',clean(preview354)&&JSON.parse(preview354.copy).type==='raid.snapshot'&&!(await provider()).posts.length);
     Object.assign(env,vars);
+    check('deployment credentials cannot arm a reset server',await refused(()=>act('enable')));
+    Object.assign(cfg,vars);
+    const draft=await review('set');
+    cfg.RAID_WEBHOOK_URL=url+'2';
+    check('server confirmation binds the exact receiver',await refused(()=>gate(draft)));
+    Object.assign(cfg,vars);
+    await apply('set');
     const rejected=await Promise.all(['http://hooks.olympus.example/raid',url+'?secret=1',url+'#x',url+'/../other',
       'https://user@hooks.olympus.example/raid','https://127.0.0.1/','https://discord.com/api/webhooks/x',
       'https://hooks.olympus.example:8443/'].map(u=>receiver348({...env,RAID_WEBHOOK_URL:u})));
@@ -57,6 +97,11 @@ export async function checkWebhooks348(env,check,o,r){
     await act(consent);
     check('webhook confirmation is consumed once before any POST',
       await refused(()=>act(consent))&&clean(await read())&&!(await provider()).posts.length);
+    await apply('refresh-key');
+    await tick();
+    check('server rotation suspends every older event approval before dispatch',
+      (await receipt()).mode==='held'&&!(await provider()).posts.length);
+    await confirm('resume');
     await Promise.all([tick(),tick()]);
     const first=await provider(),saved=await receipt();
     const expected={version:1,type:'raid.snapshot',eventId:id,revision:1,status:'scheduled',startsAt:at+7200,
@@ -127,7 +172,11 @@ export async function checkWebhooks348(env,check,o,r){
   }finally{
     for(const k of Object.keys(vars))delete env[k];
     Object.assign(env,Object.fromEntries(old));
-    await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+    await db.prepare("DELETE FROM characters WHERE name_key='hookadmin355'").run();
+    if(!hadMember)await db.prepare('DELETE FROM members WHERE discord_id=?').bind(owner).run();
+    if(!existed)await db.batch([db.prepare('DELETE FROM site_users WHERE discord_id=?').bind(owner),db.prepare('DELETE FROM privacy_subjects WHERE subject_id=?').bind(owner)]);
+    await db.batch([db.prepare("DELETE FROM site_settings WHERE key='raid-webhook355:forever'"),
+      db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
       db.prepare('DELETE FROM privacy_denial_markers WHERE subject_key=? AND denied_at=?').bind(marker,at),
       db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);

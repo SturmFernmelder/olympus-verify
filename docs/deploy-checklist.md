@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .355 · Forever raid operations
+
+- Exercise [the 21 updated workflows](raid-operations355.md) with the raidPlanner Workerd group, D1, synthetic provider responses and wide and narrow planner tests. Check the current bounded release targets, exact commit review, candidate bundle and post-merge CI.
+- Retain the current database and bindings. A fresh D1 export and verified restore precede release. The existing authenticated raid operations route and private hub serve the new controls. No new commands, webhook receiver, secret, database objects or bot grants are required.
+- Confirm production identity, first cron audit, all public routes and the protected empty-note check. Verify signed-out Raider PUT reaches the application. Use only Fernmelder for read-only planner smoke tests. Leave both imported weekly schedules, members, existing decisions, calendar keys and external delivery untouched.
+
 ## Build .294 — show attained native Veteran rank (candidate, 17 November 2026)
 
 The attended .293 checks confirmed Andolf as Member and Pact as Veteran in the

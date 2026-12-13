@@ -22,6 +22,7 @@ import {cutoffSql332} from './raid-signup-deadline332';
 import {OpsInput343,type OpsView343,type OpsForm343} from './raid-ops-types343';
 
 const key='raid-board343';
+const orderLabels=['Soonest first','Alphabetical','Latest first','Most seated first'];
 const venue={guild:OLYMPUS_FOREVER_ID,channel:FOREVER_RAID_CHANNEL,host:''};
 const room='/channels/'+venue.channel;
 const messages=room+'/messages';
@@ -53,7 +54,7 @@ async function settings(env:Env):Promise<Saved>{
 // A calendar entry is insufficient. Match the current version, venue, receipt
 // and published title. The signup forum has its own signed content proof.
 async function render(env:Env,mark:string,style:string):Promise<string>{
-  const {alphabetical,seats}=boardFeatures354(style);
+  const {order,seats}=boardFeatures354(style);
   const rows=await env.DB.prepare(`WITH posted AS (
     SELECT e.id,e.title,e.starts_at,e.revision,e.duration_min,e.retain_until AS retain,e.capacity,
       CASE WHEN ?3 THEN (SELECT COUNT(*) FROM community_event_signups s
@@ -74,7 +75,9 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
       AND e.status='scheduled' AND e.starts_at>unixepoch() AND e.retain_until>unixepoch()
       AND (d.message_id IS NOT NULL OR f.key IS NOT NULL)
     ORDER BY e.starts_at,e.id LIMIT 8)
-    SELECT * FROM posted ORDER BY CASE WHEN ?4 THEN title END COLLATE NOCASE,starts_at,id`).bind(venue.guild,venue.channel,seats?1:0,alphabetical?1:0).all<PublicEvent>();
+    SELECT * FROM posted ORDER BY CASE WHEN ?4=1 THEN title END COLLATE NOCASE,
+      CASE WHEN ?4=2 THEN starts_at END DESC,CASE WHEN ?4=3 THEN seated END DESC,starts_at,id`)
+    .bind(venue.guild,venue.channel,seats?1:0,order).all<PublicEvent>();
   const items:string[]=[];
   for(const e of rows.results){
     let link='';
@@ -142,6 +145,8 @@ async function replace(env:Env,s:Saved,b:Board,by?:Grant,interactive=false):Prom
   return r.meta.changes===1?{board:b,raw,owner:by?.id??s.owner}:null;
 }
 
+// The live date card has separate custody and shares this exact posting gate.
+export {permissions as boardRoom355,permitted as boardPermit355};
 async function permitted(env:Env,g:Grant){
   return forumEnabled342(env)&&await currentRaidParticipant338(env,g.id)&&await guildOrganizerMemberNow219(env,g.id,venue.guild)&&
     !!await env.DB.prepare('SELECT 1 WHERE '+g.sql).bind(g.id).first();
@@ -269,13 +274,18 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     for(const [key,label] of Object.entries({p:'Plain text',g:'Gold embed',b:'Blue embed',v:'Green embed'})){
       if(key!==style[0])actions.push({label:'Preview · '+label,value:'preview:'+key+style[1]});
     }
-    for(const [mask,label] of [[1,'organizer template button'],[2,'alphabetical order'],[4,'accepted seat totals']] as const){
-      const flags=Number(style[1]);
-      actions.push({label:'Preview · '+(flags&mask?'Hide ':'Show ')+label,value:'preview:'+style[0]+(flags^mask)});
+    const flags=parseInt(style[1]!,16);
+    const choose=(label:string,bits:number)=>actions.push({label:'Preview · '+label,value:'preview:'+style[0]+bits.toString(16)});
+    for(const [mask,label] of [[1,'organizer template button'],[4,'accepted seat totals']] as const){
+      const resetOrder=mask===4&&features.order===3;
+      choose((flags&mask?'Hide ':'Show ')+label+(resetOrder?' · Soonest first':''),resetOrder?flags&1:flags^mask);
+    }
+    for(const [n,flag] of [0,2,8,14].entries()){
+      if(n!==features.order)choose(orderLabels[n]+(n===3&&!features.seats?' · Show seat totals':''),(flags&5)|flag);
     }
   }
   lines.push((style===current?'Current design':'Unsaved preview')+' · '+(features.color!==null?'Embed #'+features.color.toString(16):'Plain text')+
-    ' · '+(features.alphabetical?'Alphabetical':'By start time')+(features.seats?' · Seated totals':''));
+    ' · '+orderLabels[features.order]+(features.seats?' · Seated totals':''));
   if(features.creator)lines.push('Organizer templates button visible to everyone. Only verified organizers can open the private creation controls.');
   if(features.seats)lines.push('Shows accepted Yes seats on the current date. Tentative and bench responses are excluded.');
   lines.push('Only published guild raids appear. Olympus checks the next eight dates every five minutes and edits one message in #raid-announcements.',

@@ -35,6 +35,7 @@ import {attendanceLabel339,attendanceLabels339,outcomes339} from './raid-attenda
 import {saveAttendanceLabels339} from './raid-attendance-labels339';
 import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 
+import {raidWords355} from './raid-language355';
 import {effective348,signupLabels348} from './raid-preferences348';
 import {operations343,tools343,visible348} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
@@ -295,7 +296,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);
    if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.';
    else if(choice==='absent'&&a.guild===OLYMPUS_FOREVER_ID){
-     const prompted=await import('./raid-notify354').then(m=>m.followup354(env,a)).catch(()=>false);
+     const prompted=await import('./raid-notify354').then(m=>m.followup354(env,a,event)).catch(()=>false);
      note=((await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your withdrawal was recorded.')+(prompted?' Please choose a category in Raid operations → My absence. Personal details are optional.':'');
    }else note=(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your preference was saved. Bench is a request, not an organizer decision.';
  }
@@ -363,9 +364,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   else if(p.action==='person'){const target=selected(i,5);if(!/^[0-9]{17,20}$/.test(target))throw Error('Choose one Discord member.');note='Attendance for <@'+target+'>. Choose only what you directly observed.';components.push(row({type:3,custom_id:cid(a,'record',event,1,target),placeholder:'Observed attendance',min_values:1,max_values:1,options:(a.guild===OLYMPUS_FOREVER_ID?outcomes339:['present','absent','excused','unknown']).map(value=>({label:attendanceLabel339(event!.attendance_labels,value,null),value,description:'Record '+value.replace('_',' ')}))}));}
   else if(event.status==='scheduled'&&event.starts_at>now()){
-   const labels=signupLabels348(a.guild===OLYMPUS_FOREVER_ID?(await effective348(env,a)).lang:'en');
+   const lang=a.guild===OLYMPUS_FOREVER_ID?(await effective348(env,a,event)).lang:'en',labels=signupLabels348(lang),words=raidWords355(lang);
    const icons=event.signup_form?await currentEmoji338(env,readForm338(JSON.parse(event.signup_form))):{};
-   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:'Your signup preference',min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:labels[choices.indexOf(value)]!,value,...(icons[value]?{emoji:icons[value]}:{}),description:value==='bench'?'Request Bench; does not change the officer roster':event!.seat_policy?'The event’s automatic seat and waitlist limits apply':'Your preference; the organizer reviews the roster'}))}));
+   components.push(row({type:3,custom_id:cid(a,'rsvp',event),placeholder:words.preference,min_values:1,max_values:1,options:(event.signup_cutoff<=now()?['absent']:choices).map(value=>({label:labels[choices.indexOf(value)]!,value,...(icons[value]?{emoji:icons[value]}:{}),description:value==='bench'?words.bench:event!.seat_policy?words.seat:words.review}))}));
   }
   const details=[button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event))];
   if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));

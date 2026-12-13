@@ -9,7 +9,7 @@ export const raidFeedRows348=`SELECT 'raidFeeds',json_group_array(json_object(
 /** Replace the existing attribution scrub in place, without an extra statement
  * in the terminal privacy batch. The background sweeper clears anonymous rows. */
 export function clearSettingsAttribution348(env:Env,id:string) {
-  const privateRow=`(key GLOB '${feedPrefix348}*' OR key GLOB 'raid-tools343:prefs348:*' OR key GLOB 'raid-tools343:profile349:*' OR key GLOB 'raid-tools343:invite354:*' OR key GLOB 'raid-tools343:absence354:*' OR key GLOB 'raid-tools343:choice354:*' OR key GLOB 'raid-tools343:designer354:*')`;
+  const privateRow=`(key GLOB '${feedPrefix348}*' OR key GLOB 'raid-tools343:prefs348:*' OR key GLOB 'raid-tools343:profile349:*' OR key GLOB 'raid-tools343:invite354:*' OR key GLOB 'raid-tools343:absence354:*' OR key GLOB 'raid-tools343:choice354:*' OR key GLOB 'raid-tools343:designer354:*' OR key GLOB 'raid-tools343:spec355:*')`;
   return env.DB.prepare(`UPDATE site_settings SET updated_by=NULL,
     key=CASE WHEN ${privateRow} THEN 'raid-tools343:cleared348:'||lower(hex(randomblob(16))) ELSE key END,
     value=CASE WHEN ${privateRow} THEN '{"retain":0}' ELSE value END

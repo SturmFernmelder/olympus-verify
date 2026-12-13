@@ -81,7 +81,7 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     const issued=Math.floor(Date.now()/1000);
     r=await captureGuildActor219(env,{type:2,data:{name:'raid'},guild_id:r.guild,member:{user:{id:r.id}}},issued,issued);
     const pick=option(await labels(group),'2. paladin / holy');
-    const declaration=option(await labels(pick),'Confirm my declaration');
+    let declaration=option(await labels(pick),'Confirm my declaration');
     // Interleave a second real D1 commit just after reading the design or
     // immediately before the actor's write batch. Do not synthesize results.
     const revokeDuring=async(fn,mode,afterRead=false)=>{
@@ -115,13 +115,40 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     check('unsharing this date during a class confirmation leaves the declaration and item reserve intact',
       await revokeDuring(()=>labels(declaration),'date')&&await hasReserve()&&
       await db.prepare("SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=? AND class_name='priest' AND revision=1").bind(id,r.id).first());
+    const specChoice=async(spec,verb)=>{
+      const group=option(await labels(),'Clerics');
+      const choice=(await labels(group)).actions.find(b=>b.label.includes(spec)).value;
+      return option(await labels(choice),verb);
+    };
+    const advanced=(v,fields={})=>website('advanced',v,fields);
+    const cap=await advanced('form',{lang:'',alarms:'',trigger:'',roles:'',specs:'1'});
+    const outdatedBackup=await specChoice('priest / discipline','Add backup');
+    const limited=await advanced(cap.data.actions[0].value);
+    check('website single-spec limit holds the older choice on both surfaces',limited.status===200&&
+      await held(()=>labels(outdatedBackup))&&await held(()=>specChoice('priest / discipline','Add backup')));
+    await advanced((await advanced('reset:specs')).data.actions[0].value);
+    const backup=await specChoice('priest / discipline','Add backup');
+    const backupResult=await website('labels',backup,{},true);
+    check('an additional spec belongs only to the original signup and preserves primary, reserve and seat',
+      backupResult.status===200&&await held(()=>labels(backup))&&await held(()=>labels(backup,o))&&await hasReserve()&&
+      await db.prepare("SELECT 1 FROM raid_signup_details333 d JOIN community_event_signups s ON d.discord_id=s.discord_id AND d.event_id=s.event_id WHERE d.event_id=? AND d.discord_id=? AND d.class_name='priest' AND d.spec='holy' AND d.revision=1 AND s.decision='accepted'").bind(id,r.id).first());
+    await labels(await specChoice('priest / shadow','Add backup'));
+    const altCopy=async plan=>{const v=plan(env,r.id,['raid_teams']);return v.shape(await db.batch(v.statements)).raid_teams.records.find(x=>x.entry==='raidAltSpecs');};
+    const alternatives=await altCopy(communityPackedExportPlan);
+    check('both officer review and private exports reflect two backups without exposing their proof',
+      (await vocab('flex:0')).lines.some(l=>l.includes('discipline, shadow'))&&alternatives.value[0].additional.join()==='discipline,shadow'&&
+      JSON.stringify(alternatives)===JSON.stringify(await altCopy(communityScopedExportPlan))&&!JSON.stringify(alternatives).includes('nonce'));
+    await labels(await specChoice('priest / shadow','Remove backup'));
+    check('removing one backup preserves the other and holds a superseded declaration',await held(()=>labels(declaration))&&
+      (await vocab('flex:0')).lines.some(l=>l.endsWith('discipline')));
+    declaration=await specChoice('paladin / holy','Confirm my declaration');
     const idx=tools343.findIndex(t=>t.key==='labels')+1;
     const choose=v=>raidHub222(env,r,{type:3,guild_id:r.guild,data:{component_type:3,values:[v],
       custom_id:['r222',r.id,r.deadline,'opschoose',id,e.revision,idx].join(':')}});
     const reply=await choose(declaration);
     assertGuildAnswer219(reply);
     check('a website category selection submits one canonical class and spec in Discord only for the original player',
-      menu.title==='Progression crew'&&!await hasReserve()&&reply.embeds[0].description.includes('Declaration saved')&&
+      menu.title==='Progression crew'&&(await vocab('flex:0')).lines.some(l=>l.includes('No additional'))&&!await hasReserve()&&reply.embeds[0].description.includes('Declaration saved')&&
       !JSON.stringify(menu).includes(o.id)&&await held(()=>labels(declaration))&&await held(()=>labels(declaration,o))&&
       await db.prepare("SELECT 1 FROM raid_signup_details333 WHERE event_id=? AND discord_id=? AND class_name='paladin' AND spec='holy'").bind(id,r.id).first());
     const firstReply=async()=>{
@@ -141,6 +168,8 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     check('role aliases require a personally confirmed first reply and never overwrite one',
       posted.status===200&&await held(()=>labels(response,o))&&
       await db.prepare("SELECT 1 FROM community_event_signups WHERE event_id=? AND discord_id=? AND raid_role='healer' AND decision IS NULL").bind(id,o.id).first());
+    await clearSettingsAttribution348(env,r.id).run();
+    check('erasure removes additional choices',!(await altCopy(communityPackedExportPlan)));
     const priorGroup=option(await labels(),'Clerics');
     const remove=await vocab(option(await vocab('view'),'Remove Clerics'));
     await vocab(remove.actions[0].value);
@@ -190,7 +219,7 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     const clause=" IN (SELECT id FROM community_events WHERE title IN ('Design test','Quick test'))";
     await db.batch([
       db.prepare('DELETE FROM site_settings WHERE key=?').bind(incompatible),
-      db.prepare("DELETE FROM site_settings WHERE key=? OR key GLOB 'raid-tools343:designer354:*' OR key GLOB 'raid-tools343:profile349:*'").bind(slot),
+      db.prepare("DELETE FROM site_settings WHERE key=? OR key GLOB 'raid-tools343:designer354:*' OR key GLOB 'raid-tools343:profile349:*' OR key GLOB 'raid-tools343:spec355:*'").bind(slot),
       db.prepare('DELETE FROM raid_signup_details333 WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
       db.prepare("DELETE FROM audit WHERE action='community.event_created' AND subject"+clause),

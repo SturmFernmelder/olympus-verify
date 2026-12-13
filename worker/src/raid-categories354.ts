@@ -8,7 +8,9 @@ import {communityFeatures,qualifiesSql,randomToken} from './community-context';
 import {guildActorBatch219,guildOrganizerMemberNow219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {specs333,classes333,change333} from './raid-signup-details333';
 import {cutoffSql332} from './raid-signup-deadline332';
-import {currentShare354,type LabelProof354} from './raid-category-authority354';
+import {eventParticipantSql226,eventParticipantNameSql226} from './guild-event-owner226';
+import {dateOptions355,prefix355} from './raid-options355';
+import {labelFence354,currentShare354,type LabelProof354} from './raid-category-authority354';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {b64u,sign} from './site-core';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
@@ -21,14 +23,15 @@ type Row={cls:string|null;spec:string|null;role:string|null};
 type Category={label:string;rules:Rule[]};
 type Dictionary={title:string;groups:Category[]};
 type Display=[id:string,revision:number,start:number];
-type Design={display?:Display[];document:string;gallery:string[];draft?:string;until?:number};
+type Design={nonce?:string;display?:Display[];document:string;gallery:string[];draft?:string;until?:number};
 const title='Roster categories';
 const bad=()=>new OpsInput343('Use Title = heading and up to 16 unique labels. Add class, class/spec or role/tank, role/healer or role/damage selectors. See the example for combinations.');
 const stale=()=>new OpsInput343('The raid or your saved settings changed. Reopen this tool as the organizer.');
 const example=['Title = Progression crew','🛡 Front line = warrior/protection, paladin/protection, druid/feral-combat+tank',
-  'Clerics = priest/holy, paladin/holy','Spell damage = mage, warlock, priest/shadow','Support = role/healer'].join('\n');
+  'Clerics = priest/holy, paladin/holy, priest/discipline, priest/shadow','Spell damage = mage, warlock, priest/shadow','Support = role/healer'].join('\n');
 const instruction=['Name your own groups, one per line. The first match sets sort order. Overlapping categories can each count a raider.',
   'Use class, class/spec, role/healer or class/spec+tank. Combine alternatives with commas. Order groups by moving lines.',
+  'Offer two or three specs of the same class so players can choose backups. Only the primary spec affects seating.',
   'Labels stay private by default. To offer them to raiders, save the list and review sharing on a specific date. Editing the list stops sharing on every date.'];
 const role=(s:string)=>/^(?:tank|healer|damage)$/.test(s);
 function rule(text:string):Rule{
@@ -126,8 +129,40 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
    await current.save({...data,display:other},value);
    return {title,lines:[shared?'Labels hidden for this date.':'Signup by category is available on this date. Each player chooses their own reply.'],actions:[back]};
  }
+ if(/^flex:\d{1,2}$/.test(value)&&shared){
+   const page=Number(value.slice(5));
+   if(page>19)throw stale();
+   const [rows]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'viewer')} player,
+     d.class_name cls,d.spec spec,json_extract(v.value,'$.extras') extras
+     FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+     JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=s.discord_id
+     JOIN site_users viewer ON viewer.discord_id=s.discord_id
+     JOIN site_settings v ON v.updated_by=s.discord_id AND v.key GLOB 'raid-tools343:spec355:'||e.id||':*'
+     JOIN site_settings z ON z.key=?4 AND z.updated_by=e.created_by
+     LEFT JOIN site_settings adv ON adv.key='raid-tools343:advanced355:'||e.id AND adv.updated_by IS NULL
+     WHERE ${gate} AND ${eventParticipantSql226(env,'s.discord_id')}
+       AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')
+       AND s.rsvp_starts_at=e.starts_at AND s.status IN ('yes','tentative')
+       AND json_extract(v.value,'$.revision')=e.revision AND json_extract(v.value,'$.starts')=e.starts_at
+       AND json_extract(v.value,'$.sr')=s.revision AND json_extract(v.value,'$.dr')=d.revision
+       AND json_extract(v.value,'$.cls')=d.class_name AND json_extract(v.value,'$.spec')=d.spec
+       AND json_extract(v.value,'$.retain')>unixepoch() AND json_array_length(v.value,'$.extras')>0
+       AND json_extract(v.value,'$.share')=json_extract(z.value,'$.nonce')
+       AND json_extract(v.value,'$.options') IS json_extract(adv.value,'$.nonce')
+       AND json_extract(z.value,'$.nonce')=?5 AND json_extract(z.value,'$.retain')>unixepoch()
+       AND EXISTS(SELECT 1 FROM json_each(z.value,'$.display') row WHERE json_extract(row.value,'$[0]')=e.id
+          AND json_extract(row.value,'$[1]')=e.revision AND json_extract(row.value,'$[2]')=e.starts_at)
+     ORDER BY player,s.discord_id LIMIT 11 OFFSET ?6`)
+     .bind(e.id,e.revision,a.id,await personalKey354(a.guild,a.id,a.birth,a.generation),data.nonce,page*10)]);
+   const found=rows!.results as {player:string;cls:string;spec:string;extras:string}[];
+   return {title:'Additional specs',lines:['Primary first. Only the primary affects seating.',
+      ...found.slice(0,10).map(x=>x.player.replace(/[^\p{L}\p{N} ._-]/gu,' ').slice(0,45)+' · '+x.cls+'/'+x.spec+' → '+JSON.parse(x.extras).join(', ')),
+      ...(!found.length?['No additional choices on this page.']:[])],
+      actions:[...(page?[{label:'Previous',value:'flex:'+(page-1)}]:[]),...(found.length>10&&page<19?[{label:'Next',value:'flex:'+(page+1)}]:[]),back]};
+ }
  if(value==='view'){
    const actions=[{label:'Show class and spec keys',value:'keys'},{label:'Show example',value:'example'}];
+   if(shared)actions.push({label:'Review additional specs',value:'flex:0'});
    if(offer)actions.push({label:shared?'Review hiding signup labels':'Review sharing signup labels',value:'sharing'});
    if(data.document)actions.push({label:'Review reset',value:'reset'});
    for(const [index,g] of current.dictionary.groups.entries())actions.push({label:'Remove '+g.label,value:await current.token('drop'+index)});
@@ -164,7 +199,7 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
 // draft and saved layouts never enter the response. These are display choices:
 // confirmation submits one ordinary, canonical operation on the caller's seat.
 type Available={issuer:string;birth:string;generation:string|null;key:string;document:string;nonce:string;
-  status:string|null;role:string|null;start:number|null;sr:number|null;dr:number;cls:string|null;spec:string|null};
+  advanced:string|null;backup:string|null;status:string|null;role:string|null;start:number|null;sr:number|null;dr:number;cls:string|null;spec:string|null};
 const reopen={label:'View signup categories',value:'view'};
 const invalidChoice=()=>new OpsInput343('Reopen Signup by category to check the latest date, labels and your signup.');
 const choices=['tank','healer','melee','ranged'];
@@ -172,9 +207,12 @@ const canonical=(p:string)=>p==='melee'||p==='ranged'?'damage':p;
 const nameOf=(r:Rule)=>[r.cls,r.spec,r.role].filter(Boolean).join(' / ');
 export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events'))throw invalidChoice();
+ const flexKey='raid-tools343:spec355:'+e.id+':'+await sign(env.COOKIE_SECRET,'spec355',JSON.stringify([a.id,a.birth,a.generation]));
  const read=async()=>{
  const [found]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.created_by issuer,u.account_incarnation birth,p.generation,z.key,
    json_extract(z.value,'$.document') document,json_extract(z.value,'$.nonce') nonce,
+   (SELECT value FROM site_settings WHERE key=?5 AND updated_by=?3) backup,
+   (SELECT value FROM site_settings WHERE key=?6 AND updated_by IS NULL) advanced,
    s.status,s.raid_role role,s.rsvp_starts_at start,s.revision sr,COALESCE(d.revision,0) dr,d.class_name cls,d.spec
    FROM community_events e JOIN site_users u ON u.discord_id=e.created_by
    LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
@@ -183,7 +221,7 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    LEFT JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=?3
    WHERE e.id=?1 AND e.revision=?2 AND e.starts_at=?4 AND e.status='scheduled' AND e.retain_until>unixepoch()
      AND e.starts_at>unixepoch() AND ${cutoffSql332()}>unixepoch() AND ${currentShare354(env,'?3')}
-   LIMIT 2`).bind(e.id,e.revision,a.id,e.starts_at)]);
+   LIMIT 2`).bind(e.id,e.revision,a.id,e.starts_at,flexKey,prefix355+e.id)]);
  return found?.results.length===1?found.results[0] as Available:null;
  };
  const x=await read();
@@ -211,12 +249,19 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    const until=Math.min(now()+180,a.deadline);
    return [command,until,await signLabel(command,until)].join(':');
  };
- if(value==='view')return show({title,lines:[stamp,'Organizer-defined groups. Review the standard role or class and spec before confirming.',
+ const cap=dateOptions355(x.advanced,e).specs??3;
+ const options=JSON.parse(x.advanced??'null')?.nonce??null;
+ const prior=JSON.parse(x.backup??'null');
+ const extras:string[]=prior&&prior.revision===e.revision&&prior.starts===e.starts_at&&prior.sr===x.sr&&prior.dr===x.dr&&
+   prior.cls===x.cls&&prior.spec===x.spec&&prior.share===x.nonce&&prior.options===options&&prior.retain>now()?prior.extras:[];
+ const available=!!(x.sr&&x.cls&&x.spec&&cap>1);
+ if(value==='view')return show({title,lines:[stamp,...available?['Primary · '+x.cls+'/'+x.spec+' · Backups · '+(extras.join(', ')||'none'),
+    'Choose another offered spec for this class to add or remove it. Backups are visible to the organizer only. A new reply or settings change clears them.']:[],'Organizer-defined groups. Review the standard role or class and spec before confirming.',
    x.sr?'Your existing reply stays in place. Use normal signup controls to change your role.':
     'First choose a role. After replying, reopen the group to declare your class and spec. Seating is separate.'],
    actions:await Promise.all(groups.map(async(g,n)=>({label:g.label,value:await token('group'+n)})))});
  const [cmd,exp,mac,...extra]=value.split(':');
- const match=/^(group|choose|class|reply)(\d{1,2})(?:-(\d{1,2})(?:-([0-3]))?)?$/.exec(cmd??'');
+ const match=/^(group|choose|class|reply|backup)(\d{1,2})(?:-(\d{1,2})(?:-([0-3]))?)?$/.exec(cmd??'');
  const until=Number(exp);
  if(!match||!cmd||extra.length||!Number.isSafeInteger(until)||until<=now()||until>Math.min(now()+180,a.deadline)||mac!==await signLabel(cmd,until))throw invalidChoice();
  const [,verb,g,r,p]=match;
@@ -227,8 +272,14 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  const target=group.rules[Number(r)];
  if(!target)throw invalidChoice();
  const lines=[stamp,group.label+' · '+nameOf(target)];
+ const eligible=available&&target.cls===x.cls&&target.spec&&target.spec!==x.spec&&(!target.role||target.role===x.role);
  if(verb==='choose'){
    const actions=[reopen];
+   if(eligible&&(extras.includes(target.spec!)||extras.length<cap-1)){
+     actions.unshift({label:(extras.includes(target.spec!)?'Remove':'Add')+' backup · '+target.spec,
+       value:await token('backup'+g+'-'+r)});
+     lines.push('Choose a backup to keep '+x.spec+' as primary and leave your seat and reserve unchanged.');
+   }
    if(!x.sr){
      lines.push('Confirm your first RSVP for this date. Only your role is submitted. Declare the class and specialization separately. Normal limits apply.');
      for(const [n,pick] of choices.entries())if(!target.role||canonical(pick)===target.role)
@@ -244,6 +295,26 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  await fresh();
  const labels:LabelProof354={issuer:x.issuer,birth:x.birth,generation:x.generation,key:x.key,
    document:x.document,nonce:x.nonce,starts:e.starts_at};
+ if(verb==='backup'&&eligible){
+   const next=extras.includes(target.spec!)?extras.filter(s=>s!==target.spec):[...extras,target.spec!];
+   if(next.length>=cap)throw invalidChoice();
+   const record={eventId:e.id,starts:e.starts_at,revision:e.revision,cls:x.cls,spec:x.spec,sr:x.sr,dr:x.dr,
+     extras:next,share:x.nonce,options,nonce:randomToken(),retain:e.retain_until};
+   const [saved]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at,updated_by)
+     SELECT ?4,?5,unixepoch(),?3 FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+     JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=s.discord_id
+     WHERE e.id=?1 AND e.revision=?2 AND e.status='scheduled' AND e.retain_until>unixepoch() AND e.starts_at>unixepoch()
+      AND ${cutoffSql332()}>unixepoch() AND ?6>unixepoch() AND s.discord_id=?3 AND s.rsvp_starts_at=e.starts_at
+      AND s.status IN ('yes','tentative') AND s.revision=json_extract(?5,'$.sr') AND d.revision=json_extract(?5,'$.dr')
+      AND d.class_name=json_extract(?5,'$.cls') AND d.spec=json_extract(?5,'$.spec')
+      AND (SELECT value FROM site_settings WHERE key=?4) IS ?7
+      AND (SELECT value FROM site_settings WHERE key=?8 AND updated_by IS NULL) IS ?9
+      AND ${labelFence354(env,'?10','?3')}
+     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?3`)
+     .bind(e.id,e.revision,a.id,flexKey,JSON.stringify(record),until,x.backup,prefix355+e.id,x.advanced,JSON.stringify(labels))]);
+   if(saved?.meta.changes!==1)throw invalidChoice();
+   return {title:'Additional specs',lines:['Saved. Your primary spec, seat and reserve are unchanged.'],actions:[reopen]};
+ }
  if(verb==='reply'&&!x.sr){
    const pick=choices[Number(p)];
    if(!pick||target.role&&canonical(pick)!==target.role||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
