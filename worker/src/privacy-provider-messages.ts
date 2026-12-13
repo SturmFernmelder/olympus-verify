@@ -2,12 +2,24 @@
  * Known bot pointers have bounded automatic cleanup; unknown sends are retained and never blindly repeated.
  */
 import type { Env } from './env';
+import { intVar } from './env';
 import { rest,DiscordError } from './discord';
 import { PRIVACY_DB_NOW,PRIVACY_REPLAY,privacyProviderCustodyDatabase,privacyGenerationExpressionFenceSql,type PrivacySubject } from './privacy-serving-authority';
 import { isPrivacyWriteAdmissionDatabase } from './privacy-write-admission';
 import { NEWS_WEBHOOK_PREFIX, cleanupNewsWebhookMessage, newsWebhookCleanupDueSql, newsWebhookCleanupCandidatesSql, newsWebhookCleanupMetadataSql, type NewsWebhookCustodyRow } from './site-news-webhook';
 const ID=/^\d{17,20}$/,HEX=/^[0-9a-f]{32}$/;
 export type MessageSubject={subject:string;capture:PrivacySubject|null};
+// Count attempts before contacting Discord. A lost response still spends the
+// slot. Count old releases' unreserved posts during a rolling deployment too.
+export async function reserveNotice358(DB:D1Database,configured:string|undefined):Promise<boolean>{
+ const result=await DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details)
+  SELECT unixepoch(),'system','notice.reserved',NULL,NULL
+  WHERE (SELECT count(*) FROM audit WHERE ts>unixepoch()-60
+   AND (action='notice.reserved' OR (action='notice.posted' AND
+     CASE WHEN json_valid(details) THEN json_extract(details,'$.reserved') IS NOT 1 ELSE 1 END)))<?1`)
+  .bind(Math.max(1,intVar(configured,10))).run();
+ return result.meta.changes===1;
+}
 const CURRENT=privacyGenerationExpressionFenceSql("json_extract(x.value,'$.id')","json_extract(x.value,'$.g')");
 const random=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
 type CronNoticeState='pending'|'attempted'|'known'|'refused'|'unknown'|'held';
@@ -37,8 +49,7 @@ export async function settleRosterCronNotice(env:Env,claim:string):Promise<{stat
  if(n.guild!==env.GUILD_ID||n.bot!==env.DISCORD_APP_ID||x.channel!==(kind==='welcome'?(env.CHANNEL_NOTICES??'').trim():env.CHANNEL_SERVER_LOG??'')||!ID.test(x.channel)||n.expiresAt<=Math.floor(Date.now()/1000)||x.hash!==await hash(JSON.stringify(cronPayload(n,kind))))return disposition();
  if(kind==='welcome'){
   // Keep the existing post cap. Unlike ordinary notices, a cron intent remains pending when the minute is full.
-  const recent=await DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action='notice.posted' AND ts>${PRIVACY_DB_NOW}-60`).first<{n:number}>();
-  const cap=Math.max(1,Number.isSafeInteger(Number(env.NOTICE_RATE_CAP))?Number(env.NOTICE_RATE_CAP):10);if((recent?.n??0)>=cap)return{state:'pending',finished:false};
+  if(!await reserveNotice358(DB,env.NOTICE_RATE_CAP))return{state:'pending',finished:false};
  }
  n[kind].state='attempted';const attempted=JSON.stringify(n),refs=JSON.stringify([{id:n.subject,g:n.generation}]);
  const custody=env.PRIVACY_ERASURE_ENABLED==='true';
@@ -61,7 +72,7 @@ export async function settleRosterCronNotice(env:Env,claim:string):Promise<{stat
   await DB.batch([
    DB.prepare(`UPDATE roster_effects SET claim=?10 WHERE ${base}`).bind(n.run,n.seq,attempted,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid,settled),
    DB.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('cron_notice_original_unconfirmed','$') END AS recorded`),
-   ...(state==='known'&&kind==='welcome'?[DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${PRIVACY_DB_NOW},'system','notice.posted',NULL,'{"users":1}'
+   ...(state==='known'&&kind==='welcome'?[DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${PRIVACY_DB_NOW},'system','notice.posted',NULL,'{"users":1,"reserved":true}'
     WHERE EXISTS(SELECT 1 FROM roster_effects WHERE ${base})`).bind(n.run,n.seq,settled,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid)]:[]),
    ...(finished?[DB.prepare(`DELETE FROM roster_effects WHERE ${base}`).bind(n.run,n.seq,settled,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid),DB.prepare(`UPDATE roster_effect_runs SET done_at=${PRIVACY_DB_NOW} WHERE id=?1 AND done_at IS NULL AND NOT EXISTS(SELECT 1 FROM roster_effects WHERE run_id=?1)`).bind(n.run)]:[]),
    DB.prepare(`SELECT CASE WHEN ${finished?'NOT EXISTS(SELECT 1 FROM roster_effects WHERE run_id=?1 AND seq=?2)':'EXISTS(SELECT 1 FROM roster_effects WHERE '+base+')'} THEN 1 ELSE json_extract('cron_notice_original_unconfirmed','$') END AS recorded`).bind(...(finished?[n.run,n.seq]:[n.run,n.seq,settled,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid]))
@@ -75,7 +86,7 @@ export async function settleRosterCronNotice(env:Env,claim:string):Promise<{stat
    WHERE operation_id=?1 AND purpose=?4 AND channel_id=?5 AND created_at=?7 AND retain_until=?7+${PRIVACY_REPLAY}
    AND (subjects=?6 OR subjects='[]' AND cleanup_requested=1) AND state IN('claimed','unknown')`).bind(x.operation,pointer,state,kind==='welcome'?'notice':'guild_log',x.channel,refs,n.createdAt),
   DB.prepare(`UPDATE roster_effects SET claim=?10 WHERE ${base} AND changes()=1`).bind(n.run,n.seq,attempted,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid,settled),
-  ...(state==='known'&&kind==='welcome'?[DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${PRIVACY_DB_NOW},'system','notice.posted',NULL,'{"users":1}'
+  ...(state==='known'&&kind==='welcome'?[DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${PRIVACY_DB_NOW},'system','notice.posted',NULL,'{"users":1,"reserved":true}'
    WHERE EXISTS(SELECT 1 FROM privacy_provider_messages WHERE operation_id=?1 AND state='known' AND message_id=?2)`).bind(x.operation,pointer)]:[]),
   ...(finished?[DB.prepare(`DELETE FROM roster_effects WHERE ${base}`).bind(n.run,n.seq,settled,n.createdAt,n.subject,n.generation,n.name,n.nameKey,n.guid),DB.prepare(`UPDATE roster_effect_runs SET done_at=${PRIVACY_DB_NOW} WHERE id=?1 AND done_at IS NULL AND NOT EXISTS(SELECT 1 FROM roster_effects WHERE run_id=?1)`).bind(n.run)]:[]),
   DB.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM privacy_provider_messages WHERE operation_id=?1 AND purpose=?4 AND channel_id=?5

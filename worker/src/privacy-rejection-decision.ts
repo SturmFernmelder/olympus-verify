@@ -205,6 +205,18 @@ function noAmbiguousMemberDecline(subjectKey:string):string {
    AND ${ordinaryDeclineStampMatches('u.account_incarnation')}
    AND NOT EXISTS(SELECT 1 FROM privacy_rejection_decisions d WHERE d.subject_key=${subjectKey}) THEN 0 ELSE 1 END ELSE 1 END)`;
 }
+/** Inspect only the original review snapshot after a successful acceptance.
+ * Saving notes on a closed application is not a new decision. */
+export function openRaidReview358(origin:MembershipDecisionOrigin,env:Env){
+ const o=original(origin,env),t=targets.get(origin);
+ if(!o.spent||!t||t.route!=='status'||!t.app)return null;
+ const [status,position,lead,backup1,backup2,,created,updated]=JSON.parse(t.app) as unknown[];
+ if((status!=='submitted'&&status!=='reviewing')||
+   (position!=='raider'&&position!=='raid_leader'&&position!=='raid_leader_na'&&position!=='raid_leader_eu')||
+   lead!==null||backup1!==null||backup2!==null||typeof created!=='number'||typeof updated!=='number')return null;
+ return {type:'application' as const,id:t.id,actor:t.session.u,position,birth:t.targetNonce,generation:t.g,created,updated};
+}
+
 function applicationStatusStatement(env:Env,t:Target,values:Readonly<{status?:string;note?:string|null;at:number}>):D1PreparedStatement {
  const app=t.app===null?null:JSON.parse(t.app) as unknown[];
  const ordinaryDecline=t.action==='business_only'&&values.status==='declined'&&pureMemberApplication(app);

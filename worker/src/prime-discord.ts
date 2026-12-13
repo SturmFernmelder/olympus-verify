@@ -4,6 +4,7 @@ import type { Env } from "./env";
 import { errorRef } from "./log";
 import { PrimeChannelSetupError, primeReviewRoles, readPrimeDiscordChannels, setupPrimeDiscordChannels } from "./prime-discord-channels";
 import { handlePrimeDiscordIntake } from "./prime-discord-intake";
+import { approvalSteps358, nextStepsButton358 } from "./raid-approval358";
 import { decidePrimeReview, listPrimeReviews, readPrimeReview, PrimeReviewError } from "./prime-application-review";
 
 type Button = {type: 2; style: number; label: string; custom_id: string};
@@ -106,6 +107,8 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
     return reply("Use the PRIME application buttons in the Asmongold server.");
   }
   const action = i.data!.custom_id!.slice("primeapp:".length);
+  if(i.type===3 && i.data?.custom_id===nextStepsButton358)
+    return reply((await approvalSteps358(env,i))||"No current next steps are available for this account. Check your application on the Olympus site or ask an officer privately.");
   if(i.type===3 && (action==='setup-raids'||action==='setup-posting'||action.startsWith('bans:'))){
     if(!defer || action.startsWith('setup-')&&!discordCommandOwner225(env,id,i.guild_id))return reply("Only the configured owner can set up raid operations.");
     const guild=i.guild_id;

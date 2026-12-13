@@ -68,10 +68,12 @@ jobs:
         run: |
           node --test tests/raid_browser_process_test.mjs
           node tests/raid_teams316_browser.mjs
+          node tests/field_guides358_browser.mjs
       - name: Verify the guild roster directory, profile registration and raid calendar
         working-directory: worker
         run: |
           node tests/profile_command307_workerd_test.cjs
+          node tests/prime_application_review_workerd.cjs
           node tests/guild_directory312_frontend_test.cjs
           node tests/raid_calendar307_frontend_test.cjs
           node tests/raid_schema316_workerd_test.cjs

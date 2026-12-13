@@ -58,6 +58,8 @@ import {receiptNoteMaintenance280} from './treasury-note-maintenance280';
 import { discordDirectoryAttendedVisibility } from "./community-discord-directory";
 import { handleRulesetPublication } from './ruleset-publication';
 import { handleMembershipRetirement } from './membership-retirement-route';
+import { openRaidReview358 } from './privacy-rejection-decision';
+import { postApproval358, type ApprovalNotice358 } from './raid-approval358';
 import {prepareMembershipDecision,membershipDecisionTargetToken,membershipDecisionDetailKey,applyMembershipDecision,membershipDecisionPartialGuard,membershipDecisionAuthRequest,membershipDecisionBodyRequest,assertMembershipDecisionOrigin,type MembershipDecisionOrigin} from './privacy-rejection-decision';
 import { handleBetaRoleReset } from './beta-reset-route';
 import { APPLICATION_OPENING_ANSWER_KEY, ORDINARY_DECLINE_ANSWER_KEY } from './application-edit219';
@@ -495,7 +497,7 @@ async function listApplications(env: Env, q: URLSearchParams): Promise<Response>
   });
 }
 
-async function applicationDetail(env: Env, id: string, origin?: MembershipDecisionOrigin): Promise<Response> {
+async function applicationDetail(env: Env, id: string, origin?: MembershipDecisionOrigin, notice?: ApprovalNotice358): Promise<Response> {
   if (!isId(id)) return apiJson({ error: "bad_request" }, 400);
   const row = await env.DB.prepare(
     "SELECT a.*, u.username, u.global_name, u.nick, u.avatar, u.account_created, u.server_joined, u.in_server, u.denied, u.denied_reason, u.account_incarnation AS detail_account_incarnation FROM site_users u LEFT JOIN site_applications a ON a.discord_id = u.discord_id WHERE u.discord_id = ?1",
@@ -535,6 +537,7 @@ async function applicationDetail(env: Env, id: string, origin?: MembershipDecisi
   const roles = app ? choicesOf(row as never as AppRow).filter((r) => ballotOf(r)) : []; // Raider and Member are not voted on
   return apiJson({
     ...(reviewKey ? { reviewKey } : {}),
+    ...(notice ? { notice } : {}),
     user: { ...userOut(env, { ...row, discord_id: id } as never), deniedReason: row.denied_reason ?? null },
     application: app,
     // Every role they are (or were) listed under, their own choices first, with the board's counts.
@@ -570,7 +573,9 @@ async function setStatus(env: Env, actor: string, id: string, body: Record<strin
   if (!r.meta.changes) return apiJson({ error: "not_found" }, 404);
   forgetBoardCounts();
   await audit(env, actor, "site.application_status", id, { status });
-  return applicationDetail(env, id);
+  const decision=status==='accepted'?openRaidReview358(origin,env):null;
+  const notice=decision?await postApproval358(env,decision):undefined;
+  return applicationDetail(env, id,undefined,notice);
 }
 
 async function deny(env: Env, actor: string, id: string, body: Record<string, unknown>,origin?:MembershipDecisionOrigin): Promise<Response> {

@@ -49,6 +49,7 @@ import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
  * erased or expired between the context read and that payload receives a refusal and no trial.
  */
 import type { Env } from "./env";
+import { postApproval358 } from "./raid-approval358";
 import { projectOwnTrialCopy } from './privacy-account-coverage';
 import { audit, now } from "./db";
 import { apiJson, PAGE_VERSION, rateLimited, readJson, type SiteUser } from "./site-core";
@@ -196,7 +197,9 @@ export async function createTrial(request: Request, env: Env, ctx: CommunityCont
     ]);
     if (out !== FENCE_REFUSED) {
       const row = out[2]!.results[0] as TrialRow | undefined;
-      return row ? apiJson({ trial: staffShape(row) }) : conflict("account_deleted", null);
+      if(!row)return conflict("account_deleted",null);
+      const notice=await postApproval358(env,{type:'trial',id:row.discord_id,trial:row.id,incarnation:row.incarnation,revision:row.revision,status:'active'});
+      return apiJson({ trial: staffShape(row), notice });
     }
     // .72: the refusal is explained from ONE admitted read: the operation's trial (a replay or a conflict), the member's
     // live open trial, the account's sign-in; a reader who lost standing meanwhile learns nothing of any of them
@@ -266,7 +269,9 @@ export async function updateTrial(request: Request, env: Env, ctx: CommunityCont
     ]);
     if (out !== FENCE_REFUSED) {
       const written = out[2]!.results[0] as TrialRow | undefined;
-      return written ? apiJson({ trial: staffShape(written) }) : apiJson({ error: "not_found" }, 404);
+      if(!written)return apiJson({error:"not_found"},404);
+      const notice=written.status==='passed'?await postApproval358(env,{type:'trial',id:written.discord_id,trial:written.id,incarnation:written.incarnation,revision:written.revision,status:'passed'}):undefined;
+      return apiJson({ trial: staffShape(written), ...(notice?{notice}:{}) });
     }
     const row = await readTrial(env, ctx, id); // .72: the refusal explained from an admitted read
     if (row === FENCE_REFUSED) return refusal(env, request, "applicantWrite");
