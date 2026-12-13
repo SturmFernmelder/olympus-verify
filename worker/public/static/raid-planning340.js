@@ -187,10 +187,10 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
-       ["Your raid",["transfer","exchange","timers","lockouts","links","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
+       ["Your raid",["transfer","exchange","timers","lockouts","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
        ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
-       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick"]],
-       ["Server settings",["brand","settings","notices","settingsfile"]]
+       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
+       ["Server settings",["brand","settings","notices","settingsfile","serverapi","serverhooks"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
      sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
@@ -208,7 +208,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      nav();body.replaceChildren();status.textContent="";heading(body,v.title);
      const loaded=seq;
      operationLines345(body,v.lines,()=>active(loaded));
-     if((key==="layout"||key==="board")&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
+     if((key==="layout"||key==="board"||key==="mirror")&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
        const card=node("section",undefined,"panel stack");
        card.setAttribute("aria-label","Raid card preview");
        card.style.borderLeft="5px solid #"+v.card.color.toString(16).padStart(6,"0");
@@ -282,7 +282,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        }
      }
      if(v.copy&&key!=="brand"){
-       const secret=key==="feeds";
+       const secret=key==="feeds"||key==="serverapi";
        const output=field(secret?"Private key · shown once":"Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=secret?3:6;
        if(secret){
          output.c.autocomplete="off";output.c.spellcheck=false;
@@ -303,7 +303,8 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        }
        body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
        const download=key==="settingsfile"?["Download Forever defaults (.json)","olympus-forever-defaults.json","application/json"]:
-         key==="reserves"&&v.copy.startsWith("ItemId,")?["Download reserves (.csv)","olympus-reserves.csv","text/csv"]:
+         (key==="reserves"||key==="softres")&&v.copy.startsWith("ItemId,")?["Download reserves (.csv)","olympus-reserves.csv","text/csv"]:
+         key==="serverhooks"?["Download setup (.json)","olympus-webhook-setup.json","application/json"]:
          key==="webhook"?["Download snapshot (.json)","olympus-raid-snapshot.json","application/json"]:
          key==="history"?["Download this page (.csv)","olympus-raid-history.csv","text/csv"]:
          key==="review"&&v.copy.startsWith("Roster_label,")?["Download this review page (.csv)","olympus-raid-review-page.csv","text/csv"]:
@@ -311,7 +312,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          key==="profilefile"?["Download raid profile (.json)","olympus-raid-profile.json","application/json"]:
          (key==="clients"||key==="timers")&&v.copy.startsWith("BEGIN:VCALENDAR")?["Download this date (.ics)","olympus-raid.ics","text/calendar"]:
          key==="clients"?["Download comparison (.csv)","olympus-raid-comparison.csv","text/csv"]:
-         key==="reserves"?["Download reserves (.txt)","olympus-reserves.txt","text/plain"]:
+         (key==="reserves"||key==="softres")?["Download reserves (.txt)","olympus-reserves.txt","text/plain"]:
          key==="exchange"?["Download RSVP (.json)","olympus-rsvp.json","application/json"]:
          key==="presets"?["Download template (.txt)","olympus-template.txt","text/plain"]:null;
        if(download)body.append(button(download[0],()=>{
@@ -327,10 +328,10 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          const f=field(label,"",limit>100?"textarea":"text",limit);
          f.c.required=required;f.c.autocomplete="off";return {...f,id};
        });
-       if(["exchange","compare","presets","clients","profilefile","settingsfile","reserves","itemlookup"].includes(key)){
+       if(["exchange","compare","presets","clients","profilefile","settingsfile","reserves","softres","itemlookup"].includes(key)){
          const uploader=node("label",undefined,"stack"),picker=node("input"),feedback=node("p","","muted small");
-         picker.type="file";picker.accept=key==="itemlookup"||key==="reserves"?".csv,.txt":key==="settingsfile"?".json":key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
-         const label=key==="reserves"?"Load my SoftRes choices (.csv)":key==="itemlookup"?"Load item names (.csv or .txt)":key==="settingsfile"?"Load Forever defaults (.json)":key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
+         picker.type="file";picker.accept=key==="softres"?".csv":key==="itemlookup"||key==="reserves"?".csv,.txt":key==="settingsfile"?".json":key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
+         const label=key==="softres"?"Load SoftRes (.csv)":key==="reserves"?"Load my SoftRes choices (.csv)":key==="itemlookup"?"Load item names (.csv or .txt)":key==="settingsfile"?"Load Forever defaults (.json)":key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
            key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
          feedback.setAttribute("role","status");
          uploader.append(node("span",label),picker);body.append(uploader,feedback);

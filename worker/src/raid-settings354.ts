@@ -50,7 +50,7 @@ export async function settingsFile354(env:Env,a:GuildActor219,e:CalendarEvent219
  const unchanged='Event seating, templates, personal preferences and existing threads stay unchanged.';
  if(value==='view')return {title,form:true,lines:[...info(current),
     'Signups · #raid-signups · Notices · #raid-announcements',
-    'Review a saved file or reset all nine shared settings. Archive timing is a suggestion. Choosing a role only requests an optional absence category.',unchanged],
+    'Review a saved file or reset all nine shared settings. Archive timing is a suggestion. Selected roles can receive private absence prompts and opt-in adaptive calendar alerts.',unchanged],
     copy:document(current),actions:[{label:'Review reset of shared settings',value:'reset'}]};
  const auth=(candidate:string,nonce:string,retain:number)=>sign(env.COOKIE_SECRET,'raid-shared-review354',
     JSON.stringify([a.id,a.version,a.birth,a.generation,e.id,e.revision,base,notice,candidate,nonce,retain]));
@@ -60,7 +60,7 @@ export async function settingsFile354(env:Env,a:GuildActor219,e:CalendarEvent219
    await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())
       ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by IS NULL`).bind(draft,stored)]);
    return {title,lines:['Current settings',...info(current),'Proposed replacement',...info(next),
-     'Mention preferences still require a member’s opt-in. '+unchanged],
+     'Changing roles or alerts also affects adaptive calendars when members refresh. Mentions still require individual opt-in. '+unchanged],
      actions:[{label:'Apply shared defaults',value:'save:'+nonce},{label:'Cancel',value:'view'}]};
  }
  const p=JSON.parse(stage??'null');

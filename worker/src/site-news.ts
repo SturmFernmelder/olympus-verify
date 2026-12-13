@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".355", date: "2026-12-13", lines: [
+    "Forever raid organizers can preview a live signup card, schedule reminders and draw from accepted raiders in their voice channel. Open Raid operations on the date you want to manage.",
+    "Raiders can recover a temporary role request, choose signup labels and exchange reserve lists with their organizers. Existing signups stay in place."
+  ]},
   {build: ".354", date: "2026-12-12", lines: [
     "Forever raid organizers can reuse setups, invite a previous roster for individual replies, review seats and absences, and plan thread cleanup. Raid operations also has temporary role choices and calendar alerts.",
     "Olympus Verify 0.6.62 rechecks returning Initiates even after a completed promotion. Each promotion still needs an officer click. To link an alt, choose Verify another character and whisper from that character."

@@ -3,9 +3,10 @@ import type {Env} from './env';
 // ---------- erasure and export registry ----------
 
 // 1,005 pre-profile records, ten profiles and one draft, one invitation aggregate,
-// one design aggregate and separate bounded pages for preferences and absences.
+// one design aggregate and separate bounded pages for preferences, absences and optional specs.
+// Each paged projection includes one overflow sentinel.
 export const RAID_COPY_PAGES354 = 64;
-export const RAID_COPY_ROWS354 = 1016 + 2 + 2 * RAID_COPY_PAGES354;
+export const RAID_COPY_ROWS354 = 1016 + 3 + 3 * RAID_COPY_PAGES354;
 
 export type Eraser = (env: Env, discordId: string) => D1PreparedStatement[];
 /** .74: a feature's section of the account copy: its statements, and the shaper that reads exactly their results, in order. */

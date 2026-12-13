@@ -1,8 +1,12 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .354 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+13 December 2026 · Olympus Forever · Through Build .355 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Build .355 · 13 December 2026
+
+The [Forever workflow guide](raid-operations355.md) maps the last 21 partial actions to the shared planner and Discord controls. The 123-action inventory now has **94 workflows for pilot testing under the approved settings**, **26 policy restrictions** and **3 provider-specific actions**. This count describes what organizers can test. It does not measure exact vendor parity, successful use with real participants, or readiness to uninstall Raid-Helper.
 
 ## Build .354 · 12 December 2026
 

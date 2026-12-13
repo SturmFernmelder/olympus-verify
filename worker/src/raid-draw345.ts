@@ -2,6 +2,7 @@ import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
 import {communityFeatures,qualifiesSql,randomToken} from './community-context';
+import {snow343,resourceRead} from './raid-resources343-provider';
 import {destination} from './community-event-delivery';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {guildActorBatch219,type GuildActor219} from './guild-command-authority219';
@@ -12,7 +13,7 @@ import {sign,verify} from './site-core';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const drawForm345:OpsForm343={title:'Roll privately',fields:[
-  ['dice','Dice, e.g. 2d6+3 or organizer draw 15',24,true]
+  ['dice','Try 2d6+3, draw 15 or voice 2',24,true]
 ]};
 const title='Dice & seat draw';
 const held=()=>new OpsInput343('Reopen Dice & seat draw to check the current raid, eligible seats and your access.');
@@ -45,7 +46,7 @@ async function personal(text:string):Promise<OpsView343>{
 }
 
 type Seat=[string,string,string|null,string];
-type Record345={at:number;retain:number;receipt:string;picks:number[];seal:string};
+type Record345={at:number;retain:number;receipt:string;picks:number[];voiceCount?:number;seal:string};
 // This ordered snapshot stays in the request. Include account incarnations and
 // privacy generations so a recycled account cannot inherit a previous result.
 const pool=(env:Env)=>`(SELECT json_group_array(json_array(id,birth,generation,label)) FROM (
@@ -61,14 +62,37 @@ const scope=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.retain_until=?4 
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
 const label=(name:string)=>safeDiscordText219(plainDiscordLabel280(name,64).replace(/[\[\]\u202a-\u202e\u2066-\u2069]/g,' '),128).trim()||'Member';
 
+// Stay in the organizer's room. Only the final count and picked seat
+// offsets are sealed, never a list of channels or voice participation.
+async function voicePool355(env:Env,actor:string,seats:Seat[]){
+  const unavailable=()=>new OpsInput343('Join an Olympus Forever voice channel. Check that Olympus Verify can see the channel and retry the preview.');
+  async function room(id:string){
+    if(!snow343(id))throw unavailable();
+    const r=await resourceRead(env,'/guilds/'+OLYMPUS_FOREVER_ID+'/voice-states/'+id).catch(()=>{throw unavailable();});
+    if(r.status===404&&r.value===10065)return null;
+    const v=r.value as {guild_id?:string;user_id?:string;channel_id?:string}|null;
+    if(r.status!==200||v?.guild_id!==OLYMPUS_FOREVER_ID||v.user_id!==id||!snow343(v.channel_id))throw unavailable();
+    return v.channel_id;
+  }
+  const channel=await room(actor);
+  if(!channel)throw unavailable();
+  const indices:number[]=[];
+  for(let i=0;i<seats.length;i+=4){
+    const batch=await Promise.all(seats.slice(i,i+4).map(([id])=>id===actor?channel:room(id)));
+    batch.forEach((c,j)=>{if(c===channel)indices.push(i+j);});
+  }
+  if(await room(actor)!==channel)throw unavailable();
+  return {channel,indices};
+}
+
 export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   if(!validForeverInstall(env)||destination(env)?.guild!==OLYMPUS_FOREVER_ID||a.guild!==OLYMPUS_FOREVER_ID||
      !communityFeatures(env).has('events')||!/^[A-Za-z0-9_-]{22}$/.test(e.id))throw held();
   const args=[e.id,e.revision,e.starts_at,e.retain_until] as const;
   const lines=['Roll privately with 1–20 dice of 2–1,000,000 sides. Try 2d6+3, 4d6kh3 to keep the highest three or 2d20kl1 to keep the lowest.',
     'For a recorded d100, use the raid’s roll rounds.'];
-  const request=value==='form'?/^draw ([1-9]\d?|100)$/i.exec(fields.dice??''):null;
-  if(request)value='pick:'+request[1];
+  const request=value==='form'?/^(draw|voice) ([1-9]\d?|100)$/i.exec(fields.dice??''):null;
+  if(request)value=(request[1].toLowerCase()==='voice'?'voice:':'pick:')+request[2];
   const manager=value==='form'?null:await retainedRaidOrganizer331(env,a,e,7);
   if(!manager){
     const [allowed]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 FROM community_events e WHERE ${scope}`).bind(...args)]);
@@ -87,7 +111,7 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   if(!row)throw held();
   const seats:Seat[]=JSON.parse(row.seats),n=seats.length;
   const identities=seats.map(([id,birth,generation])=>[id,birth,generation]);
-  const evidence=(r:Omit<Record345,'seal'>)=>JSON.stringify([key,r.at,r.retain,r.receipt,r.picks,identities]);
+  const evidence=(r:Omit<Record345,'seal'>)=>JSON.stringify([key,r.at,r.retain,r.receipt,r.picks,identities,...(r.voiceCount===undefined?[]:[r.voiceCount])]);
   if(row.prior!==null){
     const page=/^result:([1-9])$/.exec(value);
     if(value!=='view'&&!page)throw held();
@@ -98,7 +122,7 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
       return {title,lines:[...lines,'A draw exists but its receipt or eligible roster changed. Results are withheld. No redraw is available.'],form:true};
     const part=Number(page?.[1]??0),offset=part*16;
     if(offset>=r.picks.length)throw held();
-    lines.push('Organizer draw · '+n+' eligible accepted Yes seats · <t:'+r.at+':F>','Receipt '+r.receipt,
+    lines.push('Organizer draw · '+(r.voiceCount===undefined?n:r.voiceCount+' in voice of '+n)+' eligible accepted Yes seats · <t:'+r.at+':F>','Receipt '+r.receipt,
       ...r.picks.slice(offset,offset+16).map((i,j)=>(offset+j+1)+'. '+label(seats[i][3])+' · pool position '+(i+1)),
       'One draw for this start time. No seats or rewards were changed.');
     const actions=[];
@@ -111,25 +135,28 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
     return {title,lines:[...lines,'A draw needs 1–100 eligible accepted Yes seats and must occur before the raid ends.'],form:true};
   }
   if(value==='view'){
-    lines.push('Organizer draw · '+n+' eligible accepted Yes seats for this start. Preview without replacement. Enter draw 15 in Roll privately for a custom size, up to the entire pool.');
+    lines.push('Organizer draw · '+n+' eligible accepted Yes seats for this start. Preview without replacement. In Roll privately enter draw 15 for a custom size, or voice 2 to draw from accepted seats in your current Forever voice channel. Join the channel first.');
     return {title,lines,form:true,actions:Array.from({length:Math.min(10,n)},(_,i)=>({
       label:'Preview '+(i+1)+(i?' picks':' pick'),value:'pick:'+(i+1)}))};
   }
-  const m=/^pick:([1-9]\d?|100)(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
+  const m=/^(?:pick|voice):([1-9]\d?|100)(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   if(!m||Number(m[1])>n)throw held();
   const size=Number(m[1]),until=m[2]?Number(m[2]):Math.min(now()+180,a.deadline);
   if(until<=now()||until>now()+180)throw held();
-  const consent=JSON.stringify([a.id,a.birth,a.version,a.generation,...args,size,until,identities]);
+  const voice=value.startsWith('voice:')?await voicePool355(env,a.id,seats):null;
+  const indices=voice?.indices??seats.map((_,i)=>i);
+  if(size>indices.length)throw new OpsInput343('Only '+indices.length+' accepted Yes seats are in your voice channel. Choose a smaller draw after everyone joins.');
+  const consent=JSON.stringify([a.id,a.birth,a.version,a.generation,...args,size,until,identities,voice]);
   if(!m[2])return {title,lines:[
-    'Pick '+size+' from '+n+' eligible accepted Yes seats for <t:'+e.starts_at+':F> in random order without replacement.',
+    'Pick '+size+' from '+indices.length+' eligible accepted Yes seats'+(voice?' in your voice channel':'')+' for <t:'+e.starts_at+':F> in random order without replacement.',
     'This records the only draw for this start time. Only organizers see the result. A change to the eligible roster hides the names.',
     'No signup, loot, points or permissions change. Nobody will be contacted.'],
     actions:[{label:'Confirm seat draw',value:value+':'+until+':'+await sign(env.COOKIE_SECRET,'raid-draw-consent345',consent)},back]};
   if(!await verify(env.COOKIE_SECRET,'raid-draw-consent345',consent,m[3]))throw held();
 
-  const indices=seats.map((_,i)=>i),picks:number[]=[];
+  const voiceCount=voice?.indices.length,picks:number[]=[];
   while(picks.length<size)picks.push(indices.splice(indices.length===1?0:(await roll(1,indices.length))[0]-1,1)[0]);
-  const data={at:now(),retain:e.retain_until,receipt:randomToken(),picks};
+  const data={at:now(),retain:e.retain_until,receipt:randomToken(),picks,voiceCount};
   const saved=JSON.stringify({...data,seal:await sign(env.COOKIE_SECRET,'raid-draw345',evidence(data))});
   // Compare the exact current roster again inside the one-shot insert. A
   // racing confirmation or a lost reply can only reopen the saved result.

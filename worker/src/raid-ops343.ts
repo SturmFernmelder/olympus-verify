@@ -42,6 +42,12 @@ import {review350} from './raid-review350';
 import {profiles349,profilesForm349,profileFile350,profileFileForm350} from './raid-profiles349';
 import {exchange349,exchangeForm349} from './raid-exchange349';
 import {rollover349} from './raid-rollover349';
+import {reminders355,remindersForm355} from './raid-reminders355';
+import {mirror355,mirrorForm355} from './raid-board355';
+import {advanced355,advancedForm355} from './raid-advanced355';
+import {serverApi355} from './raid-feeds348';
+import {serverHooks355} from './raid-webhooks348';
+import {softRes355,softResForm355} from './raid-reserves343';
 type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
@@ -82,7 +88,13 @@ export const tools343:Tool[]=[
  {key:'notices',label:'Raid notification defaults',run:notifications354,form:policyForm354,staff:true,owner:true},
  {key:'absence',label:'My absence',run:absence354},
  {key:'labels',label:'Signup by category',run:signupLabels354},
- {key:'settingsfile',label:'Review & transfer defaults',run:settingsFile354,form:settingsForm354,staff:true,owner:true}
+ {key:'settingsfile',label:'Review & transfer defaults',run:settingsFile354,form:settingsForm354,staff:true,owner:true},
+ {key:'mirror',label:'Live raid card',staff:true,run:mirror355,form:mirrorForm355},
+ {key:'advanced',label:'Advanced raid settings',run:advanced355,form:advancedForm355,staff:true},
+ {key:'serverapi',label:'Forever calendar API',run:serverApi355,staff:true},
+ {key:'serverhooks',label:'Forever webhooks',run:serverHooks355,staff:true,owner:true},
+ {key:'softres',label:'SoftRes bridge',run:softRes355,form:softResForm355},
+ {key:'reminders',label:'Raid reminders',run:reminders355,form:remindersForm355,staff:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));

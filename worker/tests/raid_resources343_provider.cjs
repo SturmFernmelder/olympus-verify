@@ -33,7 +33,20 @@ module.exports=()=>{
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
     const method=request.method;
+    if(starter348&&method==='DELETE'&&p==='/channels/'+starter348.id+'/messages/'+starter348.id+'/reactions/%E2%9C%85/'+user){
+      writes.push([method,p]);
+      if(mode==='clear403')return forbidden();
+      mode='noEmoji';
+      return empty();
+    }
     if(method==='GET'){
+      if(p===path+'/voice-states/'+owner||p===path+'/voice-states/'+user){
+        const id=p.split('/').at(-1);
+        if(id===user&&mode==='absentVoice')return Response.json({code:10065},{status:404});
+        if(id===user&&mode==='badVoice')return absent();
+        if(id===user&&mode==='voiceRate')return Response.json({},{status:429});
+        return Response.json({guild_id:g,user_id:id,channel_id:id===user&&mode==='movedVoice'?'800000000000000890':'800000000000000891'});
+      }
       if(starter348){
         const {id,name,content,components}=starter348,base='/channels/'+id,msg=base+'/messages/'+id;
         if(p===base)return Response.json({id,name,guild_id:g,type:11,parent_id:'1578862259348832438',owner_id:bot,thread_metadata:{archived:false,locked:false}});

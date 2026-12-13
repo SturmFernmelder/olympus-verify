@@ -12,6 +12,7 @@ import {validateName} from './community-names';
 import {OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
 import {sign} from './site-core';
 import {cutoffSql332} from './raid-signup-deadline332';
+import {connections343,softResRow349} from './raid-loot343';
 import {ownReserve343} from './raid-reserve-data343';
 import {reserveKey343} from './raid-reserve-intent343';
 import {now} from './db';
@@ -221,4 +222,58 @@ export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   if(form)lines.push('An item ID saves immediately. Paste a game link or one personal CSV row headed '+softHeader354+' for a review first. Leave Note blank and Plus at zero.');
   if(await retainedRaidOrganizer331(env,a,e,6))actions.push({label:'Export accepted reserves for Gargul',value:'export'});
   return {title,lines,actions,form};
+}
+
+export const softResForm355:OpsForm343={title:'Import or compare SoftRes',fields:[
+  ['action','MINE, COMPARE or LINK',7,true],
+  ['data','SoftRes CSV, public raid URL or CLEAR',4000,true],
+  ['character','My character for a multi-row import',40,false]
+]};
+const bridgeHome={label:'Back to SoftRes',value:'view'};
+const bridgeError=()=>new OpsInput343('Use MINE with your CSV, COMPARE with a roster CSV or LINK with a public SoftRes raid URL. Remove notes, keys and private links.');
+
+// A file never conveys organizer access or control of any character. Resolve
+// one matching row, then use the existing actor-bound reserve confirmation.
+// No third-party API token or other player's reservation is persisted.
+export async function softRes355(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL||
+    !communityFeatures(env).has('events')||e.status!=='scheduled')throw changed();
+  if(value==='view'){
+    const linked=await connections343(env,a,e,'view',{});
+    const reserve=await reserve343(env,a,e,'view',{});
+    const actions=(reserve.actions??[]).filter(x=>x.value!=='export');
+    const lines=[reserve.lines[1]&&!reserve.form?reserve.lines[1]:'MINE imports one of your items after you review it.',
+      'CSV header · '+softHeader354+'. Remove notes and plus-ones. For multiple rows enter your full verified character name.',
+      'No API credentials. No external requests. No automatic signup or loot award.'];
+    if(linked.form){
+      lines.push('Organizers can COMPARE an existing CSV or LINK a public SoftRes raid. Use CLEAR to detach. Only accepted, verified reserves export.');
+      actions.push({label:'Export accepted SoftRes CSV',value:'csv'},{label:'Export to Gargul',value:'export'});
+    }
+    return {title:'SoftRes bridge',form:true,lines,actions,links:linked.links?.filter(l=>l.label==='Open SoftRes')};
+  }
+  if(value==='mine'||value==='export'||value.startsWith('p')||value.startsWith('take:')||value.startsWith('clear'))
+    return reserve343(env,a,e,value,{});
+  if(/^c[0-9]{10}/.test(value))return connections343(env,a,e,value,{});
+  const op=fields.action?.toUpperCase(),text=fields.data?.replace(/^\uFEFF/,'');
+  if(value==='csv'||value.startsWith('csv:')||value==='form'&&op==='COMPARE'){
+    if(value==='form'&&(!text||fields.character||softResRow349(text.split(/\r?\n/,1)[0]!).join(',')!==softHeader354))throw bridgeError();
+    const {clients350}=await import('./raid-clients350');
+    return clients350(env,a,e,value,{file:text??''});
+  }
+  if(value!=='form'||!text||text.length>4000)throw bridgeError();
+  if(op==='LINK'&&!fields.character){
+    if(text!=='CLEAR'&&!/^https:\/\/softres\.it\/raid\/[a-zA-Z0-9]{5,16}$/.test(text))throw bridgeError();
+    return connections343(env,a,e,'form',{soft:text,logs:''});
+  }
+  if(op!=='MINE')throw bridgeError();
+  const [header,...rows]=text.split(/\r?\n/);
+  if(!header||!rows.length||rows.length>100||softResRow349(header).join(',')!==softHeader354)throw bridgeError();
+  const name=fields.character?.normalize('NFC').toLowerCase();
+  const choices=rows.filter(line=>{
+    const row=personalSoftRow354(header+'\n'+line);
+    return !name||row.name.normalize('NFC').toLowerCase()===name;
+  });
+  if(choices.length!==1)throw new OpsInput343('Choose one row for your own verified character. If several items match, keep only the item you want.');
+  const reviewed=await reserve343(env,a,e,'form',{character:fields.character??'',item:header+'\n'+choices[0]});
+  return {...reviewed,actions:[reviewed.actions![0]!,bridgeHome]};
 }

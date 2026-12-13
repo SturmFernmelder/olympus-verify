@@ -1,4 +1,4 @@
-import {reserve343} from '../src/raid-reserves343';
+import {softRes355,reserve343} from '../src/raid-reserves343';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {changeOwnSignup330} from '../src/raid-event-tools330';
 import {writeAnswers338} from '../src/raid-signup-answers338';
@@ -34,12 +34,22 @@ export async function checkReserves343(env,check,o,r){
    check('an unknown character, malformed item and other member export are refused',
      await denied(()=>save('Unknown Player'))&&await denied(()=>save(name,'1e2'))&&await denied(()=>run(r,'export')));
    const csv='ItemId,Name,Class,Note,Plus\r\n19364,'+name+',mage,,0';
-   const approve=(await save('',csv)).actions[0].value;
+   const bridge=(who,v='view',f={})=>softRes355(env,who,e,v,f);
+   const intake=(actor,action,data,character='')=>bridge(actor,'form',{action,data,character});
+   const group=csv+'\r\n12345,Other Player,mage,,0';
+   const approve=(await intake(r,'MINE',group,name)).actions[0].value;
+   check('SoftRes bridge selects exactly one verified person, refuses ambiguous or foreign imports and URL credentials',
+     await denied(()=>intake(r,'MINE',group))&&await denied(()=>intake(r,'MINE',group,'Other Player'))&&
+     await denied(()=>intake(r,'LINK','https://softres.it/raid/ABC123'))&&await denied(()=>intake(o,'LINK','https://softres.it/raid/ABC123?key=x')));
+   const pendingLink=(await intake(o,'LINK','https://softres.it/raid/ABC123')).actions[0].value;
+   await bridge(o,pendingLink);
+   check('SoftRes shared raid link requires organizer review and cannot be replayed',
+     (await bridge(r)).links[0].url==='https://softres.it/raid/ABC123'&&await denied(()=>bridge(o,pendingLink)));
    check('one personal SoftRes row must match character and class and receive its own confirmation',
      !(await status()).results.length&&await denied(()=>save('',csv.replace(',mage,',',priest,')))&&
      await denied(()=>save('',csv.replace(',,0',',private,0')))&&await denied(()=>save('',csv.replace(name,'Different Player')))&&await denied(()=>run(o,approve))&&
      await denied(()=>run(r,approve.replace('19364','19365'))));
-   await run(r,approve);
+   await bridge(r,approve);
    check('personal CSV roundtrip with a Unicode character contains no unowned reserves or notes',
      (await run(r,'mine')).copy.trim()===csv&&await denied(()=>run(o,'mine')));
    await run(r,(await run(r)).actions.find(x=>x.value.startsWith('clear')).value);
@@ -54,6 +64,9 @@ export async function checkReserves343(env,check,o,r){
      Object.keys(ownReserve343(fields)).length===3&&metadataFields219('["reserve343",1]')===null);
    check('a saved item without an accepted seat is not exported',!(await exportList()).copy);
    await db.prepare("UPDATE community_event_signups SET decision='accepted' WHERE event_id=?").bind(id).run();
+   const roster=(await bridge(o,'csv')).copy;
+   check('SoftRes organizer export roundtrips through comparison and is withheld from ordinary members',
+     roster.trim()===csv&&(await intake(o,'COMPARE',roster)).lines.join(' ').includes('1 exact name')&&await denied(()=>bridge(r,'csv')));
    const page=await exportList(),out=await unpack(page.copy);
    check('accepted reserves round-trip as Gargul base64 zlib JSON with Unicode, lowercase class and numeric item objects',
      out.metadata.hidden===true&&out.metadata.raidStartsAt===starts&&out.softreserves.length===1&&out.softreserves[0].name===name&&
@@ -104,7 +117,8 @@ export async function checkReserves343(env,check,o,r){
    const erased=await db.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor IS NULL AND fields='[]'").bind(id).first();
    check('the registered privacy eraser removes the item, proof and actor',erased?.fields==='[]');
  }finally{
-   await db.batch([db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
+   await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind('raid-tools343:loot:'+id),
+     db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),db.prepare('DELETE FROM community_events WHERE id=?').bind(id),
      db.prepare('DELETE FROM characters WHERE guid IN(?,?)').bind(guid,'Player-6929-DDEE3432')]);
  }

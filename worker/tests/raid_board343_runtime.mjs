@@ -1,3 +1,4 @@
+import {checkMirror355} from './raid_board355_runtime.mjs';
 import {advanceBoard343,board343} from '../src/raid-board343';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {VERIFY_APP_ID} from '../src/forever-discord';
@@ -43,6 +44,9 @@ export async function checkBoard343(env,check,o,r){
       first.lines.join().includes('Opening Night')&&!JSON.stringify(first).includes('Secret')&&await denied(()=>run('view',{},r))&&!(await fixture()).posts);
     const second=await event('second','Public forum','forum');
     check('the rendered public list is bound to explicit confirmation',await denied(()=>run(opt(first)))&&!(await fixture()).posts);
+    const late=await run('preview:b8');
+    check('a sorted board preview reorders public dates without moving existing posts or sending a message',
+      late.card.lines[0].includes('Public forum')&&!(await fixture()).posts);
     const approve=opt(await run());
     await fixture('quarantine');
     check('moderator quarantine prevents publication',await denied(()=>run(approve))&&!(await fixture()).posts);
@@ -98,6 +102,7 @@ export async function checkBoard343(env,check,o,r){
     await db.prepare("DELETE FROM community_event_signups WHERE event_id=?").bind(e.id).run();
     await db.prepare('UPDATE site_settings SET updated_by=NULL WHERE key=?').bind(key).run();
     check('organizer erasure stops further updates',await advanceBoard343(env)==='held'&&!(await fixture()).unexpected);
+    await checkMirror355(env,check,o,r);
   }finally{
     await fixture('off');env.EVENT_DISCORD_DELIVERY=was;
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
