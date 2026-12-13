@@ -22,7 +22,8 @@ jobs:
   worker:
     name: worker
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Allow for runner variation across the existing serial Workerd, Chromium and Watcher steps.
+    timeout-minutes: 22
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -175,6 +176,7 @@ jobs:
           node tests/directive_rank280_workerd_test.cjs --selection --steward --v1 --release-bundle "$RUNNER_TEMP/baseline-release/index.js" --out "$RUNNER_TEMP/v1-knight293"
           node tests/role_put_refusal285_workerd_test.cjs --out "$RUNNER_TEMP/put-refusal285"
           node tests/role_delete_refusal280_workerd_test.cjs --only transition-put-refusal403,transition-put-refusal404,transition-put-refusal429,transition-put-unknown500 --out "$RUNNER_TEMP/put-writer285"
+          node tests/verify_another354_workerd_test.cjs
           node tests/linked_proof_refresh285_workerd_test.cjs --out "$RUNNER_TEMP/fresh-proof285"
           node tests/verified_discord_names306_runtime.mjs
           node tests/strict_roster_display268_workerd_test.cjs

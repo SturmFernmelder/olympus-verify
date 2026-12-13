@@ -16,7 +16,7 @@ module.exports=()=>{
   assert.equal(u.origin,'https://discord.com');
   if(request.method==='GET'){
     if(p==='/guilds/'+guild)return Response.json({id:guild,owner_id:'800000000000034399',
-      roles:[{id:guild,permissions:'66560'},{id:accountRole,permissions:'0'},{id:botRole,permissions:'2048'}]});
+      roles:[{id:guild,permissions:'66560'},{id:accountRole,permissions:'0'},{id:botRole,permissions:'18432'}]});
     if(p==='/guilds/'+guild+'/members/'+bot)return Response.json({user:{id:bot,bot:true},roles:mode==='quarantine'?[botRole,'1579159787281850475']:[botRole]});
     if(p==='/channels/'+channel)return Response.json({id:channel,guild_id:guild,type:5,
       permission_overwrites:mode==='deny'?[{id:botRole,type:0,allow:'0',deny:'2048'}]:[]});
@@ -24,6 +24,7 @@ module.exports=()=>{
       reads++;
       if(!message||p!==messages+'/'+message.id)return Response.json({},{status:404});
       if(mode==='foreign')return Response.json({...message,author:{id:botRole,bot:true}});
+      if(mode==='suppressed')return Response.json({...message,flags:message.flags|4});
       if(mode==='drift')return Response.json({...message,content:'Edited outside the planner'});
       return Response.json(message);
     }
@@ -35,11 +36,12 @@ module.exports=()=>{
   }
   const b=await request.json();
   assert.deepEqual(b.allowed_mentions,{parse:[]});
-  assert.equal(b.flags,4);
+  assert.equal(b.flags,b.embeds?.length?0:4);
+  if(b.embeds?.length){assert.equal(b.embeds.length,1);assert(!JSON.stringify(b.embeds).includes('Secret'));}
   assert(b.content.length<=2000&&!b.content.includes('@')&&!b.content.includes('Secret'));
   if(post){assert.equal(b.enforce_nonce,true);assert.equal(b.nonce.length,22);posts++;}else edits++;
-  message={id:'800000000000034302',content:b.content,channel_id:channel,guild_id:guild,
-    type:0,author:{id:bot,bot:true},embeds:[],attachments:[],components:[],mentions:[],mention_roles:[],mention_everyone:false};
+  message={id:'800000000000034302',flags:b.flags,content:b.content,channel_id:channel,guild_id:guild,
+    type:0,author:{id:bot,bot:true},embeds:b.embeds??[],attachments:[],components:b.components??[],mentions:[],mention_roles:[],mention_everyone:false};
   return Response.json(mode==='lost'?{}:message);
  };
 };

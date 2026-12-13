@@ -11,6 +11,7 @@ import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-co
 import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
 import {markerPrefix219} from './guild-calendar-metadata219';
 import {plainDiscordLabel280,safeDiscordText219} from './guild-utilities219';
+import {design354,matches354} from './raid-categories354';
 import {classes333,specs333,targets333} from './raid-signup-details333';
 import {sign,verify} from './site-core';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
@@ -55,8 +56,18 @@ function describe(x:Reply){
 export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
   const page=/^show:(\d{1,2}):(\d):([1-9]\d{0,3}):(\d{10}):([\w-]{43})$/.exec(value);
   const index=page?Number(page[1]):0,sort=page?Number(page[2]):0,n=page?Number(page[3]):1;
-  const filter=filters[index],order=sorts[sort],until=page?Number(page[4]):now()+180;
-  if(!filter||!order||!page&&value!=='view'||until<=now()||until>now()+180||
+  const {dictionary}=await design354(env,a,e);
+  const {groups}=dictionary;
+  const groupIndex=(x:Reply)=>{
+    const i=signed(x)?groups.findIndex(g=>matches354(g,x)):-1;
+    return i===-1?groups.length:i;
+  };
+  const byGroup:[string,(x:Reply,y:Reply)=>number]=['My category order',(x,y)=>groupIndex(x)-groupIndex(y)];
+  const orders=groups.length?[...sorts,byGroup]:sorts;
+  const category=groups[index-filters.length];
+  const filter=filters[index]??(category?[category.label,(x:Reply)=>signed(x)&&matches354(category,x)] as const:undefined);
+  const order=orders[sort],until=page?Number(page[4]):now()+180;
+  if(!filter||!order||!page&&value!=='view'&&value!=='categories'||until<=now()||until>now()+180||
     !validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||destination(env)?.guild!==a.guild||
     !communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw held();
   const args=[a.id,e.id,e.revision,e.starts_at] as const;
@@ -91,10 +102,19 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
   ]);
   const raid=head?.results[0] as Head|undefined,rows=result?.results as Reply[]|undefined;
   if(!raid||!rows||rows.length>limit)throw held();
-  const snapshot=await sign(env.COOKIE_SECRET,purpose,JSON.stringify([...args,a.birth,a.generation,a.version,raid,targets,rows]));
+  const snapshot=await sign(env.COOKIE_SECRET,purpose,JSON.stringify([...args,a.birth,a.generation,a.version,dictionary,raid,targets,rows]));
   const mac=(f:number,s:number,p:number)=>[snapshot,f,s,p,until].join(':');
   if(page&&!await verify(env.COOKIE_SECRET,purpose,mac(index,sort,n),page[5]!))throw held();
   const counts=filters.map(([,test])=>rows.filter(test).length),seats=rows.filter(accepted);
+  if(value==='categories'){
+    const actions=await Promise.all(groups.map(async(g,i)=>{
+      const f=filters.length+i;
+      return {label:g.label+' · '+rows.filter(x=>signed(x)&&matches354(g,x)).length,
+        value:['show',f,0,1,until,await sign(env.COOKIE_SECRET,purpose,mac(f,0,1))].join(':')};
+    }));
+    return {title:dictionary.title||'My categories',lines:['Current signups matching each category. A raider can appear in more than one.'],
+      actions:[...actions,{label:'All replies',value:'view'}]};
+  }
   const matches=rows.filter(filter[1]).sort((a,b)=>order[1](a,b)||a.name.localeCompare(b.name));
   const pages=Math.max(1,Math.ceil(matches.length/size));
   if(n>pages)throw held();
@@ -116,15 +136,19 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
     ...(targets.length?['Class targets still needed · '+(gaps.join(' · ')||'none')]:[]),
     'Verified replies only. Targets guide composition. Reserve requests can overlap the waitlist. Use Missing replies to compare another raid.',
     filter[0]+' · '+matches.length+' · '+order[0]+' · page '+n+'/'+pages,
-    ...matches.slice((n-1)*size,n*size).map(describe)
+    ...matches.slice((n-1)*size,n*size).map(x=>{
+      const group=groups[groupIndex(x)];
+      return describe(x)+(group?' · '+group.label:'');
+    })
   ];
   if(!matches.length)lines.push('No matching replies.');
   const choices:[string,number,number,number][]=[];
   if(n>1)choices.push(['Previous page',index,sort,n-1]);
   if(n<pages)choices.push(['Next page',index,sort,n+1]);
   filters.forEach(([name],i)=>{if(i!==index)choices.push([name+' ('+counts[i]+')',i,sort,1]);});
-  sorts.forEach(([name],i)=>{if(i!==sort)choices.push(['Sort · '+name,index,i,1]);});
+  orders.forEach(([name],i)=>{if(i!==sort)choices.push(['Sort · '+name,index,i,1]);});
   const actions=await Promise.all(choices.map(async([label,f,s,p])=>({label,
     value:['show',f,s,p,until,await sign(env.COOKIE_SECRET,purpose,mac(f,s,p))].join(':')})));
-  return {title,lines,actions};
+  if(groups.length)actions.push({label:'My categories',value:'categories'});
+  return {title:dictionary.title||title,lines,actions};
 }

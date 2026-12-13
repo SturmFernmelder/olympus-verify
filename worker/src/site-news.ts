@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".354", date: "2026-12-12", lines: [
+    "Forever raid organizers can reuse setups, invite a previous roster for individual replies, review seats and absences, and plan thread cleanup. Raid operations also has temporary role choices and calendar alerts.",
+    "Olympus Verify 0.6.62 rechecks returning Initiates even after a completed promotion. Each promotion still needs an officer click. To link an alt, choose Verify another character and whisper from that character."
+  ]},
   {build: ".353", date: "2026-12-12", lines: [
     "Authorized Raider reviewers have a separate application queue under Guilds. Review decisions stay private, and actual Trial or Raider ranks are applied separately.",
   ]},

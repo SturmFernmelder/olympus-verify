@@ -33,6 +33,19 @@ export async function checkReserves343(env,check,o,r){
    await db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,class_name,note,revision) VALUES(?,?,'mage','Private note',1)").bind(id,r.id).run();
    check('an unknown character, malformed item and other member export are refused',
      await denied(()=>save('Unknown Player'))&&await denied(()=>save(name,'1e2'))&&await denied(()=>run(r,'export')));
+   const csv='ItemId,Name,Class,Note,Plus\r\n19364,'+name+',mage,,0';
+   const approve=(await save('',csv)).actions[0].value;
+   check('one personal SoftRes row must match character and class and receive its own confirmation',
+     !(await status()).results.length&&await denied(()=>save('',csv.replace(',mage,',',priest,')))&&
+     await denied(()=>save('',csv.replace(',,0',',private,0')))&&await denied(()=>save('',csv.replace(name,'Different Player')))&&await denied(()=>run(o,approve))&&
+     await denied(()=>run(r,approve.replace('19364','19365'))));
+   await run(r,approve);
+   check('personal CSV roundtrip with a Unicode character contains no unowned reserves or notes',
+     (await run(r,'mine')).copy.trim()===csv&&await denied(()=>run(o,'mine')));
+   await run(r,(await run(r)).actions.find(x=>x.value.startsWith('clear')).value);
+   check('clearing a copied reserve blocks replay and a link import starts in review',
+     await denied(()=>run(r,approve))&&(await save(name,'|Hitem:19364:0|h[Fictional]|h')).actions[0].value.startsWith('take:')&&
+     !(await status()).results.length);
    const race=await Promise.allSettled([save(),save()]);
    const {results}=await status(),fields=results[0]?.fields;
    check('only one concurrent reserve saves and its copy never includes the proof or character identifiers',
@@ -61,6 +74,7 @@ export async function checkReserves343(env,check,o,r){
      (await exportList()).copy===page.copy&&(await run(r)).lines.some(x=>x.includes('19364')));
    await db.prepare("UPDATE characters SET status='left' WHERE guid=?").bind(guid).run();
    const hold=await exportList();
+   check('lost membership also disables a personal export',await denied(()=>run(r,'mine')));
    check('loss of guild verification holds an existing reserve and warns its organizer',!hold.copy&&hold.lines.some(x=>x.includes('1 accepted reserve is held')));
    await db.prepare("UPDATE characters SET status='member' WHERE guid=?").bind(guid).run();
    await db.prepare('UPDATE community_event_signups SET rsvp_starts_at=rsvp_starts_at+1 WHERE event_id=?').bind(id).run();

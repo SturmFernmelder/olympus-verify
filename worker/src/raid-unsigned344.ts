@@ -45,7 +45,42 @@ export async function unsigned344(env:Env,a:GuildActor219,e:CalendarEvent219,val
       actions.push({label:'Compare '+n+' · '+plainDiscordLabel280(f.title,54),value:'raid:'+f.id+':'+f.revision});
     }
     if(!actions.length)lines.push('There are no other retained guild raids you created.');
+    else actions.push({label:'Compare all raids in the past 30 days',value:'recent:0'});
     return {title,lines,actions,form:true};
+  }
+  const recent=/^recent:(0|[1-9]\d{0,3})$/.exec(value);
+  if(recent){
+    // A rolling report across the organizer's own completed dates. Re-query
+    // eligibility on every page. Any current reply, even No, wins here.
+    const index=Number(recent[1]);
+    const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`WITH dates AS MATERIALIZED(
+      SELECT f.id,f.starts_at FROM community_events e JOIN community_events f
+        ON f.id<>e.id AND ${owned('f')} AND f.ends_at BETWEEN unixepoch()-2592000 AND unixepoch()
+        WHERE ${current}
+    ), missing AS (
+      SELECT s.discord_id,count(*) n,max(d.starts_at) latest FROM dates d JOIN community_event_signups s
+        ON s.event_id=d.id AND s.rsvp_starts_at=d.starts_at AND s.decision='accepted' AND s.status='yes'
+        WHERE NOT EXISTS(SELECT 1 FROM community_event_signups x WHERE x.event_id=?2 AND x.discord_id=s.discord_id)
+          AND ${eventParticipantSql226(env,'s.discord_id')}
+          AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')
+        GROUP BY s.discord_id
+    ), players AS (
+      SELECT ${eventParticipantNameSql226(env,'u')} name,m.n,m.latest,count(*) OVER() total,m.discord_id
+      FROM missing m JOIN site_users u ON u.discord_id=m.discord_id ORDER BY m.latest DESC,m.discord_id LIMIT ?5 OFFSET ?6
+    )
+    SELECT (SELECT count(*) FROM dates) dates,p.name,p.n,p.latest,p.total
+    FROM community_events e LEFT JOIN players p ON 1 WHERE ${current} ORDER BY p.latest DESC,p.discord_id`)
+        .bind(...args,size,index*size)]);
+    const rows=result?.results as {dates:number;name:string|null;n:number;latest:number;total:number}[];
+    if(!rows?.length||index&&!rows[0]?.total)throw held();
+    const total=rows[0].total||0;
+    const lines=[rows[0].dates+' of your completed raids in 30 days · '+total+' missing replies · page '+(index+1),
+      'One entry per eligible player with an accepted Yes seat, their seat count and latest raid. Any reply here removes them from this list.'];
+    for(const row of rows)if(row.name!==null)lines.push('• '+(label(row.name).trim()||'Member')+' · '+row.n+' · <t:'+row.latest+':d>');
+    if(index)actions.push({label:'Previous page',value:'recent:'+(index-1)});
+    if((index+1)*size<total)actions.push({label:'Next page',value:'recent:'+(index+1)});
+    actions.push({label:'Choose another raid',value:'view'});
+    return {title,lines,actions};
   }
   const pick=/^raid:([A-Za-z0-9_-]{22}):([1-9]\d{0,14})$/.exec(value);
   const page=/^more:([A-Za-z0-9_-]{22}):([1-9]\d{0,4}):(\d{10}):([A-Za-z0-9_-]{43})$/.exec(value);

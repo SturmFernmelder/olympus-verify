@@ -6,6 +6,7 @@ import { nicknameButtons233 } from './member-nickname233';
 import {captureCanonicalRankConfig233} from './canonical-ranks233';
 import {captureLaunchVerification} from './launch-verification227';
 
+export const GUIDE_ANOTHER = "guide:another";
 export const GUIDE_VERIFY = "guide:verify"; // button → a request code, nothing to type (27 Sep; it opened a name modal before)
 export const GUIDE_STATUS = "guide:status"; // button → same answer as /verify-status
 export const GUIDE_MODAL = "guide:verify-modal"; // the old name modal's custom_id, still answered for anyone who has it open
@@ -90,7 +91,7 @@ export function guideMessage(env: Env, profile: RulesetProfile, freshRoles = fal
           { type: 2, style: 1, label: "Get my code", custom_id: GUIDE_VERIFY },
           { type: 2, style: 2, label: "My status", custom_id: GUIDE_STATUS },
           ...nicknameButtons233(),
-          ...(!legacyInviteQueue?[{type:2,style:2,label:"Verify another character",custom_id:"guide:another"}]:[]),
+          ...(!legacyInviteQueue?[{type:2,style:2,label:"Verify another character",custom_id:GUIDE_ANOTHER}]:[]),
         ],
       },
     ],

@@ -34,6 +34,19 @@ const ownRows = `
        'relationship',CASE WHEN subject=?1 AND recorded_by=?1 AND kind<>'spend' THEN 'holderAndOrganizer' WHEN subject=?1 THEN 'holder' ELSE 'organizer' END) value
      FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 ORDER BY id DESC LIMIT 25)))) END
     FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0
+  UNION ALL SELECT entry,value FROM (
+    SELECT 'raidInvitations' AS entry,json_group_array(json_object('event',substr(key,25,22),
+     'suggestedReply',json_extract(value,'$.choice'),'expiresAt',json_extract(value,'$.retain'))) AS value
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:invite354:*' HAVING COUNT(*)>0
+  UNION ALL SELECT 'raidRolePreferences',json_group_array(json_object('eventId',json_extract(value,'$.eventId'),
+     'starts',json_extract(value,'$.starts'),'choice',json_extract(value,'$.choice')))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:choice354:*' HAVING COUNT(*)>0
+  UNION ALL SELECT 'raidAbsences',json_group_array(json_object('eventId',json_extract(value,'$.eventId'),
+     'starts',json_extract(value,'$.starts'),'category',json_extract(value,'$.category')))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:absence354:*' HAVING COUNT(*)>0
+  UNION ALL SELECT 'raidDesigns',json_group_array(json_object('categories',json_extract(value,'$.document'),
+     'draft',json_extract(value,'$.draft'),'sharedWith',json_extract(value,'$.display'),'layouts',json_extract(value,'$.gallery'),'expiresAt',json_extract(value,'$.retain')))
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:designer354:*' HAVING COUNT(*)>0)
   UNION ALL ${raidFeedRows348}
   UNION ALL SELECT 'raidPreferences',json_group_array(json_object('zone',json_extract(value,'$.zone'),
      'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain')))
@@ -42,8 +55,8 @@ function copy(env: Env, subject: string): ExportPlan {
   return {
     statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
     shape:results=>({records:results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})}),
-    // Preserve the 1,005 existing records plus ten creation profiles and one private preview.
-    packed:{selectSql:ownRows,maxRows:1016,shape:records=>({records})},
+    // Preserve the 1,005 existing records plus ten creation profiles, one preview, invitations, role preferences and raid designs.
+    packed:{selectSql:ownRows,maxRows:1019,shape:records=>({records})},
   };
 }
 registerCommunityData('raid_teams', (env,id)=>[

@@ -38,6 +38,8 @@ export async function checkWebhooks348(env,check,o,r){
     Object.assign(env,vars,{RAID_WEBHOOK_ENABLED:'off'});
     check('webhook requires explicit deployment opt-in even with a receiver and secret',
       !(await act('view')).actions.length&&await refused(()=>act('enable'))&&!await read());
+    const preview354=await act('view');
+    check('disabled webhook gives a local anonymous snapshot with no credentials or dispatch',clean(preview354)&&JSON.parse(preview354.copy).type==='raid.snapshot'&&!(await provider()).posts.length);
     Object.assign(env,vars);
     const rejected=await Promise.all(['http://hooks.olympus.example/raid',url+'?secret=1',url+'#x',url+'/../other',
       'https://user@hooks.olympus.example/raid','https://127.0.0.1/','https://discord.com/api/webhooks/x',

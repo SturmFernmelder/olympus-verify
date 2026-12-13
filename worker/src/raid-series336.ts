@@ -18,6 +18,8 @@ import {opsDue343,advanceOps343} from './raid-background343';
 import {cancelQueued343,prepareSeriesPost343,type Publication343} from './raid-recurring343';
 import {errorRef} from './log';
 
+import {cadenceDays354} from './raid-cadence354';
+
 const prefix='raid-series336:', tag='seriesTemplate336', alias='seriesMember336';
 const uid=/^[A-Za-z0-9_-]{22}$/,day=86400, ahead=21*day;
 const shape=(h:string,mode:string)=>`CASE WHEN json_valid(${h}.fields) THEN json_extract(${h}.fields,'$[0]') END='${mode}'`;
@@ -33,19 +35,20 @@ export async function seriesDue336(env:Env){
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};
 export function seriesRule336(zone:string,wall:string,weeks:number){
- if(![1,2].includes(weeks)||typeof zone!=='string'||zone.length>64)throw Error('Choose one or two weeks and a valid IANA time zone.');
+ if(!cadenceDays354(weeks)||typeof zone!=='string'||zone.length>64)throw Error('Choose 1 to 24 days and a valid IANA time zone.');
  let canonical:string;
  try{canonical=new Intl.DateTimeFormat('en-US',{timeZone:zone}).resolvedOptions().timeZone;}catch{throw Error('Choose an IANA time zone such as America/Chicago.');}
  const first=weeklyRaidStarts316(wall,canonical,1)[0]!;
  return {zone:canonical,wall,weeks,first};
 }
 function advanceWall(wall:string,weeks:number,n=1){
- return new Date(Date.parse(wall+':00Z')+n*weeks*7*day*1000).toISOString().slice(0,16);
+ return new Date(Date.parse(wall+':00Z')+n*cadenceDays354(weeks)*day*1000).toISOString().slice(0,16);
 }
 /** Gaps and folds are skipped; the chosen wall clock is kept on both sides. */
 export function nextSeries336(s:Pick<State,'wall'|'weeks'|'zone'>,after:number){
  let wall=s.wall;
- const skip=Math.max(0,Math.floor((after-Date.parse(wall+':00Z')/1000)/(s.weeks*7*day))-1);
+ if(!cadenceDays354(s.weeks))throw Error('The series cadence is unavailable.');
+ const skip=Math.max(0,Math.floor((after-Date.parse(wall+':00Z')/1000)/(cadenceDays354(s.weeks)*day))-1);
  if(skip)wall=advanceWall(wall,s.weeks,skip);
  for(let k=0;k<5;k++,wall=advanceWall(wall,s.weeks)){
    try{const at=weeklyRaidStarts316(wall,s.zone,1)[0]!;if(at>after)return {wall,at};}catch{/* Skip transition hours. */}
@@ -60,7 +63,7 @@ async function readState(env:Env,a:GuildActor219,event:string){
 function pointer(raw:Raw):State{
  const s=JSON.parse(raw.value) as State;
  if(!uid.test(s.anchor)||!uid.test(raw.key.slice(prefix.length))||!Number.isSafeInteger(s.revision)||s.revision<1||!['active','held'].includes(s.status)||
-    !Number.isSafeInteger(s.due)||!Number.isSafeInteger(s.check)||![1,2].includes(s.weeks)||typeof s.wall!=='string'||typeof s.zone!=='string')throw Error('The series configuration is held.');
+    !Number.isSafeInteger(s.due)||!Number.isSafeInteger(s.check)||!cadenceDays354(s.weeks)||typeof s.wall!=='string'||typeof s.zone!=='string')throw Error('The series configuration is held.');
  return s;
 }
 export async function seriesView336(env:Env,a:GuildActor219,event:string){

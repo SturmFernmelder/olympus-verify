@@ -37,7 +37,7 @@ import type { Env } from "./env";
 import {nativeErasureMode,nativeServingEnvironment} from './privacy-native-mode';
 import { STRICT_ROSTER_DISPLAY_PROTOCOL, STRICT_ROSTER_DISPLAY_PROTOCOL_V2, STRICT_ROSTER_DISPLAY_PROTOCOL_V3, STRICT_ROSTER_DISPLAY_PROTOCOL_V4, strictRosterDisplay, unverifiedReport } from "./unverified";
 import { handleLaunchOperations229,handleDiscoveryOperations235 } from './site-launch229';
-import { handleInteraction, USER_MENU_LOOKUP } from "./interactions";
+import { handleInteraction, isVerificationCodeRequest, USER_MENU_LOOKUP } from "./interactions";
 import { DiscordError, INTERACTION_FAILED, json, readInteractionBody, reply, verifyInteraction, type Interaction } from "./discord";
 import { errorRef, idNamespace, heldCause, readUnavailable, routeClass } from "./log";
 import { audit, now } from "./db";
@@ -705,7 +705,12 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     // claim is never released, so a command that half-completed before failing cannot be made to run twice.
     if (typeof i.id !== "string" || !/^\d{17,20}$/.test(i.id)) return new Response("bad interaction", { status: 400 });
     const claim = await claimInteraction(env, i.id);
-    if (claim.state === "done") return claim.response;
+    // Never persist verification codes in the replay ledger or replay an older
+    // build's cached code after the ticket was consumed or access changed.
+    const codeReplay = isVerificationCodeRequest(i)
+      ? reply("This request was already received. Use **My status** in the verification guide to check your progress.")
+      : null;
+    if (claim.state === "done") return codeReplay ?? claim.response;
     if (claim.state === "inflight") return new Response("duplicate interaction", { status: 409 });
     let res: Response;
     try {
@@ -716,7 +721,7 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     }
     // A private form or review can contain applicant answers. Keep the replay
     // claim, but do not copy those answers into the general interaction ledger.
-    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") : res;
+    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") : codeReplay ?? res;
     await storeInteractionResponse(env, i.id, replayResponse).catch((e) => console.error("seen_interactions store failed", errorRef(e)));
     return res;
   }
@@ -883,7 +888,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-12.353 Scoped Raider application review";
+const BUILD = "2026-12-12.354 Raid operations and returning Initiates";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

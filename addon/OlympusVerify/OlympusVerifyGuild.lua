@@ -842,7 +842,7 @@ end
 local function PromotionInput(name,guid,result)
   local id=Text(guid,40)
   local member=id and Live(Text(name),id) -- A name-only native row cannot bind an action or a selected read.
-  return {guid=member and member.guid,rankIndex=member and member.rankIndex,rank=member and member.rankName,status=result.status,
+  return {guid=member and member.guid,name=member and member.name,rankIndex=member and member.rankIndex,rank=member and member.rankName,status=result.status,
     nativeMember=member and nativeRankScheme and member.rankIndex==nativeRankScheme.member
       and member.rankName==nativeRankScheme.names[nativeRankScheme.member+1] or false,
     nativeVeteran=member and nativeRankScheme and member.rankIndex==nativeRankScheme.veteran
@@ -859,9 +859,9 @@ end
 -- This only withholds a new read from a row with unresolved native history. It
 -- cannot clear history or make a promotion eligible; the launch dispatcher owns
 -- all action admission and the selected read remains a separate reload workflow.
-local function CheckCustodyClear(launch,id,current,nativeSlot)
+local function CheckCustodyClear(launch,id,current,nativeSlot,nativeName)
   if type(launch)~="table" or type(launch.AttemptHeld)~="function" then return false end
-  local ok,held=pcall(launch.AttemptHeld,id,current,nativeSlot)
+  local ok,held=pcall(launch.AttemptHeld,id,current,nativeSlot,nativeName)
   return ok and held==false -- Shared journal/save-conflict admission, never a second authority policy.
 end
 local function PromotionControl(input,result,ready,detail,bound,current)
@@ -872,7 +872,7 @@ local function PromotionControl(input,result,ready,detail,bound,current)
   if ready and bound then return "Promote",true,"promote" end
   if input.nativeMember then
     if bound and detail and detail.state=="check" and result.status=="verified" and current and current.identity
-      and current.identity.primeInitiates and type(launch.Select)=="function" and CheckCustodyClear(launch,input.guid,current,input.rankIndex) then
+      and current.identity.primeInitiates and type(launch.Select)=="function" and CheckCustodyClear(launch,input.guid,current,input.rankIndex,input.name) then
       return CHECK_VETERAN,true,"check"
     end
     if bound and detail and detail.state=="recheck" and type(launch.Select)=="function" and type(launch.PromotionStatus)=="function" then
@@ -886,7 +886,7 @@ local function PromotionControl(input,result,ready,detail,bound,current)
   if detail and detail.label=="Target rank observed (history retained)" then return "Observed",false,nil end
   if detail and detail.state=="checking" then return "Checking",false,nil end
   if detail and (detail.state=="pending" or detail.state=="held")
-    or input.guid and not CheckCustodyClear(launch,input.guid,current,input.rankIndex) then return "Held",false,nil end
+    or input.guid and not CheckCustodyClear(launch,input.guid,current,input.rankIndex,input.name) then return "Held",false,nil end
   if result.status=="verified" and not result.historicalLinked and input.rankIndex==9
     and Text(input.guid,40) and type(launch.Select)=="function"
     and (not detail or detail.state=="check" or detail.state=="expired" or detail.state=="no_recommendation" or detail.state=="unavailable") then

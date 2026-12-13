@@ -4,9 +4,12 @@
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
-import {b64u,sign} from './site-core';
+import type {Interaction} from './discord';
+import {boardFeatures354,boardBody354,readBoardDigest354,boardStyle354,plain354,boardDigest354} from './raid-board-style354';
+import {eventParticipantSql226} from './guild-event-owner226';
+import {sign} from './site-core';
 import {randomToken} from './community-context';
-import {contentOf,discord,exactPayload,knownRefusal,ownMessage} from './community-event-delivery';
+import {contentOf,discord,knownRefusal,ownMessage} from './community-event-delivery';
 import {guildActorFence219,guildOrganizerMemberNow219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {discordMemberFenceSql} from './discord-member-fence219';
@@ -24,23 +27,22 @@ const room='/channels/'+venue.channel;
 const messages=room+'/messages';
 const snow=(s:unknown):s is string=>typeof s==='string'&&/^[1-9]\d{16,19}$/.test(s);
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const hash=async(text:string)=>b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))));
 const changed=()=>new OpsInput343('The board or your access changed. Reopen the current board to review it.');
 export const boardDue343="key='raid-board343' AND CASE WHEN json_valid(value) THEN json_extract(value,'$.state')='live' END";
 export const boardForm343:OpsForm343={title:'Check the original raid board',fields:[['message','Discord message ID in #raid-announcements',20,true]]};
 
 type State='live'|'paused'|'held'|'sending'|'unknown';
-type Board={state:State;mark:string;id:string|null;digest:string;target:string;nonce:string;authority:string;at:number};
+type Board={style?:string;state:State;mark:string;id:string|null;digest:string;target:string;nonce:string;authority:string;at:number};
 type Saved={raw:string|null;owner:string|null;board:Board|null};
 type Identity=Pick<GuildActor219,'id'|'version'|'birth'|'generation'>;
-type PublicEvent=ForumEvent342&{cutoff:number;retain:number;message:string|null;frozen:string|null;thread:string|null;proof:string|null};
+type PublicEvent=ForumEvent342&{capacity:number|null;seated:number;cutoff:number;retain:number;message:string|null;frozen:string|null;thread:string|null;proof:string|null};
 
 async function settings(env:Env):Promise<Saved>{
   const row=await env.DB.prepare('SELECT value AS raw,updated_by AS owner FROM site_settings WHERE key=?').bind(key).first<{raw:string;owner:string|null}>();
   if(!row)return {raw:null,owner:null,board:null};
   const b=JSON.parse(row.raw) as Board;
   const digest=(v:unknown)=>typeof v==='string'&&/^[\w-]{43}$/.test(v);
-  if(!b||!['live','paused','held','sending','unknown'].includes(b.state)||
+  if(!b||!boardStyle354(b.style??plain354)||!['live','paused','held','sending','unknown'].includes(b.state)||
     !/^[\w-]{10}$/.test(b.mark)||!/^[\w-]{22}$/.test(b.nonce)||!Number.isSafeInteger(b.at)||
     (b.id!==null?!snow(b.id)||!digest(b.digest):b.digest!==''||b.state==='live')||
     (b.state==='live'&&!digest(b.authority))||(['sending','unknown'].includes(b.state)&&!digest(b.target)))
@@ -50,9 +52,14 @@ async function settings(env:Env):Promise<Saved>{
 
 // A calendar entry is insufficient. Match the current version, venue, receipt
 // and published title. The signup forum has its own signed content proof.
-async function render(env:Env,mark:string):Promise<string>{
+async function render(env:Env,mark:string,style:string):Promise<string>{
+  const {alphabetical,seats}=boardFeatures354(style);
   const rows=await env.DB.prepare(`WITH posted AS (
-    SELECT e.id,e.title,e.starts_at,e.revision,e.duration_min,e.retain_until AS retain,${cutoffSql332()} AS cutoff,
+    SELECT e.id,e.title,e.starts_at,e.revision,e.duration_min,e.retain_until AS retain,e.capacity,
+      CASE WHEN ?3 THEN (SELECT COUNT(*) FROM community_event_signups s
+       WHERE s.event_id=e.id AND s.rsvp_starts_at=e.starts_at AND s.status='yes' AND s.decision='accepted'
+       AND ${eventParticipantSql226(env,'s.discord_id')}
+       AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')) ELSE 0 END seated,${cutoffSql332()} AS cutoff,
       d.message_id AS message,d.frozen_content AS frozen,
       CASE WHEN json_valid(f.value) THEN json_extract(f.value,'$.threadId') END AS thread,
       CASE WHEN json_valid(f.value) THEN json_extract(f.value,'$.token') END AS proof
@@ -67,7 +74,7 @@ async function render(env:Env,mark:string):Promise<string>{
       AND e.status='scheduled' AND e.starts_at>unixepoch() AND e.retain_until>unixepoch()
       AND (d.message_id IS NOT NULL OR f.key IS NOT NULL)
     ORDER BY e.starts_at,e.id LIMIT 8)
-    SELECT * FROM posted ORDER BY starts_at,id`).bind(venue.guild,venue.channel).all<PublicEvent>();
+    SELECT * FROM posted ORDER BY CASE WHEN ?4 THEN title END COLLATE NOCASE,starts_at,id`).bind(venue.guild,venue.channel,seats?1:0,alphabetical?1:0).all<PublicEvent>();
   const items:string[]=[];
   for(const e of rows.results){
     let link='';
@@ -79,37 +86,32 @@ async function render(env:Env,mark:string):Promise<string>{
     }
     if(!link)continue;
     const title=e.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim().slice(0,56).replace(/[\uD800-\uDBFF]$/,'')||'Guild raid';
-    items.push('<t:'+e.starts_at+':f> · ['+title+'](https://discord.com/channels/'+venue.guild+'/'+link+')'+(e.cutoff<=now()?' · Closed':''));
+    const count=seats?' · '+e.seated+(e.capacity===null?'':'/'+e.capacity)+' seated':'';
+    items.push('<t:'+e.starts_at+':f> · ['+title+'](https://discord.com/channels/'+venue.guild+'/'+link+')'+count+(e.cutoff<=now()?' · Closed':''));
   }
   return ['**Olympus Forever · Upcoming guild raids**',...(items.length?items:['No published raids are coming up.']),
     'Open /raid hub for the full calendar. · Board '+mark].join('\n');
 }
 const paused=(mark:string)=>'**Olympus Forever · Guild raid board paused**\nOpen /raid hub for the current calendar. · Board '+mark;
 
-async function permissions(env:Env,actor:string){
+async function permissions(env:Env,actor:string,rich=false){
   const guild='/guilds/'+venue.guild;
   const [bot,g,m,c,v]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,room,guild+'/members/'+actor]
     .map(async path=>{const r=await discord(env,'GET',path);return r.status===200?r.value:null;}));
   const read=(1n<<10n)|(1n<<16n);
   return record(bot)&&bot.id===VERIFY_APP_ID&&bot.bot===true&&record(c)&&c.id===venue.channel&&c.guild_id===venue.guild&&
     (c.type===0||c.type===5)&&record(m)&&record(m.user)&&m.user.bot===true&&m.communication_disabled_until==null&&
-    Array.isArray(m.roles)&&!holdsForeverQuarantine338(m.roles)&&memberAllows(VERIFY_APP_ID,g,m,c,read|(1n<<11n))&&
+    Array.isArray(m.roles)&&!holdsForeverQuarantine338(m.roles)&&memberAllows(VERIFY_APP_ID,g,m,c,read|(1n<<11n)|(rich?1n<<14n:0n))&&
     raidViewerAllows341(actor,g,v,c,read);
 }
 
 async function readMessage(env:Env,id:string){
   const {status,value:m}=await discord(env,'GET',messages+'/'+id);
-  const empty=(v:unknown)=>Array.isArray(v)&&v.length===0;
-  if(status!==200||!record(m)||m.id!==id||!ownMessage(m,venue,VERIFY_APP_ID)||
-    (m.guild_id!==undefined&&m.guild_id!==venue.guild)||(m.application_id!=null&&m.application_id!==VERIFY_APP_ID)||
-    typeof m.content!=='string'||m.content.length>2000||m.mention_everyone!==false||!empty(m.mentions)||!empty(m.mention_roles)||
-    (m.components!==undefined&&!empty(m.components))||(m.mention_channels!==undefined&&!empty(m.mention_channels))||
-    (m.sticker_items!==undefined&&!empty(m.sticker_items))||m.message_reference!=null||m.poll!=null||!exactPayload(m,m.content,[]))return null;
-  return hash(m.content);
+  return status===200?readBoardDigest354(m,id):null;
 }
 
-const consent=(env:Env,a:Identity,mark:string)=>sign(env.COOKIE_SECRET,key,
-  JSON.stringify([venue.guild,venue.channel,a.id,a.birth,a.generation,a.version,mark]));
+const consent=(env:Env,a:Identity,mark:string,style=plain354)=>sign(env.COOKIE_SECRET,key,
+  JSON.stringify([venue.guild,venue.channel,a.id,a.birth,a.generation,a.version,mark,...(style===plain354?[]:[style])]));
 const empty=(mark:string):Board=>({state:'paused',mark,id:null,digest:'',target:'',nonce:randomToken(),at:now(),authority:''});
 
 // Automatic updates preserve the original approval identity and timestamp.
@@ -120,7 +122,7 @@ async function approval(env:Env,s:Saved,a?:GuildActor219){
   const owner=await env.DB.prepare(`SELECT u.discord_id id,u.account_incarnation birth,
       u.session_version version,p.generation FROM site_users u
       LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id WHERE u.discord_id=?`).bind(s.owner).first<Identity>();
-  if(!owner?.birth||s.board.authority!==await consent(env,owner,s.board.mark))return null;
+  if(!owner?.birth||s.board.authority!==await consent(env,owner,s.board.mark,s.board.style))return null;
   const member=discordMemberFenceSql(1,owner.generation,owner.birth,discordCommandOwner225(env,owner.id,env.GUILD_ID));
   return {id:owner.id,sql:`(${member} AND EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=?1 AND u.session_version=${owner.version}))`};
 }
@@ -145,22 +147,23 @@ async function permitted(env:Env,g:Grant){
     !!await env.DB.prepare('SELECT 1 WHERE '+g.sql).bind(g.id).first();
 }
 
-async function publish(env:Env,s:Saved,mark:string,text:string,stop:boolean,a?:GuildActor219){
+async function publish(env:Env,s:Saved,mark:string,text:string,stop:boolean,style:string,a?:GuildActor219){
   const b=s.board??empty(mark),g=await approval(env,s,a);
   if(!g||!await permitted(env,g)){
     if(!a){await replace(env,s,{...b,state:'held'});return 'held';}
     throw changed();
   }
-  const target=await hash(text);
+  const body=boardBody354(text,style,mark);
+  const target=await boardDigest354(body);
   const id=b.id;
-  const valid=await permissions(env,g.id)&&(!id||await readMessage(env,id)===b.digest);
+  const valid=await permissions(env,g.id,!!body.embeds.length)&&(!id||await readMessage(env,id)===b.digest);
   if(!valid){
     if(!a||stop)await replace(env,s,{...b,state:'held'});
     if(a&&!stop)throw new OpsInput343('Check the original message, room access and Olympus Verify permissions. No new message was sent.');
     return 'held';
   }
-  const authority=stop?'':a?await consent(env,a,mark):b.authority;
-  const next:Board={...b,state:'sending',target,nonce:randomToken(),authority,at:now()};
+  const authority=stop?'':a?await consent(env,a,mark,style):b.authority;
+  const next:Board={...b,style,state:'sending',target,nonce:randomToken(),authority,at:now()};
   // A resume with the identical approved text changes only the receipt.
   if(id&&target===b.digest){
     const state=stop?'paused':'live';
@@ -172,16 +175,15 @@ async function publish(env:Env,s:Saved,mark:string,text:string,stop:boolean,a?:G
   try{
     const stillCurrent=async()=>await permitted(env,g)&&!!await env.DB.prepare(
       'SELECT 1 FROM site_settings WHERE key=? AND value=? AND updated_by=?').bind(key,claim.raw,g.id).first();
-    if((stop||text===await render(env,mark))&&await stillCurrent()){
+    if((stop||text===await render(env,mark,style))&&await stillCurrent()){
       // A lost write or response is never grounds for a second POST. Require
       // an attended, exact readback even if the original response looked good.
       state='unknown';
-      const body={content:text,allowed_mentions:{parse:[]},flags:4};
       const r=id?await discord(env,'PATCH',messages+'/'+id,body):
         await discord(env,'POST',messages,{...body,nonce:next.nonce,enforce_nonce:true});
       if(knownRefusal(r.status))state='held';
       else if(r.status===200&&ownMessage(r.value,venue,VERIFY_APP_ID)&&(!id||r.value.id===id)&&
-        exactPayload(r.value,text,[])&&await readMessage(env,r.value.id)===target&&await stillCurrent()){
+        await readBoardDigest354(r.value,r.value.id)===target&&await readMessage(env,r.value.id)===target&&await stillCurrent()){
         message=r.value.id;digest=target;state=stop?'paused':'live';
       }
     }
@@ -195,9 +197,9 @@ export async function advanceBoard343(env:Env){
   const saved=await settings(env),b=saved.board;
   if(b?.state!=='live')return 'idle';
   if(!saved.owner){await replace(env,saved,{...b,state:'held',authority:''});return 'held';}
-  const text=await render(env,b.mark);
-  if(b.digest===await hash(text))return 'unchanged';
-  return publish(env,saved,b.mark,text,false);
+  const style=b.style??plain354,text=await render(env,b.mark,style);
+  if(b.digest===await boardDigest354(boardBody354(text,style,b.mark)))return 'unchanged';
+  return publish(env,saved,b.mark,text,false,style);
 }
 
 // A receipt can be recovered by reading one exact message ID, never by matching
@@ -233,21 +235,27 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
       'Board '+b.mark+(b.id?' · Message '+b.id:'')],actions:[refresh],form:check};
   }
   const mark=b?.mark??(await sign(env.COOKIE_SECRET,'raid-board-mark343',JSON.stringify([a.birth,e.id]))).slice(0,10);
-  const text=await render(env,mark);
+  const launch=value.startsWith('on'),stopRequest=value.startsWith('of'),preview=value.startsWith('preview:');
+  if(!launch&&!stopRequest&&!preview&&value!=='view')throw changed();
+  const current=b?.style??plain354;
+  const style=preview?value.slice(8):launch?value.slice(12,14):current;
+  if(!boardStyle354(style)||style!==current&&b?.id&&s.owner&&s.owner!==a.id)throw changed();
+  const features=boardFeatures354(style),text=await render(env,mark,style);
+  if(text.length>2000)throw new OpsInput343('Choose a shorter board layout before publishing.');
   const lines:string[]=[];
   const live=b?.state==='live';
   lines.push(live?'Automatic updates are on.':b?.state==='held'?
     'Updates are held. Check room permissions, organizer access and the original message. Existing text may be out of date.':'Automatic updates are off.');
   if(b?.id)lines.push('https://discord.com/channels/'+venue.guild+'/'+venue.channel+'/'+b.id);
   const stop=!!(b?.id&&(live||b.state==='held'));
-  const validUntil=value==='view'?now()+180:Number(value.slice(2,12));
-  const token=async(off:boolean)=>(off?'of':'on')+validUntil+await sign(env.COOKIE_SECRET,'raid-board-confirm343',
-    JSON.stringify([a.id,a.version,a.birth,a.generation,e.id,e.revision,s.raw,s.owner,off,validUntil,off?paused(mark):text]));
-  if(value!=='view'){
-    const off=value.startsWith('of');
+  const validUntil=value==='view'||preview?now()+180:Number(value.slice(2,12));
+  const token=async(off:boolean)=>(off?'of':'on')+validUntil+(off?plain354:style)+await sign(env.COOKIE_SECRET,'raid-board-confirm343',
+    JSON.stringify([a.id,a.version,a.birth,a.generation,e.id,e.revision,s.raw,s.owner,off,validUntil,off?plain354:style,off?paused(mark):text]));
+  if(launch||stopRequest){
+    const off=stopRequest;
     if(!Number.isSafeInteger(validUntil)||validUntil<=now()||validUntil>now()+180||
-      !(off?stop:!live&&forumEnabled342(env))||value!==await token(off))throw changed();
-    const outcome=await publish(env,s,mark,off?paused(mark):text,off,a);
+      !(off?stop:(!live||style!==current)&&forumEnabled342(env))||value!==await token(off))throw changed();
+    const outcome=await publish(env,s,mark,off?paused(mark):text,off,off?plain354:style,a);
     if(outcome==='raced')throw changed();
     if(outcome==='held')return result('Updates are held. Check the room and original message. Its last text may still be visible.');
     if(outcome==='live')return result('The board was verified in #raid-announcements. Olympus will edit that same message when the list changes.');
@@ -255,11 +263,43 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     return result('Delivery could not be verified. Refresh and check the original message. Do not repost.');
   }
   if(stop)actions.push({label:'Stop updates and replace the board with a pause notice',value:await token(true)});
-  if(!live&&forumEnabled342(env))actions.push({label:b?.id?'Resume updates on the original message':'Publish one board and enable automatic updates',value:await token(false)});
+  if((!live||current!==style)&&forumEnabled342(env))actions.push({label:b?.id?
+    live?'Apply this design to the original board':'Resume updates on the original message':'Publish one board and enable automatic updates',value:await token(false)});
+  if(!b?.id||!s.owner||s.owner===a.id){
+    for(const [key,label] of Object.entries({p:'Plain text',g:'Gold embed',b:'Blue embed',v:'Green embed'})){
+      if(key!==style[0])actions.push({label:'Preview · '+label,value:'preview:'+key+style[1]});
+    }
+    for(const [mask,label] of [[1,'organizer template button'],[2,'alphabetical order'],[4,'accepted seat totals']] as const){
+      const flags=Number(style[1]);
+      actions.push({label:'Preview · '+(flags&mask?'Hide ':'Show ')+label,value:'preview:'+style[0]+(flags^mask)});
+    }
+  }
+  lines.push((style===current?'Current design':'Unsaved preview')+' · '+(features.color!==null?'Embed #'+features.color.toString(16):'Plain text')+
+    ' · '+(features.alphabetical?'Alphabetical':'By start time')+(features.seats?' · Seated totals':''));
+  if(features.creator)lines.push('Organizer templates button visible to everyone. Only verified organizers can open the private creation controls.');
+  if(features.seats)lines.push('Shows accepted Yes seats on the current date. Tentative and bench responses are excluded.');
   lines.push('Only published guild raids appear. Olympus checks the next eight dates every five minutes and edits one message in #raid-announcements.',
     'Board preview',...text.split('\n'));
   if(stop)lines.push('If you stop updates, members see',paused(mark));
   if(!forumEnabled342(env))lines.push('Discord publication is switched off.');
   actions.push(refresh);
-  return {title,lines,actions};
+  const body=boardBody354(text,style,mark),embed=body.embeds[0];
+  return {title,lines,actions,card:embed?{title:embed.title,color:embed.color,lines:embed.description.split('\n')}:undefined};
+}
+
+// A public button is only a route into the existing private menu. It never
+// signs for another actor, carries a slot or creates an event. Discord's
+// interaction callback for this ID is always a new ephemeral reply.
+export async function boardCreator354(env:Env,a:GuildActor219,i:Interaction){
+ const denied=()=>new OpsInput343('Open a current organizer board in Forever or use /raid hub.');
+ if(i.type!==3||i.data?.component_type!==2||a.guild!==venue.guild||i.guild_id!==venue.guild||
+    i.application_id!==VERIFY_APP_ID||i.channel_id!==venue.channel||i.message?.channel_id!==venue.channel||
+    i.member?.user.id!==a.id||!await guildStaffNow219(env,a))throw denied();
+ const saved=await settings(env),b=saved.board;
+ if(!b?.id||b.id!==i.message.id||b.state!=='live'||!boardFeatures354(b.style??plain354).creator||
+    i.data.custom_id!=='r222:creator354:'+b.mark||await readMessage(env,b.id)!==b.digest)throw denied();
+ const issuer=await approval(env,saved);
+ if(!issuer||!await permitted(env,issuer)||!await currentRaidParticipant338(env,a.id)||
+    !await permissions(env,a.id)||!await guildStaffNow219(env,a))throw denied();
+ if((await settings(env)).raw!==saved.raw)throw denied();
 }

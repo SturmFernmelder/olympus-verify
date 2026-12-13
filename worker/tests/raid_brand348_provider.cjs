@@ -14,7 +14,7 @@ module.exports=()=>{
     const body=await request.json(),fields=Object.keys(body);
     assert.equal(fields.length,1);
     const kind=fields[0];assert.ok(['avatar','banner'].includes(kind));
-    if(body[kind]!==null)assert.ok(body[kind].startsWith('data:image/'+(kind==='avatar'?'png':'webp')+';base64,'));
+    if(body[kind]!==null)assert.ok(body[kind].startsWith('data:image/webp;base64,')||kind==='avatar'&&body[kind].startsWith('data:image/png;base64,'));
     self={...self,[kind]:body[kind]===null?null:'a'.repeat(32)};
     return Response.json(self);
   };

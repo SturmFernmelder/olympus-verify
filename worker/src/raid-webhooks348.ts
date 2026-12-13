@@ -115,7 +115,10 @@ export async function webhooks348(env:Env,a:GuildActor219,e:CalendarEvent219,val
     if(q&&q.last!=='none')lines.push((q.last==='acknowledged'?'Receiver acknowledged':'Delivery uncertain. Check the receiver for')+
       ' '+q.delivery+' · <t:'+q.at+':F>.');
     lines.push('Only changed snapshots are sent. An uncertain delivery is never automatically repeated.');
-    return {title,lines,actions};
+    const sample=payload(s);
+    if(sample)lines.push('Snapshot preview · local JSON export only. No signing key, delivery or acknowledgment is created.');
+    if(q)lines.push('Event key version · '+q.kid.slice(-8)+' · '+q.mode+'.');
+    return {title,lines,actions,...(sample?{copy:sample.body}:{})};
   }
   const [op,ts,mac,...extra]=value.split(':');
   const action=actions.find(x=>x.value===op);

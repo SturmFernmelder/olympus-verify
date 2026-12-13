@@ -31,6 +31,23 @@ function form(box,label,fields,run){
    f.dataset.raidSubmitted="true";run();
  });box.append(f);
 }
+// Chromium can wrap the canvas frame in VP8X plus a color profile.
+// Keep only the single, opaque VP8 payload produced by our canvas.
+function opaqueWebP354(uri){
+ if(!uri.startsWith("data:image/webp;base64,"))throw Error();
+ const bytes=atob(uri.slice(23)),word=p=>bytes.charCodeAt(p)+256*bytes.charCodeAt(p+1)+65536*bytes.charCodeAt(p+2)+16777216*bytes.charCodeAt(p+3);
+ if(bytes.slice(0,4)!=="RIFF"||bytes.slice(8,12)!=="WEBP")throw Error();
+ for(let i=12;i+8<=bytes.length;){
+   const len=word(i+4),end=i+8+len+(len%2);
+   if(end>bytes.length)throw Error();
+   if(bytes.slice(i,i+4)==="VP8 "){
+     const size=4+end-i;
+     return btoa("RIFF"+String.fromCharCode(size&255,(size>>8)&255,(size>>16)&255,(size>>24)&255)+"WEBP"+bytes.slice(i,end));
+   }
+   i=end;
+ }
+ throw Error();
+}
 function heading(box,title){box.append(node("h3",title));}
 
 // Discord resolves timestamps in the reader’s local zone. Keep the original
@@ -170,10 +187,10 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      ++seq;nav();body.replaceChildren();status.textContent="";heading(body,"Raid operations");
      body.append(node("p","Choose a tool to see the current record. Each change applies to this raid unless you select a series or a shared setting.","muted small"));
      const sections=[
-       ["Your raid",["transfer","exchange","timers","lockouts","links","reserves","draw","prefs","feeds"]],
-       ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp"]],
-       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook"]],
-       ["Server settings",["brand","settings"]]
+       ["Your raid",["transfer","exchange","timers","lockouts","links","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
+       ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
+       ["Planning and publication",["readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick"]],
+       ["Server settings",["brand","settings","notices","settingsfile"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));
      sections.push(["Other tools",tools.filter(t=>!grouped.has(t.key)).map(t=>t.key)]);
@@ -191,7 +208,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      nav();body.replaceChildren();status.textContent="";heading(body,v.title);
      const loaded=seq;
      operationLines345(body,v.lines,()=>active(loaded));
-     if(key==="layout"&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
+     if((key==="layout"||key==="board")&&v.card&&Number.isInteger(v.card.color)&&v.card.color>=0&&v.card.color<=0xffffff){
        const card=node("section",undefined,"panel stack");
        card.setAttribute("aria-label","Raid card preview");
        card.style.borderLeft="5px solid #"+v.card.color.toString(16).padStart(6,"0");
@@ -203,12 +220,68 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
      for(const link of v.links||[]){
        const native=key==="native"&&/^https:\/\/discord\.com\/events\/1578862258392408185\/[1-9]\d{16,19}$/.test(link.url);
        const archived=key==="archive"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/([1-9]\d{16,19})\/\1$/.test(link.url);
-       if(!native&&!archived&&!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
+       const item=key==="itemlookup"&&/^https:\/\/www\.wowhead\.com\/forever\/item=[1-9]\d{0,6}$/.test(link.url);
+       if(!native&&!item&&!archived&&!/^https:\/\/(?:softres\.it\/raid|www\.warcraftlogs\.com\/reports)\/[A-Za-z0-9]+$/.test(link.url))continue;
        const a=node("a",link.label,"btn");a.href=link.url;a.rel="noopener noreferrer";a.target="_blank";row.append(a);
      }
      for(const item of v.actions||[])row.append(button(item.label,()=>operations(key,item.value)));
      if(row.childElementCount)body.append(row);
-     if(v.copy){
+     if(key==="brand"&&v.definition){
+       if(v.copy&&fields.webp&&/^(avatar|banner):\d{10}:[\w-]{43}$/.test(v.copy)){
+         const target=v.copy.split(":")[0];
+         body.append(button("Confirm new Forever "+target,()=>{
+           if(active(loaded))operations(key,"form",{...fields,choice:v.copy});
+         }));
+       }else if(!v.copy){
+         // Re-encode to one bounded frame. Never upload the original or put a
+         // data URI into a live image element. Submit the same bytes twice.
+         const kind=select("Change",[["avatar","Server avatar"],["banner","Server banner"]],"avatar");
+         const file=field("Local PNG, JPEG or WebP · 4 MB maximum","","file"),canvas=node("canvas");
+         file.c.accept="image/png,image/jpeg,image/webp";canvas.hidden=true;
+         const info=node("p","Choose an image to preview a centered crop.","muted small");
+         info.setAttribute("role","status");
+         let encoded="",nonce=0;
+         const preview=button("Review image",()=>{
+           if(!encoded||!active(loaded))return;
+           operations(key,"form",{choice:kind.c.value,webp:encoded.slice(0,3900),b:encoded.slice(3900,7800),
+             c:encoded.slice(7800,11700),d:encoded.slice(11700)});
+         });
+         preview.disabled=true;
+         const prepare=async()=>{
+           const id=++nonce,f=file.c.files[0],avatar=kind.c.value==="avatar";
+           preview.disabled=true;canvas.hidden=true;encoded="";
+           if(!f)return;
+           info.textContent="Preparing the image on this device…";
+           let image;
+           try{
+             if(!["image/png","image/jpeg","image/webp"].includes(f.type)||!f.size||f.size>4194304)throw Error();
+             image=await createImageBitmap(f);
+             if(id!==nonce||!active(loaded))return;
+             if(image.width*image.height>16000000)throw Error();
+             for(const h of [256,192,128,96]){
+               canvas.width=avatar?h:h*5/2;canvas.height=h;
+               const scale=Math.max(canvas.width/image.width,h/image.height),w=canvas.width/scale,y=h/scale;
+               canvas.getContext("2d",{alpha:false}).drawImage(image,(image.width-w)/2,(image.height-y)/2,w,y,0,0,canvas.width,h);
+               for(const quality of [.9,.72,.55,.36]){
+                 const uri=canvas.toDataURL("image/webp",quality);
+                 const frame=opaqueWebP354(uri);
+                 if(frame.length>15600)continue;
+                 encoded=frame;
+                 canvas.style.maxWidth="100%";canvas.style.height="auto";canvas.hidden=false;
+                 info.textContent="Centered crop · "+canvas.width+" × "+h+". Review sends this compressed copy to Olympus for a two-minute confirmation.";
+                 preview.disabled=false;return;
+               }
+             }
+             throw Error();
+           }catch{
+             if(id===nonce&&active(loaded))info.textContent="Use a smaller still image and a browser that can export WebP.";
+           }finally{image?.close();}
+         };
+         file.c.addEventListener("change",prepare);kind.c.addEventListener("change",prepare);
+         body.append(kind.box,file.box,canvas,info,preview);
+       }
+     }
+     if(v.copy&&key!=="brand"){
        const secret=key==="feeds";
        const output=field(secret?"Private key · shown once":"Export",v.copy,"textarea");output.c.readOnly=true;output.c.rows=secret?3:6;
        if(secret){
@@ -229,11 +302,14 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
          setTimeout(hide,60000);
        }
        body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
-       const download=key==="history"?["Download this page (.csv)","olympus-raid-history.csv","text/csv"]:
+       const download=key==="settingsfile"?["Download Forever defaults (.json)","olympus-forever-defaults.json","application/json"]:
+         key==="reserves"&&v.copy.startsWith("ItemId,")?["Download reserves (.csv)","olympus-reserves.csv","text/csv"]:
+         key==="webhook"?["Download snapshot (.json)","olympus-raid-snapshot.json","application/json"]:
+         key==="history"?["Download this page (.csv)","olympus-raid-history.csv","text/csv"]:
          key==="review"&&v.copy.startsWith("Roster_label,")?["Download this review page (.csv)","olympus-raid-review-page.csv","text/csv"]:
          key==="review"?["Download review totals (.csv)","olympus-raid-review.csv","text/csv"]:
          key==="profilefile"?["Download raid profile (.json)","olympus-raid-profile.json","application/json"]:
-         key==="clients"&&v.copy.startsWith("BEGIN:VCALENDAR")?["Download this date (.ics)","olympus-raid.ics","text/calendar"]:
+         (key==="clients"||key==="timers")&&v.copy.startsWith("BEGIN:VCALENDAR")?["Download this date (.ics)","olympus-raid.ics","text/calendar"]:
          key==="clients"?["Download comparison (.csv)","olympus-raid-comparison.csv","text/csv"]:
          key==="reserves"?["Download reserves (.txt)","olympus-reserves.txt","text/plain"]:
          key==="exchange"?["Download RSVP (.json)","olympus-rsvp.json","application/json"]:
@@ -246,19 +322,19 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
        }));
      }
      const def=v.definition;
-     if(def){
+     if(def&&key!=="brand"){
        const input=def.fields.map(([id,label,limit,required])=>{
          const f=field(label,"",limit>100?"textarea":"text",limit);
          f.c.required=required;f.c.autocomplete="off";return {...f,id};
        });
-       if(["exchange","compare","presets","clients","profilefile"].includes(key)){
+       if(["exchange","compare","presets","clients","profilefile","settingsfile","reserves","itemlookup"].includes(key)){
          const uploader=node("label",undefined,"stack"),picker=node("input"),feedback=node("p","","muted small");
-         picker.type="file";picker.accept=key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
-         const label=key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
+         picker.type="file";picker.accept=key==="itemlookup"||key==="reserves"?".csv,.txt":key==="settingsfile"?".json":key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
+         const label=key==="reserves"?"Load my SoftRes choices (.csv)":key==="itemlookup"?"Load item names (.csv or .txt)":key==="settingsfile"?"Load Forever defaults (.json)":key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
            key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
          feedback.setAttribute("role","status");
          uploader.append(node("span",label),picker);body.append(uploader,feedback);
-         const fields=input.filter(item=>item.c.tagName==="TEXTAREA");
+         const fields=input.filter(item=>item.c.tagName==="TEXTAREA"&&(key==="reserves"?item.id==="item":key==="itemlookup"?item.id==="file":true));
          const clear=()=>fields.forEach(({c})=>{c.value="";});
          let attempt=0;
          picker.addEventListener("change",async()=>{
@@ -476,13 +552,14 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
  function render(view,v,page,round){
   if(view==="templates"){templates(v);return;}
   if(view==="signup"){signup(v);return;}
-  if(view==="series"){const s=v.series,b=sub("Weekly or fortnightly schedule");
+  if(view==="series"){const s=v.series,b=sub("Recurring schedule"),days=Math.round((s?.weeks||1)*7),
+    cadence=n=>n===1?"Daily":n===7?"Weekly":n===14?"Every two weeks":"Every "+n+" days";
    b.open=true;const zone=field("IANA time zone",s?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone),wall=field("Next date and time in that zone",s?.wall||"","datetime-local"),
-    weeks=select("Repeat",[["1","Weekly"],["2","Every two weeks"]],String(s?.weeks||1));wall.c.required=true;
-   if(s)b.append(node("p","Series status: "+s.status));
-   form(b,"Save recurring schedule",[zone,wall,weeks],()=>write({action:"series",revision:v.revision,seriesRevision:s?.revision||0,zone:zone.c.value,wall:wall.c.value,weeks:Number(weeks.c.value)}));
+    repeat=select("Repeat",Array.from({length:24},(_,i)=>[String(i+1),cadence(i+1)]),String(days));wall.c.required=true;
+   if(s)b.append(node("p","Series status: "+s.status+". Saving a new rule stops automatic signup posts. Re-enable them in Recurring signup posts."));
+   form(b,"Save recurring schedule",[zone,wall,repeat],()=>write({action:"series",revision:v.revision,seriesRevision:s?.revision||0,zone:zone.c.value,wall:wall.c.value,days:Number(repeat.c.value)}));
    if(s)b.append(button("Stop future dates",()=>reviewChange("Stop this recurring schedule?",
-     (s.weeks===2?"Every two weeks":"Weekly")+" · "+s.wall.replace("T"," ")+" · "+s.zone+
+     cadence(days)+" · "+s.wall.replace("T"," ")+" · "+s.zone+
      ". Existing dates and signups stay on the calendar. No more dates will be created by this schedule.",
      "Confirm stop",()=>write({action:"stopSeries",revision:v.revision,seriesRevision:s.revision}))));
    else b.append(node("p","No recurring schedule is active for this raid."));

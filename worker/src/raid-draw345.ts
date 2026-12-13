@@ -12,7 +12,7 @@ import {sign,verify} from './site-core';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const drawForm345:OpsForm343={title:'Roll privately',fields:[
-  ['dice','Dice, e.g. 2d6+3 or 4d6kh3',24,true]
+  ['dice','Dice, e.g. 2d6+3 or organizer draw 15',24,true]
 ]};
 const title='Dice & seat draw';
 const held=()=>new OpsInput343('Reopen Dice & seat draw to check the current raid, eligible seats and your access.');
@@ -67,6 +67,8 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   const args=[e.id,e.revision,e.starts_at,e.retain_until] as const;
   const lines=['Roll privately with 1–20 dice of 2–1,000,000 sides. Try 2d6+3, 4d6kh3 to keep the highest three or 2d20kl1 to keep the lowest.',
     'For a recorded d100, use the raid’s roll rounds.'];
+  const request=value==='form'?/^draw ([1-9]\d?|100)$/i.exec(fields.dice??''):null;
+  if(request)value='pick:'+request[1];
   const manager=value==='form'?null:await retainedRaidOrganizer331(env,a,e,7);
   if(!manager){
     const [allowed]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 FROM community_events e WHERE ${scope}`).bind(...args)]);
@@ -87,27 +89,33 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   const identities=seats.map(([id,birth,generation])=>[id,birth,generation]);
   const evidence=(r:Omit<Record345,'seal'>)=>JSON.stringify([key,r.at,r.retain,r.receipt,r.picks,identities]);
   if(row.prior!==null){
-    if(value!=='view')throw held();
+    const page=/^result:([1-9])$/.exec(value);
+    if(value!=='view'&&!page)throw held();
     let r:Record345;
     try{r=JSON.parse(row.prior);}catch{throw held();}
-    if(!r||!Array.isArray(r.picks)||!r.picks.length||r.picks.length>10||new Set(r.picks).size!==r.picks.length||
+    if(!r||!Array.isArray(r.picks)||!r.picks.length||r.picks.length>100||new Set(r.picks).size!==r.picks.length||
        !r.picks.every(i=>Number.isInteger(i)&&i>=0&&i<n)||!await verify(env.COOKIE_SECRET,'raid-draw345',evidence(r),r.seal))
       return {title,lines:[...lines,'A draw exists but its receipt or eligible roster changed. Results are withheld. No redraw is available.'],form:true};
+    const part=Number(page?.[1]??0),offset=part*16;
+    if(offset>=r.picks.length)throw held();
     lines.push('Organizer draw · '+n+' eligible accepted Yes seats · <t:'+r.at+':F>','Receipt '+r.receipt,
-      ...r.picks.map((i,j)=>(j+1)+'. '+label(seats[i][3])+' · pool position '+(i+1)),
+      ...r.picks.slice(offset,offset+16).map((i,j)=>(offset+j+1)+'. '+label(seats[i][3])+' · pool position '+(i+1)),
       'One draw for this start time. No seats or rewards were changed.');
-    return {title,lines,form:true};
+    const actions=[];
+    if(part)actions.push({label:'First picks',value:'view'});
+    if(offset+16<r.picks.length)actions.push({label:'Next picks',value:'result:'+(part+1)});
+    return {title,lines,form:true,actions};
   }
   if(n<1||n>100||row.ends<=now()){
     if(value!=='view')throw held();
     return {title,lines:[...lines,'A draw needs 1–100 eligible accepted Yes seats and must occur before the raid ends.'],form:true};
   }
   if(value==='view'){
-    lines.push('Organizer draw · '+n+' eligible accepted Yes seats for this start. Preview how many to pick without replacement.');
+    lines.push('Organizer draw · '+n+' eligible accepted Yes seats for this start. Preview without replacement. Enter draw 15 in Roll privately for a custom size, up to the entire pool.');
     return {title,lines,form:true,actions:Array.from({length:Math.min(10,n)},(_,i)=>({
       label:'Preview '+(i+1)+(i?' picks':' pick'),value:'pick:'+(i+1)}))};
   }
-  const m=/^pick:([1-9]|10)(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
+  const m=/^pick:([1-9]\d?|100)(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   if(!m||Number(m[1])>n)throw held();
   const size=Number(m[1]),until=m[2]?Number(m[2]):Math.min(now()+180,a.deadline);
   if(until<=now()||until>now()+180)throw held();

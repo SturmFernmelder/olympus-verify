@@ -6,7 +6,8 @@ import {guildActorBatch219,guildActorFence219,currentGuildActor219,type GuildAct
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
-import {communityFeatures} from './community-context';
+import {itemLink354,personalSoftRow354,softHeader354} from './raid-items354';
+import {communityFeatures,randomToken} from './community-context';
 import {validateName} from './community-names';
 import {OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
 import {sign} from './site-core';
@@ -16,7 +17,7 @@ import {reserveKey343} from './raid-reserve-intent343';
 import {now} from './db';
 
 export const reserveForm343:OpsForm343={title:'Reserve one raid item',fields:[
-  ['item','Item ID (numbers only)',7,true],
+  ['item','Item ID, WoW link or personal SoftRes CSV',4000,true],
   ['character','Verified character if absent from RSVP',40,false]
 ]};
 const title='Item reserves';
@@ -73,23 +74,34 @@ async function candidates(env:Env,a:GuildActor219,e:CalendarEvent219,exporting:b
   return data.results as Row[];
 }
 
-async function insert(env:Env,a:GuildActor219,e:CalendarEvent219,rows:Row[],fields:Record<string,string>){
+function resolve(rows:Row[],fields:Record<string,string>){
   if(!/^[1-9]\d{0,6}$/.test(fields.item??''))throw new OpsInput343('Enter a positive item ID of up to seven digits.');
   const name=validateName(fields.character?.trim()||rows[0]?.label);
   if(!name.ok)throw new OpsInput343('Enter the full verified name of your raid character.');
   const r=rows.find(x=>x.proofKey===name.proofKey&&valid(x)&&validateName(x.name).ok&&x.name.normalize('NFC').toLowerCase()===name.name.toLowerCase());
   if(!r)throw new OpsInput343('Match the verified guild character on your Yes signup and declare its class before reserving.');
-  const data=await receipt(env,e,r,Number(fields.item));
+  return r;
+}
+async function insert(env:Env,a:GuildActor219,e:CalendarEvent219,r:Row,item:string,review?:{once:string;until:number}){
+  const proofKey=review?'raid-tools343:reserve-once354:'+review.once:'';
+  const data=await receipt(env,e,r,Number(item));
   if(!ownReserve343(data))throw changed();
-  const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
+  const statement=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
      SELECT e.id,s.discord_id,'updated',unixepoch(),?5 FROM community_events e
      JOIN community_event_signups s ON s.event_id=e.id AND s.discord_id=?4
      JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id JOIN characters c ON ${character}
      WHERE ${current} AND ${yes} AND ${cutoffSql332()}>unixepoch() AND ${guildActorFence219(env,a,4)}
        AND s.revision=?6 AND s.write_nonce IS ?7 AND s.character_name IS ?8 AND s.character_key IS ?9 AND d.class_name=?10
        AND c.name_key=?11 AND c.name=?12 AND c.verified_at=?13 AND c.bound_at=?14 AND c.guid IS ?15
-       AND NOT EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=e.id AND h.actor=s.discord_id AND ${marker})`)
-    .bind(e.id,e.revision,e.starts_at,a.id,data,r.sr,r.write,r.label,r.key,r.cls,r.proofKey,r.name,r.verified,r.bound,r.guid)]);
+       AND NOT EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=e.id AND h.actor=s.discord_id AND ${marker})
+       AND unixepoch()<?16 AND (?17='' OR NOT EXISTS(SELECT 1 FROM site_settings WHERE key=?17))`)
+    .bind(e.id,e.revision,e.starts_at,a.id,data,r.sr,r.write,r.label,r.key,r.cls,r.proofKey,r.name,r.verified,r.bound,r.guid,review?.until??a.deadline,proofKey);
+  const operations=[statement];
+  // Block a replay even after the person clears the item. The short-lived
+  // marker contains an independent random value and no participant data.
+  if(review)operations.push(env.DB.prepare("INSERT INTO site_settings(key,value,updated_at) SELECT ?1,json_object('retain',?2),unixepoch() WHERE changes()=1")
+    .bind(proofKey,review.until));
+  const [write]=await guildActorBatch219(env,a,operations);
   if(write?.meta.changes!==1)throw changed();
 }
 
@@ -147,8 +159,31 @@ export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   const old=data.results[0] as {id:number;fields:string}|undefined;
   const clear=old?'clear'+await sign(env.COOKIE_SECRET,'clear-reserve343',JSON.stringify([a.id,e.id,e.revision,old.id,old.fields])):null;
   const back=[{label:'Review item reserves',value:'view'}];
-  if(value==='form'&&!old){
-    await insert(env,a,e,rows,fields);
+  const consent=/^take:([1-9]\d{0,6}):(\d{10}):([\w-]{22}):([\w-]{43})$/.exec(value);
+  if(!old&&(value==='form'||consent)){
+    const issue=async(r:Row,item:string,until:number,nonce:string)=>{
+      const op=['take',item,until,nonce].join(':');
+      return op+':'+await sign(env.COOKIE_SECRET,'reserve-import354',JSON.stringify([op,a.id,a.version,a.birth,a.generation,e.id,e.revision,e.starts_at,r]));
+    };
+    if(consent){
+      const [,item,when,nonce]=consent,until=Number(when);
+      if(until<=now()||until>a.deadline||until>now()+180)throw changed();
+      let picked:Row|undefined;
+      for(const r of rows)if(valid(r)&&value===await issue(r,item!,until,nonce!))picked=r;
+      if(!picked)throw changed();
+      await insert(env,a,e,picked,item!,{once:nonce!,until});
+    }else if(/^[1-9]\d{0,6}$/.test(fields.item)){
+      await insert(env,a,e,resolve(rows,fields),fields.item);
+    }else{
+      const link=fields.item.startsWith('|');
+      const csv=link?null:personalSoftRow354(fields.item);
+      const item=csv?.id??itemLink354(fields.item).id;
+      const r=resolve(rows,{character:fields.character||csv?.name||'',item});
+      if(e.signup_cutoff<=now()||csv&&(r.cls!==csv.cls||r.name.normalize('NFC').toLowerCase()!==csv.name.normalize('NFC').toLowerCase()))throw changed();
+      return {title:'Review my item',lines:[r.name+' · '+r.cls+' · Item '+item,
+        'Check the item ID in game before confirming. The organizer can export this reserve after acceptance. No signup or loot changes.'],
+        actions:[{label:'Confirm my reserve',value:await issue(r,item,Math.min(now()+180,a.deadline),randomToken())},...back]};
+    }
     return {title,lines:['Your item was saved. This does not assign loot. Export requires an accepted Yes signup.'],actions:back};
   }
   if(old&&value===clear){
@@ -158,6 +193,16 @@ export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,valu
       .bind(e.id,e.revision,e.starts_at,a.id,old.id,old.fields)]);
     if(removed?.meta.changes!==1)throw changed();
     return {title,lines:['Your item reserve was cleared. Your signup is unchanged.'],actions:back};
+  }
+  if(value==='mine'&&old){
+    for(const r of rows){
+      const id=await matches(env,e,r);
+      if(id&&r.fields===old.fields&&/^\p{L}[\p{L}\p{M} '’\-]{0,39}$/u.test(r.name)&&/^[a-z]{1,24}$/.test(r.cls))
+        return {title:'My SoftRes CSV',lines:[r.decision==='accepted'?'Accepted seat.':'Your seat is still pending.',
+          'Only your current reserve. Check the item ID and date before using this file.'],actions:back,
+          copy:softHeader354+'\r\n'+[id,r.name,r.cls,'',0].join(',')+'\r\n'};
+    }
+    throw changed();
   }
   if(value!=='view')throw changed();
   const actions:NonNullable<OpsView343['actions']>=[];
@@ -171,7 +216,9 @@ export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,valu
     }
     lines.push(active||'This choice is no longer active. Clear it and check your signup before reserving again.');
     actions.push({label:'Clear my reserve',value:clear});
+    if(active)actions.push({label:'Copy my SoftRes CSV',value:'mine'});
   }else if(!form)lines.push(e.signup_cutoff<=now()?'The deadline has passed.':'Choose Yes for this raid and declare a class for your verified guild character.');
+  if(form)lines.push('An item ID saves immediately. Paste a game link or one personal CSV row headed '+softHeader354+' for a review first. Leave Note blank and Plus at zero.');
   if(await retainedRaidOrganizer331(env,a,e,6))actions.push({label:'Export accepted reserves for Gargul',value:'export'});
   return {title,lines,actions,form};
 }

@@ -1,8 +1,24 @@
 # Raid-Helper replacement inventory
 
-12 December 2026 · Olympus Forever · Through Build .350 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
+12 December 2026 · Olympus Forever · Through Build .354 · [Original .340 inventory at 57af1b9a](https://github.com/SturmFernmelder/olympus-verify/tree/57af1b9a8d93f8d16e7d333e9757ca7a60e09171)
 
 **Keep both weekly Raid-Helper schedules active during acceptance.** The December 12 pilot confirmed one website seat decision and one scheduled post without mentions in **#raid-signups**. Neither result establishes a full cutover. The command counts and detailed tables below preserve the .340 survey. For current behavior, apply the newer entries here first.
+
+## Build .354 · 12 December 2026
+
+The same 123 actions include **73 workflows ready for a pilot**, **21 partial equivalents**, **26 restricted by Olympus policy** and **3 vendor actions**. The 40 newly testable paths are compared against the original work a raider or organizer needs to do. Neither a menu entry nor a fixture proves acceptance in a live group. The earlier tables remain a dated inventory.
+
+Open a Forever raid on the calendar, then **Signup, roster and organizer tools → Raid operations**, or use **/raid hub** in Olympus Forever. See [creation and presentation](raid-creator354.md) and [responses, audits and client files](raid-roster354.md). Each member confirms their own imported signup. Leave the two existing publisher schedules enabled and keep the existing responses until organizers agree on the transition.
+
+- **Review & transfer defaults** shows shared display, signup thread, reminder, absence and archive settings. An owner may transfer the six display and thread defaults in an Olympus version 1 JSON file. Review the exact changes before applying them. Review alert and role resets separately under **Raid notification defaults**. The private Discord signup choices follow the selected date language. Organizer controls still use English.
+- **My temporary role** requests or withdraws access for the selected raid when the creator chose private opt-in. Only an accepted Yes seat can opt in. The next seat check reconciles the role. Approving a role does not reserve a seat. A reaction-based event still uses its original signup post.
+- **Calendar & API keys** can expose a private schedule, alarm calendar or limited guild times. Keep keys private. Use the offline snapshot under **Signed raid webhook** for client preparation. Delivery stays off.
+
+### Remaining differences
+
+The remaining 21 command comparisons cover advanced reset, set and show, two shared API key operations, multi-spec definitions, two general embed operations, full mirrors, recovery of deleted reactions, repeated channel reminders, voice-only draws, full localization, notification roles, notification settings, automatic removal of reactions, direct SoftRes writes, physical message sorting and three webhook administration actions. Some would expand current access, move data outside Olympus or contact other members. The approved scope keeps Forever destinations fixed, personal responses private, calendar keys read only, external delivery disabled and automated roles temporary.
+
+Before discontinuing Raid-Helper, test one organizer-led raid with consenting participants, including an actual client import, roster decisions, a withdrawal and cleanup. Check existing RSVPs against Discord IDs and preserve individual confirmation. No member decision, real schedule cutover or change of the paid entitlement is part of this build.
 
 ## Changes in Build .350
 

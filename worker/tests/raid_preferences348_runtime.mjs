@@ -4,6 +4,7 @@ import {DISCORD_BOT_OWNER_225} from '../src/discord-command-owner225';
 import {raidHub222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {operations343} from '../src/raid-ops343';
+import {policy354,notifications354,absence354,absenceTotals354} from '../src/raid-notify354';
 import {brand348} from '../src/raid-brand348';
 import {defaults348,forumIdle348,forumDefaultsSql348} from '../src/raid-preferences348';
 import {clearSettingsAttribution348} from '../src/raid-feeds-data348';
@@ -29,6 +30,10 @@ export async function checkPrefs348(env,check,o,r){
    const mine=await prefs(r),another=await prefs(o);
    check('private preferences are isolated and stale reset refused',mine.lines[0].includes(f.zone)&&
        !another.lines[0].includes(f.zone)&&await held(()=>prefs(r,old)));
+   const translated=await raidHub222(env,r,{type:3,guild_id:r.guild,data:{component_type:2,custom_id:['r222',r.id,r.deadline,'event',id,e.revision,1].join(':')}});
+   assertGuildAnswer219(translated);
+   check('localized signup menu keeps canonical RSVP values',mine.lines.some(x=>x.includes('Heiler'))&&
+     translated.components.some(row=>row.components.some(c=>c.options?.some(opt=>opt.label==='Heiler'&&opt.value==='healer'))));
    const timer=await operations343(env,r,e,'timers','form',{when:'2027-03-15 12:15',zone:''});
    check('saved timezone drives timer calculation without overriding explicit times',timer.lines.some(l=>l.includes('17:15:00 UTC')));
    await prefs(r,mine.actions[0].value);
@@ -36,13 +41,46 @@ export async function checkPrefs348(env,check,o,r){
    await prefs(r,'form',f);
    await clearSettingsAttribution348(env,r.id).run();
    check('erasure clears private preferences without touching other users',!(await prefs(r)).lines[0].includes(f.zone));
+   const mine354=(v,actor=r)=>absence354(env,actor,e,v);
+   await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?1,?2,'no',?3,unixepoch(),'absence354')").bind(id,r.id,start).run();
+   const absence=(await mine354('view')).actions[0].value;
+   await mine354(absence);
+   check('anonymous absence totals bind to an existing withdrawal and cannot cross actors',await absenceTotals354(env,o,e)==='Schedule conflict 1'&&await held(()=>mine354(absence,o))&&await held(()=>mine354(absence)));
+   await db.prepare("UPDATE community_event_signups SET write_nonce='different354' WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
+   check('newer replies detach stale absence responses',!(await absenceTotals354(env,o,e)));
+   await db.prepare("DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?").bind(id,r.id).run();
    const at=Math.floor(Date.now()/1000);
    const a=await captureGuildActor219(cfg,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:uid}}},at,at);
+   const notify=(v,fields={},actor=a)=>notifications354(cfg,actor,e,v,fields);
+   const opt={roles:o.id,alarms:'90,30',archive:'43'};
+   check('only owner can inspect/edit role follow-up policy and unsafe intervals are refused',await held(()=>notify('view',{},o))&&await held(()=>notify('form',{...opt,archive:'10081'}))&&await held(()=>notify('form',{...opt,roles:a.guild})));
+   const policyDraft=await notify('form',opt);
+   check('follow-up policy stays off during preview',!(await policy354(cfg)).policy.roles.length);
+   const apply=policyDraft.actions[0].value;
+   await notify(apply);
+   const firstPolicy=(await policy354(cfg)).policy;
+   check('policy confirmation stores role, alarm and delay, no replay',firstPolicy.roles[0]===o.id&&firstPolicy.alarms.join()==='90,30'&&firstPolicy.archive===43&&await held(()=>notify(apply)));
+   await notify((await notify('roles')).actions[0].value);
+   check('role reset preserves alarm selection',!(await policy354(cfg)).policy.roles.length&&(await policy354(cfg)).policy.archive===43);
+   await notify((await notify('reset')).actions[0].value);
+   check('notification reset restores default alarms',(await policy354(cfg)).policy.alarms.join()==='1440,60,15');
    const settings=(v,fields={})=>defaults348(cfg,a,e,v,fields);
-   const review=await settings('form',{...f,mentions:'accepted'});
+   // Staff tools require a current guild character even for the bot owner.
+   await db.batch([
+     db.prepare("INSERT OR IGNORE INTO members(discord_id,banned) VALUES(?,0)").bind(uid),
+     db.prepare("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) VALUES('menuprefs348','Menu fixture','Player-3485-CFFEABCD',?1,'member',?2,?2)").bind(uid,at)
+   ]);
+   const transfer=(v,fields={},actor=a)=>operations343(cfg,actor,e,'settingsfile',v,fields);
+   const summary=await transfer('view'),document=JSON.parse(summary.copy);
+   check('owner can review both policy groups and export only known defaults',summary.lines.some(x=>x.includes('New alert calendars'))&&
+     Object.keys(document).sort().join(',')==='clock,date,idle,lang,mentions,version,zone'&&await held(()=>transfer('view',{},o)));
+   const loadFile=extra=>transfer('form',{file:JSON.stringify({...document,...extra})});
+   check('settings imports reject extra capability fields and invalid defaults',await held(()=>loadFile({roles:[]}))&&
+     await held(()=>loadFile({version:2}))&&await held(()=>loadFile({idle:'3'}))&&await held(()=>loadFile({mentions:'everyone'})));
+   const review=await loadFile({...f,mentions:'accepted'});
    check('server preferences require an explicit owner review',!(await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(defaults).first()));
    const commit=review.actions[0].value;
-   await settings(commit);
+   await transfer(commit);
    check('shared defaults apply and replay is held',(await prefs(o)).lines[0].includes(f.zone)&&await held(()=>settings(commit)));
    await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at,remind_mention) VALUES(?1,?2,'yes','bench',?3,unixepoch(),1),(?1,?4,'yes','accepted',?3,unixepoch(),0)").bind(id,r.id,start,o.id).run();
    const mentions=async()=>JSON.parse(await db.prepare('SELECT '+mentionListSql(env)+' AS ids FROM (SELECT ? AS event_id) r').bind(id).first('ids'));
@@ -72,16 +110,25 @@ export async function checkPrefs348(env,check,o,r){
      const control=(await brand(verb)).actions[0].value,result=await brand(control);
      check('scoped bot appearance '+verb+' confirms once and rejects replay',result.lines[0].includes('confirmed')&&await held(()=>brand(control)));
    }
+   // Opaque black WebP frames prepared through the planner's canvas pipeline.
+   const square='UklGRjoAAABXRUJQVlA4IC4AAACQAwCdASpAAEAAPm02mEkkIyKhIggAgA2JaQAAEDdTUAV4hbkAAP77nMAAAAAA';
+   const wide='UklGRkYAAABXRUJQVlA4IDoAAADQBACdASqgAEAAPm02mUmkIyKhIMgAgA2JaQAABje6m+jahzjKAe6m+jahzjJ/oAD++5zAAAAAAAAA';
+   const upload=(choice,webp)=>brand348(cfg,a,e,'form',{choice,webp,b:'',c:'',d:''});
+   for(const [choice,frame,other,reset] of [['avatar',square,wide,'clearAvatar'],['banner',wide,square,'clearBanner']]){
+     const before=await upload(choice,frame),confirm=before.copy;
+     check('custom '+choice+' preview binds an exact image and rejects malformed or mis-sized uploads',confirm.startsWith(choice+':')&&
+       await held(()=>upload(confirm,other))&&await held(()=>upload(confirm,frame.slice(0,-4)))&&
+       await held(()=>upload(confirm,frame.slice(0,-4)+'AAAA'.replace(/A$/,'B')))&&
+       await held(()=>upload(choice,'https://invalid.example/image'))&&!JSON.stringify(before).includes(frame));
+     const result=await upload(confirm,frame);
+     check('custom '+choice+' confirmed once in Forever and rechecked',result.lines[0].includes('confirmed')&&await held(()=>upload(confirm,frame)));
+     await brand((await brand(reset)).actions[0].value);
+   }
    const again=async()=>brand((await brand('avatar')).actions[0].value);
    await again();
    const unchanged=await again();
    check('an unchanged avatar readback requires inspection and never reports a profile change',
      unchanged.lines[0].startsWith('No change confirmed')&&!(await brand('view')).actions.length&&await held(again));
-   // Staff tools require a current guild character even for the bot owner.
-   await db.batch([
-     db.prepare("INSERT OR IGNORE INTO members(discord_id,banned) VALUES(?,0)").bind(uid),
-     db.prepare("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) VALUES('menuprefs348','Menu fixture','Player-3485-CFFEABCD',?1,'member',?2,?2)").bind(uid,at)
-   ]);
    const menu=await raidHub222(cfg,a,{type:3,guild_id:a.guild,data:{component_type:2,custom_id:['r222',a.id,a.deadline,'raidops',id,e.revision,1].join(':')}});
    assertGuildAnswer219(menu);
    check('full menu fits five Discord rows',menu.components.length<=5&&menu.components.every(c=>c.components.length<=5));
@@ -94,6 +141,7 @@ export async function checkPrefs348(env,check,o,r){
    const regular=await raidHub222(env,o,{type:3,guild_id:o.guild,data:{component_type:2,custom_id:mid}});
    check('organizer menu excludes owner-only configuration',!get(regular,'Forever bot appearance')&&!get(regular,'Forever raid defaults')&&get(regular,'Roster explorer'));
  }finally{
+   await db.prepare("DELETE FROM site_settings WHERE key IN ('raid-notification354:forever','raid-tools343:notify-preview354') OR key GLOB 'raid-tools343:absence354:*'").run();
    await db.prepare("DELETE FROM site_settings WHERE key IN (?,?) OR key GLOB 'raid-brand348:*' OR key GLOB 'raid-tools343:cleared348:*' OR key GLOB 'raid-tools343:prefs348:*'").bind(defaults,preview).run();
    await db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id).run();
    await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();

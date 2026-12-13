@@ -1,7 +1,10 @@
+import {tools343} from '../src/raid-ops343';
+import {raidHub222} from '../src/raid-hub222';
+import {assertGuildAnswer219} from '../src/guild-commands219';
 import {componentsOf} from '../src/community-event-delivery';
 import {forumPayload342} from '../src/raid-forum342';
 import {forumPreview342} from '../src/raid-forum-provider342';
-import {resources343,resourcesDue343,advanceResources343} from '../src/raid-resources343';
+import {myRole354,resources343,resourcesDue343,advanceResources343} from '../src/raid-resources343';
 import {foreverMember343,sourceAccess343} from '../src/raid-resources343-provider';
 import {readCalendar219} from '../src/guild-calendar219';
 import {sign} from '../src/site-core';
@@ -38,6 +41,35 @@ export async function checkRaidResources343(env,check,o,r){
     await advanceResources343(env);
   };
   try{
+    {
+      const test=await create('privatepick'),id=test.id;
+      await test.consent('pickrole');
+      const pick=(v,actor=r)=>myRole354(env,actor,test.e,v);
+      const request=(await pick('view')).actions[0].value;
+      check('private role starts empty and a benched user cannot request access',!(await provider()).seat&&!(await pick('view',o)).actions&&await refused(()=>pick(request,o)));
+      const hub=(custom_id,actor=r)=>raidHub222(env,actor,{type:3,guild_id:actor.guild,data:{component_type:2,custom_id}});
+      const page=tools343.findIndex(t=>t.key==='myrole')+1;
+      const menu=await hub(['r222',r.id,r.deadline,'opsview',id,test.e.revision,page].join(':'));
+      assertGuildAnswer219(menu);
+      const direct=menu.components.flatMap(row=>row.components).find(c=>c.label==='Request temporary access');
+      check('private role menu and button share a single actor-bound choice',!!direct&&menu.components[0].components[0].type===3&&await refused(()=>hub(direct.custom_id,o)));
+      await hub(direct.custom_id);
+      check('private consent cannot replay and does not issue a role directly',await refused(()=>pick(request))&&!(await provider()).seat);
+      await due(id);
+      check('scheduled seat check applies an accepted private choice',(await provider()).seat);
+      await provider('reactionPartialLeft');await due(id);
+      check('private opt-in cannot prevent removal on loss of membership',!(await provider()).seat);
+      await provider('ok');await test.consent('sync');
+      check('access returns only while consent and membership are current',(await provider()).seat);
+      await test.consent('reset');await test.consent('pick');
+      check('reset and re-enable requires a new private choice',!(await provider()).seat);
+      await pick((await pick('view')).actions[0].value);
+      await due(id);
+      await pick((await pick('view')).actions[0].value);
+      await due(id);
+      check('withdrawing the choice revokes the temporary role and preserves signup',!(await provider()).seat&&await db.prepare("SELECT status FROM community_event_signups WHERE event_id=? AND discord_id=?").bind(id,r.id).first('status')==='yes');
+      await db.prepare("DELETE FROM site_settings WHERE key GLOB ?").bind('raid-tools343:choice354:'+id+':*').run();
+    }
     {
       const test=await create('reaction'),id=test.id,e=test.e,thread='800000000000034271';
       const q={state:'posted',revision:e.revision,due:at-4,starts:e.starts_at,retain:e.retain_until,nonce:'r'.repeat(22),
@@ -94,7 +126,7 @@ export async function checkRaidResources343(env,check,o,r){
     const {id,act,preview,consent}=await create('primary');
     const offered=await act('view'),approve=await preview('voice');
     check('only the current creator can confirm a specific role and room, with no effect on preview or forged inputs',
-      offered.actions.length===2&&await refused(()=>act(approve,r))&&await refused(()=>act(approve.replace('voice','role')))&&
+      offered.actions.map(x=>x.value).join(',')==='role,voice,pickrole,pickvoice'&&await refused(()=>act(approve,r))&&await refused(()=>act(approve.replace('voice','role')))&&
       !(await read(id))&&!(await provider()).writes.length);
     await Promise.allSettled([act(approve),act(approve)]);
     const first=await provider(),wire=await read(id),receipt=JSON.parse(wire);

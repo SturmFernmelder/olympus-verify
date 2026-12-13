@@ -230,11 +230,13 @@ function M.Promotions(list, launchAPI, now)
       not current.selectedByGuid and current.selection and current.selection.covered[id] and current.selection)
     local checkedWithoutPromotion=selected and selected.completed and not recommendations[id]
     local rankScheme=pageRanks(id and originalPages[id] and originalPages[id].page) or displayRanks
-    local attemptStatus=id and type(launchAPI)=="table" and type(launchAPI.PromotionStatus)=="function"
-      and launchAPI.PromotionStatus(id,current,row.rankIndex) or nil
+    local attemptStatus,returning
+    if id and type(launchAPI)=="table" and type(launchAPI.PromotionStatus)=="function" then
+      attemptStatus,returning=launchAPI.PromotionStatus(id,current,row.rankIndex,row.full or row.name)
+    end
     local boundMember=current and current.identity and current.identity.primeInitiates and row.rankIndex==8
       and row.rank=="Member" and verified(row)
-    local memberMayCheck=boundMember and not launchAPI.pending[id] and (attemptStatus=="clear" or attemptStatus=="settled")
+    local memberMayCheck=boundMember and not launchAPI.pending[id] and (attemptStatus=="clear" or attemptStatus=="settled" or attemptStatus=="renew")
     if initiate(row) and id and seen[id] == 1 and verified(row) then
       diagnostics.knownVerifiedInitiates = diagnostics.knownVerifiedInitiates + 1
     end
@@ -254,7 +256,15 @@ function M.Promotions(list, launchAPI, now)
     elseif not current then info = detail("unavailable", "Promotion source unavailable", unavailable)
     elseif attemptStatus=="blocked" then info=detail("held","Client promotion action blocked","The client reported a blocked promotion API. Original attempt history is retained; this view cannot clear the block or send a fallback.")
     elseif launchAPI.pending[id] ~= nil or attemptStatus=="pending"
-      or not attemptStatus and type(launchAPI.AttemptHeld)=="function" and launchAPI.AttemptHeld(id,current,row.rankIndex) then info = detail("pending", "Prior attempt pending", "An earlier promotion attempt for this member is pending or unconfirmed. The addon does not repeat it. Review that attempt's unresolved history and check the member's current rank in the game's guild window. Only if staff review confirms a promotion is still due, do it there by hand. The earlier attempt and its uncertainty stay on record.")
+      or not attemptStatus and type(launchAPI.AttemptHeld)=="function" and launchAPI.AttemptHeld(id,current,row.rankIndex) then
+      local waiting=launchAPI.pending[id]
+      if type(waiting)=="table" and whole(waiting.observeUntil,now+1,2147483647) then
+        info=detail("pending","Waiting for WoW rank","Open the WoW guild roster and show offline members. Wait for the next rank to appear. Do not click again.")
+      else
+        info=detail("held","Review rank history","Open Guild activity and compare the last promotion with this character's current WoW rank. An officer must review unresolved attempts. The addon will not repeat them.")
+      end
+    elseif attemptStatus=="renew" and (not selected or recommendations[id]) then
+      info=detail("check","New rank check needed","This character held a higher rank before. Review Guild activity, then Sync the full roster. Load the new result at login or reload. The previous promotion cannot be repeated.")
     elseif attemptStatus=="recheck" then info=detail("recheck","Next rank check due","The last rank change is confirmed. In PRIME, Sync checks the next Veteran step. You can also recheck this character now. Load the fresh result, then click once for the next rank.")
     elseif selected and not selected.completed then
       if selected.state=="pending" then
@@ -316,6 +326,9 @@ function M.Promotions(list, launchAPI, now)
         candidates[id], diagnostics.ready = true, diagnostics.ready + 1
         if initiate(row) then diagnostics.readyInitiates=diagnostics.readyInitiates+1 end
         info = detail("ready", "Ready for "..recommendations[id].targetName, "A fresh dated recommendation matches this unique native GUID and current rank. One hardware click must recheck native identity, rank, permission and prior attempts before acting.")
+        if returning then
+          info.reason="This character's rank is lower again. Check Guild activity for a demotion or rejoin before using this new recommendation. The previous promotion is still on record."
+        end
         if attemptStatus=="continue" then info.reason="A newer complete native roster confirmed the previous one-rank step in this original context. One separate hardware click may request the next rank; the named target and original expiry remain unchanged." end
         if source.kind=="selected" then
           info.reason=info.reason.." Original selected recommendation: "..tostring(math.max(0,math.min(source.expiresAt,source.scanExpiresAt)-now)).." seconds remaining. Reloading does not renew it."

@@ -130,7 +130,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  if(!event||profile&&(event.revision!==1||event.status!=='scheduled'||event.starts_at!==startsAt||!event.own))throw Error('The created event readback is held. Check /raid list.');
  return event;
 }
-export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number}):Promise<boolean> {
+export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number;invitation?:string}):Promise<boolean> {
  if(!communityFeatures(env).has('events')||!(RSVP_CHOICES_219 as readonly string[]).includes(choice))throw Error('Choose Tank, Healer, Melee, Ranged, Tentative, Bench or Absent.');
  const pick=choice as RsvpChoice219,status=pick==='absent'?'no':['tentative','bench'].includes(pick)?'tentative':'yes';
  const raidRole=pick==='tank'?'tank':pick==='healer'?'healer':['melee','ranged'].includes(pick)?'damage':null;
@@ -140,15 +140,22 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
  const portable=typeof importNonce==='object'&&importNonce;
  if(importNonce!==undefined&&!portable&&(typeof importNonce!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(importNonce)))return false;
  if(portable&&(!Number.isSafeInteger(portable.starts)||!Number.isSafeInteger(portable.until)||portable.until<=at))return false;
+ const invitation=portable&&portable.invitation!==undefined;
+ if(invitation&&(!portable||typeof portable.invitation!=='string'||!/^[-\w]{22}$/.test(portable.invitation)))return false;
  const source=portable?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
-   AND e.starts_at=CAST(?18 AS INTEGER) AND e.retain_until>unixepoch() AND unixepoch()<?14
+   AND e.starts_at=CAST(${invitation?"json_extract(?18,'$[0]')":'?18'} AS INTEGER) AND e.retain_until>unixepoch() AND unixepoch()<?14
+   ${invitation?`AND EXISTS(SELECT 1 FROM site_settings iv WHERE iv.key='raid-tools343:invite354:'||?1||':'||json_extract(?18,'$[1]')
+     AND iv.updated_by=?2 AND json_extract(iv.value,'$.retain')>unixepoch()
+     AND json_extract(iv.value,'$.revision')=e.revision AND json_extract(iv.value,'$.starts')=e.starts_at
+     AND json_extract(iv.value,'$.birth')=(SELECT account_incarnation FROM site_users WHERE discord_id=?2)
+     AND json_extract(iv.value,'$.generation') IS (SELECT generation FROM privacy_subjects WHERE subject_id=?2))`:''}
    AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)
    AND EXISTS(SELECT 1 FROM characters WHERE discord_id=?2 AND verified_at IS NOT NULL AND status='member')
    AND ${cutoffSql332()}>unixepoch()`:importNonce?` AND NOT EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2)
    AND EXISTS(SELECT 1 FROM site_settings WHERE key='raid-tools343:transfer:'||?1
      AND json_extract(value,'$.nonce')=?18 AND json_extract(value,'$.starts')=e.starts_at AND json_extract(value,'$.retain')>unixepoch())
    AND ${cutoffSql332()}>unixepoch()`:'';
- const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:portable?String(portable.starts):typeof importNonce==='string'?importNonce:undefined,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:portable?Math.min(portable.until,a.deadline):a.deadline,remindMention:null});
+ const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:portable?(invitation?JSON.stringify([portable.starts,portable.invitation]):String(portable.starts)):typeof importNonce==='string'?importNonce:undefined,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:portable?Math.min(portable.until,a.deadline):a.deadline,remindMention:null});
  const result=await guildActorBatch219(env,a,[...statements,
   env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2 AND ${markerPrefix219('rsvp219')} AND ${success}`).bind(event,a.id,nonce),
   env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,?4,?5 WHERE ${success}`).bind(event,a.id,nonce,at,JSON.stringify(['rsvp219',pick,nonce]))]);

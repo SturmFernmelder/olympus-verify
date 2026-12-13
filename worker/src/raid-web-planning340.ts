@@ -80,7 +80,7 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
    return await writeAnswers338(env,a,e,a.deadline,revision(),integer340(b.answerRevision,0),answers)?{saved:true}:null;
   }
   case 'series':case 'stopSeries':{
-   const rule=b.action==='series'?{zone:string340(b.zone,80),wall:string340(b.wall,24),weeks:integer340(b.weeks,1,2)}:null;
+   const rule=b.action==='series'?{zone:string340(b.zone,80),wall:string340(b.wall,24),weeks:b.days===undefined?integer340(b.weeks,1,3):integer340(b.days,1,24)/7}:null;
    await configureSeries336(env,a,e.id,e.revision,integer340(b.seriesRevision,0),rule);return {saved:true};
   }
   case 'openRoll':case 'closeRoll':case 'draw':{

@@ -14,7 +14,7 @@ import { SNAPSHOT_WRITE_GRACE_S, syncFromLatest } from "./roster";
 import { explainRefusal } from "./ingest";
 import { guildSeats, seatsStaffLine, seatsText } from "./guild-seats";
 import { approvePending, denyPending } from "./review";
-import { GUIDE_FIELD, GUIDE_MODAL, GUIDE_STATUS, GUIDE_VERIFY, guideMessage, usesLegacyInviteQueue, verifyModal, visitorChat } from "./guide";
+import { GUIDE_ANOTHER, GUIDE_FIELD, GUIDE_MODAL, GUIDE_STATUS, GUIDE_VERIFY, guideMessage, usesLegacyInviteQueue, verifyModal, visitorChat } from "./guide";
 import { activeRulesetSnapshot } from "./ruleset-profile";
 import { FLAGSHIP_GUILD_NAME } from "./guild-affiliation229";
 import { unverifiedReport } from "./unverified";
@@ -63,6 +63,14 @@ async function originalIdentityHint280(env:Env,subject:string):Promise<boolean>{
 }
 const ORIGINAL_IDENTITY_HINT280='Your last check could not confirm the earlier proof that this character is yours, or could not confirm the current guild roster. Ask an officer to refresh the guild data. If access is still held, press **Refresh character proof** in Discord and send the new code from **the same character**. Different live character after beta? Choose **Verify another character**; your beta history stays. Missing character proofs are not filled in automatically.';
 const REFRESH_PROOF285='guide:refresh-proof';
+// All Discord entry points that can issue a private ticket or a named character code.
+// A duplicate interaction must keep its claim without disclosing the original response.
+export function isVerificationCodeRequest(i: Interaction): boolean {
+  if (i.type === 2) return i.data?.name === 'verify';
+  const id = i.data?.custom_id;
+  if (i.type === 5) return id === GUIDE_MODAL;
+  return i.type === 3 && (id === GUIDE_VERIFY || id === GUIDE_ANOTHER || id === REFRESH_PROOF285);
+}
 const originalIdentityReply285=(content:string,offer:boolean)=>reply(content,offer?{components:[{type:1,components:[{type:2,style:1,custom_id:REFRESH_PROOF285,label:'Refresh character proof'}]}]}:{});
 const ORIGINAL_IDENTITY_TOOLS_HELD280='This link needs a new request code to prove the character is still yours, but the officers\' addon and Watcher have not yet confirmed support for request codes. Ask an officer to update and sync them, then press **Refresh character proof** in Discord and send the code from this same character. Your link is kept; no new code or role was given.';
 
@@ -1133,7 +1141,7 @@ async function handleComponent(env: Env, i: Interaction, lane?: LaneCapture,role
   // One click, no typing: a request code whose character is decided by who whispers it (27 Sep). The modal that asked
   // for the name is still answered below, for anyone who had it open across the deploy.
   if(id===GUIDE_VERIFY){const response=await issueTicket(env,i,lane);wakeIssued280(env,response,defer);return response;}
-  if(id==='guide:another'&&currentNativeVerification242(env))return issueTicket(env,i,lane,true);
+  if(id===GUIDE_ANOTHER&&currentNativeVerification242(env))return issueTicket(env,i,lane,true);
   if(id===REFRESH_PROOF285&&currentNativeVerification242(env))return issueTicket(env,i,lane,true,true);
   if (id === GUIDE_STATUS) return cmdStatus(env, i,roleDispatch);
   const [ns, action, arg] = id.split(":");
