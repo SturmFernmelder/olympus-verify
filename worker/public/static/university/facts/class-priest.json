@@ -849,14 +849,16 @@
    "kind": "theory",
    "grade": "B",
    "label": "Shadow Weaving is personal",
-   "value": "It now boosts only your own Shadow damage, so Shadow Priests no longer amplify Warlocks",
-   "note": "In the files: 2% per stack up to 10% with 3 ranks (Classic: raid-wide, 3% per stack up to 15%).",
+   "value": "Shadow Weaving affects your own Shadow damage. Each Shadow damage spell has a 33%, 67% or 100% chance to apply a stack at ranks 1, 2 or 3. Each stack adds 3% for 15 seconds, up to 15% with five stacks.",
+   "note": "The 7 December 2026 hotfix increased the damage bonus per stack. Other casters receive no bonus from your stacks.",
    "sources": [
     "g218-46",
-    "g218-45"
+    "g218-45",
+    "talents-data",
+    "forever-hotfixes-dec-11"
    ],
-   "reviewedAt": "2026-11-04",
-   "gameBuild": "WoW: Forever (launch 4 Nov 2026)"
+   "reviewedAt": "2026-12-14",
+   "gameBuild": "WoW: Forever 1.60.1 · hotfixes through 11 Dec 2026"
   },
   {
    "id": "class-priest.group-utility",

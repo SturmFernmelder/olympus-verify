@@ -1265,6 +1265,14 @@
    "kind": "licensed-data",
    "url": "https://talentsforever.com/",
    "checkedAt": "2026-11-12"
+  },
+  {
+   "id": "forever-hotfixes-dec-11",
+   "label": "WoW: Forever hotfixes through 11 December 2026",
+   "publisher": "Blizzard Entertainment",
+   "kind": "official",
+   "url": "https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-november-10-2026",
+   "checkedAt": "2026-12-14"
   }
  ]
 }

@@ -694,13 +694,9 @@
     "100%"
    ],
    "answer": 0,
-   "explanation": "Rank 1 gives a 33% chance, rank 2 67% and rank 3 100%. Each stack adds 2% to the Shadow damage the target takes from you, up to 5 stacks.",
+   "explanation": "Rank 1 gives a 33% chance, rank 2 gives 67% and rank 3 gives 100%. Each stack adds 3% to your Shadow damage on that target, up to 15% with five stacks.",
    "facts": [
-    "talents-priest.shadow-shadow-weaving.r1"
-   ],
-   "distractorFacts": [
-    "talents-priest.shadow-shadow-weaving.r2",
-    "talents-priest.shadow-shadow-weaving.r3"
+    "class-priest.shadow-weaving-is-personal"
    ]
   },
   {

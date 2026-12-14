@@ -35,6 +35,10 @@
 .guideArt359[data-course="class/mage"]{--guide-landscape:url("/static/wow/talents/bg-81.jpg")}
 .guideArt359[data-course="class/warlock"]{--guide-landscape:url("/static/wow/talents/bg-303.jpg")}
 .guideArt359[data-course="class/druid"]{--guide-landscape:url("/static/wow/talents/bg-283.jpg")}
+.guideArt359[data-course="race/tauren"]{--guide-landscape:url("/static/wow/talents/bg-283.jpg")}
+.guideArt359[data-course="race/troll"]{--guide-landscape:url("/static/wow/talents/bg-261.jpg")}
+.guideArt359[data-course="race/orc"]{--guide-landscape:url("/static/wow/talents/bg-161.jpg")}
+.guideArt359[data-course="race/undead"]{--guide-landscape:url("/static/wow/talents/bg-203.jpg")}
 .guideArt359[data-course="race/dwarf"]{--guide-landscape:url("/static/wow/talents/bg-61.jpg")}
 .guideArt359[data-course="race/gnome"]{--guide-landscape:url("/static/wow/talents/bg-81.jpg")}
 .guideArt359[data-course="race/human"]{--guide-landscape:url("/static/wow/talents/bg-383.jpg")}
@@ -237,4 +241,73 @@
   .bkGrid td:before{content:attr(data-col);color:#edd09a;display:block;font-weight:bold}
   .bkGrid :is(th,td){padding:.55rem}
   .bkNav .btn{max-width:100%}
+}
+
+/* Single-topic library. The same local landscapes, brass trim and controls
+   as the member desk, with a single reading column for the active chapter. */
+.volTop,.volFoot,.volJump,.volTabs,.volSpecs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.volTop,.volFoot{justify-content:space-between}
+.volTop h1{margin:0}
+.volBar{display:grid;grid-template-columns:minmax(0,1fr) minmax(9rem,auto) auto;align-items:end;gap:12px}
+.volBar label{display:grid;gap:5px;min-width:0;font-size:.95rem;color:var(--gold-soft)}
+.volBar :is(input,select),.volPart select{display:block;min-width:0;width:100%;max-width:none;font-size:1rem;min-height:44px}
+.volCount{display:grid;gap:2px;align-self:center;font-size:.94rem;color:var(--muted)}
+.volTabs{gap:2px 12px;border-bottom:1px solid var(--line)}
+.volTabs button,.volChapter{font:inherit;color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:10px 8px;min-height:44px;cursor:pointer}
+.volTabs button:is(:hover,[aria-pressed=true]),.volChapter:is(:hover,[aria-current]){color:var(--gold);border-bottom-color:var(--gold);background:linear-gradient(0deg,#96703236,transparent)}
+.volGroup+.volGroup{margin-top:28px}
+.volGroup>h2{color:var(--gold-soft);font-size:1.4rem}
+.volShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(284px,100%),1fr));gap:14px}
+.volCard{display:flex;align-items:flex-end;gap:14px;padding:38px 18px 18px;min-height:130px;border-radius:8px;border:1px solid #9a7941}
+.volCard::after{background:linear-gradient(0deg,#070504f5 0%,#090705b5 56%,#08040628)}
+.volCard:is(:hover,:focus-within){border-color:var(--gold);box-shadow:0 0 12px #ce962836}
+.volCard>.uni-icon{align-self:flex-end;flex:0 0 42px;width:42px;height:42px;border-radius:5px}
+.volCard .volText{min-width:0}
+.volCard h3{line-height:1.14;margin:3px 0 0;font-size:1.26rem}
+.volCard h3 a{color:var(--gold-soft);text-decoration:none}
+.volCard h3 a::after{position:absolute;content:"";inset:0;border-radius:8px}
+.volCard h3 a:focus-visible::after{outline:2px solid var(--gold)}
+.volSpecs{gap:4px 12px;margin-top:9px}
+.volSpecs a{position:relative;font-size:.94rem;color:#bde8ff;line-height:1.45;min-height:26px}
+.volKind{color:#f3dfb4;font-size:.83rem;letter-spacing:.055em;text-transform:uppercase}
+.volNote{background:#110f0c9c;border:1px solid var(--line);padding:10px 16px;border-radius:6px}
+.volNote summary{cursor:pointer;font-size:1rem;color:var(--gold-soft);padding:3px 0}
+.volNote[open] summary{margin-bottom:10px}
+.volBook,.volRead,.volBody,.volPage,.volBar>*{min-width:0}
+.volFind{grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:14px}
+.volFind .volCount{padding:6px 0;align-self:end}
+.volRead{display:grid;grid-template-columns:minmax(180px,21%) minmax(0,1fr);align-items:start;gap:18px}
+.volMenu{display:grid;align-content:start;gap:3px}
+.volChapter{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;border-bottom:1px solid var(--line);border-left:3px solid transparent;padding:10px}
+.volChapter[aria-current]{border-left-color:var(--gold)}
+.volChapter span+span{color:var(--muted);font-size:.86rem}
+.volBody.card{margin:0;padding:clamp(12px,2.1vw,28px)}
+.volPart h2{font-size:clamp(1.28rem,2vw,1.65rem);margin:.5rem 0 .85rem;color:var(--gold-soft);scroll-margin-top:5rem}
+.volPart select{font-size:1rem;text-overflow:ellipsis}
+.volPage p{max-width:73ch;line-height:1.65}
+.volPage{margin:1rem 0}
+.volFoot{padding-top:15px;border-top:1px solid var(--line)}
+.volFoot label{display:inline-flex;align-items:center;gap:8px}
+.volFoot input{margin:0}
+.volPage .uni-chapter{border:0;padding:0;margin:0}
+.volPage .uni-chapter>h3{display:none}
+.volFoot .btn,.volPage .btn,.volBar .btn{white-space:normal;max-width:100%}
+.volJump a{display:inline-block;padding:3px 0}
+@media(max-width:900px){
+  .volRead{grid-template-columns:minmax(0,1fr);gap:12px}
+  .volMenu{display:flex;flex-wrap:wrap;gap:6px}
+  .volChapter{border:1px solid var(--line);border-radius:5px;padding:6px 10px;font-size:.95rem}
+  .volChapter[aria-current]{border-color:var(--gold)}
+}
+@media(max-width:560px){
+  .volBar{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .volBar>label:first-child,.volFind .volCount{grid-column:1/-1}
+  .volFind .volCount{display:flex;justify-content:space-between;flex-wrap:wrap}
+  .volTabs{gap:0 6px}
+  .volCard{padding:36px 12px 14px;gap:12px}
+  .volSpecs a{padding:8px 0}
+  .volFoot label{width:100%;order:-1}
+  .volFoot .btn{flex:1 1 110px}
+  .volMenu .volChapter{flex:1 1 118px}
+  .uni-head.guideArt359{flex-wrap:wrap}
 }

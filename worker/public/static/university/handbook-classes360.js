@@ -4,6 +4,7 @@
 import {training,bands,equipment,tier,firstTen,reference,rankIndex,materials,trees,candidates,armory} from "./handbook-classes360-data.js";
 import {allocation,panelEvidence} from "./handbook-builds361.js";
 import {effects} from "./handbook-effects361.js";
+import {currentClassStep} from "./guide-class363.js";
 import {updateEquipment} from "./handbook-instances360-equipment-updates.js";
 import {guideClasses358} from "../guide-classes358.js";
 import {specNotes359} from "../guide-specs359.js";
@@ -355,11 +356,14 @@ export function classGuide(g,detail) {
   const sections=[],basis=[sourceSnapshot],gaps=[];
   if(raceChoice||topic.includes("Races"))basis.push("https://www.method.gg/wow-forever/all-new-racial-abilities-in-world-of-warcraft-forever");
   if(cls==="mage"&&macros)basis.push("https://www.method.gg/wow-forever/class-guides/arcane-mage/interface-addons-and-macros");
-  const lesson=(lines,where,prefix="")=>{
-    for(const [key,title,steps] of lines) if(where(key,title)) sections.push(section(prefix+title,...steps));
+  const lesson=(lines,where,prefix="",specId="")=>{
+    for(const [key,title,steps] of lines) if(where(key,title)) {
+      const slug="class/"+cls+"/"+specId;
+      sections.push(section(prefix+title,...steps.map(text=>currentClassStep(slug,text))));
+    }
   };
   const classLesson=pattern=>lesson(course.lessons,(_,title)=>pattern.test(title));
-  const specLesson=(s,pattern)=>lesson(s.ref.lessons,(key,title)=>pattern.test(key+" "+title),s.name+" · ");
+  const specLesson=(s,pattern)=>lesson(s.ref.lessons,(key,title)=>pattern.test(key+" "+title),s.name+" · ",s.id);
   const first=specs[0];
   const category= (race ? raceNames[race]+" "+name+" · first ten levels" :
     (whole?name:tank?"Shaman tank":specs.map(s=>s.name).join(" / "))+" · "+
@@ -1145,6 +1149,10 @@ function priorities361(s,slot) {
   const role=s.gear==="bear"?"bear":s.gear==="feral"?"cat":s.role==="Tank"?"shield":s.role==="Healer"?"healer":
     s.role==="Melee DPS"?"close":s.classId==="hunter"?"bow":"spell";
   const [base,left,right,why]=roles361[role], w={...base};
+  // The melee leveling preset spends points 9–11 on Mental Dexterity, so
+  // the conversion applies from the first worksheet at 20. Tanks score separately.
+  const dexterity=s.classId==="shaman"&&s.gear==="enhancement"&&role==="close";
+  if(dexterity)w.int=w.ap;
   if(role==="close"&&(s.classId==="rogue"||s.classId==="hunter"))Object.assign(w,{agi:2,str:1});
   const magic={fire:"Fire",frost:"Frost",arcane:"Arcane",shadow:"Shadow",affliction:"Shadow",elemental:"Nature"};
   if(role==="spell"&&magic[s.gear]) w["sp"+magic[s.gear]]=0.7;
@@ -1153,7 +1161,7 @@ function priorities361(s,slot) {
   const v=role==="healer"?{...w,heal:0.4,mp5:6,int:2,spi:1}:
     role==="shield"||role==="bear"?{...w,sta:0.6,defense:1,agi:1,str:1,hit:10,expertise:6,ap:0.6,
       ...(role==="bear"?{feralAp:0.6}:slot==="MainHand"?{dps:4}:{})}:{...w,hit:0};
-  return {role,left,right,why,w,v};
+  return {role,left,right,why:dexterity?why+" Both columns assume Mental Dexterity 3/3 for melee, giving each point of Intellect the weight of one attack power. Without that talent reduce the Intellect weight to zero. At ranks 1 and 2 use 33% and 66% of that weight.":why,w,v};
 }
 const round361=x=>Number(x.toFixed(2));
 const place361=(s,key)=>key==="Ranged"&&["druid","shaman","paladin"].includes(s.classId)?"Relic":slotLabel[key]||key;

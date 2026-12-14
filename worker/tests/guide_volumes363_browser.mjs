@@ -1,0 +1,344 @@
+// Run with Node 24 from worker/. The real app.js hash router and generated
+// volumes run inside a loopback-only page with a synthetic member and isolated
+// browser profile. No cookies, extensions or existing sessions are used.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {browserRun, readBrowserScenario} from './raid_browser_process.mjs';
+
+async function scenario() {
+  const width = innerWidth;
+  const route = location.pathname.slice(0, location.pathname.lastIndexOf('/'));
+  const post = (kind,value) => fetch(route+'/'+kind,{method:'POST',body:JSON.stringify(value)});
+  const checks = [], errors = [];
+  const base = '#/guides/', holy = 'class/paladin/holy';
+  const all = selector => [...document.querySelectorAll('main '+selector)].filter(n=>n.getClientRects().length);
+  const one = selector => all(selector)[0];
+  const text = node => node?.textContent.trim();
+  const shelf = () => one('.volBar input[type=search][aria-label="Search Forever guides"]');
+  const cards = () => all('.volCard a');
+  const page = () => one('.volBook .volPage');
+  const inside = () => one('.volBook input[aria-label="Search within this guide"]');
+  const menu = () => all('.volMenu button.volChapter');
+  const current = () => one('.volMenu button[aria-current=step]');
+  const heading = () => text(one('.volPart h2'));
+  const jump = () => one('select[aria-label="Jump to chapter"]');
+  const mark = () => one('.volFoot input[type=checkbox]');
+  const tick = () => new Promise(resolve=>requestAnimationFrame(resolve));
+  const progress = name => post('progress',{count:checks.length,name});
+  function check(name,pass) {
+    if (!pass) throw Error(name+' at '+location.hash+' ('+width+'px)');
+    checks.push(name);
+  }
+  async function until(test,label) {
+    const start = performance.now();
+    while (!test()) {
+      if (errors.length) throw Error(errors.join(', '));
+      if (performance.now()-start>10000) throw Error(label+' at '+location.hash+'\n'+document.querySelector('main')?.innerText.slice(0,380));
+      await tick();
+    }
+  }
+  async function read(name) {
+    const response = await fetch('/static/university/volumes/'+name+'.json');
+    if(!response.ok) throw Error(name+' fixture returned '+response.status);
+    return response.json();
+  }
+  function layout(label) {
+    const clipped = all(':is(.volTabs button,.volBar input,.volCard a,.volPart h2,.volFoot button,.volMenu button,.volPage p,h1)').filter(n=>{
+      const box=n.getBoundingClientRect();
+      return box.left < -1 || box.right > width+1 || (n.clientWidth && n.tagName!=='INPUT' && n.scrollWidth>n.clientWidth+2);
+    });
+    if(clipped.length) throw Error(label+' overflow at '+width+'px: '+clipped.slice(0,3).map(n=>text(n).slice(0,80)).join(', '));
+    if(document.documentElement.scrollWidth>width+1) throw Error(label+' spills outside '+width+'px at '+location.hash);
+  }
+  function type(n,value) {
+    n.focus();
+    n.value=value;
+    n.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    if(document.activeElement!==n||n.value!==value)throw Error('Search lost focus or text at '+location.hash);
+  }
+  function change(n,value) {
+    n.value=value;
+    n.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  function button(selector,label) {
+    const b=all(selector+' button').find(n=>text(n)===label);
+    if(!b || b.disabled) throw Error('Missing active '+label+' control at '+location.hash);
+    return b;
+  }
+  const unique = href=>cards().length===1 && cards()[0].hash===href;
+  const sameLinks = entries=>{
+    const actual=cards().map(a=>a.hash).sort();
+    return actual.length===entries.length && entries.map(t=>base+t.slug).sort().every((href,i)=>href===actual[i]);
+  };
+  function singleLibrary() {
+    check('Only Olympus guide navigation at '+location.hash,
+      !all(':is(.libResults,.libFacts,.bkBook,[data-library],a[href^="#/guides/source/"],a[href="#/guides/library"],a[href="#/guides/read/sources"])').length);
+  }
+  addEventListener('error',e=>errors.push(e.message));
+  addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
+  await post('ready',{width:Number(route.split('/')[2])});
+  try {
+    await until(()=>shelf()&&cards().length,'guide shelf');
+    await document.fonts.ready;
+    const catalog=await read('catalog');
+    const topics=new Map(catalog.map(t=>[t.slug,t]));
+    const ready = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && page() && menu().length && inside();
+    check('Catalog contains unique routes, including Holy Paladin',topics.size===catalog.length&&topics.has(holy));
+    check('All topics are linked exactly once',sameLinks(catalog));
+    check('Guide count includes nested specializations',text(one('.volTop [role=status]'))===catalog.length+' guides');
+    const specLink=cards().find(a=>a.hash===base+holy);
+    specLink.scrollIntoView({block:'center'});
+    const rect=specLink.getBoundingClientRect();
+    check('The specialization is reachable above its class card',document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('a')===specLink);
+    scrollTo(0,0);
+    singleLibrary();
+    layout('All guides');
+    for(const [kind,label] of Object.entries({class:'Classes',race:'Races',profession:'Professions',dungeon:'Dungeons',raid:'Raids'})) {
+      const tab=button('.volTabs',label);
+      tab.focus();
+      check(label+' keyboard tab',document.activeElement===tab);
+      tab.click();
+      const entries=catalog.filter(t=>t.kind===kind);
+      check(label+' shows exactly its own guides',entries.length && tab.getAttribute('aria-pressed')==='true' && sameLinks(entries));
+      if(kind==='dungeon'||kind==='raid') {
+        check(label+' has local illustrated cards',all('.volCard img.guideBackdrop359').length===entries.length);
+      }
+      layout(label);
+    }
+    const sort=one('select[aria-label="Sort guides"]');
+    change(sort,'asc');
+    const ascending=cards().map(a=>a.hash);
+    change(sort,'desc');
+    check('Reverse shelf order',ascending.length>1&&ascending.reverse().every((hash,i)=>cards()[i].hash===hash));
+    button('.volBar','Clear').click();
+    check('Reset restores categories, order and search focus',sameLinks(catalog)&&sort.value==='match'&&document.activeElement===shelf());
+    type(shelf(),'no-such-guide-zzzxq');
+    check('Empty search result hides cards',!cards().length);
+    type(shelf(),'Bandalar');
+    check('Boss lookup finds the parent raid',cards().some(a=>a.hash===base+'raid/hyjal-summit'));
+    for(const term of ['Holy Paladin','hpal']) {
+      type(shelf(),term);
+      check(term+' has one canonical link',unique(base+holy));
+    }
+    cards()[0].click();
+    await until(()=>ready(holy),'Holy Paladin reader');
+    layout('Holy Paladin');
+    singleLibrary();
+    await progress('Guide shelf, sort, categories and aliases');
+    const book=await read(holy.replaceAll('/','-'));
+    check('Holy Paladin has several section groups',book.slug===holy&&menu().length>1);
+    const first=current();
+    const other=menu().find(b=>b!==first);
+    const group=other.dataset.section;
+    other.click();
+    check('Group opens a chapter and focuses it',current()===other&&document.activeElement===one('.volPart h2')&&book.sections.some(s=>s.group===group&&s.title===heading()));
+    const multi=menu().find(b=>book.sections.filter(s=>s.group===b.dataset.section).length>1);
+    multi.click();
+    const pick=jump();
+    check('The chapter chooser identifies the active position',pick.selectedOptions[0].text.includes('1 of '));
+    const target=pick.options[2];
+    const targetTitle=target.text.replace(/^2\. /,'');
+    change(pick,target.value);
+    check('Chapter selector changes the active page',heading()===targetTitle&&document.activeElement===one('.volPart h2'));
+    mark().click();
+    const marked=heading();
+    check('Mark read updates the reader',mark().checked && one('.volFind').textContent.includes('1 of '));
+    button('.volFoot','Previous').click();
+    check('Previous moves back to a different, unread chapter',heading()!==marked&&!mark().checked);
+    button('.volFoot','Next chapter').click();
+    check('Next returns to the marked chapter',heading()===marked&&mark().checked);
+    type(inside(),'nomatchingchapterzzzxq');
+    check('No match hides the previous chapter and menu',!page()&&!menu().length);
+    button('.volFind','Clear').click();
+    check('Clear restores chapter navigation',page()&&menu().length>1&&document.activeElement===inside());
+    // Draw distinctive phrases and cells from the generated volume. A hit
+    // must reveal its actual paragraph or row, not merely its menu label.
+    const norm=s=>String(s).normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f'’]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+    const hay=book.sections.map(s=>norm([s.title,s.group,...s.steps,...(s.rows||[]).flat()].join(' ')));
+    const uniqueSection=q=>hay.filter(h=>norm(q).split(' ').every(w=>h.includes(w))).length===1;
+    const later=book.sections.filter(s=>s.group!==book.sections[0].group).reverse();
+    const snippet=later.flatMap(s=>s.steps).map(p=>p.match(/\b[A-Za-z]+(?: [A-Za-z]+){5}\b/)?.[0]).find(q=>q&&q.length<=90&&uniqueSection(q));
+    check('A later section has a distinctive instruction',!!snippet);
+    type(inside(),snippet);
+    check('Search opens the matching instruction in another group',all('.volPage p').some(p=>text(p).includes(snippet)));
+    let hit;
+    for (const s of later) {
+      if(!s.rows||s.rows.length<=12)continue;
+      for(const r of s.rows.slice(12).reverse()) {
+        const q=r.join(' ').match(/#\d{4,}/)?.[0];
+        if(q&&uniqueSection(q)&&s.rows.filter(row=>row.join(' ').includes(q)).length===1){hit={s,r,q};break;}
+      }
+      if(hit)break;
+    }
+    check('A row beyond page one has a unique game ID',hit);
+    type(inside(),hit.q);
+    check('Guide search reveals the late table row',heading()===hit.s.title&&all('.volPage tbody tr').some(tr=>tr.textContent.includes(hit.q)));
+    layout('Filtered grid');
+    button('.volFind','Clear').click();
+    const table=()=>one('.volPage .bkGrid tbody');
+    const start=text(table());
+    check('Clearing returns to the first page of that table',start&&!start.includes(hit.q));
+    button('.volPage .bkNav','Next rows').click();
+    check('Table advances',text(table())!==start);
+    button('.volPage .bkNav','Previous rows').click();
+    check('Table returns to the same rows',text(table())===start);
+    type(one('.volPage .bkNav input'),hit.q);
+    check('Table filter reaches the same item',text(table()).includes(hit.q));
+    await progress('Reader navigation, progress and cross-chapter search');
+    for (const [old,destination] of [['library',''],['read/holy-paladin',holy],['read/sources',''],['source/guides/0eaac87cc350',holy]]) {
+      location.hash=base+old;
+      await until(()=>destination?ready(destination):location.hash==='#/guides'&&shelf(),old+' redirect');
+      singleLibrary();
+      check('Canonical route from '+old,location.hash===(destination?base+destination:'#/guides'));
+    }
+    for(const [slug,term,expected] of [
+      ['profession/blacksmithing','Bronze Warhammer','Bronze Warhammer × 4'],
+      ['raid/hyjal-summit','Soul Vigor','30%'],
+      ['raid/hyjal-summit','#1250316','20.7 s'],
+      ['profession/tailoring','#22815','#22813'],
+      ['class/rogue/assassination','Dirty Deeds','Subtlety']
+    ]) {
+      location.hash=base+slug;
+      await until(()=>ready(slug),slug+' walkthrough');
+      type(inside(),term);
+      let found=false;
+      for(let step=0;step<60;step++){
+        const body=text(one('.volPage'));
+        if(body.includes(term)&&body.includes(expected)){found=true;break;}
+        const next=all('.volFoot button').find(b=>text(b)==='Next chapter');
+        if(!next||next.disabled)break;
+        next.click();
+      }
+      check('Find merged '+slug+' evidence for '+term,found);
+      layout(slug+' search result');
+    }
+    const warrior=base+'class/warrior';
+    for(const [suffix,label] of [['101/warrior-101-macros','Essential macros'],['301','301 Advanced']]) {
+      location.hash=warrior+'/'+suffix;
+      await until(()=>text(one('h1'))===label&&one('.uni-head [role=status]'),suffix+' unavailable practice');
+      check(suffix+' keeps the requested subject and offers the parent guide',!page()&&one('.uni-head a')?.hash===warrior);
+    }
+    const lesson=warrior+'/101/warrior-101-race';
+    location.hash=lesson;
+    await until(()=>ready('class/warrior',lesson)&&one('.volPage [data-chapter="warrior-101-race"]'),'available practice bookmark');
+    check('Available exercise is selected',current()?.dataset.section==='Practice');
+    for (const term of ['Brass-fitted chain','Brass–fitted chain']) {
+      type(inside(),term);
+      check('Heading and cell terms reveal the matching quest for '+term,
+        all('.volPage tbody tr').some(r=>r.textContent.includes('#84211')&&r.textContent.includes('Brass-fitted')));
+    }
+    location.hash='#/guides/exams';
+    const exam='.uni-exam-group a[href^="#/guides/exam/"]';
+    await until(()=>one(exam),'mastery exam directory');
+    one(exam).click();
+    await until(()=>one('form.uni-exam input[type=radio]'),'open a legacy exam');
+    one('form.uni-exam input[type=radio]').click();
+    one('form.uni-exam button[type=submit]').click();
+    check('An existing exam still grades answers locally',one('.uni-result h2')&&one('form.uni-exam button[type=submit]').disabled);
+    // Navigate every generated route through the production router. This
+    // tests the initial page and group controls of every volume, not just
+    // a direct render function or a sample of large books.
+    const visited=new Set();
+    for(const t of catalog) {
+      location.hash=base+t.slug;
+      await until(()=>ready(t.slug),t.title+' reader');
+      if(!document.title.startsWith(t.title))throw Error('Tab title does not identify '+t.slug+': '+document.title);
+      if(t.slug==='dungeon/blackrock-spire') {
+        const {guideArt359}=await import('/static/raid-art357.js');
+        const backdrop=one('.uni-head .guideBackdrop359')?.getAttribute('src');
+        check('Combined Spire guide retains a wing illustration',backdrop===guideArt359('Upper Blackrock Spire').backdrop&&backdrop!==guideArt359('').backdrop);
+      }
+      const active=current();
+      if(!active||!heading()||!page().innerText.trim()||page().textContent.includes('[object Object]'))throw Error('Incomplete chapter at '+t.slug);
+      layout(t.slug);
+      if(t.slug==='raid/hyjal-summit') {
+        type(inside(),'#1250316');
+        check('Hyjal spell lookup reaches the Bandalar timing row',all('.volPage tbody tr').some(r=>r.textContent.includes('#1250316')&&r.textContent.includes('20.7 s')));
+        layout('Hyjal encounter timings');
+      }
+      visited.add(t.slug);
+      if(visited.size%20===0) {
+        check('Opened '+visited.size+' distinct routes',visited.size<=topics.size);
+        await progress(checks.at(-1));
+      }
+    }
+    check('Every generated volume opened at '+width+'px',visited.size===catalog.length);
+    await tick();
+    if(errors.length)throw Error(errors.join(', '));
+    check('No uncaught errors or rejected promises',!errors.length);
+    await post('result',{width,checks,volumes:visited.size});
+  }catch(error){
+    await post('result',{error:String(error.stack||error)});
+  }
+}
+
+const candidates = [process.env.OLYMPUS_CHROMIUM, process.env.CHROME_BIN,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+let executable;
+for (const candidate of candidates) {
+  try { await fs.access(candidate); executable = candidate; break; } catch {}
+}
+assert.ok(executable, 'Set OLYMPUS_CHROMIUM to an installed Chromium browser.');
+const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/wow-cursor.css">' +
+  '<script type="application/json" id="boot">{"signedIn":true,"user":{"username":"Fixture","isAdmin":false},"settings":{},"meta":{}}</script>' +
+  '<div id="app"></div><script src="/scenario.js"></script><script src="/static/app.js" defer></script></html>';
+const mime = {json:'application/json',js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
+let active;
+const server = http.createServer(async (req, res) => {
+  const run = active, base = '/viewport/' + run?.width + '/' + run?.token;
+  const reply = (status, body = '', type = 'text/plain') => {
+    res.writeHead(status, {'Content-Type':type, 'Cache-Control':'no-store'});
+    res.end(body);
+  };
+  if (req.method === 'POST' && run) {
+    const kind = req.url.split('/').pop();
+    if (req.url !== base + '/' + kind || !['ready','progress','result'].includes(kind)) return reply(404);
+    let json = '';
+    for await (const chunk of req) {
+      json += chunk;
+      if (json.length > 65536) return reply(413);
+    }
+    try { return reply(active === run && run.receive(run.token,kind,JSON.parse(json)) ? 204 : 409); }
+    catch { return reply(400); }
+  }
+  if (req.method !== 'GET' || !run) return reply(404);
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'");
+  if (req.url === base) return reply(200, '<!doctype html><iframe src="' + base + '/page#/guides" width="' + run.width + '" height="900" frameborder="0"></iframe>', 'text/html');
+  if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
+  if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
+  const file = req.url.split('?')[0];
+  if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|json|css|png|jpg|webp|woff2|svg)$/.test(file)) {
+    try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
+    catch { return reply(404); }
+  }
+  reply(404);
+});
+
+const profiles = await fs.mkdtemp(path.join(os.tmpdir(), 'olympus-volumes-'));
+try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  for (const width of [1440, 320]) {
+    const run = active = browserRun(width,randomUUID());
+    const browser = spawn(executable, ['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions',
+      '--disable-sync','--hide-scrollbars','--window-size=' + width + ',900','--user-data-dir=' + path.join(profiles,String(width)),
+      'http://127.0.0.1:' + server.address().port + '/viewport/' + width + '/' + run.token],
+    {stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result = await readBrowserScenario(browser,run,{scenarioMs:150000});
+    active = null;
+    assert.equal(result.error,undefined,result.error);
+    assert.equal(result.width,width);
+    console.log(JSON.stringify({width,volumes:result.volumes,checks:result.checks.length}));
+  }
+} finally {
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await fs.rm(profiles,{recursive:true,force:true,maxRetries:6,retryDelay:150}).catch(() => {});
+}

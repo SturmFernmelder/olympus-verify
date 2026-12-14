@@ -1,5 +1,13 @@
 # Olympus Forever field guides
 
+## Current member experience from .363
+
+The directory now lists only Olympus classes and specializations, races, professions, dungeons and raids. Search a topic, open the walkthrough, then search its chapters and tables. Exercises, practice tests and the November calculator snapshot remain available in context. A legacy link with a direct match opens the same volume. Broad links go back to the guide shelf. Publisher entries, their section links and the previous standalone field guide browser are no longer member navigation.
+
+Generate with `node worker/scripts/guide-volumes363.mjs --write --audit`. Omit `--write` to check determinism. Review the scope of unassigned records and inspect the affected topic before publishing. The CI entry point `worker/tests/field_guides358_browser.mjs` checks all original walkthroughs and invokes the unified browser scenario on two viewports. Keep independent measurements of source depth separate from the number of inputs included.
+
+## Earlier releases and editorial reference
+
 Open [Forever guides](https://olympus.roachcouncil.com/#/guides) for the courses, exams, preparation tools, 89 Olympus walkthroughs and the third-party reference catalog. Old bookmarks to the field index and its individual pages open the unified hub and matching readers. Each promotion, application, exam or RSVP remains independent of a guide checklist.
 
 ## December 13 library update in Build .359
