@@ -20,3 +20,19 @@ From the checkout root, run `python scripts/university/build-library.py <Forever
 - Run `node tests/field_guides358_browser.mjs` in `worker` with a local Chromium browser. It checks the catalog and the real router and guide layout with a synthetic signed-in member at desktop and narrow mobile widths. Live client play and changes to external pages require independent confirmation.
 
 This is a curated reference for guild play. The library does not mirror third-party pages, proprietary source code or databases. It has no write access to team membership, event publication, seats or reminder subscriptions.
+
+## Olympus handbooks in Build .360
+
+Every one of the 3,920 records in the guides collection opens an English Olympus handbook above its original reference. Search the chapter list for a topic, a name or an ID. Matching rows in large tables come into view even if they were initially on another page. Show all clears the search. Mark read lasts for the current visit to the guide. There are no new writes.
+
+The link identifies a publisher record. Articles about the same game task and alternate language listings can share one Olympus explanation. Some guides supply alternatives to rankings, custom builds or unreleased content where the files cannot support the original claim. Review the scope note and game credits before applying a recommendation. Old encounters and seasonal quest chains need an in-game availability check. Numbers of words, rows, chapters and references are useful for finding gaps. None establish the completeness of a third-party article or a current in-game test.
+
+### Refresh factual evidence
+
+Use an authorized local Forever client and the repository versions of the course and talent files. In the following commands ADDONS means the Forever Interface/AddOns directory. The scripts parse static data and do not execute addon code. Keep player directories, receipts and SavedVariables out of the catalog.
+
+- Run `python scripts/university/handbook-world360.py ADDONS/ForeverAtlas --check` to compare the shipped quest, item, service, travel, book and Legacy records with the installed Atlas. Omit the flag only for a reviewed refresh. The projection uses the 1.60.1.70959 world catalog and the installed QuestieDB and Quest Completist data. Shared items can have several possible sources. A listed map pin is one lead.
+- Run `python scripts/university/handbook-classes360.py ADDONS` to regenerate the class data, then review the diff. This combines local trainer, GearQuest and DungeonJournal facts with the site's Talents Forever data and Olympus presets. The reader credits the adapted talent data under CC BY 4.0.
+- Run `python tools/handbook-craft360.py ADDONS/ForeverAtlas` to regenerate ingredient and yield records. Preserve the included MIT notice and check the numeric RecipeLedger version, currently 1.60.1.71091.
+- Review encounter facts and equipment in the instances modules against AtlasInstanceData, AtlasNomadIndex and DungeonJournal. Keep historical item associations separate from confirmed current sources. Match client versions before changing mechanics, locations or titles.
+- Run `node worker/tests/handbook360.mjs` to build all entries in memory, validate chapters and table cells, and exercise representative routes. An optional output path records measurements and limitations. Use the browser suite above to test signed-in layout, recovery, paging, progress and keyboard operation. The module data and reader load only when opening a guide. Existing source links and course addresses remain intact.

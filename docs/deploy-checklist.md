@@ -9284,3 +9284,9 @@ Before rollback record outstanding approval notices and any unanswered sends. An
 Check the [guide library and preservation procedure](field-guides358.md), run the desktop and mobile guide browser cases, review the exact commit and obtain bounded local qualification and green PR and main checks. Restore-check a fresh private production export before deploying the merged tree with existing settings. No command, schedule, addon, external service or schema changes are required.
 
 Read back the served Worker, asset access gates, public probes, first cron and the attended unchanged empty-note save. In a signed-in browser check the single Guides destination, older bookmarks, artwork, a multi-filter query, a walkthrough, a source record and a course. Test only navigation and session-local controls. If rollback is needed use the prior qualified Worker and matching assets with the current bindings. Do not restore D1 or change raid signups.
+
+## 13 December 2026 — Build .360 Forever handbooks
+
+Run the [handbook checks](field-guides358.md) on the frozen candidate together with bounded runtime qualification, review, asset checks and hosted CI. Compare the merge tree and dry-run bundle, verify main CI, export production D1 and check its restoration against the live catalogue. Deploy the exact reviewed tree with unchanged bindings. No schema, raid, provider, addon or role change is required.
+
+Verify the served module, static asset gates, public probes, first cron, unchanged empty-note save and read-only raid fingerprints. In the member site open an existing publisher bookmark, search for a matching table row, clear the search and return to the directory. Confirm the reader retains its credits and the original links. Count shared bodies independently of record URLs. For rollback, deploy the prior approved release with its matching static assets. Keep D1 and the live schedules intact.

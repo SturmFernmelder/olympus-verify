@@ -153,6 +153,24 @@ async function scenario() {
     all(".libResults h3 a")[0].click();
     await until(()=>all(".libFacts dd").length && all(".libJumps a").length,"direct section links");
     check("reference sections point to publisher",all(".libJumps a").every(a=>a.hash && a.hostname==="www.icy-veins.com" && a.relList.contains("noreferrer")));
+    await until(()=>all(".bkWrap button").some(n=>n.textContent==="Retry handbook"),"retry after a transient guide data interruption");
+    check("reference survives failed local load",all(".libFacts dd").length>0);
+    all(".bkWrap button").find(n=>n.textContent==="Retry handbook").click();
+    await until(()=>all(".bkChapter").length>1,"Olympus handbook");
+    const total=all(".bkChapter").length;
+    check("Olympus chapters and a private checklist",all(".bkIndex .bkLinks button").length===total&&all(".bkFoot input").length===total);
+    all(".bkLinks button")[1].click();
+    check("jump focuses chapter",document.activeElement===all(".bkChapter h3")[1]);
+    all(".bkFoot input")[1].click();
+    check("checklist reflects progress",all(".bkIndex")[0].textContent.includes("1 of "+total+" chapters read"));
+    const query=all(".bkIndex input")[0];
+    const filter=term=>{query.value=term;query.dispatchEvent(new Event("input",{bubbles:true}));};
+    filter("zzzz-no-such-guide-term");
+    check("no results",all(".bkChapter").length===0&&all(".bkIndex")[0].textContent.includes("No match"));
+    filter("Affliction");
+    check("search specialization inside guide",all(".bkChapter").length>0);
+    all(".bkIndex .bkNav button")[0].click();
+    check("search reset preserves progress",all(".bkChapter").length===total&&all(".bkFoot input")[1].checked);
     layout("Publisher reference");
     history.back();
     await until(()=>input() && facet("section").value==="Rotation","restored filters");
@@ -169,6 +187,22 @@ async function scenario() {
     all(".libResults h3 a")[0].click();
     await until(()=>all(".libFacts a").some(a=>a.href.endsWith("/battle-pet/39")),"game record");
     layout("Game reference");
+    for(const [id,topic] of [["15f426469323","Alchemy"],["e01d69789c9b","Hyjal"],["ca78b4be1a5b","Sleeping Bag"],["1b860f049abb","PvP"],["347e71db9c52","appearances"],["3d01300c517c","Legacy"]]){
+      location.hash="#/guides/source/guides/"+id;
+      await until(()=>all(".bkBook h2").some(n=>n.textContent.includes(topic)),topic+" handbook");
+      layout(topic+" handbook");
+    }
+    const sub=all(".bkIndex input")[0];
+    sub.value="Novice Warlock";
+    sub.dispatchEvent(new Event("input",{bubbles:true}));
+    check("deep search brings a later row into view",all(".bkGrid tbody tr").some(n=>n.textContent.includes("Novice Warlock")));
+    all(".bkIndex .bkNav button")[0].click();
+    const grid=all(".bkGrid").find(n=>n.querySelector("table").ariaLabel.includes("Legacy milestone"));
+    const [prev,next]=grid.querySelectorAll("button"),start=grid.querySelector("tbody").textContent;
+    next.click();
+    check("table advances",start!==grid.querySelector("tbody").textContent);
+    prev.click();
+    check("table returns",start===grid.querySelector("tbody").textContent);
     location.hash="#/guides/field/hyjal-summit";
     await until(()=>location.hash==="#/guides/read/hyjal-summit" && all(".fgChapters").length,"saved guide link");
     check('no uncaught browser errors', !errors.length);
@@ -216,6 +250,10 @@ const server = http.createServer(async (req, res) => {
   if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
   if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
   const file = req.url.split('?')[0];
+  if (file==='/static/university/handbook-world360.json' && !run.interrupted) {
+    run.interrupted=true;
+    return reply(503);
+  }
   if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|json|css|png|jpg|webp|woff2|svg)$/.test(file)) {
     try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
     catch { return reply(404); }
