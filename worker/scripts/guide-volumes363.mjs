@@ -7,6 +7,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 import {fieldCatalog358 as walks} from "../public/static/field-guides358.js";
 import {bookFor} from "../public/static/university/handbook360.js";
+import {armory,equipment} from "../public/static/university/handbook-classes360-data.js";
 import {instanceTopics,instanceSlug,instancePlan} from "../public/static/university/guide-instances363.js";
 import {additionalRaces,tradeSlugs,tradePlan} from "../public/static/university/guide-trades363.js";
 import {classPlan,currentClassStep} from "../public/static/university/guide-class363.js";
@@ -17,6 +18,38 @@ const dir=new URL("volumes/",folder);
 const index=read("index"),sources=read("library/guides");
 const details=Object.assign({},...Array.from("0123456789abcdef",n=>read("library/details-"+n)));
 const atlas=read("handbook-world360");
+// Build .368: use the same client observations as the item cards before
+// composing any current lookups. Crafted gear and token gear can share a name.
+// The separate Classic archive retains its original levels.
+const {items:observed}=JSON.parse(fs.readFileSync(new URL("guide-observed368.json",import.meta.url),"utf8"));
+for(const [id,{name,ilvl,min,stats,speed,lines}] of Object.entries(observed)){
+  const item=atlas.items[id];
+  if(!item)continue;
+  assert.equal(item.name,name,"Client item mismatch "+id);
+  assert(Number.isInteger(ilvl)&&ilvl>0&&Number.isInteger(min)&&min>=0,"Invalid client levels "+id);
+  Object.assign(item,{level:ilvl,min});
+  for(const row of [equipment[id],armory[id]]){
+    if(!row)continue;
+    assert.equal(row[0],name,"Class equipment mismatch "+id);
+    row[1]=min;
+    // A fresh GearQuest import can reintroduce proc or rating conversions.
+    // Rebuild these two weapons' fixed scores from the matching client IDs.
+    if(id==="9379"||id==="18388"){
+      const dps=stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT;
+      const spd=Number(speed.match(/^Speed (\d+(?:\.\d+)?)$/)?.[1]);
+      assert(Number.isFinite(dps)&&dps>0&&spd>0,"Invalid weapon data "+id);
+      const fixed={dps:Number(dps.toFixed(2))};
+      if(row===armory[id])fixed.spd=spd;
+      if(id==="18388"){
+        const hit=lines.find(s=>/^Equip: .*chance to hit with ranged weapons/i.test(s));
+        const points=Number(hit?.match(/(\d+(?:\.\d+)?)%/)?.[1]);
+        assert(points>0&&points<=100,"Missing ranged hit percentage "+id);
+        fixed.rangedHit=points;
+      }
+      row[5]=fixed;
+    }
+  }
+}
 const topics=new Map(),aliases={},count={},files=new Map();
 const key=t=>t.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f'’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
 const unique=list=>[...new Set(list.filter(Boolean))];
@@ -332,6 +365,37 @@ function compile(t){
 }
 for(const topic of topics.values()){
   const compiled=compile(topic);
+  if(topic.slug==="raid/hyjal-summit"){
+    const row=(id,tip)=>{
+      const item=observed[id];
+      return [item.name+" #"+id,String(item.min),tip];
+    };
+    compiled.sections.push({
+      title:"Compare gear effects before a pull",group:"Gear & rewards",
+      steps:["Use these examples to read your equipment. Check what stays active, what needs a hit and what you must activate yourself. These are comparison pieces from across the game."],
+      columns:["Item","Required level","What to count"],
+      rows:[
+        row(5608,"Count 12 Stamina and up to 13 spell damage and healing."),
+        row(9379,"A hit can grant 2% parry for 9 seconds. Leave this proc out of your standing avoidance."),
+        row(19059,"The five points of resistance apply only to Shadow damage."),
+        row(18388,"Count 1% hit for ranged attacks. Shatter deals triple damage only against the listed creature types."),
+        row(18537,"Count 30 attack power, doubled against Mechanical units. The disarm requires activation and a melee hit."),
+        row(21563,"Compare 1% critical strike and 5 magical resistance penetration separately."),
+        row(266153,"Count up to 176 healing and 58 spell damage. The wisp can finish its heal early below 20% health.")
+      ]
+    });
+    const crafted=Object.entries(observed).filter(([,item])=>item.lines.includes("Crafted"));
+    compiled.sections.push({
+      title:"Artisan’s Tier by class and set",group:"Gear & rewards",
+      steps:["You can equip one Artisan’s Tier piece at a time. Check the set name and your current pieces before placing an order. A pattern teaches the recipe. Inspect the finished item below for its own stats and set bonuses."],
+      columns:["Class","Set","Slot","Finished item"],
+      rows:crafted.map(([id,item])=>{
+        const set=item.lines.findIndex(line=>line.startsWith("(2) Set:"));
+        assert(set>0&&item.lines.includes("Unique-Equipped: Artisan's Tier (1)"));
+        return [item.lines.find(t=>t.startsWith("Classes: ")).slice(9),item.lines[set-1],item.slot,item.name+" #"+id];
+      }).sort((a,b)=>a.join().localeCompare(b.join(),"en"))
+    });
+  }
   const file=topic.slug.replaceAll("/","-");
   assert(!files.has(file));
   assert(compiled.sections.length||index.guides.some(g=>g.kind+"/"+g.id===topic.slug),topic.slug);

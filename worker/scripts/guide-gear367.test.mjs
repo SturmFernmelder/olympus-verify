@@ -23,7 +23,8 @@ assert.equal(make(19019).gear.type,"Sword");
 assert.equal(make(19019).gear.stats,undefined);
 assert.equal(make(3030).gear.type,"Arrow");
 assert.equal(make(3030).gear.speed,undefined);
-assert.equal(make(266153).journalOnly,true);
+assert.equal(items[266153].icon,7957679);
+assert.equal(make(266153).journalOnly,undefined);
 assert.equal(make(266153).gear.classes,"Priest, Shaman, Druid");
 assert.equal(make(266153).gear.stats[0],"109 - 165 Damage");
 assert.equal(make(929).gear.classes,undefined);
@@ -33,7 +34,8 @@ assert.equal(make(238786).gear.type,"Engineering");
 assert.equal(make(21271).gear,undefined);
 for(const id of [5608,9379,18388,18537]){
   const c=make(id,["20 parry","Drop lead · Alpha"]);
-  assert.equal(c.gear.stats,undefined);
+  assert(c.gear.stats.length);
+  assert(!c.gear.stats.some(t=>t.includes("20% Parry")||t.includes("11% Critical")));
   assert(!c.lines.includes("20 parry"));
   assert(c.lines.includes("Drop lead · Alpha"));
 }
@@ -43,10 +45,7 @@ for(const [id,row] of Object.entries(items)){
   if(!card.gear)continue;
   totals.cards++;
   if(card.tier1)totals.tier++;
-  if(row.statsConflict){
-    totals.withheld++;
-    assert.equal(row.stats,undefined);
-  }
+  if(row.statsConflict)totals.withheld++;
   if(card.gear.stats)totals.stats++;
   if(row.delay)assert.equal(card.gear.speed,"Speed "+(row.delay/1000).toFixed(2));
   if(row.level)assert.equal(card.gear.level,row.level);
@@ -55,4 +54,5 @@ for(const [id,row] of Object.entries(items)){
   for(const value of Object.values(card.gear).flat())assert(!/NaN|Infinity|undefined|#/.test(value),id);
 }
 assert.equal(totals.tier,108);
+assert.equal(totals.withheld,0);
 console.log(totals);

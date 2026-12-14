@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {extraAbilities} from "./guide-abilities366.mjs";
+import {applyQuestEvidence} from "./guide-quests368.mjs";
 import {enrichGear} from "./guide-gear367.mjs";
 import {items} from "./guide-items364.mjs";
 import {spells} from "./guide-spells364.mjs";
@@ -213,6 +214,7 @@ export function catalogCards(volumes){
     const name=[...names].find(validName)||"Quest "+id;
     quests.set(id,{kind:"quest",id,name,numberOnly:true,lines:["The local quest record has no confirmed objective or turn-in."]});
   }
+  applyQuestEvidence(quests,read("guide-observed368.json").quests);
   for(const [key,rec] of Object.entries(db.items)){
     const id=+key,q=world.items[key],h=seen.item.get(id);
     let entry=inventory.get(id);

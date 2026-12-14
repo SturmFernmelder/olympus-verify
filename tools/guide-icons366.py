@@ -140,18 +140,28 @@ def generate(ids, version, load, output, write, audit):
     index_file = output / "index.json"
     if not write and json.loads(index_file.read_text(encoding="utf-8")) != index:
         raise ValueError("Guide icon index does not match the requested IDs or active build")
-    sheets, checksums, errors = {}, {}, {}
+    sheets, checksums, rendered, errors = {}, {}, {}, {}
     stride = SIDE * SIDE
     for number, start in enumerate(range(0, len(order), stride)):
         sheet = Image.new("RGBA", (SIDE * TILE, SIDE * TILE))
         for slot, icon in enumerate(order[start:start + stride]):
             try:
-                data = load(icon)
-                image = decode(data)
+                # The archive cannot supply this texture. WoW 71346 rendered it
+                # directly from the three agreeing item-icon API results.
+                if icon == 7957679 and version == "1.60.1.71346":
+                    data = Path(__file__).with_name("guide-client-7957679.png").read_bytes()
+                    with Image.open(io.BytesIO(data), formats=["PNG"]) as tile:
+                        if tile.size != (TILE, TILE):
+                            raise ValueError("Unexpected rendered icon size")
+                        image = tile.convert("RGBA")
+                    rendered[icon] = hashlib.sha256(data).hexdigest()
+                else:
+                    data = load(icon)
+                    image = decode(data)
+                    checksums[icon] = hashlib.sha256(data).hexdigest()
             except (OSError, ValueError) as exc:
                 errors[icon] = str(exc)
                 continue
-            checksums[icon] = hashlib.sha256(data).hexdigest()
             sheet.paste(image, (slot % SIDE * TILE, slot // SIDE * TILE))
         sheet_path = output / f"{number}.webp"
         if write:
@@ -166,7 +176,7 @@ def generate(ids, version, load, output, write, audit):
         sheets[sheet_path] = payload
 
     if audit:
-        audit.write_text(json.dumps({"build": version, "blpSha256": checksums, "errors": errors},
+        audit.write_text(json.dumps({"build": version, "blpSha256": checksums, "renderedSha256": rendered, "errors": errors},
                                     indent=2) + "\n", encoding="utf-8", newline="\n")
     if errors:
         raise ValueError(f"Unavailable or invalid client icons ({len(errors)}): {list(errors.items())[:8]}")
