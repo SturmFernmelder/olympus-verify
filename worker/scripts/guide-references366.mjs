@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {extraAbilities} from "./guide-abilities366.mjs";
+import {enrichGear} from "./guide-gear367.mjs";
 import {items} from "./guide-items364.mjs";
 import {spells} from "./guide-spells364.mjs";
 import {formulas,products} from "../public/static/university/handbook-craft360-data.js";
@@ -80,6 +81,7 @@ export function artwork(entry){
   const kind=namespace(entry);
   const file=kind==="quest"?art.quest:kind==="item"?db.items[entry.id]?.icon:
     (entry.definition?db.talents[entry.scope+"/"+(entry.aliases?.[0]||entry.name)]?.icon:null)||db.spells[entry.currentId||entry.id]?.icon;
+  if(kind==="item")enrichGear(entry);
   delete entry.icon;
   if(kind==="spell"&&db.spells[entry.id]?.facts)entry.lines.push(db.spells[entry.id].facts);
   if(!file){

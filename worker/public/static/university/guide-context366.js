@@ -26,6 +26,14 @@ export function numbers(text,ctx={}){
   const found=[];
   if(ctx.kind==="ignore"||ctx.col==="Objective and route")return found;
   const related=ctx.col==="Related IDs";
+  // Some token rewards and engineering reagents are printed as "item 280986".
+  // Keep the whole phrase as one reference. A repeated number in "Item 7406
+  // #7406" already has a typed citation, and spell percentages are not IDs.
+  if(!related&&/\bitem \d/i.test(text)){
+    for(const m of text.matchAll(/\bitem (\d+)\b(?!\s*#\d|\s*%)/gi)){
+      found.push({kind:"item",id:Number(m[1]),from:m.index,to:m.index+m[0].length});
+    }
+  }
   if(!related&&!text.includes("#"))return found;
   for(const m of text.matchAll(related?/\b(\d+)\b/g:/#(\d+)\b/g)){
     const before=text.slice(0,m.index);
@@ -42,7 +50,7 @@ export function numbers(text,ctx={}){
       if(/(?:\bblueprint|\bpattern|\bmanuals?|\brecipe|\bpatterns|the output is)\s+$/i.test(before)||/^,\s*compare the price|\)\s*·\s*(?:DungeonJournal|This slot)|,\s*Craft ·/i.test(after))kind="item";
       if(/index lists .+ for \d|at level \d+ the index lists |The 21-point path|at 30 after|after learning|Distinguish Flame Breath|after #7322|The earlier offer|earlier offer is Level/i.test(text)&&!explicit)kind="spell";
       if(/^(?:[^#]{1,75} · )$/.test(before)&&/^ · (?:Alliance|Horde|Rogue|Level)|^ — (?:Start at|Check)/.test(after))kind="quest";
-      if(/\b(?:players take|quests? #\d+ and|the group step|chain connects|through #\d+ to|bag title as|directory (?:also )?lists|alliance completion of|horde directory lists|npc after|start of)\s+$/i.test(before))kind="quest";
+      if(/\b(?:players take|quests? #\d+ and|the group step|chain connects(?: #\d+ directly through)?|through #\d+ to|bag title as|directory (?:also )?lists|alliance completion of|horde directory lists|npc after|start of)\s+$/i.test(before))kind="quest";
       if(explicit)kind=/^quest/.test(explicit)?"quest":/item|writ/.test(explicit)?"item":"spell";
       else if(/(?:earlier offer|next is Level|offer before|offer after|trained at|at level) .{0,24}· $/i.test(before.slice(-54)))kind="spell";
       else if(/^\s*·\s*Level \d+\+/.test(text.slice(m.index+m[0].length)))kind="quest";
@@ -53,27 +61,37 @@ export function numbers(text,ctx={}){
     }
     if(kind)found.push({kind,id:Number(m[1]),from:m.index,to:m.index+m[0].length});
   }
-  return found;
+  return found.length>1?found.sort((a,b)=>a.from-b.from):found;
 }
 // Name-only fields have their own namespaces. Avoid turning trainer and
 // encounter names into quests, or spell schools into item references.
 export function nameScope(ctx,prior,following){
   const c=ctx.col;
   if(c==="Objectives"||c==="Objective and route"||c==="Objective leads"||c==="Where to look"){
+    if(c==="Objective leads"&&/(?:^|• )$/.test(prior)&&(!following||following.startsWith(" •")))return "item";
     return /(?:^|• )Collect $/.test(prior)||/^ (?:×|←)/.test(following)?"item":"ignore";
   }
   if(c==="Location"||c==="First assignment"||c==="Target and drop"&&/^ · /.test(following))return "ignore";
   if(ctx.kind==="ignore")return "ignore";
   if(c==="Level 10 leads"||c==="Level 10 and quests"||c==="Levels 2–5"||c==="Levels 6–9"){
-    return following.startsWith(" (local class quest)")?"quest":"spell";
+    // This suffix describes how the spell is learned, not a quest title.
+    return "spell";
   }
-  if(/^(?:Talent|Tree and talent|Point order|Hybrid order|Ranks)$/.test(c))return "talent";
+  if(/^(?:Talent|Tree and talent|Point order|Hybrid order|Ranks|First outside point)$/.test(c))return "talent";
   if(c==="Check for these offers"||c==="Assignment"||c==="Quest")return "quest";
-  if(c==="Active tools"||c==="Passive effects")return "racial";
+  if(c==="Active tools"||c==="Passive effects"||c==="When it helps"||c==="A practical test")return "racial";
   if(c==="Ability"&&ctx.first==="Family")return "pet";
-  if(c==="Ability"||c==="Class training offers")return "spell";
+  if(c==="Ability"||c==="Class training offers"||c==="Tool"||c==="Changes and links")return "spell";
+  if(c==="Result"&&ctx.first==="Levels")return "spell";
+  if(c==="Recorded attributes")return /\d+ $/.test(prior)?"ignore":"spell";
+  if(c==="Order for the producer")return prior.includes(" · ")?"item":"craft";
+  if(c==="Parts to make"||c==="Components to make")return "craft";
+  if(c==="Six pieces"||c==="Kit"||c==="Profession and result"||c==="Offer"||/→ $/.test(prior))return "item";
+  if(c==="Choices and alternatives"&&/reward from $/i.test(prior))return "quest";
+  if(ctx.prose&&/\bLook for $/.test(prior)&&/^ from /.test(following))return "item";
+  if(ctx.prose&&/\b(?:Start at|Finish at) $/.test(prior))return "ignore";
   if(/^(?:Recipe|Buyer and recipe|Trade and spell|Producer recipe|Production|Use by the buyer)$/.test(c))return "craft";
-  if(/^(?:Material|Materials|Shopping list.*|Inputs per cast|One cast|Five casts|Components to make|Trade and single cast|Requested items|Earlier choice|New target|Shared component|Choices and alternatives|Recorded attributes|Parts to make)$/.test(c)||ctx.first==="Slot · options"||/\d+\s*×\s*$/.test(prior))return "item";
+  if(/^(?:Material|Materials|Shopping list.*|Inputs per cast|One cast|Five casts|Trade and single cast|Requested items|Earlier choice|New target|Shared component|Choices and alternatives)$/.test(c)||ctx.first==="Slot · options"||/\d+\s*×\s*$/.test(prior))return "item";
   if(/(?:\bquest|check next|earlier steps|after completing)\s*(?:·|—)?\s*$/i.test(prior))return "quest";
   if(ctx.kind==="quest"&&/^(?:Accept and check|Pickup and requirements)$/.test(c))return /(?:Earlier steps|After )/.test(prior)?"quest":"ignore";
   if(c==="Finish"||c==="Return"||c==="Handoff")return /• (?:Choice|Reward)/i.test(prior)?"item":prior.includes("Check next")?"quest":"ignore";

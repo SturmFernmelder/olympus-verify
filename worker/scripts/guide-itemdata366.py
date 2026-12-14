@@ -9,6 +9,8 @@ Run with 64-bit Python 3.10+ on Windows and a matching, trusted CascLib.dll
 Add --hotfixes to also process this build's enUS DBCache.bin if available.
 Its supplemental coverage varies with which items this client has fetched.
 Conflicting tooltips are reported separately and never overwrite base data.
+Add --gearquest to include the installed GearQuest Forever static stat
+index. Numeric fields only. Random suffixes and potential bonuses excluded.
 
 Reads the active wowf CASC storage. Input file IDs, WDC5 layouts and
 physical field positions below refer to this exact build. Check against
@@ -20,6 +22,7 @@ import argparse
 import ctypes as c
 import json
 import os
+import re
 import struct
 from collections import defaultdict
 from contextlib import contextmanager
@@ -35,7 +38,7 @@ COLUMN = struct.Struct("<HHIIIII")
 OFFSET = struct.Struct("<IH")
 # FileDataID, layout, projected physical column indexes.
 TABLES = {
-    "Item": (841626, 0x9A2A4834, (7,)),  # IconFileDataID
+    "Item": (841626, 0x9A2A4834, (7, 0, 1, 3)),  # Icon, class, subclass, inventory type
     "ItemAppearance": (982462, 0x481C4281, (2,)),  # DefaultIconFileDataID
     "ItemModifiedAppearance": (982457, 0x03A6C979, (1, 2, 3)),  # item, modifier, appearance
     "ItemSparse": (1572924, 0x6FCC3191, ()),
@@ -111,7 +114,38 @@ def sparse_item(row):
     level, = struct.unpack_from("<H", fields, 280)
     minimum, _, quality = struct.unpack_from("<bBB", fields, 298)
     require(name and minimum >= 0 and quality <= 7, "invalid sparse fields")
-    return {"name": name, "level": level, "min": minimum, "quality": quality}
+    delay, = struct.unpack_from("<H", fields, 272)
+    rank, skill = struct.unpack_from("<HH", fields, 276)
+    classes, = struct.unpack_from("<h", fields, 282)
+    return {"name": name, "level": level, "min": minimum, "quality": quality,
+            "bind": fields[293], "slot": fields[299], "delay": delay,
+            "classes": classes, "bag": fields[295], "rank": rank, "skill": skill}
+
+
+def gearquest(wow):
+    # StatPercentEditor holds budget percentages, not player-facing points.
+    # Use the installed static GearQuest stat records instead of displaying
+    # those raw values or selecting one of an item's possible random suffixes.
+    path = wow / "_forever_/Interface/AddOns/GearQuestForever_ItemStats/Data.ItemStats.generated.lua"
+    source = path.read_text(encoding="utf-8").split("GQ.Data.itemStats = {", 1)[1].split("\n}", 1)[0]
+    rows = {}
+    for line in source.splitlines():
+        if not line.strip():
+            continue
+        m = re.fullmatch(r"\s*\[(\d+)\]=\{([^{}]+)\},\s*", line)
+        require(m, "unknown GearQuest format")
+        rid, body = int(m[1]), m[2]
+        stats = {}
+        for pair in body.split(","):
+            key, value = pair.split("=", 1)
+            if key == "kind":
+                continue
+            require(re.fullmatch(r"-?\d+(?:\.\d+)?", value) and key not in stats, "invalid stat value")
+            stats[key] = float(value) if "." in value else int(value)
+        require(rid not in rows and stats.get("ilvl"), "duplicate item or missing level")
+        rows[rid] = stats
+    require(len(rows) > 0, "missing GearQuest stats")
+    return rows
 
 
 def decode(read, table):
@@ -125,20 +159,24 @@ def decode(read, table):
     pos = 204 + SECTION.size * len(sections) + 4 * h[1]
     cols = list(COLUMN.iter_unpack(read(pos, h[14])))
     pos += h[14]
-    common = {}
+    common, pallets = {}, {}
     for kind in (3, 4, 2):  # pallet data, then common data
         for i, col in enumerate(cols):
             if col[3] == kind:
                 if kind == 2:
                     common[i] = dict(PAIR.iter_unpack(read(pos, col[2])))
+                if kind == 3 and i in projection:
+                    pallets[i] = integers(read(pos, col[2]))
                 pos += col[2]
 
     def field(row, col, rid=None):
         bit, width, _, kind, default, *_ = cols[col]
         if kind == 2:
             return common[col].get(rid, default)
-        require(kind in (1, 5) and width, "unexpected packing of projected field")
+        require(kind in (1, 3, 5) and width, "unexpected packing of projected field")
         raw = (row >> bit) & ((1 << width) - 1)
+        if kind == 3:
+            return pallets[col][raw]
         if kind == 5 and raw & (1 << (width - 1)):
             raw -= 1 << width
         return raw
@@ -235,8 +273,9 @@ def cache_supplements(blob, items, base):
         direct = rows[ITEM_HASH].get(rid)
         if not (active(sparse) and active(direct) and sparse[-1][:2] == direct[-1][:2]):
             continue
-        # Every successful Item row must agree with the CASC base icon.
-        if any(len(r) != 43 or U32.unpack_from(r, 13)[0] != items[rid][0]
+        # Cross-check Item identity and inventory fields in both formats.
+        if any(len(r) != 43 or (U32.unpack_from(r, 13)[0], U32.unpack_from(r, 0)[0],
+                                r[4], r[6]) != items[rid]
                for _, _, status, r in direct if status == 1):
             continue
         facts = [sparse_item(r) for _, _, status, r in sparse if status == 1]
@@ -261,7 +300,7 @@ def icon_map(items, appearances, modified):
         if mod == 0:
             defaults[item].add(appearances.get(appearance, (0,))[0])
     icons = {}
-    for item, (icon,) in items.items():
+    for item, (icon, *_) in items.items():
         if icon == 0 and len(defaults.get(item, ())) == 1:
             icon, = defaults[item]
         if icon > 0:
@@ -470,6 +509,7 @@ def main():
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--hotfixes", action="store_true", help="Read only matching enUS item hotfixes")
+    parser.add_argument("--gearquest", action="store_true", help="Include installed GearQuest static equipment data")
     args = parser.parse_args()
     builds = {line.split("|")[-3] for line in (args.wow / ".build.info").read_text(encoding="utf-8").splitlines()
               if line.endswith("|wowf") and line.split("|")[1] == "1"}
@@ -482,6 +522,7 @@ def main():
     icons = icon_map(tables["Item"], tables["ItemAppearance"], tables["ItemModifiedAppearance"])
     output = {
         "item-icons": icons,
+        "item-types": {rid: details[1:] for rid, details in tables["Item"].items()},
         "item-ids": sorted(set(icons.values())),
         "item-data": tables["ItemSparse"],
         "quest-ids": sorted(tables["QuestV2"]),
@@ -490,6 +531,8 @@ def main():
     if args.hotfixes:
         cache = args.wow / "_forever_" / "Cache" / "ADB" / "enUS" / "DBCache.bin"
         output.update(cache_supplements(cache.read_bytes(), tables["Item"], tables["ItemSparse"]))
+    if args.gearquest:
+        output["gearquest"] = gearquest(args.wow)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, data in output.items():
         print(f"{name}: {len(data)}")

@@ -83,7 +83,7 @@ export function hub(catalog,h,icon,user){
     h("nav",{class:"volTabs","aria-label":"Guide categories"},filters),out];
 }
 
-export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,tips=[],signal}){
+export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,tips=[],loadTips,practiceContext,signal}){
   if(volume.slug!==t.slug||!Array.isArray(volume.sections))throw Error("Invalid topic");
   const groups=new Map();
   const entries=[];
@@ -103,11 +103,18 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
       t.kind==="class"?h("a",{class:"btn small",href:"#/talents/"+course(t).split("/")[1],text:"Talent calculator"}):null));
   const relatedClasses=related(catalog,t);
   const links=relatedClasses.length?h("div",{class:"volJump"},relatedClasses.map(x=>h("a",{href:base+x.slug,text:x.title}))):null;
-  const hints=h("span",{class:"volHint",text:"Hover, focus or tap an underlined name for game details."});
+  const hints=h("span",{class:"volHint",text:"Hover, focus or tap a name for details."});
+  const ids=h("input",{type:"checkbox"});
+  const switcher=h("label",{class:"volIds"},ids,"Show game IDs");
   const limits=volume.limits.length?h("aside",{class:"volLimits"},h("h3",{text:"What still needs confirmation"}),
     volume.limits.map(text=>h("p",{text}))):null;
   const reference=overview||limits?h("div",{class:"volReference"},overview,limits):null;
-  const book=h("div",{class:"volBook"},toolbar,h("div",{class:"volMeta"},status,tips.length?hints:null));
+  const retryText=h("span",{role:"status",text:"Game icons and tooltips couldn’t load."});
+  const retry=h("button",{type:"button",class:"btn small",text:"Retry game details"});
+  const warning=h("div",{class:"volRetry",hidden:!!tips.length},retryText,retry);
+  const book=h("div",{class:"volBook"},toolbar,h("div",{class:"volMeta"},status,hints,switcher),warning);
+  hints.hidden=switcher.hidden=!tips.length;
+  ids.onchange=()=>{for(const root of [book,intro])root.classList.toggle("volShowIds",ids.checked);};
   // The site header wraps independently of the guide (officer menus,
   // zoom and narrow screens). Keep the search bar below its actual edge.
   const header=document.querySelector(".topbar");
@@ -124,7 +131,37 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   signal?.addEventListener("abort",()=>resize.disconnect(),{once:true});
   const empty=h("p",{role:"status",class:"card",hidden:true,text:"No matching sections. Clear the search or try a shorter name."});
   const ordered=[...volume.sections,...practice].sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group));
-  const details=tooltips(book,tips,h,signal);
+  function bind(cards){
+    const details=tooltips(book,cards,h,signal,intro);
+    details.annotate(intro.querySelector(".uni-lead"));
+    for(const entry of entries){
+      details.annotate(entry.node);
+      entry.sheet?.indexLabels();
+      if(query.value)entry.applied=undefined;
+      const labels=[...entry.node.querySelectorAll(".volTerm[data-original]")].map(n=>n.textContent);
+      if(labels.length)entry.search+=" "+fold(labels.join(" "));
+    }
+    if(reference){
+      details.annotate(reference);
+      groups.get("Game data & notes").text+=" "+fold(reference.textContent);
+    }
+    if(practiceContext)practiceContext.annotate=details.annotate;
+    hints.hidden=switcher.hidden=false;
+    warning.hidden=true;
+  }
+  retry.onclick=async()=>{
+    if(retry.disabled)return;
+    retry.disabled=true;
+    retryText.textContent="Loading game details…";
+    try{
+      const cards=await loadTips();
+      if(signal?.aborted||!book.isConnected)return;
+      bind(cards);
+      filter();
+    }catch{
+      retryText.textContent="Game details are still unavailable. Check your connection or sign in again.";
+    }finally{retry.disabled=false;}
+  };
   for(const item of ordered){
     let group=groups.get(item.group);
     if(!group){
@@ -149,7 +186,6 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
     group.entries.push(entry);
     entries.push(entry);
     if(start&&item.id===start)entry.heading.dataset.bookmark="current";
-    details.annotate(body);
   }
   if(!entries.length)throw Error("Empty topic");
   if(reference){
@@ -157,9 +193,9 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
     const node=h("section",{class:"volSection"},h("div",{class:"volBanner"},head),reference);
     groups.set("Game data & notes",{name:"Game data & notes",head,node,entries:[],text:fold("Game data & notes "+reference.textContent)});
     book.append(node);
-    details.annotate(reference);
   }
   book.append(empty);
+  if(tips.length)bind(tips);
   function filter(){
     const q=fold(query.value);
     let total=0,first=null;
