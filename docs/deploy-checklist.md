@@ -9300,3 +9300,7 @@ Read back the release and first scheduled callback, signed-out asset protection,
 ## Build .362 guide evidence
 
 Use the same guide release gates as .361 with a fresh D1 export, comparison of the reviewed and deployed Worker, first scheduled callback, anonymous asset checks, raid fingerprints and unchanged empty-note readback. Verify a checked variant and an inconsistent rank grid, a related chapter, a timed raid ability and both recipe choices on the member site. No database migration or Discord change is required. Roll back to the reviewed .361 commit and its static assets together if needed.
+
+## Build .363 unified guides
+
+Run `node worker/scripts/guide-volumes363.mjs` to compare the 88 generated volumes to their inputs. After an editorial change, regenerate with `--write --audit`, inspect the routing report and review the affected advice before publication. Use the .362 release gates with fresh backup, exact bundle comparison, scheduled callback, raid fingerprints and empty-note readback. Confirm one Holy Paladin result, chapter navigation, a filtered table, a previous bookmark and all five shelves on the member site. Confirm anonymous requests for the new data stay protected. No migration or Discord change. Roll back the Worker and matching assets to .362 together if required.

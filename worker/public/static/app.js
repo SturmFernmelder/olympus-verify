@@ -2181,31 +2181,28 @@
     if (!live()) instance.destroy();
   };
   ROUTES.addons = resourcesView("addons");
-  // Evergreen Stage 2 (12 Nov 2026, CL2-205): #/guides is the Forever guides hub (university/university.js). The publisher library
-  // moved to #/guides/library, #/resources stays an alias of the hub, the tools keep their .218 renderer, and the .218 class,
-  // spec and profession links (#/guides/class/<c>[/<spec>], #/guides/profession/<p>) open the matching course.
-  ROUTES.guides = (main, parts) => parts.length === 1 && parts[0] === "library" ? resourcesView("guides")(main)
-    : parts[0] === "read" || parts[0] === "source" ? guideReader359(main, parts)
-    : parts[0] === "tools" ? guidesView218(main, parts) : universityView(main, parts);
-  async function guideReader359(main, [kind, ...parts]) {
+  // Original source bookmarks converge on one Olympus topic. Do not
+  // navigate away if this signed-in view was closed while the map loaded.
+  ROUTES.guides = async (main, parts) => {
+    const [kind, key, id] = parts;
+    if (kind === "tools") return guidesView218(main, parts);
+    if (!["source", "read", "library"].includes(kind)) return universityView(main, parts);
     const user = S.user, route = currentRoute();
-    const live = () => S.signedIn && S.user === user && currentRoute() === route && main.isConnected;
-    const loading = h("p", { role:"status", text:"Opening the guide…" });
-    add(main,loading);
-    try {
-      const [library] = await Promise.all([import("/static/guide-library359.js"),
-        memberToolStyle("OlympusUniversity","/static/university/university.css")]);
-      if (!live()) return;
-      loading.remove();
-      if (kind === "read") library.readWalkthrough(main, parts, {h, frame});
-      else await library.readReference(main, parts, {h, frame, live});
-    } catch {
-      if (!live()) return;
-      clear(main);
-      add(main,frame("Forever guides",null,h("p",{role:"alert",text:"The guides could not load. Reopen the page or try the courses."}),
-        h("a",{class:"btn",href:"#/guides",text:"Browse courses"})));
+    let next = "";
+    const alias = kind === "source" && key === "guides" && parts.length === 3 && /^[a-f0-9]{12}$/.test(id)
+      ? id : kind === "read" && parts.length === 2 && /^[a-z0-9-]+$/.test(key) ? key : null;
+    if (alias) {
+      add(main, h("p", {role:"status", text:"Finding your guide…"}));
+      try {
+        const response = await fetch("/static/university/volumes/aliases.json", { credentials:"same-origin", redirect:"error", cache:"no-store" });
+        if (!response.ok) throw Error("Guide index unavailable");
+        const map = await response.json();
+        if (own(map, alias) && /^(class|profession|race|dungeon|raid)\/[a-z-]+(?:\/[a-z-]+)?$/.test(map[alias])) next = "/" + map[alias];
+      } catch { /* The directory also lets the reader search by topic. */ }
     }
-  }
+    if (S.signedIn && S.user === user && currentRoute() === route && main.isConnected)
+      location.replace("#/guides" + next);
+  };
   ROUTES.resources = (main, parts) => parts.length ? add(main, frame("Forever guides", null, h("p", { text: "There is no such page." }), h("a", { class: "btn", href: "#/guides", text: "Forever guides" }))) : universityView(main, []);
   ROUTES.updates = resourcesView("updates");
   // .218 Olympus guides and tools (guides218.js renders them). "Attach to my application" only carries a build into the open
@@ -2224,7 +2221,7 @@
     const k = dec(key || ""), hub = "Guides";
     if (!kind) return "Forever guides";
     if (kind === "read" || kind === "source") return "Forever guides";
-    if (kind === "library") return "Publisher library";
+    if (["library","dungeon","raid"].includes(kind)) return "Forever guides";
     if (kind === "class") { const cls = (M().classes || []).find(c => c.key === k); return cls ? `${cls.label} guide · ${hub}` : hub; }
     if (kind === "race" && own(GUIDE_RACES218, k)) return `${GUIDE_RACES218[k]} guide · ${hub}`;
     if (kind === "profession") { const p = (M().professions || []).find(x => x.key === k || x.key === k.replace("-", "_")); return p ? `${p.label} guide · ${hub}` : hub; }
@@ -2237,10 +2234,8 @@
     return memberTool(main, "OlympusUniversity", "/static/university/university.js", "/static/university/university.css", async () => {
       // The page refuses any course file that fails the shared rules, so the rules load before the first mount.
       await loadMemberScript("OlympusUniversityRules", "/static/university/validate.js");
-      const library = !parts.length ? await import("/static/guide-library359.js").catch(() => null) : null;
-      const relatedWalkthroughs = ["class", "profession"].includes(parts[0])
-        ? await import("/static/field-guides358.js").then(m => m.fieldCatalog358.filter(x => x.course === parts.slice(0, 2).join("/"))).catch(() => []) : [];
-      return { library, h, user:S.user, relatedWalkthroughs, parts: parts.map(dec), talentRevision: M().talentSnapshotRevision, canAttach: talentAttachAllowed218(), attachReason: TALENT_ATTACH_CLOSED218, onAttach: attachTalentBuild218 };
+      const library = await import("/static/university/guide-shelves363.js");
+      return { library, h, user:S.user, parts: parts.map(dec), talentRevision: M().talentSnapshotRevision, canAttach: talentAttachAllowed218(), attachReason: TALENT_ATTACH_CLOSED218, onAttach: attachTalentBuild218 };
     });
   }
   function guidesView218(main, parts) {

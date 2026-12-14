@@ -1,6 +1,7 @@
 // Numeric mechanics checked on each Forever item page. The third field is
 // an Olympus decision rule. No proc is converted into a fixed stat weight.
 export const effects = {
+  272439:["Mana recovery","Use for 72 additional Spirit over 15 seconds.","Activate after spending mana. Compare how much mana returns during 15 seconds of steady casting and during a quiet window. Spirit does not translate directly into an equal number of mana points."],
   249398:["Continuous casting","8% of mana regeneration continues during casting.","Try this during sustained casts. For a ten-second window, compare the extra mana you actually gain with your Healing Wave savings."],
   249443:["Stop a hostile spell","Grounding Totem returns one second sooner.","Use this when the next cast lands inside that one-second difference. Without an extra successful grounding, the shorter wait adds no coverage."],
   23200:["Water Shield coverage","One extra Water Shield charge.","Take this if you regularly run out of charges during the dangerous part of the pull. It needs the shield active."],

@@ -11,11 +11,6 @@
   const KEY = "olympus.university.v1";
   const TALENT_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
   const TRACK_NAMES = { 101: "101 Foundations", 201: "201 Intermediate", 301: "301 Advanced" };
-  const TOOLS = [["attunements", "Attunements & pre-raid checklist"], ["buffs", "World buffs & consumables"], ["raid-structure", "Raid team structure & leadership"], ["changes", "What changed in Forever"]];
-  // The same one-line descriptions guides218.js shows on the tool pages.
-  const TOOL_NOTES = { attunements: "Raid unlock dates, what each raid requires, and a slot-by-slot gearing checklist.",
-    buffs: "Pick a role and compare recorded effects for different encounters, with every Classic number labelled.",
-    "raid-structure": "Fox’s guide to organizing one roster for 10-, 20- and 40-player raids.", changes: "The systems Forever changes, and each class's talent changes in the calculator's data." };
   const ROLE_ICON = { tank: "role-tank", healer: "role-healer", melee: "role-dps", ranged: "role-dps", caster: "role-dps" };
   const GUIDE_FILE = /^(courses|races|professions)\/[a-z][a-z0-9-]{0,39}\.json$/;
   const SLUG = /^[a-z][a-z0-9-]{0,39}$/;
@@ -73,6 +68,8 @@
     if (!p.length) return { view: "hub" };
     if (p[0] === "exams" && p.length === 1) return { view: "exams" };
     if (p[0] === "exam" || p[0] === "exams") return p[0] === "exam" && p.length === 3 && /^(class|spec|race|profession)-[a-z][a-z0-9-]{0,60}$/.test(p[1]) && tier(p[2]) ? { view: "exam", scope: p[1], tier: p[2] } : missing("exam");
+    if (["dungeon","raid"].includes(p[0])) return p.length === 2 && SLUG.test(p[1])
+      ? { view:"guide", kind:p[0], id:p[1] } : missing("guide");
     if (!["class", "race", "profession"].includes(p[0])) return missing("guide");
     if (!SLUG.test(p[1] || "")) return missing(p[0]);
     const r = { view: "guide", kind: p[0], id: p[1], spec: null, tier: "101", chapter: null, explicitTier: false };
@@ -149,13 +146,9 @@
 
     let index = null;
     const gradeBadge = g => el("abbr", { class: "uni-grade", "data-grade": g, title: index.grades[g], text: g });
-    function sourcesLine(sources, ids) {
-      if (!ids.length) return null;
-      return el("span", { class: "uni-sources" }, ids.length === 1 ? "Source: " : "Sources: ", ids.map((id, i) => {
-        const s = sources.get(id);
-        return [i ? " · " : "", s ? external(s.url, s.publisher + " — " + s.label.replace(new RegExp("^" + s.publisher.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":? "), "")) : id];
-      }));
-    }
+    // Fact provenance stays in the validated research files. Talent numbers
+    // from the historical calculator must never be mistaken for live values.
+    const historical = id => /^talents-/.test(id);
     function factItem(ctx, f) {
       noteTalentData(ctx, [f.id]);
       return el("li", { class: "uni-fact", "data-grade": f.grade },
@@ -163,7 +156,7 @@
         el("span", { text: f.grade === "U" ? "Unavailable" : f.value }), " ", gradeBadge(f.grade),
         f.note ? el("span", { class: "muted uni-note", text: " " + f.note }) : null,
         f.recheck ? el("span", { class: "uni-recheck", text: " Needs re-check: " + f.recheck }) : null,
-        " ", sourcesLine(ctx.sources, f.sources));
+        historical(f.id) ? el("span", { class:"uni-note muted", text:"Calculator snapshot · November 10, 2026" }) : null);
     }
     const factList = (ctx, ids) => ids.length ? el("ul", { class: "uni-facts" }, ids.map(id => factItem(ctx, ctx.facts.get(id)))) : null;
     function legend(used) {
@@ -231,61 +224,6 @@
     const PROFESSION_GROUPS = [["primary", "Primary crafting"], ["gathering", "Gathering"], ["secondary", "Secondary"]];
     const ordered = kind => index.guides.filter(g => g.kind === kind).sort(byName);
     const examHref = (scope, tier) => "#/guides/exam/" + scope.replace(":", "-") + "/" + tier;
-    const examCount = list => list.reduce((n, g) => n + (g.exams ? g.exams.length : 0), 0);
-
-    function hub() {
-      const card = (entry, kids) => el("article", { class: "uni-card guideArt359", "data-course": courseArt(entry), "data-status": entry.status },
-        el("h3", null, courseIcon(entry), " ", entry.status === "planned" ? el("span", { text: entry.name }) : link(guideHref(entry), entry.name)),
-        entry.status === "planned" ? el("p", { class: "muted small", text: "Not written yet." }) : entry.status === "migrated" ? el("p", { class: "muted small", text: "Carried over from the earlier guide pages; still being written." }) : null,
-        kids);
-      // Course status is said once for the page, not on every card, and is computed from the index's chapter counts so it
-      // never claims more than the courses hold (review, 12 Nov 2026).
-      const all = index.guides, done = all.filter(g => g.status === "complete").length;
-      const sum = f => all.reduce((n, g) => n + (g.chapters ? f(g.chapters) : 0), 0);
-      const written = sum(c => c.written), waiting = sum(c => c.waiting[0] + c.waiting[1] + c.waiting[2]), waiting301 = sum(c => c.waiting[2]);
-      const chapters = n => n + " chapter" + (n === 1 ? "" : "s");
-      const status = (done === all.length ? "" : done + " of " + all.length + " courses are complete; a card says when its course is still being written. ")
-        + chapters(written) + (written === 1 ? " is" : " are") + " written." + (waiting ? " " + chapters(waiting) + (waiting === 1 ? " is" : " are") + " not available yet"
-        + (waiting301 ? ", " + waiting301 + " of them in the 301 tracks" : "") + ", and each says what it is waiting for." : "");
-      const classes = ordered("class"), races = ordered("race"), exams = examCount(all);
-      const extra = options.library;
-      const jumps = [["uni-classes", "Classes"], ["uni-races", "Races"], ["uni-professions", "Professions"],
-        ...(extra ? [["uni-dungeons", "Dungeons"], ["uni-raids", "Raids"], ["uni-prep", "Preparation"]] : []),
-        ["uni-tools", "Tools"], ["uni-exams", "Exams"]];
-      const heading = el("header", { class: "libHeading" }, icon("role-guide"),
-        el("div", null, el("h1", { text: "Forever guides" }),
-          el("p", { class: "muted", text: "Learn a class, plan a profession or prepare for your next run." })));
-      const lookup = el("div", { class: "libSearch" });
-      if (!extra) lookup.append(el("p", { role: "alert", text: "Guide search is unavailable. Reopen Guides to retry. Courses are still available below." }));
-      const browse = el("div", { class: "libBrowse" },
-        el("nav", { class: "uni-jump", "aria-label": "On this page" }, el("ul", null, jumps
-          // Buttons, not links: the hash belongs to the router, so a jump moves focus to the section instead.
-          .map(([id, text]) => el("li", null, el("button", { type: "button", "data-jump": id, class: "btn small", text, onclick: () => { const target = doc.getElementById(id); if (target) { target.focus(); if (target.scrollIntoView) target.scrollIntoView({ block: "start" }); } } }))))),
-        hubSection("uni-classes", "Class guides", el("div", { class: "uni-grid" }, classes.map(c => card(c, el("ul", { class: "uni-inline small", "aria-label": c.name + " specs" }, c.specs.map(s => el("li", null, link(guideHref(c, s.id), s.name)))))))),
-        hubSection("uni-races", "Race guides", el("p", { class: "small muted", text: "The five Alliance races, each written from reviewed racial facts only." }), el("div", { class: "uni-grid" }, races.map(r => card(r)))),
-        hubSection("uni-professions", "Profession guides", PROFESSION_GROUPS.map(([type, title]) => [el("h3", { text: title }),
-          el("div", { class: "uni-grid" }, ordered("profession").filter(g => g.type === type).map(p => card(p)))])),
-        extra ? extra.browseSections(options.h, hubSection) : null,
-        el("details", { class: "card uni-section" }, el("summary", { text: "Course coverage and game versions" }),
-          el("p", { text: "Each written chapter pairs Theory with Praxis. Most chapters end with a quiz. Pick a course to switch between 101, 201 and 301." }),
-          el("p", { text: status }), el("p", { class: "muted", text: index.scopeNote }), index.schedule ? el("p", { text: index.schedule }) : null),
-        hubSection("uni-tools", "Hub tools", el("ul", { class: "uni-list uni-tools" },
-          TOOLS.map(([id, name]) => el("li", null, link("#/guides/tools/" + id, name), " — " + TOOL_NOTES[id])),
-          el("li", null, link("#/talents", "Talent calculator"), " — plan a build, compare it with Classic and attach it to your application."),
-          el("li", null, link("#/addons", "Addons for Forever"), " — the curated addon directory."))),
-        hubSection("uni-exams", "Mastery exams", el("p", { text: exams + " exams, one per course and track that has questions: class and spec, race and profession, at 101, 201 and 301 where written. Each draws up to " + EXAM_SIZE + " questions and grades when you submit." }),
-          el("p", null, link("#/guides/exams", "Browse every exam", "btn"))),
-        scoresPanel(),
-        section("More resources", el("ul", { class: "uni-list" },
-          el("li", null, link("#/guides/library", "Publisher library"), " — reviewed guides from other publishers."),
-          el("li", null, link("#/updates", "Game updates"), " — Blizzard news and patch notes."),
-          el("li", null, link("#/roles", "Roles and offices"), " — Class Leads, raid leadership and the Guild Workshop's artisans."),
-          el("li", null, link("#/governance", "Governance"), " — the charter, including Title V on the Guild Workshop."),
-          el("li", null, link("#/guide/member", "Member guide"), " — how Olympus works."))));
-      if (extra) extra.mountLibrary(lookup, browse, index.guides, options.h, options.user);
-      return [heading, lookup, browse];
-    }
-    const hubSection = (id, title, ...kids) => el("section", { class: "card uni-section", id, tabindex: "-1", "aria-labelledby": id + "-h" }, el("h2", { id: id + "-h", text: title }), ...kids);
 
     // #/guides/exams: every mastery exam, in the hub's order, with this browser's best score.
     function examsIndex() {
@@ -339,7 +277,7 @@
         const id = name + "-" + i;
         return [el("input", { type: "radio", name, id, value: String(i) }), el("label", { for: id, text })];
       });
-      const box = el("fieldset", { class: "uni-question", "data-question": q.id }, el("legend", { id: legendId, text: q.stem }),
+      const box = el("fieldset", { class: "uni-question", "data-question": q.id }, el("legend", { id: legendId, text: (q.facts.some(historical) ? "November 10 calculator · " : "") + q.stem }),
         el("div", { class: "uni-choices" }, inputs.map(([input, label]) => el("div", { class: "uni-choice" }, input, label))), feedback);
       let graded = false;
       box.grade = () => {
@@ -415,80 +353,61 @@
         chapterQuiz(ctx, chapter));
     }
 
-    // The pool rule lives in validate.js, so the exam index the build writes matches what this page draws from.
+    // Keep each practice exercise, preset and quiz on the same topic as its
+    // walkthrough. Older track and lesson bookmarks select the matching entry.
+    async function guideView(ctx, entry, topic, catalog) {
+      const base = topic.slug;
+      const volume = await getJson("volumes/" + base.replaceAll("/", "-") + ".json");
+      const g = ctx?.guide, owner = route.spec ? g.specs.find(s => s.id === route.spec) : g;
+      const practice = [], extras = [];
+      let initial, overview;
+      if (owner) {
+        const name = route.id === "skyborne" ? "High Order · Alliance" : "Overview";
+        const key = route.spec ? "spec:" + g.id + "-" + owner.id : g.kind + ":" + g.id;
+        const exams = (entry.exams || []).filter(x => x.scope === key);
+        for (const [tier, track] of Object.entries(owner.tracks)) {
+          for (const c of track.chapters) {
+            if (c.unavailable !== undefined) continue;
+            const step = c.praxis;
+            const search = [track.summary,...c.theory.map(id => ctx.facts.get(id).label + " " + ctx.facts.get(id).value),
+              ...(step?.steps || []).map(x => x.text), ...(step?.mistakes || []).map(x => x.mistake + " " + x.fix)].join(" ");
+            practice.push({id:c.id, title:tier + " · " + c.title, group:"Practice", search, render:() => chapterView(ctx,entry,c,null)});
+            if (route.tier === tier && (route.chapter === c.id || (!route.chapter && route.explicitTier && !initial))) initial = c.id;
+          }
+        }
+        if (route.explicitTier && !initial) {
+          const chapter = owner.tracks[route.tier].chapters.find(c => c.id === route.chapter);
+          const href = "#/guides/" + base;
+          if (route.chapter && !chapter) return notFound("chapter", null, [href,topic.title]);
+          // Bookmarks to unfinished exercises or empty tracks should not
+          // silently select the first unrelated chapter in the unified guide.
+          const label = chapter ? chapter.title : TRACK_NAMES[route.tier];
+          const message = chapter ? "This practice exercise is unavailable." : "This track has no available practice exercises.";
+          return [crumbs(["#/guides","Forever guides"],[href,topic.title],[null,label]),
+            el("header", {class:"uni-head"}, el("div", null, el("h1", {text:label}),
+              el("p", {role:"status",text:message}), link(href,"Open the " + topic.title + " guide","btn")))];
+        }
+        overview = el("details", {class:"volNote"}, el("summary", {text:name + " & game data"}),
+          owner.overview.lead !== topic.summary ? el("p", {text:owner.overview.lead}) : null,
+          el("ul", {class:"uni-list"}, owner.overview.points.map(p => el("li", { text:p.text }))),
+          factList(ctx, owner.overview.facts));
+        for (const id of owner.overview.facts) ctx.used.add(ctx.facts.get(id).grade);
+        for (const track of Object.values(owner.tracks)) for (const c of track.chapters)
+          for (const id of c.theory) ctx.used.add(ctx.facts.get(id).grade);
+        if (exams.length) extras.push(el("details", {class:"volNote"}, el("summary", {text:"Test your knowledge"}),
+          el("div", {class:"btn-row"}, exams.map(x => link(examHref(key,x.tier),TRACK_NAMES[x.tier],"btn small")),
+            link("#/guides/exams","All exams & saved scores"))));
+        extras.push(legend(ctx.used));
+      }
+      if (topic.kind === "class" || ctx?.talentData) extras.push(talentCredit());
+      if (["dungeon","raid"].includes(topic.kind)) extras.push(el("p", {class:"muted small",text:"Olympus channels carry current raid assignments and loot rules."}));
+      const trail = [["#/guides","Forever guides"]];
+      if (route.spec) trail.push([guideHref(entry),entry.name]);
+      return [crumbs(...trail,[null,topic.title]),...options.library.reader({catalog,t:topic,volume,h:options.h,icon:courseIcon,
+        practice,start:initial,overview,tail:extras})];
+    }
+
     const examPool = (ctx, scopeKey, tier) => R.examPool(ctx.questions, scopeKey, tier, ctx.guide.kind === "class" ? ctx.guide.id : null);
-
-    function trackView(ctx, entry, owner, route, base, scopeKey) {
-      const track = owner.tracks[route.tier];
-      // The sections this track covers, then the ones it leaves out, one line per reason: a reason shared by several
-      // sections is said once, not repeated down the list (review, 12 Nov 2026).
-      const covered = R.SECTIONS.filter(([key]) => track.chapters.some(c => c.section === key));
-      const toc = covered.length ? el("ol", { class: "uni-toc" }, covered.map(([key, title]) => el("li", { "data-section": key }, el("strong", { text: title }),
-        el("ul", null, track.chapters.filter(c => c.section === key).map(c => el("li", null, link(base + "/" + route.tier + "/" + c.id, c.title), c.unavailable !== undefined ? el("span", { class: "muted small", text: " (not available yet)" }) : null)))))) : null;
-      const reasons = new Map();
-      for (const [key, title] of R.SECTIONS) {
-        const o = track.omitted.find(x => x.section === key);
-        if (o) { if (!reasons.has(o.reason)) reasons.set(o.reason, []); reasons.get(o.reason).push(title); }
-      }
-      const names = list => list.length === 1 ? list[0] : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
-      const left = reasons.size ? el("ul", { class: "uni-omitted" }, [...reasons].map(([reason, titles]) => el("li", { "data-sections": String(titles.length) }, el("strong", { text: names(titles) + ": " }), reason))) : null;
-      const out = [el("nav", { class: "uni-tracks", "aria-label": "Course tracks" }, el("h2", { class: "uni-visually-hidden", text: "Course tracks" }),
-        el("ul", null, R.TRACKS.map(([t, name]) => el("li", null, el("a", { href: base + "/" + t, class: "btn" + (t === route.tier ? " active" : ""), "aria-current": t === route.tier ? "page" : null, text: name })))))];
-      out.push(section(TRACK_NAMES[route.tier], el("p", { text: track.summary }), toc ? [el("h3", { text: "In this track" }), toc] : null,
-        left ? [el("h3", { text: covered.length ? "Not in this track" : "Not written yet" }), left] : null));
-      for (const [key, title] of R.SECTIONS) {
-        const chapters = track.chapters.filter(c => c.section === key);
-        if (chapters.length) out.push(el("section", { class: "card uni-section", "data-section": key }, el("h2", { text: title }), chapters.map(c => chapterView(ctx, entry, c, route.chapter))));
-      }
-      const pool = examPool(ctx, scopeKey, route.tier), best = store.get().best[scopeKey + ":" + route.tier];
-      out.push(section("Mastery exam", pool.length
-        ? [el("p", { text: "Up to " + Math.min(EXAM_SIZE, pool.length) + " questions drawn from the " + pool.length + " in this track, graded when you submit, with an explanation for each answer." }),
-          best !== undefined ? el("p", { class: "small", text: "Your best: " + best + "%." }) : null,
-          el("p", null, link("#/guides/exam/" + scopeKey.replace(":", "-") + "/" + route.tier, "Take the " + TRACK_NAMES[route.tier] + " exam", "btn"))]
-        : el("p", { class: "muted", text: "No exam for this track yet: its chapters have no questions." })));
-      return out;
-    }
-
-    function related(entry) {
-      const items = [];
-      // Cross-links (CL2-207; integrator, 12 Nov 2026): the talent calculator, the hub tools, the courses that feed this
-      // one, the matching office on the Roles page and, for professions, the Guild Workshop's title in the charter.
-      if (entry.kind === "class") items.push(["#/talents/" + entry.id, entry.name + " talent calculator"], ["#/guides/tools/attunements", "Attunements & pre-raid checklist"], ["#/guides/tools/buffs", "World buffs & consumables"],
-        ["#/guides/tools/raid-structure", "Raid team structure & leadership"], ["#/guides/profession/alchemy", "Alchemy guide"], ["#/guides/profession/first-aid", "First Aid guide"], ["#/guides/profession/cooking", "Cooking guide"],
-        ["#/roles/class_lead:" + entry.id, entry.name + " Class Lead office"]);
-      if (entry.kind === "race") items.push(...ordered("class").map(g => [guideHref(g), g.name + " guide"]));
-      if (entry.kind === "profession") items.push(["#/guides/tools/buffs", "World buffs & consumables"], ["#/guides/tools/attunements", "Attunements & pre-raid checklist"],
-        ["#/roles/artisan", "Guild Workshop artisan roles"], ["#/governance/" + WORKSHOP_TITLE, "Title V · Artisans & Heralds"]);
-      for (const g of options.relatedWalkthroughs || []) items.push(["#/guides/read/" + g.slug, g.title + " walkthrough"]);
-      items.push(["#/guides/exams", "All mastery exams"], ["#/addons", "Addons for Forever"], ["#/guides", "All courses"]);
-      return el("nav", { class: "card uni-section uni-related", "aria-label": "Related" }, el("h2", { text: "Related" }), el("ul", { class: "uni-list" }, items.map(([href, text]) => el("li", null, link(href, text)))));
-    }
-
-    function guideView(ctx, entry, route) {
-      const g = ctx.guide, spec = route.spec ? g.specs.find(s => s.id === route.spec) : null;
-      if (route.spec && !spec) return notFound("spec", g.name + " has no spec by that name.", [guideHref(entry), g.name + " class course"]);
-      const owner = spec || g, base = guideHref(entry, spec && spec.id), scopeKey = spec ? "spec:" + g.id + "-" + spec.id : g.kind + ":" + g.id;
-      const title = spec ? spec.name + " " + g.name : g.name, used = ctx.used;
-      if (route.chapter && !owner.tracks[route.tier].chapters.some(c => c.id === route.chapter)) return notFound("chapter", "The " + TRACK_NAMES[route.tier] + " track of the " + title + " course has no chapter by that name.", [base + "/" + route.tier, title + " " + TRACK_NAMES[route.tier]]);
-      for (const id of owner.overview.facts) used.add(ctx.facts.get(id).grade);
-      for (const p of owner.overview.points) noteTalentData(ctx, p.facts || []);
-      const frag = [], trail = [["#/guides", "Forever guides"]];
-      if (spec) trail.push([guideHref(entry), g.name], [null, spec.name]); else trail.push([null, g.name]);
-      frag.push(crumbs(...trail), header(entry.kind === "profession" || entry.kind === "race" ? g.name + " guide" : title, entry, owner.overview.lead));
-      if (g.status === "migrated") frag.push(el("p", { class: "uni-notice", text: "This course was carried over from the earlier guide pages and is still being written: some chapters are short, and quizzes come later." }));
-      frag.push(section("Overview",
-        owner.overview.points.length ? el("ul", { class: "uni-list" }, owner.overview.points.map(p => el("li", { text: p.text }))) : null,
-        factList(ctx, owner.overview.facts),
-        g.kind === "profession" && g.pairsWith && g.pairsWith.length ? el("p", null, "Pairs well with ", g.pairsWith.map((k, i) => { const x = index.guides.find(e => e.kind === "profession" && e.id === k); return [i ? " · " : "", x ? link(guideHref(x), x.name) : k]; }), ".") : null));
-      if (g.kind === "class") {
-        frag.push(el("nav", { class: "uni-specs", "aria-label": g.name + " specs" }, el("ul", null,
-          el("li", null, el("a", { href: guideHref(entry), class: "btn small" + (spec ? "" : " active"), "aria-current": spec ? null : "page", text: "Class course" })),
-          g.specs.map(s => el("li", null, el("a", { href: guideHref(entry, s.id), class: "btn small" + (spec && spec.id === s.id ? " active" : ""), "aria-current": spec && spec.id === s.id ? "page" : null }, icon(ROLE_ICON[s.roles[0]] || "role-dps"), " " + s.name + " " + g.name))))));
-      }
-      frag.push(...trackView(ctx, entry, owner, route, base, scopeKey), legend(used), ctx.talentData ? talentCredit() : null, related(entry));
-      return frag;
-    }
-
     function examView(ctx, entry, route) {
       const g = ctx.guide, [kind, ...rest] = route.scope.split("-"), id = rest.join("-");
       const spec = kind === "spec" ? g.specs.find(s => g.id + "-" + s.id === id) : null;
@@ -540,12 +459,33 @@
       try {
         index = checkIndex(await getJson("index.json"));
         if (route.view === "missing") { shell.replaceChildren(...notFound(route.what)); return; }
-        if (route.view === "hub") { shell.replaceChildren(...hub().filter(Boolean)); return; }
+        if (route.view === "hub") {
+          const catalog = await getJson("volumes/catalog.json");
+          if (alive) shell.replaceChildren(...options.library.hub(catalog,options.h,courseIcon,options.user));
+          return;
+        }
         if (route.view === "exams") { shell.replaceChildren(...examsIndex()); return; }
         const kind = route.view === "exam" ? (route.scope.startsWith("spec-") ? "class" : route.scope.split("-")[0]) : route.kind;
         const id = route.view === "exam" ? route.scope.slice(route.scope.indexOf("-") + 1) : route.id;
         const entry = index.guides.find(g => g.kind === kind && (g.id === id || (route.view === "exam" && route.scope.startsWith("spec-") && id.startsWith(g.id + "-"))));
-        if (!entry) { shell.replaceChildren(...notFound(route.view === "exam" ? "exam" : kind)); return; }
+        if (route.view === "guide") {
+          const catalog = await getJson("volumes/catalog.json");
+          const topic = catalog.find(t => t.slug === [kind,id,route.spec].filter(Boolean).join("/"));
+          if (!alive) return;
+          if (!topic || (!entry && route.explicitTier)) {
+            shell.replaceChildren(...notFound(route.spec ? "spec" : MISSING[kind] ? kind : "guide"));
+            return;
+          }
+          const ctx = entry ? { ...(await loadGuide(entry,options.talentRevision)), used:new Set(), focus:null, talentData:false } : null;
+          if (!alive) return;
+          const parts = await guideView(ctx,entry,topic,catalog);
+          if (alive) {
+            shell.replaceChildren(...parts.filter(Boolean));
+            if (shell.isConnected) doc.title = topic.title + " · Forever guides — Olympus";
+          }
+          return;
+        }
+        if (!entry) { shell.replaceChildren(...notFound("exam")); return; }
         if (entry.status === "planned") {
           shell.replaceChildren(crumbs(["#/guides", "Forever guides"], [null, entry.name]), header(entry.name + " guide", null, null),
             section("Not written yet", el("p", { text: "The " + entry.name + " guide has not been written yet. It will be built only from reviewed facts the site holds." }), link("#/guides", "Back to Forever guides", "btn")));
@@ -553,7 +493,7 @@
         }
         const ctx = { ...(await loadGuide(entry, options.talentRevision)), used: new Set(), focus: null, talentData: false };
         if (!alive) return;
-        shell.replaceChildren(...(route.view === "exam" ? examView(ctx, entry, route) : guideView(ctx, entry, route)).filter(Boolean));
+        shell.replaceChildren(...examView(ctx, entry, route).filter(Boolean));
         if (ctx.focus) { ctx.focus.focus(); if (ctx.focus.scrollIntoView) ctx.focus.scrollIntoView({ block: "start" }); }
       } catch (error) {
         if (!alive) return;

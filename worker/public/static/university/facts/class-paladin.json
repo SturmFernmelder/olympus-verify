@@ -11,14 +11,15 @@
    "kind": "theory",
    "grade": "B",
    "label": "Announced by Blizzard",
-   "value": "New baseline tools: Holy Strike at 6, an instant Holy-damage weapon strike (10 s cooldown since 24 Sep), and Seal of Fury at 10, a tanking Seal that adds Holy damage to each swing plus an absorb worth half of it. Judging Seal of Fury taunts from 10 yards.",
+   "value": "Holy Strike becomes available at 6 with a 10 second cooldown. At 10, Seal of Fury adds Holy damage to swings and converts 100% of the damage dealt by the Seal into an absorb. Judging it taunts from 10 yards.",
    "sources": [
     "g218-16",
     "g218-17",
-    "g218-23"
+    "g218-23",
+    "forever-hotfixes-dec-11"
    ],
-   "reviewedAt": "2026-11-04",
-   "gameBuild": "WoW: Forever (launch 4 Nov 2026)"
+   "reviewedAt": "2026-12-14",
+   "gameBuild": "WoW: Forever 1.60.1 · hotfixes through 11 Dec 2026"
   },
   {
    "id": "class-paladin.change-2",
@@ -526,12 +527,13 @@
    "kind": "theory",
    "grade": "B",
    "label": "Threat",
-   "value": "Righteous Fury raises all threat by 33% and adds a further 90% threat bonus to Holy damage.",
+   "value": "With Righteous Fury active, the general threat bonus is 80%. The 7 December update also sets the damage reduction from Improved Righteous Fury to 4%, 8% or 12% at ranks 1, 2 and 3.",
    "sources": [
-    "g218-150"
+    "g218-150",
+    "forever-hotfixes-dec-11"
    ],
-   "reviewedAt": "2026-11-04",
-   "gameBuild": "WoW: Forever (launch 4 Nov 2026)"
+   "reviewedAt": "2026-12-14",
+   "gameBuild": "WoW: Forever 1.60.1 · hotfixes through 11 Dec 2026"
   },
   {
    "id": "class-paladin.reckoning",
@@ -995,6 +997,24 @@
    ],
    "reviewedAt": "2026-11-12",
    "gameBuild": "WoW: Forever (raid overview of 20 Oct 2026)"
+  },
+  {
+   "id": "class-paladin.oath-december",
+   "scope": {
+    "class": "paladin",
+    "spec": "holy"
+   },
+   "topic": "holy-priority",
+   "kind": "theory",
+   "grade": "B",
+   "label": "Oath of Light and Holy Shock in December",
+   "value": "Oath of Light lasts 60 minutes and improves Holy Light, Flash of Light and Holy Shock on one sworn ally. On 7 December the bonus increased by roughly half and the base healing of Holy Shock rose by 20% before modifiers.",
+   "sources": [
+    "forever-hotfixes-dec-11",
+    "talents-data"
+   ],
+   "reviewedAt": "2026-12-14",
+   "gameBuild": "WoW: Forever 1.60.1 · hotfixes through 11 Dec 2026"
   }
  ]
 }

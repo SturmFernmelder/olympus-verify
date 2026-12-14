@@ -1896,10 +1896,9 @@
        "praxis": {
         "steps": [
          {
-          "text": "Shadow Weaving now boosts only your own Shadow damage: 2% per stack, up to 5 stacks, with a 33% chance per spell at rank 1 and every time at rank 3.",
+          "text": "Shadow Weaving increases your own Shadow damage by 3% per stack, up to 15% with five stacks. Shadow damage spells apply a stack with a 33%, 67% or 100% chance at ranks 1, 2 or 3.",
           "facts": [
-           "talents-priest.shadow-shadow-weaving.r1",
-           "talents-priest.shadow-shadow-weaving.r3"
+           "class-priest.shadow-weaving-is-personal"
           ]
          },
          {

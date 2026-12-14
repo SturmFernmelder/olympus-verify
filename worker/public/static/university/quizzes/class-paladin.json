@@ -347,16 +347,16 @@
    "tier": 101,
    "chapter": "paladin-holy-101-rotation",
    "type": "mcq",
-   "stem": "Oath of Light adds up to 400 healing to which of your spells on the sworn ally?",
+   "stem": "Which heal on your Oath of Light target also gained 20% base healing before modifiers in the 7 December update?",
    "choices": [
-    "Holy Light",
+    "Holy Shock",
     "Flash of Light",
-    "Holy Shock"
+    "Holy Light"
    ],
    "answer": 0,
-   "explanation": "Oath of Light adds up to 400 to Holy Light, 115 to Flash of Light and 230 to Holy Shock.",
+   "explanation": "Holy Shock gained 20% base healing. The separate increase to Oath of Light benefits all three heals on the sworn ally.",
    "facts": [
-    "talents-paladin.holy-oath-of-light.r1"
+    "class-paladin.oath-december"
    ]
   },
   {
@@ -595,11 +595,11 @@
    "type": "mcq",
    "stem": "How much does Righteous Fury raise all threat?",
    "choices": [
-    "33%",
-    "90%"
+    "80%",
+    "12%"
    ],
    "answer": 0,
-   "explanation": "Righteous Fury raises all threat by 33% and adds a further 90% threat bonus to Holy damage.",
+   "explanation": "The 7 December hotfix raised the general threat bonus to 80%. Keep Righteous Fury active while tanking.",
    "facts": [
     "class-paladin.threat"
    ]

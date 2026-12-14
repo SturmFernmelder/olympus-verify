@@ -7,6 +7,7 @@ import {chainIds, questLeads, wingData, raidSets} from "./handbook-instances360-
 import {chainFacts,mapFacts,realOffers} from "./handbook-instances361-data.js";
 import {chainTables,mapSections,prisonAccess,realShop} from "./handbook-instances361-routes.js";
 import {castChapter,timingSource} from "./handbook-timings362.js";
+import {questWing363} from "./guide-instances363.js";
 
 const section = (title, ...steps) => ({title, steps});
 const byName = new Map(guideInstances358.map(g => [g.title, g]));
@@ -44,24 +45,6 @@ const chainIntro = section("Read the route before setting off",
   status,
   "Match a name and number first. Repeated titles with different numbers can mean consecutive deliveries or different class versions. Use the sender and destination to identify your step. You can skip a breadcrumb if its destination already offers you the next quest.",
   "Locations are sample spawns in zone coordinates. Read 56.3, 47.5 as a little east of the map center and slightly north. A moving contact can be farther along the path. Each item may have more sources than the two examples shown. Get the precise count from the tracker before returning.");
-const wingChains = [
-  ["red-silk-bandanas","The Deadmines"],
-  ["an-audience-with-the-king","The Stockade"],
-  ["leaders-of-the-fang","Wailing Caverns"],
-  ["hidden-enemies","Ragefire Chasm"],
-  ["in-the-name-of-the-light","Scarlet Monastery · Cathedral"],
-  ["mages-wand","Scarlet Monastery · Library"],
-  ["the-green-drake|a-better-ingredient|blood-of-morphaz|destroy-morphaz|the-azure-key|voodoo-feathers|into-the-depths|into-the-temple-of-atalhakkar|in-eranikus-own-words","Sunken Temple"],
-  ["gnome-improvement|gnomer-gooooone|noggs-ring-redo|more-sparklematic-action|more-sparklematic-action-gnomeregan|the-only-cure-is-more-green-glow","Gnomeregan"],
-  ["replacement-phial|restoring-the-necklace|necklace-recovery-take-3|the-lost-tablets-of-will|a-future-task|badlands-reagent-run-ii|celestial-power","Uldaman"],
-  ["saving-sharpbeak","Zul’Farrak"],
-  ["dawns-gambit|the-lich-ras-frostwhisper|judgment-and-redemption","Scholomance"],
-  ["dreadsteed-of-xoroth|libram-of-focus","Dire Maul · West"],
-  ["a-taste-of-flame|operation-death-to-angerforge|the-rise-of-the-machines|the-princess-saved|the-princesss-surprise","Blackrock Depths"],
-  ["bijous-reconnaissance-report|maxwells-mission","Lower Blackrock Spire"],
-  ["delivery-to-ridgewell|breastplate-of-the-chromatic-flight","Upper Blackrock Spire"],
-  ["ramstein|the-argent-hold","Stratholme · Undead side"],
-];
 const splitKey = "saving-the-best-for-last";
 const allyKey = "the-journey-has-just-begun";
 const hordeKey = allyKey + "-blackrock-spire";
@@ -69,7 +52,7 @@ const oldChain = /^(atiesh-|glacial-cloak|bang-a-gong|love-song-for-narain|a-her
 function questGuide(key, g) {
   const ids = chainIds[key];
   const name = key === splitKey ? "Dungeon Set 2 · Tier 0.5" : g.title.split(/: [^:]*quest chain/i)[0];
-  const wing = wingChains.find(([matches]) => matches.split("|").includes(key));
+  const wing = questWing363(key);
   const sections = [];
   const basis = [atlas, "ForeverDB · related quest IDs from the linked chain"];
   const chain = chainFacts[key];
@@ -96,7 +79,7 @@ function questGuide(key, g) {
   if (hints.length) sections.push(section("Trace the next handoff", ...hints));
   sections.push(chainIntro, ...chunks("Related quests and return points", ids.map(questLine)));
   if (wing) {
-    const d = byName.get(wing[1]);
+    const d = byName.get(wing);
     sections.push(section("Plan the dungeon leg · " + d.title,d.summary,...d.sections.flatMap(s=>s.steps)),...expeditionNotes359[d.title]);
     basis.push(plans,journal);
   } else if ([allyKey,hordeKey,"the-forging-of-quelserrar"].includes(key)) {
@@ -261,7 +244,7 @@ const routes = [
   ["Gharalis the Abyssal",3,"Track unused shoreline beside the open water lane. If acid cuts off that lane, the tank shifts the next landing early. Send only the affected players into the water. When the apparition appears, the group on land should have a short burst ready without waiting for anyone to return."],
   ["Kathris the Haunted",4,"Give the first interrupter a second job only if the backup is already in position. When a copy appears near the boss, the closest free player controls it immediately. Give the player handling the far copies permission to call for help before the next tank handoff."],
   ["Anara Chillwind",5,"Assign one caller per side. Each counts marks still in the group before the healers dispel. Keep the central pull area free of planned meeting points. If a marked player has to cross Starfall, switch to a different empty spot rather than racing across a landing indicator."],
-  ["Elder Minderel",6,"Give Ala’ro a dedicated healing group and one caller for the current health bar. Tell the remaining healers which tank each is covering. If the friendly target is full and damage still stalls, check the shield and look for an unhandled archer before using another cooldown."],
+  ["Elder Minderel",6,"Put one healer in charge of the final heal on Ala’ro. Ask the two tanks to confirm that their huntresses are dead before that cast. If Ala’ro is losing health faster than expected, have ranged players check for a Druid of the Talon before adding a tank healer to the job."],
   ["Tracker Stillwind",6,"Have someone at the back report ice that has become unusable. When Howling Wind begins, call the open side from the group’s point of view. If players slide away in different directions, rehearse the route from the furthest trap back toward the center."],
   ["Ancient of Decay",7,"Keep a marker behind the party for the next mushroom. The disease remover waits for the affected player to call clear. When the tank advances, move the marker too. A mushroom dropped where ranged players will stand next forces everybody to travel farther during Putrefaction."],
   ["Time-Lost Battalion",8,"Mark the commander already active and keep the incoming one on a different symbol. Assign one ranged pair to remaining archers so the main group can change focus cleanly. During the dragon overlap, call where the bomb is going before telling melee where to turn."],
@@ -292,7 +275,9 @@ const extraBasis = [
 const provisional = "Blizzard announced eight encounters. The five shard encounters and three expected prison objectives account for those eight. Umbrinoth has a separate spell listing. Its place in the route and late loot remain unconfirmed.";
 function prisonPlan(name) {
   const [label,...steps] = prison[name];
-  return section(name + " · " + label, ...steps);
+  return section(name + " · " + label,
+    ...(name==="Umbrinoth" ? ["Unconfirmed spell reference. The eight listed Barrow Deeps encounters do not include Umbrinoth. Use these contingencies only if the encounter is actually present."] : []),
+    ...steps);
 }
 function itemList(name, heading = name + " · gear by material") {
   const set = raidSets[name];

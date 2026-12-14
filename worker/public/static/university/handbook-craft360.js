@@ -37,7 +37,7 @@ const lessons = {
     "Five pairs of Handstitched Leather Boots require ten Light Leather and five Coarse Thread before bonuses. If the boots will sit unsold, switch to an armor kit or make a requested reagent bag. Check the bag slot and binding before advertising it.",
     "Price a Heavy Leather against five Medium Leather. A conversion consumes the same five Medium Leather needed for a Tanning Rack. Set aside the rack materials first. Compare kits with Nightscape pieces once Thick Leather becomes available.",
     "Match a specialty to orders. Check Dragonscale first for scaled mail, Tribal for Devilsaur requests and Elemental for elemental materials. Confirm each pattern in your profession pane, including its specialization, before buying hides. A bound personal piece cannot fill a trade order.",
-    "Start near Simon Tanner in Stormwind (72,63) or Karolek in Orgrimmar (63,44). Try Telonis in Darnassus or Una in Thunder Bluff for Expert. For Artisan, look up Caryssia Moonhunter or Hahrana Ironhide in Feralas for your faction.",
+    "Start near Simon Tanner in Stormwind (72,63) or Karolek in Orgrimmar (63,44). Try Telonis in Darnassus or Una in Thunder Bluff for Expert. For Artisan, Alliance players can visit Drakk Stonehand in Wildhammer Keep in the Hinterlands. Horde players can visit Hahrana Ironhide at Camp Mojache in Feralas. Save the trip to Caryssia Moonhunter for Tribal Leatherworking.",
     [2149,3753,2160,2161,9065,3763,9068,2168,3766,3764,3780,3774,7151,9201,7156,10487,10507,10511,14930,10558,19052,19071,19083,19092,19098]
   ],
   tailoring: [
@@ -429,11 +429,11 @@ const lockSteps = () => grid("Choose a lock for your current skill",
 const garden = () => section("From seed bag to harvest",
   "Bank Commonplace, Uncommon, Unusual and Scarce seeds separately as you gather. Take a single stack to the first trial. At Herbalism 140 look for Greenhouse blueprint #273106 from Shadetooth in the Wetlands excavation. The recipe needs two Simple Wood, one Purple Lotus and one Arthas’ Tears. If you cannot yet gather those herbs yourself, price the kit before commissioning the two herbs.",
   "Start the fire outdoors. Place the Greenhouse and aim one seed at the planter. Watch for a harvestable herb and gather it before the 15-minute camp expires. Keep the time until harvest separate from your travel time. Compare the herbs recovered against a normal gathering lap of the same length.",
-  "At 300, investigate Tendris Warpwood in Dire Maul for blueprint #273120. The Seed Hybridizer costs four Mountain Silversage, two Runecloth and one Crystal Vial. Try seeds from the same grade and count how many remain, how many return at the original grade and how many upgrade. Method’s beta account leaves the result distribution open. No seed promises a specific harvest.");
+  "At 300, investigate Tendris Warpwood in Dire Maul for blueprint #273120. The Seed Hybridizer costs four Mountain Silversage, two Runecloth and one Crystal Vial. Try seeds from the same grade and count how many remain, how many return at the original grade and how many upgrade. The beta observations did not establish the odds for each result. No seed promises a specific harvest.");
 const contest = () => [
   section("Get to Booty Bay before the starting call",
     "Plan for Sunday at 14:00 server time. Check the realm clock, train Expert Fishing and reach 150 base skill. Add a pole and lure to aim for 225 effective skill. Test a normal cast, set your Hearthstone to Booty Bay and leave the return available.",
-    "At the zone announcement, fish in a coastal School of Tastyfish. Recast when the bobber lands outside. Continue to the next pool immediately when it vanishes. Count Speckled Tastyfish separately from rare rewards. Hearth at 40 and turn in to Riggle Bassbait. Method observed up to 250 winners and schools ending early. Check the event call before assuming there is still a prize."),
+    "At the zone announcement, fish in a coastal School of Tastyfish. Recast when the bobber lands outside. Continue to the next pool immediately when it vanishes. Count Speckled Tastyfish separately from rare rewards. Hearth at 40 and turn in to Riggle Bassbait. Past events had up to 250 winners and some schools ended early. Check the event call before assuming there is still a prize."),
   grid("Spend the right catch", "Decide on your goal before trading a single fish. Keep the 40 for Riggle intact while prizes remain. Exchange the catch before leaving. Tournament fish expire after four hours of real time. The standard winner package includes the weekly Master Angler title, Arcanite Fishing Pole (+35) and one Extravagant Extravaganza Coin.",
     ["Offer","Turn-in","Decision"],[
       ["One winner coin","Tournament rewards","Choose swimming and underwater travel with Hook of the Master Angler or water walking with Surfer Shoes."],
@@ -1014,7 +1014,7 @@ function seekerRecipes(){
     277502:"+1% critical chance",277504:"Witchblade → Wit’s Edge",277503:"Unconfirmed effect"
   };
   return [grid("Scroll field reference",
-    "Compare the skill needed to read an unknown scroll with the character level needed to spend the result. A dash means the item record lists no minimum. The 29 reported outcomes cover Method’s effect table. A separate Spellbreak record has no confirmed discovery route. Familiar and imbue effects generally last one hour. No drop rates are assumed.",
+    "Compare the skill needed to read an unknown scroll with the character level needed to spend the result. A dash means the item record lists no minimum. This table covers 29 reported outcomes. A separate Spellbreak record has no confirmed discovery route. Familiar and imbue effects generally last one hour. No drop rates are assumed.",
     ["Skill","Scroll","Use level","Target","Effect","Decision"],scrollRows.sort((a,b)=>(Number(a[0])||999)-(Number(b[0])||999)).map(([band,label,target,test])=>{
       const id=label.split("#")[1];
       const level=["Mana","Study","Conversion","Travel"].includes(target)?"—":({"1":"5","15":"16","50":"25","175":"46","Unknown":"46"})[band];
@@ -1098,7 +1098,7 @@ function trainingMap(filter,chapter){
     name(p)+" · "+["","Apprentice","Journeyman","Expert","Artisan"][rank],
     ({A:"Alliance",H:"Horde",AH:"Both factions"})[side]+" · "+map,
     label+" #"+id+" · "+x+", "+y,
-    type==="book"?"Look for the book "+item:type==="quest"?"Ask about "+item:"Check trainer offers",
+    id===7870?"Tribal specialist. For rank training, check Telonis for Expert or Drakk Stonehand for Artisan.":type==="book"?"Look for the book "+item:type==="quest"?"Ask about "+item:"Check trainer offers",
     [skill?"Skill "+skill:"",level?"Character level "+level:""].filter(Boolean).join(" · ")||"Check introductory requirements"
   ]);
   return grid(chapter,

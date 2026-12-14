@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".363", date: "2026-12-14", lines: [
+    "Find one Olympus guide per topic across classes, races, professions, dungeons and raids. Search for a specialization or choose one from its class.",
+    "Follow the walkthrough, then search its chapters, gear tables and exercises without leaving the guide. Older topic links open the combined edition."
+  ]},
   {build: ".362", date: "2026-12-14", lines: [
     "Jump to related chapters, including class controls, leveling routes and crafting practice.",
     "See which talent tabs matched their links and where a player profile exceeds a rank limit. Compare the checked sequence before a reset.",

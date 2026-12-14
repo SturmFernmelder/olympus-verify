@@ -1,5 +1,6 @@
 // The reader shares the existing guide route. Navigation, filters and checkmarks
 // are scoped to this view. No member identity or progress leaves the page.
+import {grid} from "./guide-grid363.js";
 import {assemble} from "./handbook-world360.js";
 import * as classes from "./handbook-classes360.js";
 import * as craft from "./handbook-craft360.js";
@@ -39,42 +40,6 @@ function relatedNav(source,book,chapters,reset,h) {
   }
   return rows.length?h("nav",{class:"libAppendix","aria-label":"Related chapters"},
     h("h3",{text:"Related chapters"}),h("ul",null,rows)):null;
-}
-
-function grid(s,h) {
-  const rows=s.rows.map(r=>({key:fold(r.join(" ")),cells:r}));
-  const step=12, large=rows.length>step;
-  const body=h("tbody");
-  const find=h("input",{type:"search",placeholder:"Filter this table…","aria-label":"Filter "+s.title,autocomplete:"off",maxlength:90});
-  const prev=h("button",{type:"button",class:"btn small",text:"Previous rows"});
-  const next=h("button",{type:"button",class:"btn small",text:"Next rows"});
-  const count=h("span",{role:"status",class:"small"});
-  let offset=0, subset=rows;
-  function show() {
-    count.textContent=subset.length?(offset+1)+"–"+Math.min(subset.length,offset+step)+" of "+subset.length:"No matching rows";
-    prev.disabled=offset===0;
-    next.disabled=offset+step>=subset.length;
-    body.replaceChildren(...subset.slice(offset,offset+step).map(({cells})=>h("tr",null,cells.map((v,i)=>
-      h(i?"td":"th",i?{"data-col":s.columns[i],text:String(v)}:{scope:"row",text:String(v)})))));
-  }
-  prev.onclick=()=>{offset=Math.max(0,offset-step);show();};
-  next.onclick=()=>{if(offset+step<subset.length)offset+=step;show();};
-  find.oninput=()=>{
-    const words=fold(find.value).trim().split(/\s+/);
-    subset=rows.filter(r=>words.every(w=>r.key.includes(w)));
-    offset=0;show();
-  };
-  show();
-  const node=h("div",{class:"bkGrid"},large?h("div",{class:"bkNav"},find,prev,count,next):null,
-    h("table",{"aria-label":s.title},h("thead",null,h("tr",null,s.columns.map(text=>h("th",{scope:"col",text})))),body));
-  // Search all rows, including those on later pages. Keep chapter-only hits useful.
-  function filter(text) {
-    if(!large)return;
-    const words=fold(text).trim().split(/\s+/);
-    find.value=text && rows.some(r=>words.every(w=>r.key.includes(w))) ? text : "";
-    find.oninput();
-  }
-  return {node,filter};
 }
 
 export function renderBook(g,detail,db,h,external) {

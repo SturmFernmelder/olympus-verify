@@ -38,7 +38,7 @@ const summit = {
     part("Lake route · Gharalis the Abyssal",
       "Locate all four Pearls of Elune below the surface and plan a clear swim back to the platform. Check that every diver has returned to the group before starting the fight.",
       "Keep one access lane to the water open for players clearing Reeking Miasma. Move the boss along the shoreline as acid collects. Prepare group healing before Boiling Scream, then cover the lingering damage.",
-      "When Kathris appears, switch to her immediately. Hold a burst ability for the apparition so she retreats before Gharalis recovers."),
+      "When Kathris appears, switch to her immediately. Save burst damage for her thirty-second appearance. Push her to 40% to end the lake fight. If she returns to the corpse, pick up Gharalis again and prepare for another attempt."),
     part("Lake route · Kathris the Haunted",
       "Give Shriek an interrupt order. Tanks announce each Shrouding Bolt and confirm who takes over. If an interrupt is unavailable, call the backup before the next cast.",
       "Keep space for Soul Tether. On Soul Rip, mark the shortest path from a copy to the boss. Stun that copy first and focus the rest as they approach. Review any soul that reached her before blaming damage output."),
@@ -46,7 +46,7 @@ const summit = {
       "Pick a rotation direction and mark five separate places to take Lunar Mark. Each affected player calls when clear of allies so the dispellers know when to act. Blizzard reduced the mark to five targets on December 11 and delayed the first Starfall by two seconds.",
       "Look for Starfall’s landing indicator at cast completion. Leave that location together. Fight the pull of Umbral Mark and keep out of the center of Singularity. Save personal movement for overlapping effects."),
     part("Snow route · Elder Minderel and Tracker Stillwind",
-      "Minderel’s opening priority is friendly. Preselect healers to bring Ala’ro to full while the other healers protect the tanks. Hold the two huntresses apart and give the ranged group the archers on the ice. Recheck the shield before spending boss cooldowns.",
+      "Assign healers to keep Ala’ro alive while the other healers protect the tanks. Hold the two huntresses apart and send ranged damage to the Druids of the Talon attacking Ala’ro. Finish both huntresses before healing Ala’ro to full, which starts the next phase.",
       "For Stillwind, start on safe ice with space to step off traps. Call which side has room before Howling Wind. Move into the wind and toward the middle, then regroup without crossing an old trap."),
     part("Decay route · Ancient of Decay",
       "Clear your intended retreat path. Designate one side of the boss as spent ground. Anyone with Mycosis moves there and signals for a disease removal. The mushroom belongs behind the group.",
@@ -72,6 +72,9 @@ const summit = {
     launch, tuning, hotfixes, loot,
     method("Bandalar", "raids/hyjal-summit/bandalar"),
     method("Old Gloomlurker", "raids/hyjal-summit/old-gloomlurker"),
+    method("Gharalis the Abyssal", "raids/hyjal-summit/gharalis-the-abyssal"),
+    method("Kathris the Haunted", "raids/hyjal-summit/kathris-the-haunted"),
+    source("Mobalytics · Elder Minderel", "https://mobalytics.gg/wow-forever/raids/elder-minderel-boss-guide"),
     source("ForeverMeta · player-reported encounter tactics", "https://forevermeta.me/en/guides/wow-forever-hyjal-summit-raid-guide"),
     source("Talents Forever · paths and encounter notes", "https://talentsforever.com/raids/hyjal-summit")
   ]
