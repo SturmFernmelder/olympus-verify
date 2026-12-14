@@ -1,3 +1,4 @@
+import {tooltips} from "./guide-tips364.js";
 // Signed-in guide directory. Only Olympus topics are routable. One request for
 // the shelf, one compact volume per guide, no publisher browsing in the client.
 import {guideArt359} from "../raid-art357.js";
@@ -82,100 +83,130 @@ export function hub(catalog,h,icon,user){
     h("nav",{class:"volTabs","aria-label":"Guide categories"},filters),out];
 }
 
-export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail}){
+export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,tips=[],signal}){
   if(volume.slug!==t.slug||!Array.isArray(volume.sections))throw Error("Invalid topic");
   const groups=new Map();
   const entries=[];
-  for(const item of [...volume.sections,...practice]){
-    const group=item.group;
-    if(!groups.has(group))groups.set(group,[]);
-    const node={item,group,title:item.title,search:fold([group,item.title,...(item.steps||[]),...(item.rows||[]).flat(),item.search||""].join(" "))};
-    groups.get(group).push(node);
+  const jump=h("select",{"aria-label":"Jump to section"});
+  const top=h("h1",{tabindex:-1,text:t.title});
+  const query=h("input",{type:"search","aria-label":"Search within this guide",maxlength:96,placeholder:"Search this guide",autocomplete:"off"});
+  const status=h("span",{role:"status",class:"volCount"});
+  const clear=h("button",{type:"button",class:"btn small",text:"Clear",disabled:true,onclick:()=>{query.value="";filter();query.focus();}});
+  const back=h("button",{type:"button",class:"btn small",text:"Back to top",onclick:()=>{
+    top.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }});
+  const toolbar=h("nav",{class:"volMenu","aria-label":"Guide navigation"},
+    h("div",{class:"volFind"},query,clear),jump,back);
+  const intro=h("header",{class:"uni-head guideArt359","data-course":course(t)},...art(t,h,icon),
+    h("div",null,h("span",{class:"volKind",text:kinds[t.kind]+"  ·  Forever 1.60.1"}),top,h("p",{class:"uni-lead",text:t.summary}),
+      t.kind==="class"?h("a",{class:"btn small",href:"#/talents/"+course(t).split("/")[1],text:"Talent calculator"}):null));
+  const relatedClasses=related(catalog,t);
+  const links=relatedClasses.length?h("div",{class:"volJump"},relatedClasses.map(x=>h("a",{href:base+x.slug,text:x.title}))):null;
+  const hints=h("span",{class:"volHint",text:"Hover, focus or tap an underlined name for game details."});
+  const limits=volume.limits.length?h("aside",{class:"volLimits"},h("h3",{text:"What still needs confirmation"}),
+    volume.limits.map(text=>h("p",{text}))):null;
+  const reference=overview||limits?h("div",{class:"volReference"},overview,limits):null;
+  const book=h("div",{class:"volBook"},toolbar,h("div",{class:"volMeta"},status,tips.length?hints:null));
+  // The site header wraps independently of the guide (officer menus,
+  // zoom and narrow screens). Keep the search bar below its actual edge.
+  const header=document.querySelector(".topbar");
+  function position(){
+    if(!book.isConnected)return;
+    const fixed=header&&getComputedStyle(header).position==="sticky";
+    const inset=fixed?Math.ceil(header.getBoundingClientRect().height):0;
+    book.style.setProperty("--vol-inset",inset+"px");
+    book.style.setProperty("--vol-clearance",(inset+toolbar.offsetHeight+18)+"px");
   }
-  const sections=[...groups.keys()].sort((a,b)=>order.indexOf(a)-order.indexOf(b));
-  for(const key of sections)entries.push(...groups.get(key));
+  const resize=new ResizeObserver(position);
+  if(header)resize.observe(header);
+  resize.observe(toolbar);
+  signal?.addEventListener("abort",()=>resize.disconnect(),{once:true});
+  const empty=h("p",{role:"status",class:"card",hidden:true,text:"No matching sections. Clear the search or try a shorter name."});
+  const ordered=[...volume.sections,...practice].sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group));
+  const details=tooltips(book,tips,h,signal);
+  for(const item of ordered){
+    let group=groups.get(item.group);
+    if(!group){
+      const head=h("h2",{tabindex:-1,text:item.group});
+      const node=h("section",{class:"volSection"},h("div",{class:"volBanner"},head));
+      group={name:item.group,head,node,entries:[]};
+      groups.set(item.group,group);
+      book.append(node);
+    }
+    const sheet=item.rows?.length?grid(item,h):null;
+    const body=h("div",{class:"volPage"});
+    if(item.render)body.append(item.render());
+    else{
+      body.append(h("h3",{text:item.title,tabindex:-1}));
+      for(const text of item.steps)body.append(h("p",{text}));
+      if(sheet)body.append(sheet.node);
+    }
+    const node=h("section",{class:"volChapter"},body);
+    const entry={node,heading:body.querySelector("h3"),sheet,
+      search:fold([item.group,item.title,...(item.steps||[]),...(item.rows||[]).flat(),...(item.columns||[]),item.search||"",item.render?body.textContent:""].join(" "))};
+    group.node.append(node);
+    group.entries.push(entry);
+    entries.push(entry);
+    if(start&&item.id===start)entry.heading.dataset.bookmark="current";
+    details.annotate(body);
+  }
   if(!entries.length)throw Error("Empty topic");
-  const done=new Set();
-  const query=h("input",{type:"search","aria-label":"Search within this guide",maxlength:96,placeholder:"Search this guide, including tables",autocomplete:"off"});
-  const status=h("span",{role:"status",class:"small"});
-  const menu=h("nav",{class:"volMenu","aria-label":"Guide sections"});
-  const body=h("div",{class:"volPage"});
-  const select=h("select",{"aria-label":"Jump to chapter",onchange:()=>choose(entries[Number(select.value)],true)});
-  const head=h("h2",{tabindex:-1});
-  const title=h("div",{class:"volPart"},head,select);
-  const position=h("span",{class:"volKind"});
-  const completed=h("input",{type:"checkbox",onchange:()=>{completed.checked?done.add(active):done.delete(active);progress();}});
-  const checked=h("span",{class:"small"});
-  function progress(){
-    checked.textContent=done.size+" of "+entries.length+" chapters read";
-    completed.checked=done.has(active);
+  if(reference){
+    const head=h("h2",{tabindex:-1,text:"Game data & notes"});
+    const node=h("section",{class:"volSection"},h("div",{class:"volBanner"},head),reference);
+    groups.set("Game data & notes",{name:"Game data & notes",head,node,entries:[],text:fold("Game data & notes "+reference.textContent)});
+    book.append(node);
+    details.annotate(reference);
   }
-  const previous=h("button",{class:"btn small",type:"button",text:"Previous",onclick:()=>step(-1)});
-  const next=h("button",{class:"btn",type:"button",text:"Next chapter",onclick:()=>step(1)});
-  const footer=h("div",{class:"volFoot"},previous,h("label",null,completed," Mark read"),next);
-  const main=h("article",{class:"volBody card"},position,title,body,footer);
-  const none=h("p",{class:"card",text:"No matches in this guide. Clear the search or try a shorter name.",hidden:true});
-  const jumplinks=h("div",{class:"volJump"});
-  let active,found;
-  function step(by){choose(found[found.indexOf(active)+by],true);}
-  function choose(target,move=false){
-    if(!target)return;
-    active=target;
-    const i=found.indexOf(active),part=found.filter(c=>c.group===active.group);
-    const {item}=active;
-    position.textContent=active.group+" · "+(i+1)+" of "+found.length;
-    head.textContent=item.title;
-    select.replaceChildren(h("option",{value:"",text:"Jump to chapter · "+(part.indexOf(active)+1)+" of "+part.length,disabled:true,selected:true}),
-      ...part.map((c,n)=>h("option",{value:String(entries.indexOf(c)),text:(n+1)+". "+c.title})));
-    select.hidden=part.length<2;
-    previous.disabled=i<=0;
-    next.disabled=i===found.length-1;
-    if(!active.view){
-      if(item.render)active.view=item.render();
-      else{
-        active.sheet=item.rows?.length?grid(item,h):null;
-        active.view=h("div",null,item.steps.map(text=>h("p",{text})),active.sheet?.node);
+  book.append(empty);
+  function filter(){
+    const q=fold(query.value);
+    let total=0,first=null;
+    const options=[h("option",{value:"",selected:true,disabled:true,text:"Jump to section"})];
+    for(const group of groups.values()){
+      let count=0;
+      for(const entry of group.entries){
+        const show=!q||matches(entry.search,q);
+        entry.node.hidden=!show;
+        if(!show)continue;
+        if(!first)first=entry.heading;
+        count++;
+        if(entry.sheet&&entry.applied!==q){
+          if(q||entry.applied!==undefined)entry.sheet.filter(query.value);
+          entry.applied=q;
+        }
+      }
+      total+=count;
+      group.node.hidden=!count&&!(group.text&&(!q||matches(group.text,q)));
+      if(!group.node.hidden){
+        first??=group.head;
+        options.push(h("option",{value:group.name,text:group.name+(count?" ("+count+")":"")}));
       }
     }
-    body.replaceChildren(active.view);
-    active.sheet?.filter(query.value.trim());
-    for(const b of menu.querySelectorAll(".volChapter")){
-      if(b.dataset.section===active.group)b.setAttribute("aria-current","step");
-      else b.removeAttribute("aria-current");
-    }
-    progress();
-    if(move)focus(head);
-  }
-  function filter(prefer){
-    const q=fold(query.value);
-    found=entries.filter(x=>matches(x.search,q));
-    menu.replaceChildren();
-    for(const group of sections){
-      const options=found.filter(x=>x.group===group);
-      if(options.length)menu.append(h("button",{type:"button",class:"volChapter","data-section":group,onclick:()=>choose(options[0],true)},
-        h("span",{text:group}),h("span",{"aria-hidden":"true",text:String(options.length)})));
-    }
-    status.textContent=q?found.length+" matching chapter"+(found.length===1?"":"s"):entries.length+" chapters";
-    none.hidden=!!found.length;
-    main.hidden=menu.hidden=!found.length;
+    jump.replaceChildren(...options);
+    jump.disabled=!first;
+    empty.hidden=!!first;
     clear.disabled=!query.value;
-    choose(found.includes(prefer)?prefer:found[0]);
+    status.textContent=q?total+" of "+entries.length+" chapters"+(reference&&!reference.parentElement.hidden?" + notes":""):entries.length+" chapters";
+    return first;
   }
-  const clear=h("button",{type:"button",class:"btn small",text:"Clear",onclick:()=>{query.value="";filter(active);query.focus();}});
-  query.oninput=()=>filter();
-  query.onkeydown=e=>{if(e.key==="Enter"&&found.length){e.preventDefault();focus(head);}};
-  const initial=entries.find(c=>start&&c.item.id===start);
-  filter(initial);
-  const relatedClasses=related(catalog,t);
-  if(relatedClasses.length)jumplinks.append(...relatedClasses.map(x=>h("a",{href:base+x.slug,text:x.title})));
-  const limits=volume.limits.length?h("details",{class:"volNote"},h("summary",{text:"What still needs confirmation"}),
-    h("ul",null,volume.limits.map(text=>h("li",{text})))):null;
-  const intro=h("header",{class:"uni-head guideArt359","data-course":course(t)},...art(t,h,icon),
-    h("div",null,h("span",{class:"volKind",text:kinds[t.kind]+"  ·  Forever 1.60.1"}),h("h1",{text:t.title}),h("p",{class:"uni-lead",text:t.summary}),
-      t.kind==="class"?h("a",{class:"btn small",href:"#/talents/"+course(t).split("/")[1],text:"Talent calculator"}):null));
-  const contents=h("div",{class:"volBook"},
-    h("div",{class:"volBar volFind"},h("label",null,"Find a chapter, ability or item",query),clear,
-      h("div",{class:"volCount"},status,checked)),
-    h("div",{class:"volRead"},menu,main,none));
-  return [intro,relatedClasses.length?jumplinks:null,overview,limits,contents,tail].flat().filter(Boolean);
+  jump.onchange=()=>{
+    const dest=groups.get(jump.value);
+    if(dest)focus(dest.head);
+    jump.selectedIndex=0;
+  };
+  query.oninput=()=>{
+    filter();
+    if(book.getBoundingClientRect().top<0)book.scrollIntoView({block:"start"});
+  };
+  query.onkeydown=e=>{
+    if(e.key==="Enter"){
+      e.preventDefault();
+      const first=filter();
+      if(first)focus(first);
+    }
+  };
+  filter();
+  return [intro,links,book,tail].flat().filter(Boolean);
 }

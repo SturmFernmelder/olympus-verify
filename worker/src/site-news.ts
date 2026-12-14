@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".364", date: "2026-12-14", lines: [
+    "Each guide now scrolls from start to finish. Use Find anywhere on the page, including the last row of a long table.",
+    "Hover over an underlined name, focus it with the keyboard or tap it for game details. Press Escape or tap outside to close the tooltip."
+  ]},
   {build: ".363", date: "2026-12-14", lines: [
     "Find one Olympus guide per topic across classes, races, professions, dungeons and raids. Search for a specialization or choose one from its class.",
     "Follow the walkthrough, then search its chapters, gear tables and exercises without leaving the guide. Older topic links open the combined edition."

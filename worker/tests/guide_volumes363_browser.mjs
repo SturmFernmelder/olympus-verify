@@ -21,13 +21,12 @@ async function scenario() {
   const text = node => node?.textContent.trim();
   const shelf = () => one('.volBar input[type=search][aria-label="Search Forever guides"]');
   const cards = () => all('.volCard a');
-  const page = () => one('.volBook .volPage');
+  const chapters = () => [...document.querySelectorAll('main .volBook .volChapter')];
+  const visible = () => chapters().filter(c=>!c.hidden&&c.getClientRects().length);
+  const written = () => visible().filter(c=>!c.querySelector('[data-chapter]'));
   const inside = () => one('.volBook input[aria-label="Search within this guide"]');
-  const menu = () => all('.volMenu button.volChapter');
-  const current = () => one('.volMenu button[aria-current=step]');
-  const heading = () => text(one('.volPart h2'));
-  const jump = () => one('select[aria-label="Jump to chapter"]');
-  const mark = () => one('.volFoot input[type=checkbox]');
+  const jump = () => one('.volMenu select[aria-label="Jump to section"]');
+  const tooltip = () => [...document.querySelectorAll('[role=tooltip]')].find(n=>n.getClientRects().length);
   const tick = () => new Promise(resolve=>requestAnimationFrame(resolve));
   const progress = name => post('progress',{count:checks.length,name});
   function check(name,pass) {
@@ -48,9 +47,9 @@ async function scenario() {
     return response.json();
   }
   function layout(label) {
-    const clipped = all(':is(.volTabs button,.volBar input,.volCard a,.volPart h2,.volFoot button,.volMenu button,.volPage p,h1)').filter(n=>{
+    const clipped = all(':is(.volTabs button,.volBar input,.volCard a,.volBook h2,.volChapter h3,.volMenu input,.volMenu select,.volMenu button,.volPage p,h1)').filter(n=>{
       const box=n.getBoundingClientRect();
-      return box.left < -1 || box.right > width+1 || (n.clientWidth && n.tagName!=='INPUT' && n.scrollWidth>n.clientWidth+2);
+      return box.left < -1 || box.right > width+1 || (n.clientWidth && !n.matches('input,select') && n.scrollWidth>n.clientWidth+2);
     });
     if(clipped.length) throw Error(label+' overflow at '+width+'px: '+clipped.slice(0,3).map(n=>text(n).slice(0,80)).join(', '));
     if(document.documentElement.scrollWidth>width+1) throw Error(label+' spills outside '+width+'px at '+location.hash);
@@ -87,8 +86,8 @@ async function scenario() {
     await document.fonts.ready;
     const catalog=await read('catalog');
     const topics=new Map(catalog.map(t=>[t.slug,t]));
-    const ready = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && page() && menu().length && inside();
-    check('Catalog contains unique routes, including Holy Paladin',topics.size===catalog.length&&topics.has(holy));
+    const ready = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && jump() && inside();
+    check('Catalog contains all 88 unique routes, including Holy Paladin',topics.size===catalog.length&&topics.size===88&&topics.has(holy));
     check('All topics are linked exactly once',sameLinks(catalog));
     check('Guide count includes nested specializations',text(one('.volTop [role=status]'))===catalog.length+' guides');
     const specLink=cards().find(a=>a.hash===base+holy);
@@ -131,31 +130,41 @@ async function scenario() {
     singleLibrary();
     await progress('Guide shelf, sort, categories and aliases');
     const book=await read(holy.replaceAll('/','-'));
-    check('Holy Paladin has several section groups',book.slug===holy&&menu().length>1);
-    const first=current();
-    const other=menu().find(b=>b!==first);
-    const group=other.dataset.section;
-    other.click();
-    check('Group opens a chapter and focuses it',current()===other&&document.activeElement===one('.volPart h2')&&book.sections.some(s=>s.group===group&&s.title===heading()));
-    const multi=menu().find(b=>book.sections.filter(s=>s.group===b.dataset.section).length>1);
-    multi.click();
+    const groups=[...new Set(book.sections.map(s=>s.group))];
     const pick=jump();
-    check('The chapter chooser identifies the active position',pick.selectedOptions[0].text.includes('1 of '));
-    const target=pick.options[2];
-    const targetTitle=target.text.replace(/^2\. /,'');
+    const options=[...pick.options].filter(o=>!o.disabled);
+    check('Every section group has a jump target',book.slug===holy&&groups.length>1&&groups.every(g=>options.some(o=>o.text.includes(g))));
+    const target=options.at(-1);
     change(pick,target.value);
-    check('Chapter selector changes the active page',heading()===targetTitle&&document.activeElement===one('.volPart h2'));
-    mark().click();
-    const marked=heading();
-    check('Mark read updates the reader',mark().checked && one('.volFind').textContent.includes('1 of '));
-    button('.volFoot','Previous').click();
-    check('Previous moves back to a different, unread chapter',heading()!==marked&&!mark().checked);
-    button('.volFoot','Next chapter').click();
-    check('Next returns to the marked chapter',heading()===marked&&mark().checked);
+    check('Section jump moves focus to its heading',document.activeElement.matches('h2')&&target.text.includes(text(document.activeElement)));
+    button('.volMenu','Back to top').click();
+    check('Back to top returns focus to the title',document.activeElement===one('h1'));
+    check('All chapters remain visible after jumping',written().length===book.sections.length);
+    for(const [scope,action] of [['p','focus'],['tbody','hover'],['tbody','touch']]){
+      const term=all('.volPage '+scope+' .volTerm').find(n=>text(n)==='Flash of Light');
+      check('Flash of Light has an interactive reference in '+scope,term&&term.tabIndex>=0);
+      term.scrollIntoView({block:'center'});
+      await tick();
+      const tap=()=>{
+        term.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+        term.click();
+      };
+      if(action==='touch')tap();
+      else if(action==='focus')term.focus();
+      else term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+      await until(()=>tooltip()&&text(tooltip()).includes('Flash of Light'),'Flash of Light '+action+' tooltip');
+      check(action+' reference is described by its spell details',term.getAttribute('aria-describedby')===tooltip().id&&tooltip().querySelector('p'));
+      const box=tooltip().getBoundingClientRect();
+      check(action+' tooltip fits the viewport',box.left>=-1&&box.right<=width+1&&box.top>=-1&&box.bottom<=innerHeight+1);
+      if(action==='touch')tap();
+      else document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await until(()=>!tooltip(),'dismiss '+action+' tooltip');
+      check('Dismiss '+action+' details and preserve keyboard focus',!term.hasAttribute('aria-describedby')&&(action!=='focus'||document.activeElement===term));
+    }
     type(inside(),'nomatchingchapterzzzxq');
-    check('No match hides the previous chapter and menu',!page()&&!menu().length);
+    check('No match hides every chapter',!visible().length&&chapters().every(c=>c.hidden));
     button('.volFind','Clear').click();
-    check('Clear restores chapter navigation',page()&&menu().length>1&&document.activeElement===inside());
+    check('Clear restores the continuous guide',written().length===book.sections.length&&jump()&&document.activeElement===inside());
     // Draw distinctive phrases and cells from the generated volume. A hit
     // must reveal its actual paragraph or row, not merely its menu label.
     const norm=s=>String(s).normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f'’]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -165,7 +174,9 @@ async function scenario() {
     const snippet=later.flatMap(s=>s.steps).map(p=>p.match(/\b[A-Za-z]+(?: [A-Za-z]+){5}\b/)?.[0]).find(q=>q&&q.length<=90&&uniqueSection(q));
     check('A later section has a distinctive instruction',!!snippet);
     type(inside(),snippet);
-    check('Search opens the matching instruction in another group',all('.volPage p').some(p=>text(p).includes(snippet)));
+    check('Search isolates the matching instruction in another group',visible().length===1&&all('.volPage p').some(p=>text(p).includes(snippet)));
+    inside().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    check('Enter focuses the matching chapter heading',document.activeElement===visible()[0].querySelector('h3'));
     let hit;
     for (const s of later) {
       if(!s.rows||s.rows.length<=12)continue;
@@ -175,21 +186,24 @@ async function scenario() {
       }
       if(hit)break;
     }
-    check('A row beyond page one has a unique game ID',hit);
+    check('A row after the first twelve has a unique game ID',hit);
+    button('.volFind','Clear').click();
+    const match=()=>visible().find(c=>text(c.querySelector('h3'))===hit.s.title&&c.textContent.includes(hit.q));
+    const rows=()=>[...match().querySelectorAll('tbody tr')].filter(r=>r.getClientRects().length);
+    check('Late table row is readable before filtering',match()&&rows().length===hit.s.rows.length);
+    check('Native browser find reaches the late table row',window.find(hit.q,false,false,true)&&match().querySelector('tbody').contains(getSelection().anchorNode));
+    getSelection().removeAllRanges();
     type(inside(),hit.q);
-    check('Guide search reveals the late table row',heading()===hit.s.title&&all('.volPage tbody tr').some(tr=>tr.textContent.includes(hit.q)));
+    check('Guide search reveals the late table row',match()&&rows().some(tr=>tr.textContent.includes(hit.q)));
     layout('Filtered grid');
     button('.volFind','Clear').click();
-    const table=()=>one('.volPage .bkGrid tbody');
-    const start=text(table());
-    check('Clearing returns to the first page of that table',start&&!start.includes(hit.q));
-    button('.volPage .bkNav','Next rows').click();
-    check('Table advances',text(table())!==start);
-    button('.volPage .bkNav','Previous rows').click();
-    check('Table returns to the same rows',text(table())===start);
-    type(one('.volPage .bkNav input'),hit.q);
-    check('Table filter reaches the same item',text(table()).includes(hit.q));
-    await progress('Reader navigation, progress and cross-chapter search');
+    const tableFilter=match().querySelector('.bkNav input');
+    check('Clearing restores the entire table',rows().length===hit.s.rows.length&&!tableFilter.value);
+    type(tableFilter,hit.q);
+    check('Local filter leaves just the requested row',rows().length===1&&text(rows()[0]).includes(hit.q));
+    type(tableFilter,'');
+    check('Clearing the local filter restores all rows',rows().length===hit.s.rows.length);
+    await progress('Continuous reader, reference tooltips, native find and chapter and table searches');
     for (const [old,destination] of [['library',''],['read/holy-paladin',holy],['read/sources',''],['source/guides/0eaac87cc350',holy]]) {
       location.hash=base+old;
       await until(()=>destination?ready(destination):location.hash==='#/guides'&&shelf(),old+' redirect');
@@ -206,14 +220,12 @@ async function scenario() {
       location.hash=base+slug;
       await until(()=>ready(slug),slug+' walkthrough');
       type(inside(),term);
-      let found=false;
-      for(let step=0;step<60;step++){
-        const body=text(one('.volPage'));
-        if(body.includes(term)&&body.includes(expected)){found=true;break;}
-        const next=all('.volFoot button').find(b=>text(b)==='Next chapter');
-        if(!next||next.disabled)break;
-        next.click();
-      }
+      const found=visible().some(c=>{
+        // content-visibility can omit an offscreen chapter from innerText.
+        // Exclude filtered rows explicitly while reading its unmodified text.
+        const body=[...c.querySelectorAll('h3,p,tbody tr:not([hidden])')].map(text).join(' ');
+        return body.includes(term)&&body.includes(expected);
+      });
       check('Find merged '+slug+' evidence for '+term,found);
       layout(slug+' search result');
     }
@@ -221,12 +233,13 @@ async function scenario() {
     for(const [suffix,label] of [['101/warrior-101-macros','Essential macros'],['301','301 Advanced']]) {
       location.hash=warrior+'/'+suffix;
       await until(()=>text(one('h1'))===label&&one('.uni-head [role=status]'),suffix+' unavailable practice');
-      check(suffix+' keeps the requested subject and offers the parent guide',!page()&&one('.uni-head a')?.hash===warrior);
+      check(suffix+' keeps the requested subject and offers the parent guide',!chapters().length&&one('.uni-head a')?.hash===warrior);
     }
     const lesson=warrior+'/101/warrior-101-race';
     location.hash=lesson;
-    await until(()=>ready('class/warrior',lesson)&&one('.volPage [data-chapter="warrior-101-race"]'),'available practice bookmark');
-    check('Available exercise is selected',current()?.dataset.section==='Practice');
+    const practice=()=>one('.volPage [data-chapter="warrior-101-race"]')?.closest('.volChapter');
+    await until(()=>ready('class/warrior',lesson)&&practice()?.contains(document.activeElement),'available practice bookmark focus');
+    check('Bookmark focuses the requested exercise among all chapters',!practice().hidden&&visible().length>1);
     for (const term of ['Brass-fitted chain','Brass–fitted chain']) {
       type(inside(),term);
       check('Heading and cell terms reveal the matching quest for '+term,
@@ -240,10 +253,10 @@ async function scenario() {
     one('form.uni-exam input[type=radio]').click();
     one('form.uni-exam button[type=submit]').click();
     check('An existing exam still grades answers locally',one('.uni-result h2')&&one('form.uni-exam button[type=submit]').disabled);
-    // Navigate every generated route through the production router. This
-    // tests the initial page and group controls of every volume, not just
-    // a direct render function or a sample of large books.
+    // Compare every generated chapter and table with the DOM before a user
+    // has to click or search. Practice exercises are separate from the volume.
     const visited=new Set();
+    let chaptersSeen=0,rowsSeen=0;
     for(const t of catalog) {
       location.hash=base+t.slug;
       await until(()=>ready(t.slug),t.title+' reader');
@@ -253,8 +266,27 @@ async function scenario() {
         const backdrop=one('.uni-head .guideBackdrop359')?.getAttribute('src');
         check('Combined Spire guide retains a wing illustration',backdrop===guideArt359('Upper Blackrock Spire').backdrop&&backdrop!==guideArt359('').backdrop);
       }
-      const active=current();
-      if(!active||!heading()||!page().innerText.trim()||page().textContent.includes('[object Object]'))throw Error('Incomplete chapter at '+t.slug);
+      const source=await read(t.slug.replaceAll('/','-'));
+      const live=written();
+      const expected=new Map(source.sections.map(s=>[s.group+' / '+s.title,s]));
+      if(live.length!==source.sections.length)throw Error('Chapter count at '+t.slug+' ('+live.length+'/'+source.sections.length+')');
+      for(const c of live){
+        const key=text(c.closest('.volSection').querySelector('h2'))+' / '+text(c.querySelector('h3'));
+        const section=expected.get(key);
+        if(!section)throw Error('Unexpected chapter at '+t.slug+' / '+key);
+        expected.delete(key);
+        const steps=c.querySelectorAll('.volPage > p');
+        if(steps.length!==section.steps.length||section.steps.some((p,i)=>p!==steps[i].textContent))throw Error('Changed text in '+key);
+        const rows=c.querySelectorAll('tbody tr:not([hidden])');
+        if(rows.length!==(section.rows?.length||0))throw Error('Missing rows in '+key);
+        rows.forEach((row,i)=>{
+          const values=section.rows[i];
+          if(values.length!==row.cells.length||values.some((v,j)=>String(v)!==row.cells[j].textContent))throw Error('Changed row '+(i+1)+' in '+key);
+        });
+        rowsSeen+=rows.length;
+      }
+      chaptersSeen+=live.length;
+      if(all('.volBook button').some(b=>/^(Next chapter|Previous|Next rows|Previous rows)$/.test(text(b))))throw Error('Unexpected pagination at '+t.slug);
       layout(t.slug);
       if(t.slug==='raid/hyjal-summit') {
         type(inside(),'#1250316');
@@ -271,7 +303,7 @@ async function scenario() {
     await tick();
     if(errors.length)throw Error(errors.join(', '));
     check('No uncaught errors or rejected promises',!errors.length);
-    await post('result',{width,checks,volumes:visited.size});
+    await post('result',{width,checks,volumes:visited.size,chaptersSeen,rowsSeen});
   }catch(error){
     await post('result',{error:String(error.stack||error)});
   }
@@ -335,7 +367,7 @@ try {
     active = null;
     assert.equal(result.error,undefined,result.error);
     assert.equal(result.width,width);
-    console.log(JSON.stringify({width,volumes:result.volumes,checks:result.checks.length}));
+    console.log(JSON.stringify({width,volumes:result.volumes,checks:result.checks.length,chapters:result.chaptersSeen,rows:result.rowsSeen}));
   }
 } finally {
   server.closeAllConnections();

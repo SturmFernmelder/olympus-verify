@@ -9304,3 +9304,7 @@ Use the same guide release gates as .361 with a fresh D1 export, comparison of t
 ## Build .363 unified guides
 
 Run `node worker/scripts/guide-volumes363.mjs` to compare the 88 generated volumes to their inputs. After an editorial change, regenerate with `--write --audit`, inspect the routing report and review the affected advice before publication. Use the .362 release gates with fresh backup, exact bundle comparison, scheduled callback, raid fingerprints and empty-note readback. Confirm one Holy Paladin result, chapter navigation, a filtered table, a previous bookmark and all five shelves on the member site. Confirm anonymous requests for the new data stay protected. No migration or Discord change. Roll back the Worker and matching assets to .362 together if required.
+
+## Build .364 continuous guides
+
+Use the .363 release gates, including the authenticated guide and empty-note checks and raid fingerprints. Run `node worker/scripts/guide-tooltips364.mjs` to verify card generation. Use `--write` only when updating evidence or text. Check one long and one short page, an older exercise link, keyboard and pointer tooltips, exact spell and quest identities, ambiguous names and ordinary browser Find. All guide rows and chapters should be reachable on one page. No new database objects, roles or third-party requests. Restore the .363 Worker and its matching assets together for rollback.

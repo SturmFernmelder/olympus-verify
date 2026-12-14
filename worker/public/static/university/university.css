@@ -245,16 +245,16 @@
 
 /* Single-topic library. The same local landscapes, brass trim and controls
    as the member desk, with a single reading column for the active chapter. */
-.volTop,.volFoot,.volJump,.volTabs,.volSpecs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.volTop,.volFoot{justify-content:space-between}
+.volTop,.volJump,.volTabs,.volSpecs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.volTop{justify-content:space-between}
 .volTop h1{margin:0}
 .volBar{display:grid;grid-template-columns:minmax(0,1fr) minmax(9rem,auto) auto;align-items:end;gap:12px}
 .volBar label{display:grid;gap:5px;min-width:0;font-size:.95rem;color:var(--gold-soft)}
-.volBar :is(input,select),.volPart select{display:block;min-width:0;width:100%;max-width:none;font-size:1rem;min-height:44px}
+.volBar :is(input,select){display:block;min-width:0;width:100%;max-width:none;font-size:1rem;min-height:44px}
 .volCount{display:grid;gap:2px;align-self:center;font-size:.94rem;color:var(--muted)}
 .volTabs{gap:2px 12px;border-bottom:1px solid var(--line)}
-.volTabs button,.volChapter{font:inherit;color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:10px 8px;min-height:44px;cursor:pointer}
-.volTabs button:is(:hover,[aria-pressed=true]),.volChapter:is(:hover,[aria-current]){color:var(--gold);border-bottom-color:var(--gold);background:linear-gradient(0deg,#96703236,transparent)}
+.volTabs button{font:inherit;color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:10px 8px;min-height:44px;cursor:pointer}
+.volTabs button:is(:hover,[aria-pressed=true]){color:var(--gold);border-bottom-color:var(--gold);background:linear-gradient(0deg,#96703236,transparent)}
 .volGroup+.volGroup{margin-top:28px}
 .volGroup>h2{color:var(--gold-soft);font-size:1.4rem}
 .volShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(284px,100%),1fr));gap:14px}
@@ -273,41 +273,63 @@
 .volNote{background:#110f0c9c;border:1px solid var(--line);padding:10px 16px;border-radius:6px}
 .volNote summary{cursor:pointer;font-size:1rem;color:var(--gold-soft);padding:3px 0}
 .volNote[open] summary{margin-bottom:10px}
-.volBook,.volRead,.volBody,.volPage,.volBar>*{min-width:0}
-.volFind{grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:14px}
-.volFind .volCount{padding:6px 0;align-self:end}
-.volRead{display:grid;grid-template-columns:minmax(180px,21%) minmax(0,1fr);align-items:start;gap:18px}
-.volMenu{display:grid;align-content:start;gap:3px}
-.volChapter{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;border-bottom:1px solid var(--line);border-left:3px solid transparent;padding:10px}
-.volChapter[aria-current]{border-left-color:var(--gold)}
-.volChapter span+span{color:var(--muted);font-size:.86rem}
-.volBody.card{margin:0;padding:clamp(12px,2.1vw,28px)}
-.volPart h2{font-size:clamp(1.28rem,2vw,1.65rem);margin:.5rem 0 .85rem;color:var(--gold-soft);scroll-margin-top:5rem}
-.volPart select{font-size:1rem;text-overflow:ellipsis}
-.volPage p{max-width:73ch;line-height:1.65}
-.volPage{margin:1rem 0}
-.volFoot{padding-top:15px;border-top:1px solid var(--line)}
-.volFoot label{display:inline-flex;align-items:center;gap:8px}
-.volFoot input{margin:0}
-.volPage .uni-chapter{border:0;padding:0;margin:0}
-.volPage .uni-chapter>h3{display:none}
-.volFoot .btn,.volPage .btn,.volBar .btn{white-space:normal;max-width:100%}
+.volBook,.volSection,.volChapter,.volPage,.volFind,.volMenu>*{min-width:0}
 .volJump a{display:inline-block;padding:3px 0}
-@media(max-width:900px){
-  .volRead{grid-template-columns:minmax(0,1fr);gap:12px}
-  .volMenu{display:flex;flex-wrap:wrap;gap:6px}
-  .volChapter{border:1px solid var(--line);border-radius:5px;padding:6px 10px;font-size:.95rem}
-  .volChapter[aria-current]{border-color:var(--gold)}
-}
-@media(max-width:560px){
+.volBook{position:relative;scroll-margin-top:calc(var(--vol-inset,64px) + 8px)}
+.volBook [hidden]{display:none!important}
+.volMenu{position:sticky;top:var(--vol-inset,64px);z-index:6;display:grid;grid-template-columns:minmax(0,1fr) minmax(13rem,28%) auto;align-items:center;gap:12px;padding:10px;background:linear-gradient(#28221cfb,#181511fc);border:1px solid #876836;border-radius:8px;box-shadow:0 6px 16px #0006,inset 0 1px #ffffff15}
+.volFind{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.volMenu :is(input,select){min-width:0;max-width:none;width:100%;font:inherit;min-height:42px}
+.volMenu select{text-overflow:ellipsis;padding-right:32px}
+.volMenu .btn{min-height:42px;margin:0}
+.volMeta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px 18px;margin:10px 2px 18px;color:var(--muted);font-size:.92rem}
+.volSection{margin:0 0 28px;border-radius:9px;border:1px solid #615038;background:linear-gradient(180deg,#242133 0,#14131e 19rem);box-shadow:0 4px 12px #0004}
+.volBanner{display:flex;align-items:center;gap:16px;padding:18px clamp(12px,2.5vw,30px);background:linear-gradient(90deg,#41321b,#221c1a 65%,#18171c);border-radius:9px 9px 0 0;border-bottom:1px solid #755833}
+.volBanner:before{content:"";flex:0 0 9px;width:9px;height:9px;transform:rotate(45deg);background:#956c2f;border:1px solid #f5d789;box-shadow:inset 0 0 0 2px #342619,0 0 9px #d98d2752}
+.volBanner:after{content:"";height:1px;flex:1;background:linear-gradient(90deg,#a58450,transparent)}
+.uni .volBanner h2{font-size:clamp(1.35rem,2.2vw,1.72rem);margin:0;line-height:1.25;color:var(--gold)}
+.volChapter,.volReference{padding:clamp(18px,2.5vw,30px);border-top:1px solid #ffffff1f;scroll-margin-top:160px}
+.volChapter{content-visibility:auto;contain-intrinsic-size:auto 520px}
+.volChapter:has(table){contain-intrinsic-size:auto 1300px}
+.volPage .uni-chapter{border:0;margin:0;padding:0}
+.uni .volBook :is(h2,h3){scroll-margin-top:var(--vol-clearance,165px)}
+.uni .volPage h3,.uni .volReference h3{margin:0 0 12px;line-height:1.3;color:var(--gold-soft);font-size:clamp(1.16rem,1.7vw,1.36rem)}
+.volPage p,.volReference p{max-width:77ch;line-height:1.65;margin:.75em 0}
+.volPage p:last-child,.volPage table:last-child{margin-bottom:0}
+.volPage .btn,.volBar .btn{white-space:normal;max-width:100%}
+.volPage .bkNav{margin-top:14px}
+.volPage .bkNav input{min-height:42px}
+.volPage .bkGrid td{line-height:1.55}
+.volLimits{border-left:3px solid var(--gold);padding:6px 16px;margin-top:1.3rem}
+.volTerm{color:var(--term-color,#aed7ff);text-decoration-line:underline;text-decoration-style:dotted;text-decoration-thickness:1px;text-underline-offset:3px;cursor:help;scroll-margin-top:170px}
+.volBook [data-quality="2"]{--term-color:#54f54b}
+.volBook [data-quality="3"]{--term-color:#6cbaff}
+.volBook [data-quality="4"]{--term-color:#ce94ff}
+.volBook [data-quality="5"]{--term-color:#ffac60}
+.volBook [data-kind="quest"]{--term-color:#ffda70}
+.volBook [data-kind="recipe"]{--term-color:#70e4c6}
+.volTerm:is(:hover,:focus-visible,[aria-describedby]){color:#fff;text-decoration-style:solid;text-shadow:0 0 6px var(--term-color,#85c2ff)}
+.volTip{position:fixed;z-index:80;width:min(21rem,100vw - 20px);overflow:auto;box-sizing:border-box;overscroll-behavior:contain;padding:13px 15px;background:linear-gradient(150deg,#15172a,#090a14 60%);border:2px ridge #c5ad78;box-shadow:0 4px 22px #000c,inset 0 0 0 2px #07070c,inset 0 0 20px #453c301f;border-radius:8px;color:#f7f3e6;font-size:1rem;line-height:1.4;text-shadow:1px 1px #000;overflow-wrap:anywhere}
+.volTip .volTipTop{display:flex;align-items:center;gap:11px;padding-bottom:9px;margin-bottom:8px;border-bottom:1px solid #544933}
+.volTip img,.volEmblem{border:1px solid #98815d;border-radius:5px;background:#382d1e;box-shadow:0 0 0 1px #000;width:38px;height:38px;flex:0 0 38px}
+.volEmblem{display:grid;place-items:center;font-size:1.45rem;color:var(--term-color,#ffdc85)}
+.volTip strong{display:block;font-size:1.12rem;line-height:1.3;color:var(--term-color,#ffdf8d)}
+.volTip small{font-size:.83rem;color:#c3c0b6}
+.volTip p{margin:.28rem 0;line-height:1.4}
+.volTip .volEffect{color:#8afa8a}
+.volTip .volDetail{color:#ffdc86}
+
+@media(max-width:700px){
+  .volMenu{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:7px}
+  .volFind{grid-column:1/-1}
+  .volChapter,.volReference{padding:16px 12px}
+  .volHint{font-size:.9rem}
   .volBar{grid-template-columns:minmax(0,1fr) auto;gap:8px}
-  .volBar>label:first-child,.volFind .volCount{grid-column:1/-1}
-  .volFind .volCount{display:flex;justify-content:space-between;flex-wrap:wrap}
+  .volBar>label:first-child{grid-column:1/-1}
   .volTabs{gap:0 6px}
   .volCard{padding:36px 12px 14px;gap:12px}
   .volSpecs a{padding:8px 0}
-  .volFoot label{width:100%;order:-1}
-  .volFoot .btn{flex:1 1 110px}
-  .volMenu .volChapter{flex:1 1 118px}
-  .uni-head.guideArt359{flex-wrap:wrap}
 }
+.volBook :is(.volTerm, input, select, .btn){scroll-margin-top:var(--vol-clearance,165px)}
+@media(max-height:410px){.volMenu{position:static}.uni .volBook :is(h2,h3){scroll-margin-top:24px}}
+@media print{.volChapter{content-visibility:visible}.volMenu,.volTip,.volHint{display:none!important}}
