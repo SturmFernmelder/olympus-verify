@@ -9,21 +9,22 @@ export const attributes=e=>({"data-kind":e.kind,"data-quality":e.quality});
 
 // A single inline sprite per term, including a full named fallback for what
 // used to be an isolated number. Equal names need not have equal icons.
-export function decorate(term,entry){
+export function decorate(term,entry,sheets){
   const choices=entry.variants||[entry],first=choices[0];
   const other=choices.find(e=>e.sprite!==first.sprite);
   if(other){
     term.classList.add("volChoices");
-    term.style.setProperty("--vol-other","url("+sheet(other.sprite)+")");
+    term.style.setProperty("--vol-other",sheets(other.sprite));
     term.style.setProperty("--vol-pos2",(other.sprite%16)*100/15+"% "+(Math.floor(other.sprite/16)%16)*100/15+"%");
   }
   const slot=first.sprite;
-  term.style.setProperty("--vol-art","url("+sheet(slot)+")");
+  term.style.setProperty("--vol-art",sheets(slot));
   term.style.setProperty("--vol-pos",(slot%16)*100/15+"% "+(Math.floor(slot/16)%16)*100/15+"%");
 }
-function image(h,e){
+function image(h,e,sheets){
   const slot=e.sprite;
-  const img=h("img",{src:sheet(slot),alt:""});
+  const img=h("img",sheets?{alt:""}:{src:sheet(slot),alt:""});
+  if(sheets)sheets(slot,img);
   img.style.left=-(slot%16)*100+"%";
   img.style.top=-(Math.floor(slot/16)%16)*100+"%";
   return h("span",{class:"volGameIcon","aria-hidden":"true"},img);
@@ -31,7 +32,7 @@ function image(h,e){
 
 // Related ranks are distinct even when names, and sometimes textures, match.
 // Resolve secondary references only in their known type, not by number alone.
-export function cardRenderer(h,entries){
+export function cardRenderer(h,entries,sheets){
   const index=new Map();
   for(const e of entries)if(e.id)index.set((e.entity||(e.kind==="talent"?"spell":e.kind==="recipe"?"item":e.kind))+e.id,e);
   function clean(line,e){
@@ -69,7 +70,7 @@ export function cardRenderer(h,entries){
     const rank=e.subtitle?.match(/\bRank \d+(?:\/\d+)?/)?.[0];
     const tag=gear?qualities[e.quality]:e.kind==="quest"?"Quest":rank||kind;
     const head=h("div",{class:"volTipTop",...attributes(e),"data-record":e.id},
-      image(h,e),h("div",null,h("strong",{text:name}),
+      image(h,e,sheets),h("div",null,h("strong",{text:name}),
         h("small",null,tag||kind,e.id?h("span",{class:"volId",text:" · #"+e.id}):null)));
     const body=[],notes=[],seen=new Set();
     function line(t,cls="",right=""){

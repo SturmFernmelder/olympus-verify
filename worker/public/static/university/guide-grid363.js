@@ -23,7 +23,8 @@ export function grid(s,h) {
     }
     count.textContent=matches===rows.length?matches+" rows":matches+" of "+rows.length+" rows"+(split?" · terms in separate rows":"");
   }
-  find.oninput=()=>apply(find.value,false);
+  let refined=false;
+  find.oninput=()=>{refined=true;apply(find.value,false);};
   const node=h("div",{class:"bkGrid"},large?h("div",{class:"bkNav"},find,count):null,
     h("table",{"aria-label":s.title},h("thead",null,h("tr",null,s.columns.map(text=>h("th",{scope:"col",text})))),
       h("tbody",null,rows.map(r=>r.node))));
@@ -51,5 +52,10 @@ export function grid(s,h) {
       if(labels.length)row.key+=" "+fold(labels.join(" "));
     }
   }
-  return {node,indexLabels,filter:text=>{if(large)apply(text,true);}};
+  return {node,indexLabels,filter(text,refresh=false){
+    if(!large)return;
+    if(refresh&&refined)return apply(find.value,false);
+    refined=false;
+    apply(text,true);
+  }};
 }

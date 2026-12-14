@@ -50,11 +50,11 @@ async function scenario() {
     if (!pass) throw Error(name+' at '+location.hash+' ('+width+'px)');
     checks.push(name);
   }
-  async function until(test,label) {
+  async function until(test,label,timeout=10000) {
     const start = performance.now();
     while (!test()) {
       if (errors.length) throw Error(errors.join(', '));
-      if (performance.now()-start>10000) throw Error(label+' at '+location.hash+'\n'+document.querySelector('main')?.innerText.slice(0,380));
+      if (performance.now()-start>timeout) throw Error(label+' at '+location.hash+'\n'+document.querySelector('main')?.innerText.slice(0,380));
       await tick();
     }
   }
@@ -99,14 +99,85 @@ async function scenario() {
   addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
   await post('ready',{width:Number(route.split('/')[2])});
   try {
-    await until(()=>shelf()&&cards().length,'guide shelf');
+    await until(()=>shelf()&&cards().length,'guide shelf',15000);
     await document.fonts.ready;
     const catalog=await read('catalog');
     const topics=new Map(catalog.map(t=>[t.slug,t]));
-    const ready = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && jump() && inside();
+    const readable = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && jump() && inside();
+    const ready = (slug,hash)=>readable(slug,hash)&&document.querySelector('main .volChapter .volTerm');
+    const control = async action=>{
+      const r=await fetch(route+'/'+action,{signal:AbortSignal.timeout(10000)});
+      if(!r.ok)throw Error('Fixture '+action+' returned '+r.status);
+      return r.json();
+    };
     check('Catalog contains all 88 unique routes, including Holy Paladin',topics.size===catalog.length&&topics.size===88&&topics.has(holy));
     check('All topics are linked exactly once',sameLinks(catalog));
     check('Guide count includes nested specializations',text(one('.volTop [role=status]'))===catalog.length+' guides');
+    if(width>800){
+      const mage=one('.volCard[data-course="class/mage"] .uni-icon');
+      mage.scrollIntoView({block:'center'});
+      await until(()=>mage.complete&&mage.naturalWidth>0,'Mage card icon retry');
+      const requests=await control('counts');
+      check('Reader, rules, guide code and stylesheet recover from two failures each',
+        ['guide-reader369.js','validate.js','university.js','university.css'].every(key=>requests[key]===3));
+      check('The class card displays the recovered Mage texture without a request burst',
+        new URL(mage.src).pathname==='/static/wow/class-mage.png'&&requests.mage>=2&&requests.mage<=3);
+      scrollTo(0,0);
+    }
+
+    // Hit Fire first, while its atlas is still cold. Hold the successful
+    // response until the reader has narrowed both the chapter and its table.
+    const fire='class/mage/fire';
+    location.hash=base+fire;
+    await until(()=>readable(fire)&&visible().length,'Readable Fire Mage during details outage');
+    check('Fire Mage loads readable text before its game data',!ready(fire));
+    type(inside(),'Fireball');
+    const grid=one('.bkGrid table[aria-label="Find a spell rank, cost or prerequisite"]')?.closest('.bkGrid');
+    const refine=grid?.querySelector('.bkNav input');
+    check('Spell data remains filterable during an outage',refine);
+    type(refine,'Fireball #10151');
+    const selected=()=>grid.querySelectorAll('tbody tr:not([hidden])');
+    check('Only the last Fireball rank matches',selected().length===1&&text(selected()[0]).includes('10151'));
+    await control('resume-fire');
+    const rank=()=>grid.querySelector('tbody tr:not([hidden]) .volTerm[data-record="10151"]');
+    await until(()=>ready(fire)&&rank()&&!one('.volRetry'),'Automatic Fire Mage recovery');
+    check('Recovery preserves both searches, the filtered row and keyboard focus',
+      inside().value==='Fireball'&&refine.value==='Fireball #10151'&&selected().length===1&&document.activeElement===refine);
+    const term=rank();
+    term.scrollIntoView({block:'center'});
+    term.focus();
+    await until(()=>getComputedStyle(term,'::before').backgroundImage.includes('/guide-icons366/7.webp'),'Inline sprite retry');
+    await until(()=>tooltip()?.querySelector('.volTipTop[data-record="10151"] .volGameIcon img')?.naturalWidth>0,'Recovered Fireball tooltip');
+    const restored=await control('counts');
+    check('Two detail failures recover in one request and many terms share a bounded sprite retry',
+      restored['class-mage-fire']===3&&restored.sprite>=3&&restored.sprite<=5);
+    term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+
+    location.hash=base+'class/mage/frost';
+    await until(()=>ready('class/mage/frost'),'Bad gateway and malformed JSON recover automatically');
+    check('Transient gateway and invalid payload are both retried',(await control('counts'))['class-mage-frost']===3);
+
+    // Deliver a late successful response while a different route is
+    // explicitly denied. Neither a stale bind nor reconnect may overwrite it.
+    location.hash=base+'dungeon/wailing-caverns';
+    await until(()=>readable('dungeon/wailing-caverns'),'Readable guide before navigating away');
+    const previous=one('.volBook');
+    await control('in-flight');
+    for(const [slug,status] of [['dungeon/the-deadmines',403],['dungeon/the-stockade',401]]){
+      location.hash=base+slug;
+      await until(()=>readable(slug)&&one('.volRetry'),'Readable guide after '+status);
+      await control('resume-late');
+      for(let i=0;i<4;i++)dispatchEvent(new Event('online'));
+      await new Promise(resolve=>setTimeout(resolve,1100));
+      const attempts=await control('counts');
+      check(status+' stays terminal without a manual bypass or reconnect loop',
+        readable(slug)&&!ready(slug)&&!one('.volRetry button:enabled')&&attempts[slug.replaceAll('/','-')]===1);
+      check('No late update of either guide after navigation to '+slug,
+        !previous.isConnected&&!previous.querySelector('.volTerm')&&!tooltip()&&attempts['dungeon-wailing-caverns']===2);
+    }
+    await progress('Automatic recovery, sprite retries, filter state, navigation and denied access');
+    location.hash='#/guides';
+    await until(()=>shelf()&&cards().length===topics.size,'Return to the full guide shelf');
     const specLink=cards().find(a=>a.hash===base+holy);
     specLink.scrollIntoView({block:'center'});
     const rect=specLink.getBoundingClientRect();
@@ -209,7 +280,7 @@ async function scenario() {
       const frame=heading?.querySelector('.volGameIcon'), img=frame?.querySelector('img');
       const slot=icons[icon], file=Math.floor(slot/(side*side));
       check(name+' #'+record+' uses its client texture '+icon,
-        img&&Number.isSafeInteger(slot)&&slot>=0&&img.src===new URL(iconRoot+file+'.webp',location.href).href);
+        img&&Number.isSafeInteger(slot)&&slot>=0&&new URL(img.src).origin===location.origin&&new URL(img.src).pathname===iconRoot+file+'.webp');
       await img.decode();
       const image=img.getBoundingClientRect(), bounds=frame.getBoundingClientRect(), box=tooltip().getBoundingClientRect();
       const style=getComputedStyle(frame), w=frame.clientWidth, h=frame.clientHeight;
@@ -345,21 +416,26 @@ async function scenario() {
     let chaptersSeen=0,rowsSeen=0;
     for(const t of catalog) {
       location.hash=base+t.slug;
+      if(t.slug==='dungeon/ragefire-chasm'){
+        await until(()=>readable(t.slug)&&one('.volRetry button:enabled'),'Manual option after bounded outage',20000);
+        check('Five failed requests leave manual recovery, usable text and no partial terms',
+          (await control('counts'))['dungeon-ragefire-chasm']===5&&visible().length>0&&!ready(t.slug));
+        type(inside(),'fire');
+        one('.volRetry button:enabled').click();
+        await until(()=>ready(t.slug)&&!one('.volRetry'),'Retry details in place');
+        check('One manual request restores details and preserves search',
+          inside().value==='fire'&&(await control('counts'))['dungeon-ragefire-chasm']===6);
+        button('.volFind','Clear').click();
+      }
       await until(()=>ready(t.slug),t.title+' reader');
       if(!document.title.startsWith(t.title))throw Error('Tab title does not identify '+t.slug+': '+document.title);
       if(t.slug==='dungeon/blackrock-spire') {
         const {guideArt359}=await import('/static/raid-art357.js');
-        const backdrop=one('.uni-head .guideBackdrop359')?.getAttribute('src');
+        const image=one('.uni-head .guideBackdrop359');
+        image.scrollIntoView({block:'center'});
+        await until(()=>image.complete&&image.naturalWidth>0,'Combined Spire artwork');
+        const backdrop=new URL(image.src).pathname;
         check('Combined Spire guide retains a wing illustration',backdrop===guideArt359('Upper Blackrock Spire').backdrop&&backdrop!==guideArt359('').backdrop);
-      }
-      if(t.slug==='dungeon/ragefire-chasm'){
-        const retry=one('.volRetry button');
-        check('A second details failure leaves a usable guide with a retry',retry&&visible().length>0&&!one('.volTerm'));
-        type(inside(),'fire');
-        retry.click();
-        await until(()=>!one('.volRetry button')&&document.querySelector('main .volTerm'),'retry details in place');
-        check('Retry preserves search',inside().value==='fire');
-        button('.volFind','Clear').click();
       }
       const source=await read(t.slug.replaceAll('/','-'));
       if(!document.querySelector('.volChapter .volTerm'))throw Error('No interactive references in '+t.slug);
@@ -439,7 +515,20 @@ const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
   '<div id="app"></div><script src="/scenario.js"></script><script src="/static/app.js" defer></script></html>';
 const mime = {json:'application/json',js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
 let active;
-const unavailable=new Map();
+const failures=new Map([
+  ['class-paladin-holy',[503]],
+  ['class-mage-fire',[503,503,'hold-fire']],
+  ['class-mage-frost',[502,'bad-json']],
+  ['sprite',[503,503]],
+  ['dungeon-ragefire-chasm',Array(5).fill(503)],
+  ['dungeon-wailing-caverns',[503,'hold-late']],
+  ['dungeon-the-deadmines',[403]],
+  ['dungeon-the-stockade',[401]]
+]);
+const desktopFailures=new Map([
+  ['guide-reader369.js',[503,503]],['validate.js',[503,503]],
+  ['university.js',[503,503]],['university.css',[503,503]],['mage',[503]]
+]);
 const server = http.createServer(async (req, res) => {
   const run = active, base = '/viewport/' + run?.width + '/' + run?.token;
   const reply = (status, body = '', type = 'text/plain') => {
@@ -462,11 +551,27 @@ const server = http.createServer(async (req, res) => {
   if (req.url === base) return reply(200, '<!doctype html><iframe src="' + base + '/page#/guides" width="' + run.width + '" height="900" frameborder="0"></iframe>', 'text/html');
   if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
   if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
+  if(req.url===base+'/in-flight')await run.started.promise;
+  if(req.url===base+'/resume-fire')run.fire.resolve();
+  if(req.url===base+'/resume-late')run.late.resolve();
+  if(['in-flight','resume-fire','resume-late','counts'].some(action=>req.url===base+'/'+action)){
+    return reply(200,JSON.stringify(run.counts),mime.json);
+  }
   const file = req.url.split('?')[0];
-  if(file==='/static/university/tooltips/dungeon-ragefire-chasm.json'||file==='/static/university/tooltips/class-paladin-holy.json'){
-    const key=run.token+file, count=unavailable.get(key)||0;
-    unavailable.set(key,count+1);
-    if(count<(file.includes('paladin')?1:2))return reply(503);
+  const key=file==='/static/wow/guide-icons366/7.webp'?'sprite':file==='/static/wow/class-mage.png'?'mage':
+    file.match(/^\/static\/university\/tooltips\/([\w-]+)\.json$/)?.[1]||file.match(/^\/static\/university\/([\w.-]+)$/)?.[1];
+  const faults=failures.get(key) || (run.width===1440&&desktopFailures.get(key));
+  if(faults){
+    const count=run.counts[key]||0;
+    run.counts[key]=count+1;
+    const fault=faults[count];
+    if(typeof fault==='number')return reply(fault);
+    if(fault==='bad-json')return reply(200,'[{',mime.json);
+    if(fault==='hold-fire')await run.fire.promise;
+    if(fault==='hold-late'){
+      run.started.resolve();
+      await run.late.promise;
+    }
   }
   if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|json|css|png|jpg|webp|woff2|svg)$/.test(file)) {
     try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
@@ -480,11 +585,14 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   for (const width of [1440, 320]) {
     const run = active = browserRun(width,randomUUID());
+    Object.assign(run,{counts:{},fire:Promise.withResolvers(),late:Promise.withResolvers(),started:Promise.withResolvers()});
     const browser = spawn(executable, ['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions',
       '--disable-sync','--hide-scrollbars','--window-size=' + width + ',900','--user-data-dir=' + path.join(profiles,String(width)),
       'http://127.0.0.1:' + server.address().port + '/viewport/' + width + '/' + run.token],
     {stdio:['ignore','ignore','pipe'],windowsHide:true});
-    const result = await readBrowserScenario(browser,run,{scenarioMs:150000});
+    // The two real outage backoffs and persistent failure run alongside the
+    // existing full 88-guide sweep. Each individual action has its own limit.
+    const result = await readBrowserScenario(browser,run,{scenarioMs:210000});
     active = null;
     assert.equal(result.error,undefined,result.error);
     assert.equal(result.width,width);

@@ -2073,8 +2073,8 @@
   // UX-LOAD-001 (Codex Stage 1, fixed 12 Nov 2026): an optional module may pass a deadline (ms). A script that neither loads nor fails
   // by then is given up: its listeners and element are removed, its cache entry is dropped and the next request for it uses a fresh
   // address (?retry=n), because a new element with the same address can join the stalled request instead of making a new one. If the
-  // abandoned request still completes later, the module defines its global and the next visit uses it. Required scripts keep no
-  // deadline: their pages have no partial state to show.
+  // abandoned request still completes later, the module defines its global and the next visit uses it. The guide reader also
+  // uses this deadline for its bounded recovery. Other required scripts keep no deadline.
   const toolScriptRetries = new Map();
   const OPTIONAL_SCRIPT_DEADLINE_MS = 8000;
   async function loadMemberScript(namespace, file, deadlineMs = 0) {
@@ -2105,12 +2105,20 @@
     if (link && link.sheet) return Promise.resolve();
     if (!link) link = h("link", { rel: "stylesheet", href: stylesheet, "data-olympus-tool": namespace });
     const fresh = !link.parentNode;
-    const ready = !("sheet" in link) ? Promise.resolve() : new Promise(resolve => { // a document without CSSOM cannot wait
+    const ready = !("sheet" in link) ? Promise.resolve() : new Promise((resolve, reject) => { // a document without CSSOM cannot wait
+      const guide = namespace === "OlympusUniversity";
       const done = () => { clearTimeout(timer); resolve(); };
-      const timer = setTimeout(done, 4000);
+      const failed = () => {
+        clearTimeout(timer);
+        link.removeEventListener("error", failed);
+        toolStyles.delete(namespace);
+        link.remove();
+        if (guide) reject(Object.assign(new Error("Guide styles could not be loaded. Try opening the guide again."), { memberAsset: true }));
+        else resolve(); // Other tools still open unstyled on a stylesheet error.
+      };
+      const timer = setTimeout(guide ? failed : done, 4000);
       link.addEventListener("load", done);
-      // A failed stylesheet is removed, so the next visit asks for it again; the tool still opens unstyled now.
-      link.addEventListener("error", () => { toolStyles.delete(namespace); link.remove(); done(); });
+      link.addEventListener("error", failed);
     });
     if (fresh) document.head.appendChild(link);
     toolStyles.set(namespace, ready);
@@ -2122,7 +2130,12 @@
     add(main, box);
     // Evergreen 12 Nov 2026 (CL2-075): the tool mounts only after its stylesheet has loaded (or failed, or 4 s passed),
     // so its first render is already in its final layout; the script loads at the same time.
-    await Promise.all([memberToolStyle(namespace, stylesheet), loadMemberScript(namespace, file)]);
+    if (namespace === "OlympusUniversity") {
+      await Promise.all([
+        guideAsset(live, retry => memberToolStyle(namespace, stylesheet + (retry ? "?retry=" + retry : ""))),
+        guideAsset(live, () => loadMemberScript(namespace, file, OPTIONAL_SCRIPT_DEADLINE_MS)),
+      ]);
+    } else await Promise.all([memberToolStyle(namespace, stylesheet), loadMemberScript(namespace, file)]);
     if (!live()) return;
     const settings = typeof options === "function" ? await options() : options;
     if (!live()) return;
@@ -2230,11 +2243,46 @@
     if (kind === "tools" && own(GUIDE_TOOLS218, k)) return `${GUIDE_TOOLS218[k]} · ${hub}`;
     return hub;
   }
+  // A failed module stays failed at that URL for the life of this document.
+  // Use a fresh address for the entire bundled graph. Keep the successful
+  // address for subsequent visits, including its in-memory search preferences.
+  let readerAttempt = 0;
+  async function guideReader() {
+    const attempt = readerAttempt;
+    const file = "/static/university/guide-reader369.js" + (attempt ? "?retry=" + attempt : "");
+    let timer;
+    try {
+      return await Promise.race([
+        import(file),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new TypeError()), OPTIONAL_SCRIPT_DEADLINE_MS); }),
+      ]);
+    } catch (error) {
+      if (readerAttempt === attempt) readerAttempt++;
+      if (!(error instanceof TypeError)) throw error;
+      throw Object.assign(new Error("The guide reader could not be loaded. Try opening the guide again."), { memberAsset: true });
+    } finally { clearTimeout(timer); }
+  }
+  // .369: stagger fresh protected requests after a brief storage overload.
+  // Never retry a validation, render or mount, or restart a route the user left.
+  async function guideAsset(live, load) {
+    const delays = [500, 1250];
+    for (let attempt = 0; ; attempt++) {
+      try { return await load(attempt); }
+      catch (error) {
+        if (!error?.memberAsset || attempt >= delays.length || !live()) throw error;
+        await new Promise(resolve => setTimeout(resolve, delays[attempt] + Math.floor(Math.random() * 150)));
+        if (!live()) throw error;
+      }
+    }
+  }
   function universityView(main, parts) {
+    const live = () => main.parentNode === app;
     return memberTool(main, "OlympusUniversity", "/static/university/university.js", "/static/university/university.css", async () => {
       // The page refuses any course file that fails the shared rules, so the rules load before the first mount.
-      await loadMemberScript("OlympusUniversityRules", "/static/university/validate.js");
-      const library = await import("/static/university/guide-shelves363.js");
+      const [library] = await Promise.all([
+        guideAsset(live, guideReader),
+        guideAsset(live, () => loadMemberScript("OlympusUniversityRules", "/static/university/validate.js", OPTIONAL_SCRIPT_DEADLINE_MS)),
+      ]);
       return { library, h, user:S.user, parts: parts.map(dec), talentRevision: M().talentSnapshotRevision, canAttach: talentAttachAllowed218(), attachReason: TALENT_ATTACH_CLOSED218, onAttach: attachTalentBuild218 };
     });
   }

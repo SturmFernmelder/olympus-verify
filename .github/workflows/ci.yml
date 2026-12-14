@@ -63,11 +63,13 @@ jobs:
       - name: Verify website raid planning on genuine Workerd D1
         working-directory: worker
         run: node scripts/qualification-workerd.cjs --group raidPlanner
-      - name: Verify website raid planning in responsive Chromium
+      - name: Verify website raid planning and guides in responsive Chromium
         working-directory: worker
         run: |
           node --test tests/raid_browser_process_test.mjs
           node tests/raid_teams316_browser.mjs
+          node scripts/build-guide-reader369.mjs --check
+          node --test tests/guide_load369.mjs
           node tests/field_guides358_browser.mjs
       - name: Verify the guild roster directory, profile registration and raid calendar
         working-directory: worker

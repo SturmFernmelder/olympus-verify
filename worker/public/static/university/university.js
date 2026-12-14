@@ -7,7 +7,6 @@
  * exportable; nothing is sent to the Worker. Question order is deterministic (FNV-1a over attempt and id, then a finaliser), never a random draw. */
 (function (root) {
   "use strict";
-  const BASE = "/static/university/";
   const KEY = "olympus.university.v1";
   const TALENT_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
   const TRACK_NAMES = { 101: "101 Foundations", 201: "201 Intermediate", 301: "301 Advanced" };
@@ -18,16 +17,9 @@
   const WORKSHOP_TITLE = "title-v-the-guild-workshop-artisans-charter-and-the-heralds-accord";
   const EXAM_SCOPE =/^(class|spec|race|profession):[a-z][a-z0-9-]{0,60}$/;
   const CHAPTER_QUIZ_SIZE = 5, EXAM_SIZE = 10;
-  const cache = new Map();
-
-  function getJson(rel) {
-    if (!cache.has(rel)) {
-      cache.set(rel, fetch(BASE + rel, { credentials: "same-origin", redirect: "error", cache: "no-store" })
-        .then(r => { if (!r.ok) throw Error("status " + r.status); return r.json(); })
-        .catch(error => { cache.delete(rel); throw error; }));
-    }
-    return cache.get(rel);
-  }
+  // Preserve completed guide files only for this signed-in actor. In-flight
+  // requests belong to the reader that started them and stop on navigation.
+  const caches = new WeakMap();
 
   /* Scores: {v:1, q:{questionId:{a:attempts, c:1|0 last answer correct}}, best:{key:percent}, x:{key:attempt number}}. */
   const store = (() => {
@@ -98,7 +90,7 @@
     return index;
   }
 
-  async function loadGuide(entry, revision) {
+  async function loadGuide(entry, revision, getJson) {
     const R = root.OlympusUniversityRules;
     const guide = await getJson(entry.file);
     if (!guide || !Array.isArray(guide.factFiles) || !Array.isArray(guide.quizFiles) || !guide.factFiles.concat(guide.quizFiles).every(f => SLUG.test(f))) throw Error("guide");
@@ -116,6 +108,15 @@
     const R = root.OlympusUniversityRules;
     let alive = true, sequence = 0;
     const lifecycle = new AbortController();
+    const resources = options.library.guideResources(lifecycle.signal);
+    const cache = caches.get(options.user) || new Map();
+    if (options.user) caches.set(options.user, cache);
+    async function getJson(path, validate, onDelay) {
+      if (cache.has(path)) return cache.get(path);
+      const value = await resources.json(path, validate, onDelay);
+      if (alive) cache.set(path, value);
+      return value;
+    }
     const listeners = [];
     const el = (tag, props, ...kids) => {
       const node = doc.createElement(tag);
@@ -139,7 +140,7 @@
       external("https://talentsforever.com/", "Talents Forever"), " by Chris Baldwin, summarized by Olympus under ",
       external(TALENT_LICENSE_URL, "CC BY 4.0"), ".");
     const noteTalentData = (ctx, ids) => { if (ids.some(id => ctx.facts.get(id).sources.some(s => { const x = ctx.sources.get(s); return !!x && x.publisher === "Talents Forever"; }))) ctx.talentData = true; };
-    const icon = (name, alt = "") => el("img", { src: "/static/wow/" + name + ".png", alt, width: 32, height: 32, class: "uni-icon", loading: "lazy" });
+    const icon = (name, alt = "", defer = false) => el("img", { [defer?"data-art":"src"]: "/static/wow/" + name + ".png", alt, width: 32, height: 32, class: "uni-icon", loading: "lazy" });
     const shell = el("div", { class: "uni" });
     container.appendChild(shell);
     shell.appendChild(el("p", { role: "status", class: "muted", text: "Opening the guides…" }));
@@ -175,11 +176,11 @@
     // The race emblems are decorative motifs from the same local game atlas as the raid cards.
     const raceIcons = new Map([["dwarf", "ability_racial_avatar"], ["gnome", "ability_golemstormbolt"], ["human", "ability_townwatch"],
       ["night-elf", "spell_nature_wispheal"], ["skyborne", "spell_arcane_starfire"]]);
-    function courseIcon(entry) {
-      if (entry.kind === "class") return icon("class-" + entry.id);
-      if (entry.kind === "profession") return icon("prof-" + entry.id.replace("-", "_"));
+    function courseIcon(entry, defer = false) {
+      if (entry.kind === "class") return icon("class-" + entry.id, "", defer);
+      if (entry.kind === "profession") return icon("prof-" + entry.id.replace("-", "_"), "", defer);
       const motif = raceIcons.get(entry.id);
-      return motif ? el("img", { src: "/static/wow/talents/icon-" + motif + ".jpg", alt: "", width: 32, height: 32, class: "uni-icon", loading: "lazy" }) : null;
+      return motif ? el("img", { [defer?"data-art":"src"]: "/static/wow/talents/icon-" + motif + ".jpg", alt: "", width: 32, height: 32, class: "uni-icon", loading: "lazy" }) : null;
     }
     const guideHref = (entry, spec) => "#/guides/" + entry.kind + "/" + entry.id + (spec ? "/" + spec : "");
 
@@ -362,21 +363,17 @@
       const base = topic.slug;
       const file = base.replaceAll("/", "-") + ".json";
       const path = "tooltips/" + file;
-      async function loadTips() {
-        const entries = await getJson(path);
-        if (Array.isArray(entries) && entries.some(e => e?.name && Number.isSafeInteger(e.sprite) && e.lines?.length)) return entries;
-        cache.delete(path);
-        throw Error("Invalid game details");
-      }
-      // A single transient asset failure used to disable all details until navigation.
-      async function firstLoad() {
-        try { return await loadTips(); }
-        catch {
-          if (!alive) return [];
-          try { return await loadTips(); } catch { return []; }
-        }
-      }
-      const [volume,tips] = await Promise.all([getJson("volumes/" + file),firstLoad()]);
+      // Display the book while delayed details recover. Settle the request
+      // even if a parallel volume fails or the reader navigates elsewhere.
+      let release;
+      const slow = new Promise(resolve => { release = () => resolve({}); });
+      const loadTips = () => getJson(path, options.library.validDetails, release)
+        .then(cards => ({ cards }), error => ({ error }));
+      const pending = loadTips();
+      const volume = await getJson("volumes/" + file);
+      const timer = setTimeout(release, 900);
+      const initialTips = await Promise.race([pending, slow]);
+      clearTimeout(timer);
       if (!alive) return [];
       const g = ctx?.guide, owner = route.spec ? g.specs.find(s => s.id === route.spec) : g;
       const practice = [], extras = [];
@@ -424,7 +421,7 @@
       const trail = [["#/guides","Forever guides"]];
       if (route.spec) trail.push([guideHref(entry),entry.name]);
       return [crumbs(...trail,[null,topic.title]),...options.library.reader({catalog,t:topic,volume,h:options.h,icon:courseIcon,
-        practice,start:initial,overview,tail:extras,tips,loadTips,practiceContext:ctx,signal:lifecycle.signal})];
+        practice,start:initial,overview,tail:extras,initialTips,pending,loadTips,resources,practiceContext:ctx,signal:lifecycle.signal})];
     }
 
     const examPool = (ctx, scopeKey, tier) => R.examPool(ctx.questions, scopeKey, tier, ctx.guide.kind === "class" ? ctx.guide.id : null);
@@ -481,7 +478,7 @@
         if (route.view === "missing") { shell.replaceChildren(...notFound(route.what)); return; }
         if (route.view === "hub") {
           const catalog = await getJson("volumes/catalog.json");
-          if (alive) shell.replaceChildren(...options.library.hub(catalog,options.h,courseIcon,options.user));
+          if (alive) shell.replaceChildren(...options.library.hub(catalog,options.h,courseIcon,options.user,resources,lifecycle.signal));
           return;
         }
         if (route.view === "exams") { shell.replaceChildren(...examsIndex()); return; }
@@ -496,7 +493,7 @@
             shell.replaceChildren(...notFound(route.spec ? "spec" : MISSING[kind] ? kind : "guide"));
             return;
           }
-          const ctx = entry ? { ...(await loadGuide(entry,options.talentRevision)), used:new Set(), focus:null, talentData:false } : null;
+          const ctx = entry ? { ...(await loadGuide(entry,options.talentRevision,getJson)), used:new Set(), focus:null, talentData:false } : null;
           if (!alive) return;
           const parts = await guideView(ctx,entry,topic,catalog);
           if (alive) {
@@ -517,7 +514,7 @@
             section("Not written yet", el("p", { text: "The " + entry.name + " guide has not been written yet. It will be built only from reviewed facts the site holds." }), link("#/guides", "Back to Forever guides", "btn")));
           return;
         }
-        const ctx = { ...(await loadGuide(entry, options.talentRevision)), used: new Set(), focus: null, talentData: false };
+        const ctx = { ...(await loadGuide(entry, options.talentRevision, getJson)), used: new Set(), focus: null, talentData: false };
         if (!alive) return;
         shell.replaceChildren(...examView(ctx, entry, route).filter(Boolean));
         if (ctx.focus) { ctx.focus.focus(); if (ctx.focus.scrollIntoView) ctx.focus.scrollIntoView({ block: "start" }); }
