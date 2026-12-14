@@ -3,7 +3,26 @@
 const normalize=text=>text.toLowerCase().replace(/[’‘]/g,"'").replace(/[‑‐]/g,"-");
 const words=/[\p{L}\p{N}]+(?:['’‘‑‐-][\p{L}\p{N}]+)*/gu;
 const generic=/^(?:and|the|this|that|it|you|to|for|a|first|next|run|one|two|water|add|stop|chain|slow|food|hit|block|return|strength|light|experience|intellect|armor|agility|spirit|stamina|focus|damage|defense|energy|power|rage|haste|blood|shadow|frost|fire|arcane|holy|balance|discipline|marksman|level|attack|restoration|protection|arms|survival|fury|healing|combat|mana|health|gold|silver|copper|iron|cloth|leather|mail|plate|melee|healer|weapon|fishing|cooking|skinning|herbalism|mining|tailoring|engineering|alchemy|enchanting|first aid|blacksmithing|leatherworking)$/i;
-export function matcher(entries){
+// Capitalized modifiers can turn a name into an entirely different object.
+// Allow common sentence openers, but never peel a smaller item out of a
+// proper noun such as Major Healing Potion or a place like Dire Maul.
+const actions=new Set(("a an the your each at if when while on use cast casting get learn before after apply take bring then visit open train compare turn save hold check start give pick clear leave run find equip put complete buy deliver finish choose read from have kill practice drop try make with for farm wait combine swap spend craft budget collect set grab hand test return go stop plan pull add refresh loot reserve accept target avoid press trade pair stack bind gather keep move mark recover reach unlock do what where without aim delay requires repeated sustained maintain fire build watch track fit trace search five coordinate work renew inspect eat locate time establish pack wear expect prioritize heal activate alternate place drink").split(" "));
+function standalone(text,from,to,entry){
+  if(entry.kind==="quest"&&(!entry.identified||!entry.name.includes(" ")))return false;
+  const title=text.slice(from,to);
+  if(title[0]!==entry.name[0])return false;
+  const next=text.slice(to,to+65);
+  if(/^\s+\p{Lu}/u.test(next))return false;
+  const before=text.slice(Math.max(0,from-54),from);
+  const prior=before.match(/([\p{Lu}][\p{L}’'-]*)\s+$/u)?.[1];
+  if(prior&&!actions.has(prior.toLowerCase()))return false;
+  if(entry.kind==="quest"){
+    if(title.replace(/[’]/g,"'")!==entry.name.replace(/[’]/g,"'"))return false;
+    if(/\b(?:defeat|kill|talk to|speak to|turn in to|from the body of)\s+$/i.test(before)||/^\s*·[^·]*\(\d+(?:\.\d+)?,/.test(next))return false;
+  }
+  return true;
+}
+export function matcher(entries,collect=false){
   const buckets=new Map();
   for(const e of entries){
     if(!e.name||e.name.length<3)continue;
@@ -30,7 +49,8 @@ export function matcher(entries){
         if(/[\p{L}\p{N}]/u.test(input[end]||""))continue;
         const id=input.slice(end,end+22).match(/^\s*(?:[·(]\s*)?#(\d+)\b/);
         // Avoid treating ordinary prose as spells, especially short verbs.
-        if(!id&&(generic.test(name)||!name.includes(" ")&&text[m.index]===input[m.index]))break;
+        through=end;
+        if(!id&&generic.test(name))break;
         let pool=options;
         if(id)pool=pool.filter(e=>e.id===Number(id[1]));
         if(pool.length>1){
@@ -39,8 +59,8 @@ export function matcher(entries){
         }
         // Many one-word quests are also the name of a creature, zone or
         // material. Only annotate those with a recorded number.
-        if(pool.length===1&&(id||pool[0].kind!=="quest"||name.includes(" ")))emit(pool[0],m.index,end);
-        through=end;
+        if(pool.length===1&&!pool[0].block&&(id||standalone(text,m.index,end,pool[0])))emit(pool[0],m.index,end,!!id);
+        else if(collect)emit(null,m.index,end,false);
         break;
       }
     }
@@ -51,7 +71,7 @@ const symbols={item:"◆",spell:"✦",talent:"✧",quest:"!",recipe:"❖"};
 export function tooltips(book,entries,h,signal){
   const tips=entries.filter(e=>Object.hasOwn(kinds,e.kind)&&typeof e.name==="string"&&Array.isArray(e.lines)&&e.lines.length);
   if(!tips.length)return {annotate(){}};
-  const lookup=matcher(tips);
+  const lookup=matcher([...tips,...entries.filter(e=>e.block&&typeof e.name==="string")]);
   const cards=new WeakMap();
   const id="olympus-game-tip";
   const tip=h("aside",{class:"volTip",id,role:"tooltip",hidden:true});

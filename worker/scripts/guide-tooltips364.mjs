@@ -44,7 +44,7 @@ function scopePool(scope,extra){
     if(!names.has(k))names.set(k,[]);
     names.get(k).push(e);
   }
-  return {names,scan:matcher(list)};
+  return {names,scan:matcher(list,true)};
 }
 function strings(a,emit){
   if(typeof a==="string")emit(a);
@@ -59,11 +59,16 @@ for(const topic of catalog){
   const group=kind==="class"||kind==="raid"?scope:"world";
   if(!byScope.has(group))byScope.set(group,scopePool(scope,observations(volume)));
   const {names,scan}=byScope.get(group);
-  const matched=new Set();
+  const matched=new Set(),identified=new Set(),rejected=new Set();
   // Retain ambiguous alternatives for the matcher so that an explicit ID
   // elsewhere in the article never makes a bare quest title look unique.
-  const add=e=>{matched.add(key(e.name));unique.add(e);hits++;};
-  const visit=value=>scan(value,add);
+  const visit=value=>scan(value,(e,from,to,withId)=>{
+    if(!e){rejected.add(key(value.slice(from,to)));return;}
+    if(e.kind==="quest"&&withId)identified.add(e.id);
+    matched.add(key(e.name));
+    unique.add(e);
+    hits++;
+  });
   strings(volume.sections,visit);
   const entry=index.find(e=>e.kind===kind&&e.id===id);
   if(entry?.file){
@@ -73,8 +78,12 @@ for(const topic of catalog){
     strings(course.tracks,visit);
     for(const f of c.factFiles)strings(read("facts/"+f),visit);
   }
-  const cards=[...matched].flatMap(n=>names.get(n));
-  for(const e of cards)check(e);
+  // A rejected longer phrase must still suppress shorter matches in the
+  // reduced browser dictionary. A sentinel carries no speculative game data.
+  const cards=[...matched].flatMap(n=>names.get(n)).map(e=>
+    e.kind==="quest"&&identified.has(e.id)?{...e,identified:true}:e);
+  for(const name of rejected)if(!matched.has(name))cards.push({name,block:true});
+  for(const e of cards)if(!e.block)check(e);
   if(topic.slug==="class/paladin/holy"){
     for(const name of ["Flash of Light","Spiritual Focus","Hide of the Wild","In Dreams"])assert(matched.has(key(name)),name);
     console.log("Holy Paladin",matched.size,"terms");
