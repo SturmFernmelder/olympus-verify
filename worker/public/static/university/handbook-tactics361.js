@@ -14,6 +14,31 @@ const races=[
   ["undead","Undead","Will of the Forsaken · escape control","Watch for charm, sleep or fear. Against other control types, keep your class answer ready. A nearby humanoid or undead corpse can give Cannibalize a recovery window."],
   ["windshaper-skyborne","Windshaper Skyborne","Skysight · sustained movement","Save the speed increase for a long crossing or a reposition between packs. For a drop, study the landing first and allow for the limited duration of Walk On Air."]
 ];
+// Numeric comparison from the Method racial reference credited in fieldSteps.
+// Keep mutually inconsistent haste figures out of planning calculations.
+const racialDetails={
+  human:"The Human Spirit adds 10% Spirit. At 120 Spirit that is 12 before other modifiers. Perception gives 20 seconds to check an approach for stealth. Ruthless adds a percentage point of crit to attacks and spells.",
+  dwarf:"Stoneform gives eight seconds of immunity to the listed effects and 10% less physical damage. Big Game Hunter adds 5% damage against beasts. Find Treasure is useful on chest routes. Artisan’s Precision covers spells as well as attacks.",
+  "night-elf":"Elune’s Light adds ten percentage points of crit. Quickness gives 1% dodge and 2% movement speed. Shadowmeld needs you to stand still. Wisp Spirit speeds the run back after death by 75%.",
+  gnome:"Escape Artist protects against roots and slows for three seconds. Eureka! makes eligible direct abilities 10% cheaper and 10% stronger for eight seconds. Expansive Mind adds 5% to maximum resources. Engineering Specialization reduces device failures and backfires.",
+  "high-order-skyborne":"Elemental Insight adds 5% damage against elementals. Read Ley Line improves recovery for 15 seconds. Check Attuned before routing through a ley line. Compare Wind Blessed on the character sheet before counting haste.",
+  orc:"Blood Fury raises attack and spell power by 10%. Hardiness shortens stuns by 20%. Shatter Curse also cuts magic damage by 5% for eight seconds. Command adds 5% pet damage for Hunters and Warlocks.",
+  tauren:"Endurance adds 5% health. With 2,000 health before modifiers, that is 100 more. Plainsrunning builds speed over sustained movement. Cultivation lets you grow and gather a bonus herb without Herbalism.",
+  troll:"Beast Slaying adds 5% damage against beasts. Berserking speeds attacks and casting by 10%. Rapid Regeneration can restore half your health, but taking damage, moving or acting stops it. Passive Regeneration raises recovery by 20% and keeps 20% of total regeneration running in combat.",
+  undead:"Underwater Breathing extends breath time. Cannibalize can restore five ticks of 7% health and mana over ten seconds. At half health a full channel can take you to 85% before other effects.",
+  "windshaper-skyborne":"Skysight gives 15% movement speed for 30 seconds. Check Charged near an elemental convergence for a stronger sprint. Elemental Insight adds 5% damage against elementals. Verify Wind Blessed haste on your own character."
+};
+const racialTrial={
+  druid:"Run one lap in your usual form. Compare the time to reach the next pull, the resource left after changing forms and the first heal you can afford when you shift out.",
+  warrior:"Track Rage before your first strike and after a stun. An offensive window spent waiting for Rage has little value. For a tank, compare incoming physical damage during the largest pull.",
+  mage:"Time a complete pull through the next drink. Compare finished casts in the racial window, then check whether the extra output actually saved a cast or an extra stop for water.",
+  warlock:"Record your direct spells, periodic ticks and companion damage separately. Compare health after Life Tap with the health you need to survive an unexpected add.",
+  hunter:"Keep the same pet on the same enemy type. Count shots lost to movement separately from time spent waiting for the pet to reach its target.",
+  rogue:"Begin with equal Energy. Count the builders that fit before the next interrupt, then compare whether the racial left enough Energy to Kick without delaying the finisher.",
+  priest:"Compare the mana remaining after a direct heal with the cost of the next shield. Separate effective healing, periodic ticks and unused absorbs before judging a critical strike bonus.",
+  paladin:"Use the same seal on both pulls. Compare weapon contact, time lost to control and mana left for Holy Light. When healing, measure how often a critical heal lands on an injured ally.",
+  shaman:"Place the same totems on both pulls. Compare your own casts with totem pulses and melee swings separately. Keep enough mana for a shock or an urgent heal."
+};
 const packs={
   warrior:["Thunder Clap","Cleave","Whirlwind",
     "Hold rage for the next dangerous cast. Face the pack away from the healer. If a second target turns, switch to that target before queuing another attack against the first.",
@@ -56,17 +81,20 @@ export function tactics(g,book){
   const cls=g.character_class?.toLowerCase();
   if(!Object.hasOwn(packs,cls)||book.kind!=="class")return [];
   const path=g.url.toLowerCase(), type=g.content_type||"";
-  if(/(?:^|[\/-])(?:bis|best-in-slot|professions|addons|tier-1|pvp-gear|stat-priority|class-quest|weapons?|enchants?|consumables?)(?:[/?-]|$)/.test(path))return [];
-  const sections=[],raceChoice=/race|overview|class guide|leveling|talent|build/i.test(type)||path.includes("/classes/");
-  if(raceChoice&&!book.sections.some(s=>s.columns?.includes("Race"))){
+  const racePage=/races?\b/i.test(type)||/\/race\/|races-and-professions|races-professions/.test(path);
+  if(!racePage&&/(?:^|[\/-])(?:bis|best-in-slot|professions|addons|tier-1|pvp-gear|stat-priority|class-quest|weapons?|enchants?|consumables?)(?:[/?-]|$)/.test(path))return [];
+  const sections=[],raceChoice=racePage||/overview|class guide|leveling|talent|build/i.test(type)||path.includes("/classes/");
+  if(raceChoice){
     const rows=races.filter(([id])=>Object.hasOwn(firstTen,id+"-"+cls)).map(([id,name,ability,use])=>{
       const starts=firstTen[id+"-"+cls];
-      return [name,ability,use,starts["10"]?.join(", ")||"Check your class trainer"];
+      const drain=id==="undead"?" Method reports a "+(["rogue","warrior","paladin"].includes(cls)?20:30)+"% chance for Touch of the Grave on eligible attacks or spells for this class. Count actual drains before relying on recovery.":"";
+      return [name,ability,use,racialDetails[id]+drain,starts["10"]?.join(", ")||"Check your class trainer"];
     });
     if(rows.length)sections.push({title:"Race choices for a "+g.character_class,steps:[
       "Start with the faction your group plays. Compare a control break you can use under pressure with a burst window you have to plan. Check character creation before committing to a faction. The last column is a training lead for your class, including quest unlocks where recorded.",
       "For a repeatable test, choose the same enemy and route on two pulls. On the second, delay the racial until the target is stable. Record the extra casts or attacks you actually finish, the damage you avoid and how long recovery takes. An immunity that prevents a death can save more time than a faster first pull."
-    ],columns:["Race","When it helps","Play the window","Level 10 leads"],rows});
+      ,racialTrial[cls],"Racial comparisons and reported values follow Method’s Forever racial guide. Check the current racial tooltip before committing to a choice."
+    ],columns:["Race","When it helps","Play the window","Other effects to compare","Level 10 leads"],rows});
   }
   if(!/rotation|abilities|leveling|class guide|overview|playstyle|talents?|build/i.test(type)&&!path.includes("/classes/"))return sections;
   const line=packs[cls],spells=line.slice(0,-3);

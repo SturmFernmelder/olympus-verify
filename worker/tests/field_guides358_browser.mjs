@@ -206,14 +206,17 @@ async function scenario() {
     for (const [id,label,term,expected] of [
       ["a5ab00850b2b","Armorsmith","Bronze Warhammer","Bronze Warhammer × 4"],
       ["875ca583ac00","PvP","#8168","Maximum level 29"],
-      ["6e657927d2c5","Rogue","Master of Deception","Subtlety"]
+      ["3eea612a896f","Kathris","Soul Vigor",""],
+      ["6e657927d2c5","Rogue","Dirty Deeds","Subtlety"]
     ]) {
       location.hash="#/guides/source/guides/"+id;
       await until(()=>all(".bkBook h2").some(n=>n.textContent.includes(label)),label+" guide");
       const find=all(".bkIndex input")[0];
       find.value=term;
       find.dispatchEvent(new Event("input",{bubbles:true}));
-      check(label+" search reveals matching table data",all(".bkGrid tbody tr").some(n=>n.textContent.includes(expected)&&n.textContent.includes(term)));
+      if(expected)check(label+" search reveals matching table data",all(".bkGrid tbody tr").some(n=>n.getClientRects().length&&n.textContent.includes(expected)&&n.textContent.includes(term)));
+      else check("Kathris has a wave timing chapter",all(".bkChapter").some(n=>n.getClientRects().length&&n.textContent.includes(term)&&n.textContent.includes("30%")));
+      if(label==="Rogue")check("Rogue reset path is visible",all(".bkChapter").some(n=>n.getClientRects().length&&n.querySelector("h3").textContent.includes("Reset path")&&n.textContent.includes(term)));
       layout(label+" filtered guide");
     }
     location.hash="#/guides/field/hyjal-summit";

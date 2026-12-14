@@ -166,12 +166,42 @@ function workshop(cls,s) {
     "Take three comparable pulls with your current supplies. Record the first time you had to stop to recover after using "+attack+", "+second+" or "+third+". Choose the trade that fixes that recurring expense first.");
 }
 
+function mageThirty361(s){
+  const actions={
+    arcane:[
+      "The 21-point path takes Arcane Blast at 25 and Arcane Wrath at 30. Check Arcane Blast #1239696 at 30 after the talent. Budget 62 silver for it plus 43 silver for Counterspell #2139 if still missing. The pair costs 1 gold 5 silver before discounts.",
+      "Start with room to finish a long cast. Build one Blast stack, compare the cost of the next cast with your reserve and fit Arcane Wrath into a stationary window. On a short add, use a cheaper learned spell instead of committing to four stacks. Recheck mana before channeling Arcane Missiles.",
+      "Practice once with the next wave arriving early. Stop adding stacks while you can still afford a control spell. Measure the time until you are ready for the next wave, including Evocation or drinking."
+    ],
+    fire:[
+      "The 21-point path takes Pyroblast at 24 and Heating Up at 27. Fireball #8401 and Pyroblast #12522 cost 62 silver each at 30. Set aside 1 gold 24 silver for both after learning #8400 and #12505. The Pyroblast rank also requires its talent.",
+      "When starting from safety, open with Pyroblast if the target will live long enough. Follow with Fireball. Watch Heating Up before deciding whether to spend Fire Blast. Keep a quick cast for movement and avoid leaving damage on a target your group must control.",
+      "This preset spends no points in Improved Scorch. Do not spend five casts chasing that debuff. If your own path includes it, check the actual stacks and remaining target lifetime before refreshing."
+    ],
+    frost:[
+      "The 21-point path takes Ice Lance at 26, Ice Block at 27 and finishes Shatter at 30. Check Frostbolt #8406 at 26 after #7322 and Ice Lance #400640 at 28 after the talent. Their 48 and 55 silver list prices total 1 gold 3 silver.",
+      "Pull with Frostbolt. Check whether Frostbite actually rooted the enemy before choosing Ice Lance. For a resistant target keep casting Frostbolt while there is room. Save Frost Nova for a safe position away from allies who could be hit by the rooted enemy.",
+      "This path has one point in Improved Blizzard. Try it on a small grouped pack with a clear escape lane. Keep single-target spells ready for an enemy that escapes the slow. Do not assume Fingers of Frost or Cold Snap is available from this preset."
+    ]
+  };
+  return section(s.name+" · play the level 30 preset",...actions[s.id],
+    "For an interrupt assignment, check Counterspell at 24 before the run. Test range on the first caster and keep the button separate from damage. If you miss, call for backup immediately. Check Polymorph again before placing any area spell.");
+}
+
 function interfaceGuide(s) {
   const [a,b,c]=starts[s.classId], [cue,action]=decisions[s.name];
+  const [ability,aim]={
+    mage:["Polymorph","harm"],warrior:["Charge","harm"],hunter:["Hunter's Mark","harm"],
+    warlock:["Fear","harm"],rogue:["Kick","harm"],priest:["Renew","help"],
+    shaman:["Healing Wave","help"],druid:["Rejuvenation","help"],paladin:["Holy Light","help"]
+  }[s.classId];
   return section("Set up "+s.name+" controls",
     "Put "+a+" and "+b+" on reachable keys, then bind "+c+" separately. Place your main resource directly under the cast bar and the target’s important effects beside it. Keep each frequently used response reachable while strafing in both directions.",
     "Create a character-specific macro for one learned ability. Use the first line “#showtooltip "+a+"” and a separate second line “/cast "+a+"”. Use the localized spellbook name and a compatible target. Try it beside the regular action button before replacing a binding.",
     "If the button stays dark, verify the spell is learned and usable in this form, stance or equipment set. Return the original button to the bar to isolate the problem. Avoid automatic spell sequences when the next action depends on a proc, a target change or an interrupt.",
+    "To keep your current target while acting on another unit, make a separate mouseover button. First line “#showtooltip "+ability+"”. Second line “/cast [@mouseover,"+aim+",nodead] "+ability+"”. Only use it after learning the spell. This version deliberately has no target fallback.",
+    (aim==="help"?"Hover an injured ally’s party frame while keeping an enemy selected. Check that the heal reaches the intended ally.":"Choose a safe practice target away from other players. Check target type, range and stance."+(s.classId==="warlock"?" Fear can send a target into another pack.":""))+" Then move the pointer off the unit. A second press over empty space should do nothing. If it fires at the current target, check for an extra empty bracket pair.",
+    ...(s.classId==="mage"?["For a fixed control assignment, set the marked enemy as focus and use “/cast [@focus,harm,nodead] Polymorph” on a separate key. A missing focus should leave your damage target alone. Check the focus debuff and whether a nearby area spell could break it before refreshing."]:[]),
     "Add one cue for this problem — "+cue.toLowerCase()+". "+action,
     "Keep the default combat log available. After a short pull, compare the actions it records with the alerts you saw. Hide duplicate alerts and keep the clearest cue for the next attempt.");
 }
@@ -323,6 +353,8 @@ export function classGuide(g,detail) {
     return [model(cls,key),model(cls,key,true)];
   });
   const sections=[],basis=[sourceSnapshot],gaps=[];
+  if(raceChoice||topic.includes("Races"))basis.push("https://www.method.gg/wow-forever/all-new-racial-abilities-in-world-of-warcraft-forever");
+  if(cls==="mage"&&macros)basis.push("https://www.method.gg/wow-forever/class-guides/arcane-mage/interface-addons-and-macros");
   const lesson=(lines,where,prefix="")=>{
     for(const [key,title,steps] of lines) if(where(key,title)) sections.push(section(prefix+title,...steps));
   };
@@ -449,6 +481,7 @@ export function classGuide(g,detail) {
       continue;
     }
     if(macros) sections.push(interfaceGuide(s));
+    if(cls==="mage"&&target===30&&short)sections.push(mageThirty361(s));
     const focus=tank?null:attention(s,topic);
     if(focus)sections.push(focus);
     if(equipmentFocus||tank||loose&&(pre||short)) {

@@ -354,6 +354,19 @@ function raidBook(book, focus, lootFirst, leader) {
     const notes = !focus ? entries.filter(([,ix])=>ix===i).map(([,ix,advice])=>advice) : [];
     sections.push(section(s.title, ...s.steps, ...notes));
   }
+  if(hyjal && (!focus || focus.boss==="Bandalar")){
+    sections.push(section("Bandalar · rehearse the first two waves",
+      "Place the boss facing away from the room with a free approach for the second tank. Start the first pickup call around 15 seconds and plan the next one a minute later. If the wave runs toward a healer, bring it along the flank into cleave range. Keep that path outside Wild Slash.",
+      "Space the starting positions roughly ten yards apart. When the Wrath target is rooted, the nearest players should move before waiting for the dispel. Put one healer on the pickup and another on the boss tank for the overlap. If reflected damage spikes while clearing adds, stop incidental attacks until the healers regain ground."));
+    basis.push("https://www.method.gg/wow-forever/raids/hyjal-summit/bandalar");
+  }
+  if(hyjal && (!focus || focus.boss==="Gharalis the Abyssal")){
+    sections.push(section("Gharalis · hold the shoreline through each return",
+      "Assign one diver to each of the four Pearls of Elune. Use Aquatic Form or arrange breathing support before leaving the platform. Keep clear of Underdusk Frenzy packs and wait for an opening instead of attempting a pull. Count the fourth pickup before watching the center of the platform.",
+      "Leave a clear route to the lake for Reeking Miasma. The other tank takes over on each Viscous Bite or if the current tank must enter the water. Rotate away from Rotting Spit before the puddles cut off that exit.",
+      "Call the moment Gharalis falls. Plan roughly thirty seconds of damage on the apparition, keeping the next pickup close to the corpse. If Kathris remains above 40%, expect another cycle. Rebuild tank coverage before resuming damage on Gharalis."));
+    basis.push("https://www.method.gg/wow-forever/raids/hyjal-summit/gharalis-the-abyssal");
+  }
   if (barrow && !focus) sections.push(...lateNames.map(prisonPlan));
   sections.push(...expeditionNotes359[book]);
   if (!lootFirst) sections.push(...items);
@@ -387,11 +400,50 @@ function postalRun() {
   ],[mailBasis]);
 }
 
+import {formulas as patterns} from "./handbook-craft360-data.js";
+
+// Vendor relationships from ForeverAtlas 1.36.1 AtlasQuestIndex. Join the
+// teaching item (never a finished piece) against the RecipeLedger snapshot.
+function patternList(title, select, explanation) {
+  const rows=Object.entries(patterns).flatMap(([p,recipes])=>recipes
+    .filter(r=>select(r[5]))
+    .map(([id,name,min,,,item,materials])=>[
+      name+" · #"+item, p[0].toUpperCase()+p.slice(1)+" "+min, "Spell #"+id, materials
+    ]));
+  return {title,steps:[explanation,
+    "The first number identifies the teaching item. Match that number before buying a similarly named plan. The skill belongs to the craft. Check your reputation and actual offer separately. Materials cover one attempt using RecipeLedger 1.60.1.71091 with the December 8 revisions."],
+    columns:["Design and teaching item","Trade and skill","Recipe","Materials"],rows};
+}
+export function nightclawRewards(){
+  return [
+    section("Visit Vayn before leaving Zephras Isle",
+      "At 63.81, 35.93 look for Vayn Moongaze #254151. The local vendor index links him to Shadowgale Squirrel #280347 and Nightclaw Mantle #280363. The mantle lists character level 15. Check both offers for the current standing and price before deciding how many extra turn-ins to do.",
+      "Nightclaw Gloves #263306 come from the reward list for Mercy Falls on Deaf Ears #93165 at Vayn. Check that quest before looking through his shop. Find Al’Aketh Cultist’s Ear #258771 in your bags and check the counter before returning. The next assignment, More Al’Aketh Ears #93459, uses the same item.",
+      "The local reputation records for faction #2758 give 1,000 for the initial delivery and 200 for the follow-up. If the second offer remains available at that rate, four additional deliveries would take an 800-point shortfall to zero. Confirm the first gain before farming for repeats. Child of Nature #94911 and #94912 are separate Druid variants worth 100 each. Count only the one your character receives."),
+    patternList("Cloudy equipment to check before shopping",
+      n=>[276929,276930,276931,276933,276935,276936,276937,276939,276941,276942].includes(n),
+      "These design IDs appear in the Nightclaw reference. Their local records do not establish a seller, cost or standing. Check the teaching item on the vendor before gathering materials. Compare the bracers and belt first at skill 50, then check the glove and footwear requirements at 55.")
+  ];
+}
+
+function hyjalRewards(){
+  return [
+    section("Find the right quartermaster",
+      "For the level 60 Rousing Seed Pod #274379 or the Guardians of Hyjal Tabard #274025, start with Rhylin Stonethorn #255151 near 70.66, 51.25. To buy both at the listed prices, reserve 35 gold. Wait for Exalted before budgeting a single shopping trip for both.",
+      "For the patterns, speak with Aisarra Nightmeadow #264797 at 70.97, 51.18. Look for your leg design first at Friendly. The reported requirements for other slots are incomplete. Do not order all four slots until you have checked the hand, foot and shoulder offers separately.",
+      "The Gods of the Summit is reported at 200. If you have all 650 points from the other named turn-ins and 3,025 from eleven kills, that would leave 5,125 to reach Honored from Neutral before any ordinary enemies or bonuses. Check reputation at 3,000, 9,000, 21,000 and 42,000 cumulative gains for Friendly through Exalted."),
+    patternList("Aisarra’s designs by trade",
+      n=>(n>=273952&&n<=274019)||(n>=276542&&n<=276545),
+      "All 72 teaching items below are linked to Aisarra in the local vendor index. Filter by your profession, an ingredient or a family such as Grovekeeper. Compare the full name against your chosen set, especially for Justice and Spiritcaller variants that share a slot.")
+  ];
+}
+
 function guardians() {
   return complete("Guardians of Hyjal · where to spend your next raid night",[
     section("Start with a purchase",
       "If you plan to wear a second crafted tier piece, check the Rousing Seed Pod first. The December 10 reference puts it at Revered for 10 gold. Decide which two pieces you want together, then compare the set effect and displaced gear before committing to both crafts. If you only want the tabard, the target is Exalted and 25 gold.",
       "At the Summit of Eternity in Mount Hyjal, look near 70.85, 51.22 for Rhylin Stonethorn and Aisarra Nightmeadow. Inspect both inventories. Check your profession, recipe requirement and current faction bar separately. A character who can wear an item might need a different character to craft it."),
+    ...hyjalRewards(),
     section("Combine quest credit with travel",
       "Look for Return to Jereman after The Capricious Corvid. In the Dying God storyline, follow The Staff of the Mountain into Paying Back the Pact, then Ve’han’s Fall. Check for Work Well Done and Challenger of the Gods after the fall. The four larger turn-ins together are reported at 600 base reputation and Challenger adds 50.",
       "After the group kills its first Hyjal Summit boss, check Jereman for The Gods of the Summit. Plan the stop before everyone leaves the area. Track your own credit. A player joining a saved run may be at a different point in the chain."),
@@ -400,7 +452,7 @@ function guardians() {
       "A working estimate for the eleven documented kills through Council of Thorns is 275 each. That yields 3,025 if you receive credit for all eleven at the base rate. Leave Nythus and the Wild King out of the estimate until you record their values. Do not add them as zeroes when calculating an observed average.",
       "If your bar needs 1,100 more, four 275-point kills would reach the next threshold. Compare this with your saved encounters and any unfinished quest credit. If the numbers differ, check bonuses and the combat log before deciding whether another session is needed."),
     section("Use the route your group can finish", ...expeditionNotes359["Hyjal Summit"][0].steps)
-  ],[guardianBasis,plans],"Current vendor inventories and the last two boss awards still need confirmation.");
+  ],[guardianBasis,atlas,plans],"Current vendor inventories and the last two boss awards still need confirmation.");
 }
 
 function realCircuit() {

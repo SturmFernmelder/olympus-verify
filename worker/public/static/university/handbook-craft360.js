@@ -262,6 +262,12 @@ function pairs(path) {
   const focus = key ? name(key) : "Your first profession pair";
   const sections = key ? [section(focus + " · first choices", overview[key] || regions[key],
     "Test the pairing on a short outing. Save enough for one five-cast batch and list the things you still had to buy. A scarce second input can matter more than the amount you gathered.")] : [];
+  if(/best-professions-for-every-class/.test(path))sections.push(
+    section("Price a job before spending a profession slot",
+      "For Mage, Priest or Warlock compare Tailoring for permanent storage with Alchemy for repeat purchases. Two Runecloth Bags take ten bolts, four Rugged Leather and two Rune Thread. Five Major Mana Potion crafts take fifteen Dreamfoil, ten Icecap and five Crystal Vials. Compare the one-time bag cost against several nights of potion use.",
+      "For Warrior or Paladin compare a smith’s plate order against Engineering supplies. Truesilver Breastplate needs four Black Pearls as well as bars. If mining covers the metal but pearls are scarce, compare commissioning the chest and spending your own skill points on devices.",
+      "For Druid, Rogue, Hunter or Shaman, compare the cost of a leather or mail upgrade with supplies for the job you actually play. A single Devilsaur glove order uses as much Rugged Leather as six Rugged Armor Kit crafts. A Hunter using ammunition should also price Thorium Shells. A healer should compare repeated potion purchases before investing in a rare armor pattern."),
+    batchSheet("Price alternative class orders",craftRows.filter(([,r])=>[18405,17580,9974,19791,19084,19058,19800,19085,17574].includes(r[0])),5));
   sections.push(...comparisons, section("Class options", ...Object.entries(overview).filter(([id])=>id!==key).map(([id,v])=>name(id)+" — "+v)),
     section("Where to start",rankNotes, ...books.map(p=>name(p)+" — "+(field[p]?.[1] || lessons[p]?.[4]))));
   if(!key) {
@@ -464,6 +470,12 @@ function workshop(p,path,db) {
     path.includes("leveling") ? topic + " from 1 to 300" : topic + " in Forever";
   const basis = [rankBasis,campBasis,"Forever Atlas AtlasQuestIndex • regional Camping 101 quest IDs."];
   const train = section(topic + " training leads · Classic reference", learn?.[4] || field[p][1],rankNotes);
+  if(p==="leatherworking"&&recipes)body.push(
+    section("Choose a leather or mail order",
+      "For two inexpensive Wicked Leather pieces, compare Gauntlets at 235 and Bracers at 240. Both use eight Rugged Leather, one Black Dye and one Rune Thread. Reserve sixteen leather, two dye and two thread for both. Pattern #15725 teaches the gloves and #15728 the bracers. If one is missing, start with the pattern you own.",
+      "For a Tribal order, compare the two Devilsaur pieces. Gloves and leggings together cost 60 Rugged Leather, 22 Devilsaur Leather, one Cured Rugged Hide and two Rune Thread. Eight Devilsaur Leather covers gloves first. Save fourteen for the legs if those replace a weaker piece.",
+      "For Dragonscale mail, compare the Black Dragonscale chest and legs. Together they use 80 Rugged Leather, 120 Black Dragonscale, two Cured Rugged Hide and four Rune Thread. The legs also need four Enchanted Leather. Ask about the enchantment cost before committing all your scales."),
+    batchSheet("Compare patterns for the same material stock",list.filter(r=>/Wicked Leather|Devilsaur|Black Dragonscale|Wildthorn Mail|Invulnerable Mail|Helm of the Great Chief/.test(r[1])).map(r=>[p,r]),1));
   if (trainer) body.push(train);
   if (quest) body.push(starter(p));
   if (specialty) {
@@ -634,6 +646,59 @@ scrolls.push(section("Spend or bank the result",
     "Skill 15 · Save Scroll of the Saber #277490 for Blade of Silverlaine #273637 from Baron Silverlaine in Shadowfang Keep. Look for Coldflame Saber #276631 in the result preview.",
     "Skill 50 · Scroll of the Blade #217496 pairs with Hypnotic Blade #7714. The expected result is Narpas Sword #217497. Confirm you can equip it before committing an item you use for casting.",
     "Skill 175 · Check Scroll of Wit #277504 against Witchblade #13964 for Wit’s Edge #276632. Decide who will own the result before starting. Inspect the binding rules, keep a spare equipped item and stop if the target or expected output differs."));
+// AtlasQuestIndex Quest objectives and equal faction reputation fields.
+// Quest, starting writ, requested product, reputation for the relevant faction.
+const deliveries = [
+  [94004,264011,3391,75],[94212,264012,3383,75],[94213,264013,3385,75],[94214,264014,6048,75],[94215,264015,5634,75],
+  [94216,264016,3390,75],[94217,264017,3388,75],[94218,264018,8951,75],[94219,264019,5996,75],[94220,264020,5540,75],
+  [94221,264021,11128,75],[94222,264022,5541,75],[94223,264023,15869,75],[94224,264024,3491,75],[94225,264025,2865,75],
+  [94226,264026,3485,75],[94227,264027,3848,75],[94228,264028,3484,75],[94229,264029,5507,75],[94230,264030,4384,75],
+  [94231,264031,4383,75],[94232,264032,4381,75],[94233,264033,6712,75],[94234,264034,4373,75],[94235,264035,7506,75],
+  [94236,264036,4380,75],[94237,264037,8069,75],[94238,264038,18662,75],[94239,264039,5958,75],[94240,264040,7349,75],
+  [94241,264041,2317,75],[94242,264042,7358,75],[94243,264043,7371,75],[94244,264044,4252,75],[94245,264045,4254,75],
+  [94246,264046,7284,75],[94247,264047,5766,75],[94248,264048,6263,75],[94249,264049,7048,75],[94250,264050,4245,75],
+  [94251,264051,4317,75],[94252,264052,4313,75],[94253,264053,10048,75],[94254,264054,6264,75],[94255,264055,4321,75],
+  [94256,264056,6050,125],[94257,264057,3823,125],[94258,264058,4623,125],[94259,264059,6052,125],[94260,264060,10592,125],
+  [94261,264061,5633,125],[94262,264062,3827,125],[94263,264063,6049,125],[94264,264064,3824,125],[94265,264065,9061,125],
+  [94266,264066,8949,125],[94267,264067,9144,125],[94268,264068,7922,125],[94269,264069,9060,125],[94270,264070,6041,125],
+  [94271,264071,7928,125],[94272,264072,7942,125],[94273,264073,3853,125],[94274,264074,3837,125],[94275,264075,7964,125],
+  [94276,264076,7943,125],[94277,264077,11144,125],[94278,264078,9366,125],[94279,264079,7941,125],[94280,264080,4396,125],
+  [94281,264081,4392,125],[94282,264082,4393,125],[94283,264083,4395,125],[94284,264084,10501,125],[94285,264085,10560,125],
+  [94286,264086,4852,125],[94287,264087,10500,125],[94288,264088,10514,125],[94289,264089,10498,125],[94290,264090,11590,125],
+  [94291,264091,16005,125],[94292,264092,8174,125],[94293,264093,5965,125],[94294,264094,7378,125],[94295,264095,8214,125],
+  [94296,264096,8210,125],[94297,264097,8217,125],[94298,264098,7391,125],[94299,264099,8192,125],[94300,264100,8201,125],
+  [94301,264101,8200,125],[94302,264102,8189,125],[94303,264103,8218,125],[94304,264104,10050,125],[94305,264105,10023,125],
+  [94306,264106,7063,125],[94307,264107,10004,125],[94308,264108,22246,125],[94309,264109,4329,125],[94310,264110,9998,125],
+  [94311,264111,10009,125],[94312,264112,10052,125],[94313,264113,10008,125],[94314,264114,10042,125],[94315,264115,7061,125],
+  [94316,264116,9224,200],[94317,264117,12190,200],[94318,264118,13457,200],[94319,264119,9233,200],[94320,264120,9088,200],
+  [94321,264121,13513,200],[94322,264122,3387,200],[94323,264123,18253,200],[94324,264124,246948,200],[94325,264125,12417,200],
+  [94326,264126,12416,200],[94327,264127,7929,200],[94328,264128,7969,200],[94329,264129,12422,200],[94330,264130,20549,200],
+  [94331,264131,12775,200],[94332,264132,15872,200],[94333,264133,7947,200],[94334,264134,16023,200],[94335,264135,10504,200],
+  [94336,264136,15996,200],[94337,264137,18645,200],[94338,264138,18587,200],[94339,264139,18232,200],[94340,264140,18631,200],
+  [94341,264141,10548,200],[94342,264142,21277,200],[94343,264143,15087,200],[94344,264144,18258,200],[94345,264145,15053,200],
+  [94346,264146,15094,200],[94347,264147,15084,200],[94348,264148,15075,200],[94349,264149,15080,200],[94350,264150,15092,200],
+  [94351,264151,15071,200],[94352,264152,14130,200],[94353,264153,14046,200],[94354,264154,13864,200],[94355,264155,10036,200],
+  [94356,264156,14108,200],[94357,264157,22251,200],[94358,264158,10025,200],[94359,264159,14141,200],[94360,264160,21340,200],
+];
+function writRoutes(db){
+  const byOutput=new Map(craftRows.map(([p,r])=>[products[r[0]]?.[0],[p,r]]));
+  const routes=deliveries.map(([id,writ,item,standing])=>{
+    const q=db.quests[id], entry=byOutput.get(item);
+    const product=entry?products[entry[1][0]][2]:q.objectives?.[1]?.split(" ← ")[0]||"Inspect objective";
+    return [q.name.slice(18)+" · #"+id+" · writ #"+writ,product+" #"+item,
+      entry?name(entry[0])+" · "+entry[1][6]+" · "+access(entry[1]):"Check the requested item in your quest log",
+      q.end||"Check the current destination before accepting",standing+" reputation"];
+  });
+  return [
+    section("Combine deliveries before you leave town",
+      "For Arathi Highlands, compare the Golden Rod and Elixir of Wisdom writs. Both list Muggol Breezebeard at 48.7, 55.8. Confirm that you can hold both quests and have each quantity in your bags. The two 75-point hand-ins would cover a 150-point gap with your trade faction. Inspect the reward window for each before counting the gain.",
+      "In Stonetalon Mountains, search the table for Ziz Fizziks. Compare Shadow Goggles, Rough Bronze Leggings and Elixir of Lesser Agility before making the trip. Keep each matching writ. A different item in the same equipment slot cannot substitute for the requested ID.",
+      "A 350-point reputation gap can take one 200-point and two 75-point writs. Two 200-point writs would cover it with 50 to spare. Choose the smaller number of trips only if the extra ingredients and travel cost less than the time saved. Count a Coin Pouch separately from reputation and Merchant’s Favor."),
+    grid("Find a customer or combine writs by zone",
+      "Search by quest number, customer or zone. Match the objective item number even when its name differs from the writ title. The bill covers one cast. Your log determines quantity, access and the final destination. The local index can point to a container or mission target. Confirm the marker before travelling. Standing is the indexed amount for your faction. Check the reward preview for the current offer.",
+      ["Writ and quest","Requested product","Trade and single cast","Delivery lead","Standing"],routes)
+  ];
+}
 const writs = section("Recognize and fill four different writs",
   "An Elixir of Wisdom writ starts with item #264012. Check for quest #94212 and the customer recorded as #257296. Each cast needs one Mageroyal, two Briarthorn and one Empty Vial. For five casts take five Mageroyal, ten Briarthorn and five vials. Size your batch from the actual request and the number each cast produces.",
   "For the Lesser Mana Potion writ, quest #94213, keep the Mageroyal and Empty Vials. Set the Briarthorn aside. Each potion craft takes one Stranglekelp alongside one Mageroyal and one Empty Vial. Check that you made Lesser Mana Potions before leaving town.",
@@ -670,7 +735,7 @@ export function craftGuide(g,detail,db) {
   if (/lockpicking/.test(path)) return make("Training Pick Lock",[lockSteps(),...rogueRoute(db)],["Olympus Rogue course and Forever Atlas quest and box IDs. WoW-Professions Forever • skill bands. Mobalytics • alternative routes."]);
   if (Object.hasOwn(stationNames,end) || end==="zhigejia") return stations(end,db);
   if (/waylaid|merchants?-s?-?favo[u]?r|shangren|commerce-authority|durotar-supply|craftsmans-writs/.test(path)) {
-    return make("Trade camps, writs and Merchant’s Favor",[receive,writs,favorBudget(),usage,...favors],[favorBasis,"Forever Atlas AtlasQuestIndex • four Craftsman’s Writ quest IDs and item references."]);
+    return make("Trade camps, writs and Merchant’s Favor",[receive,...writRoutes(db),writs,favorBudget(),usage,...favors],[favorBasis,"Forever Atlas AtlasQuestIndex • 150 Craftsman’s Writ quests, requested items and reputation values. Nomad records include Coin Pouch #284584 on early orders."]);
   }
   if (/camping|campfire/.test(path)) return make("Camps, upgrades and group buffs",[campRules,pairKits,...campIndex,packCamp,campProvision,trainingMap(r=>r[1]===1,"Learn the profession behind a camp kit")],[campBasis,rankBasis]);
   if (/bank-alt|auction|first-mount|making-money|gold-farming|tarnished-undermine/.test(path)) return money(path);

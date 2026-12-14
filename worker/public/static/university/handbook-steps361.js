@@ -1,4 +1,5 @@
 // Independent numeric observations. A source mention alone is never a recommendation.
+import {nightclawRewards} from "./handbook-instances360.js";
 import {tactics} from "./handbook-tactics361.js";
 import {stops} from "./handbook-steps361-data.js";
 import {rankIndex} from "./handbook-classes360-data.js";
@@ -133,12 +134,61 @@ function workshop(refs){
   ],columns:["Finished item","Trade and spell","One craft","Five crafts","Learn it"],rows};
 }
 
+// Progress Raid Team's 13 December observations are encounter evidence,
+// not a guild assignment. Distinguish timing assumptions from what was tested.
+function kathris() {
+  return [
+    {title:"Kathris · prepare three landing zones",steps:[
+      "In the Undergrove, mark three clear wedges around the middle. Keep an approach for the tank and safe lanes for anyone moving out of shadow pools. Rehearse a five-second run to the first wedge. A player who ends up isolated needs a shorter route. If two players end up on top of one another, widen the fan.",
+      "Choose two interrupters and an emergency substitute. Give curse removers non-overlapping groups. With seven targets, two removers may need four and three casts respectively. Call for help immediately if all seven land on one side. Put the next tank in range before the first bolt finishes.",
+      "Agree on an early stop call before each health threshold. Place the boss about 15–20 yards into the next clear wedge. Leave the central landing spot free. When Kathris returns to the middle, a marked player should already be closer to the drop area than to the boss."
+    ],columns:["Signal","Window","Call","If it goes wrong"],rows:[
+      ["Shrouding Bolt","1.5 s cast","Swap after the hit. The previous tank has +100% damage taken from this spell per stack for 25 s.","Call the active stack and request a defensive if the new tank cannot take over. Save interrupts for Shriek."],
+      ["Shriek","2 s cast · 3 s cooldown","Interrupt in the agreed order. Announce each successful stop.","A missed cast silences the raid for six seconds. Tanks need a survival plan before it lands."],
+      ["Tortured Mind","7 targets · 12 s","Clear curses immediately, then inspect the whole party for missed targets.","Cause Insanity increases attack speed by 50% and movement speed by 80%. Control the affected ally and protect the back line."],
+      ["Haunt","1.5 s cast, then 5 s of one-second ticks","Keep heals flowing. The channel cannot be interrupted.","If a threshold is close, check positioning before using the channel to push."],
+      ["Soul Tether","3 s cast · 30 s channel","Spread within the marked wedge. Clear the 15-yard fear zone around the stationary boss.","Aura of Fear costs three seconds. Move to the outer edge and pick up the nearest loose Phantasm."],
+      ["Soul Rip","5 s to drop","A Phantasm starts at your feet. Leave room for Fractured Soul to hit only you, and walk out of Shadow Vent once it appears.","Avoid sending the copies down separate paths. Stagger drop positions along a shallow arc."],
+      ["Malady","5 s, ticking once a second","If a copy reaches the boss, use raid healing immediately.","Each additional arrival stacks damage. Prioritize the closest remaining copy."]
+    ]},
+    {title:"Kill the wave or finish the boss?",steps:[
+      "The first two waves need control and damage. Allow the approach paths to converge before a group stun such as Holy Wrath. If a single Phantasm is already close, peel it first. A slow copy at the far edge can wait. Leave enough space between players for the explosion even when grouping the adds.",
+      "Each summon gives Kathris a stack of Soul Vigor worth 2% extra Shadow damage. Five summons imply 10% if all those stacks are active. Check the actual buff count for later waves. Do not assume the stacks have expired.",
+      "On a practice pull, time the shortest run from the far drop to the boss. Compare that with remaining health divided by recent raid damage per second. For example, 90,000 health at 12,000 per second needs 7.5 seconds. A six-second path is too short without control. Include player movement and lost casts in the estimate."
+    ],columns:["Boss health","Drops","Decision"],rows:[
+      ["30%","5","Kill the copies. Watch the first landing for a gap in the fan. Keep the next area clear."],
+      ["20%","8","Move to the second sector. Repeat the control and damage sequence. Protect the final sector from pools."],
+      ["10%","10","Use the farthest safe drop and a group stun. Commit saved cooldowns to the boss only if the time estimate works. Tanks can help damage and spare healers can help control."],
+      ["Optional timing","Around 10.5%","If positioning is stable, wait for Haunt before pushing through 10%. The active channel can buy time. Abandon the delay if tank damage or remaining space makes waiting unsafe."]
+    ]},
+    {title:"Check the Kathris drop before rolling",steps:[
+      "Compare the Soulrip Staff, Tunic of the Restless, Phantomspeaker Mask, Whisperchain Amulet and Shriekstep Slippers with the slot tables. The encounter report leaves the rare result unidentified. An extra item in a database is a lead until a current drop confirms it.",
+      "For Corrupted Pauldrons, check the class group before the set bonus. Warden covers Hunter, Druid and Mage. Sentinel covers Rogue, Priest and Paladin. Harbinger covers Warrior, Shaman and Warlock. Use the current Olympus raid channel for actual loot rules and assignments."
+    ]}
+  ];
+}
+
 export function fieldSteps(g,detail,db,book) {
   const refs={item:new Map(),spell:new Map()};
   for(const [t,id,name] of detail?.games||[])if(Object.hasOwn(refs,t))refs[t].set(Number(id),name);
   for(const [name,t,id] of g.matches||[])if(Object.hasOwn(refs,t))refs[t].set(Number(id),name);
   const sections=book.sections.map(s=>augmentTable(s,db)),basis=book.basis.slice();
   if(sections.some((s,i)=>s!==book.sections[i]))basis.push("Objective counts and reward cross-checks · Forever Atlas, QuestieDB 1.1.6 and nom4d Database 1.2.0. The installed databases can omit alternatives and event objectives.");
+  if(g.id==="db624df7f5d6"||g.id==="5e53fa92905b")sections.push(...nightclawRewards());
+  if(g.id==="3eea612a896f"||sections.some(s=>/Lake route · Kathris the Haunted/.test(s.title))){
+    sections.splice(1,0,...kathris());
+    basis.push("Progress Raid Team · Mobalytics · 13 December 2026 · Hyjal Summit timings, class groups and drops. Check against the current encounter.","https://mobalytics.gg/wow-forever/raids/kathris-the-haunted-boss-guide");
+  }
+  if(g.id==="38f1d6fbfbc1")sections.unshift({title:"Choose a Holy Priest practice plan",steps:[
+    "The referenced profile displays a Holy leveling and PvP label without a point allocation. Use the two exercises here to decide which path to try.",
+    "While leveling, pull an ordinary enemy with a direct spell and follow with the wand. Time how long it takes to begin the next pull at the same mana. Repeat with another spell instead of the wand. Choose the faster cycle including drinks.",
+    "In a battleground, start where a corner breaks enemy line of sight but your ally can reach you. Try a shield while moving and time your next cast around the opposing interrupt. Change position if the first step around the corner also cuts off your own heal."
+  ]});
+  if(g.id==="eda30698c56a")sections.unshift({title:"Using the Discipline plan after the reference was archived",steps:[
+    "The original publisher page now returns an archive notice. The following plan uses Olympus training and talent data. For each new rank, record the mana cost and compare a shield cast before a predictable hit with a direct heal after the hit. Count unused absorption as wasted mana.",
+    "If another Priest is shielding the same tank, agree on the target split before pulling. Check the target for Weakened Soul before you attempt a second shield and keep an appropriate direct heal ready."
+  ]});
+  if(g.id==="5a9a5bb02782")basis.push("The visible Druid panel and local calculator differ on the cap of an unused Balance slot. The displayed build spends zero there. Check the live cap before changing it.");
   if(book.kind==="class"){
     const training=tactics(g,book);
     if(training.length) {
