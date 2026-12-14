@@ -9296,3 +9296,7 @@ Verify the served module, static asset gates, public probes, first cron, unchang
 Follow [field guide qualification](field-guides358.md) for this static library change. Check the exact commit, production bundle and matching main tree under the existing bounded release gates. Rehearse the fresh production backup and compare its catalogue. No migration, binding change, raid write or game installation is required.
 
 Read back the release and first scheduled callback, signed-out asset protection, public probes, raid fingerprints and unchanged empty-note save. Check a multi-material hand-in, a battleground bracket and a talent reset in a signed-in browser. Keep unresolved sources and scope warnings visible in the review. To roll back, deploy the approved .360 commit and its matching assets without restoring D1.
+
+## Build .362 guide evidence
+
+Use the same guide release gates as .361 with a fresh D1 export, comparison of the reviewed and deployed Worker, first scheduled callback, anonymous asset checks, raid fingerprints and unchanged empty-note readback. Verify a checked variant and an inconsistent rank grid, a related chapter, a timed raid ability and both recipe choices on the member site. No database migration or Discord change is required. Roll back to the reviewed .361 commit and its static assets together if needed.

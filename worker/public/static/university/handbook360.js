@@ -10,6 +10,7 @@ import * as collect from "./handbook-collect360.js";
 import * as launch from "./handbook-launch360.js";
 
 import {fieldSteps} from "./handbook-steps361.js";
+import {relatedChapters} from "./handbook-related362.js";
 const experts = {...classes,...craft,...instances,...practice,...settings,...collect,...launch};
 export function bookFor(g,d,db) {
   const book=assemble(g,{games:d?.games||[],facts:d?.facts||[]},db,experts);
@@ -18,6 +19,28 @@ export function bookFor(g,d,db) {
 const fold = v=>String(v).normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f'’]/g,"");
 const go = node=>{node.focus({preventScroll:true});node.scrollIntoView({block:"start"});};
 const label = (s,i)=> (i+1)+". "+s.title;
+
+function relatedNav(source,book,chapters,reset,h) {
+  const rows=[];
+  for(const {id,chapter,guide} of relatedChapters(source)){
+    if(id===source){
+      // Reuse chapter navigation even if the current search hid the match.
+      const i=book.sections.findIndex(s=>s.title===chapter);
+      if(i<0)continue;
+      const {jump,node}=chapters[i];
+      rows.push(h("li",{class:"bkNav"},h("button",{class:"btn small",type:"button",text:chapter,
+        "aria-label":chapter+" · jump within this guide",
+        onclick:()=>{if(node.hidden)reset();jump.click();}})));
+    }else{
+      rows.push(h("li",null,h("a",{href:"#/guides/source/guides/"+id,text:guide,
+        "aria-label":guide+" · open guide and search for "+chapter}),
+        h("p",{class:"small",text:"In that guide, search for “"+chapter+"”."})));
+    }
+  }
+  return rows.length?h("nav",{class:"libAppendix","aria-label":"Related chapters"},
+    h("h3",{text:"Related chapters"}),h("ul",null,rows)):null;
+}
+
 function grid(s,h) {
   const rows=s.rows.map(r=>({key:fold(r.join(" ")),cells:r}));
   const step=12, large=rows.length>step;
@@ -62,7 +85,8 @@ export function renderBook(g,detail,db,h,external) {
   const positions=h("div",{class:"bkLinks"});
   const checkboxes=[];
   const find=h("input",{type:"search",placeholder:"Find a chapter, item or place…","aria-label":"Search within this guide",maxlength:90,autocomplete:"off"});
-  const clear=h("button",{class:"btn small",type:"button",text:"Show all",onclick:()=>{find.value="";filter();find.focus();}});
+  function reset(){find.value="";filter();}
+  const clear=h("button",{class:"btn small",type:"button",text:"Show all",onclick:()=>{reset();find.focus();}});
   const checked=h("span",{class:"small",role:"status"});
   function update(){checked.textContent=checkboxes.filter(n=>n.checked).length+" of "+checkboxes.length+" chapters read on this visit";}
   const chapters=book.sections.map((s,i)=>{
@@ -98,6 +122,6 @@ export function renderBook(g,detail,db,h,external) {
   return h("article",{class:"bkBook"},h("h2",{text:book.title}),
     book.gap?h("p",{class:"libCaution",text:book.gap}):null,
     h("p",{class:"small muted",text:"Olympus • Forever 1.60.1 • "+book.sections.length+" chapters. Based on game records and reference research. No separate in-game test for this edition."}),
-    index,chapters.map(c=>c.node),h("details",{class:"libAppendix"},h("summary",{text:"Game data and credits"}),h("ul",null,info),
+    relatedNav(g.id,book,chapters,reset,h),index,chapters.map(c=>c.node),h("details",{class:"libAppendix"},h("summary",{text:"Game data and credits"}),h("ul",null,info),
       h("p",{text:"Source dates and version labels below belong to the linked reference. Local snapshots can differ from your current client. Olympus channels set raid assignments and loot rules."})));
 }

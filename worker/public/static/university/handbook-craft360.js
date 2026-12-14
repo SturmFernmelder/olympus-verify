@@ -681,12 +681,20 @@ const deliveries = [
   [94356,264156,14108,200],[94357,264157,22251,200],[94358,264158,10025,200],[94359,264159,14141,200],[94360,264160,21340,200],
 ];
 function writRoutes(db){
-  const byOutput=new Map(craftRows.map(([p,r])=>[products[r[0]]?.[0],[p,r]]));
+  // One requested item can have several recipes, including the Gordok Ogre Suit.
+  const byOutput=new Map();
+  for(const [trade,row] of craftRows){
+    const item=products[row[0]]?.[0];
+    if(!item)continue;
+    if(!byOutput.has(item))byOutput.set(item,[]);
+    byOutput.get(item).push([trade,row]);
+  }
   const routes=deliveries.map(([id,writ,item,standing])=>{
-    const q=db.quests[id], entry=byOutput.get(item);
-    const product=entry?products[entry[1][0]][2]:q.objectives?.[1]?.split(" ← ")[0]||"Inspect objective";
+    const q=db.quests[id], entries=byOutput.get(item)||[];
+    const product=entries.length?products[entries[0][1][0]][2]:q.objectives?.[1]?.split(" ← ")[0]||"Inspect objective";
+    const choices=entries.map(([trade,row])=>name(trade)+(entries.length>1?" #"+row[0]:"")+" · "+row[6]+" · "+access(row));
     return [q.name.slice(18)+" · #"+id+" · writ #"+writ,product+" #"+item,
-      entry?name(entry[0])+" · "+entry[1][6]+" · "+access(entry[1]):"Check the requested item in your quest log",
+      choices.length>1?"Choose one recipe. "+choices.join(" OR "):choices[0]||"Check the requested item in your quest log",
       q.end||"Check the current destination before accepting",standing+" reputation"];
   });
   return [
