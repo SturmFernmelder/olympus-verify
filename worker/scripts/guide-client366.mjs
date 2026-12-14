@@ -93,7 +93,9 @@ for(const id of wanted.item){
   if(!itemIcons[id])continue;
   const rec=info[id];
   const row=data.items[id]={icon:itemIcons[id]};
-  if(rec?.name&&!/[<>]|(?:^|\s)(?:NYI|UNUSED|DEPRECATED)\b/i.test(rec.name)){
+  if(id===260826&&rec?.name==="Gnomish Weather Machine NYI"){
+    Object.assign(row,{name:rec.name,min:rec.min,level:rec.level,quality:rec.quality,unreleased:true});
+  }else if(rec?.name&&!/[<>]|(?:^|\s)(?:NYI|UNUSED|DEPRECATED)\b/i.test(rec.name)){
     Object.assign(row,{name:rec.name,min:rec.min,level:rec.level,quality:rec.quality});
   }
 }

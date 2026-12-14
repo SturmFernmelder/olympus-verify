@@ -27,6 +27,32 @@ function alias(entry,name){
     entry.aliases=distinct([...(entry.aliases||[]),name]);
   }
 }
+// These base spells occur as numeric training prerequisites. Their
+// dynamic strings depend on target state, spell rank or resource totals.
+const baseSpell={
+  20252:"Charges the target, dealing damage and stunning it.",
+  18137:"Shadows retaliate against attackers without generating threat. There is a short delay between strikes.",
+  13896:"An incoming spell burns the attacker’s mana and deals one Shadow damage per point burned.",
+  1277324:"Trades health over time for mana. Spirit increases the mana gained.",
+  1277331:"Deals Holy damage and briefly immobilizes a Humanoid. Generates very little threat.",
+  1277462:"Wards an ally. A hit that drops them below the health threshold triggers a shield and healing over time.",
+  5394:"Places a totem at your feet that periodically heals nearby group members.",
+  1079:"Finishing move that deals damage over time. Combo points and attack power increase its damage.",
+  414647:"Training entry for Lacerate. The current rank 1 spell (#1328617) applies a stacking bleed and generates high threat.",
+  5215:"Enter stealth with reduced movement speed until cancelled."
+};
+function itemLevels(entry,rec){
+  // Gear data can carry its old requirements in the title or body. A
+  // zero minimum is not proof that the old equip gate is still enforced.
+  const correct=line=>{
+    if(rec.level)line=line.replace(/Item level \d+/g,"Item level "+rec.level);
+    if(rec.min>0)return line.replace(/Check equip level · records differ \([^)]+\)|Requires level \d+/g,"Requires level "+rec.min);
+    if(rec.min===0)return line.replace(/Requires level (\d+)/g,"Guide level $1");
+    return line;
+  };
+  if(entry.subtitle)entry.subtitle=correct(entry.subtitle);
+  entry.lines=entry.lines.map(correct);
+}
 function clientSpell(entry){
   const rec=db.spells[entry.id];
   if(rec?.effect&&!entry.lines.includes(rec.effect))entry.lines.unshift(rec.effect);
@@ -185,10 +211,14 @@ export function catalogCards(volumes){
       if(!name)entry.numberOnly=true;
       inventory.set(id,entry);
     }
-    if(rec.name&&keyName(rec.name)!==keyName(entry.name)){
+    if(rec.unreleased){
+      entry.numberOnly=true;
+      entry.lines=["Marked as not yet implemented in this client build."];
+    }
+    if(rec.name&&rec.name!==entry.name){
       const previous=entry.name;
       entry.name=rec.name;
-      alias(entry,previous);
+      entry.aliases=distinct([...(entry.aliases||[]),previous]);
       entry.lines.push("Guide label · "+previous);
     }
     if(db.objectives[id]){
@@ -197,8 +227,6 @@ export function catalogCards(volumes){
       if(!entry.lines.length)entry.lines=["Quest objective · collect the quantity in your quest log."];
     }
     if(rec.quality!==undefined)entry.quality=rec.quality;
-    if(rec.level&&entry.subtitle)entry.subtitle=entry.subtitle.replace(/Item level \d+/,"Item level "+rec.level);
-    if(rec.min&&entry.subtitle)entry.subtitle=entry.subtitle.replace(/Requires level \d+/,"Requires level "+rec.min);
     if(!entry.subtitle)entry.subtitle=label((rec.min||q?.min)>0&&"Requires level "+(rec.min||q?.min),
       (rec.level||q?.level)>0&&"Item level "+(rec.level||q?.level));
     if(h){
@@ -209,6 +237,7 @@ export function catalogCards(volumes){
       }
       if(!entry.lines.length)entry.lines.push(...[...h.sources].filter(Boolean).slice(0,3));
     }
+    itemLevels(entry,rec);
     if(!entry.lines.length&&entry.subtitle){entry.lines.push(entry.subtitle);delete entry.subtitle;}
     if(!entry.lines.length)entry.lines.push("No additional requirements are recorded in the local item index.");
   }
@@ -236,6 +265,10 @@ export function catalogCards(volumes){
       entry.name="Mutilate";
       entry.currentId=399956;
       entry.lines=["This prerequisite has been retired. The icon shown is for the current Mutilate talent, spell #399956."];
+    }
+    if(!entry.lines.length&&baseSpell[id])entry.lines.push(baseSpell[id]);
+    if(!entry.lines.length&&[196,197,198,199,200,201,202,227,264,266,1180,2567,5011,15590].includes(id)){
+      entry.lines.push("Weapon proficiency · "+name+". Check your class trainer for availability.");
     }
     if(!entry.lines.length)entry.lines.push("The current client has no fixed effect text for this reference.");
     ranks.push(entry);

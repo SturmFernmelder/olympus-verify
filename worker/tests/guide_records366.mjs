@@ -26,6 +26,15 @@ for(const {slug} of checks){
     const expected=kind==="quest"?art.quest:kind==="item"?db.items[e.id]?.icon:
       e.definition?talents.get(e.definition)?.icon:db.spells[e.currentId||e.id]?.icon;
     assert(expected&&art.icons[expected]===e.sprite&&Number.isSafeInteger(e.sprite),slug+" "+key);
+    if(kind==="item"){
+      const item=db.items[e.id];
+      if(item.name)assert.equal(e.name,item.name,key);
+      for(const line of [e.subtitle||"",...e.lines]){
+        for(const [,min] of line.matchAll(/Requires level (\d+)/g))if(item.min!=null)assert.equal(+min,item.min,key);
+        for(const [,level] of line.matchAll(/Item level (\d+)/g))if(item.level>0)assert.equal(+level,item.level,key);
+      }
+      if([264077,264087].includes(e.id))assert(e.lines.includes("Requires level 20"));
+    }
     usedIcons.add(expected);
     ids.add(key);
     if(e.definition)seen.add(e.definition);
