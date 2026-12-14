@@ -16,10 +16,13 @@ function standalone(text,from,to,entry,field){
   if(/^\s+\p{Lu}/u.test(next))return false;
   const before=text.slice(Math.max(0,from-54),from);
   const prior=before.match(/([\p{Lu}][\p{L}’'-]*)\s+$/u)?.[1];
-  if(prior&&!actions.has(prior.toLowerCase()))return false;
+  if(prior&&!actions.has(prior.toLowerCase())&&!/^(?:Mentions|Begin|Map|Sustained|Long|Display)$/.test(prior)&&
+    !(entry.encounter&&/[’']s$/.test(prior)))return false;
+  if(title==="Blizzard"&&/^\s+(?:asks|gives|announced|reduced|only|has|publishes|or reviewed|frames|means)\b/i.test(next))return false;
   if(entry.kind==="quest"){
     if(normalize(title)!==normalize(entry.name).replace(/^"/,"")&&!entry.aliases?.some(a=>normalize(a)===normalize(title)))return false;
     if(/\b(?:defeat|kill|talk to|speak to|turn in to|from the body of)\s+$/i.test(before)||/^\s*·[^·]*\(\d+(?:\.\d+)?,/.test(next))return false;
+    if(!field&&(/\bLook for .+ from $/.test(before)||!before&&/^ — /.test(next)))return false;
   }
   return true;
 }
@@ -34,7 +37,7 @@ function same(entry,kind){
 }
 function choose(options,ctx){
   const turnIn=ctx.first==="Slot"&&ctx.col==="Quest"&&ctx.row;
-  let selected=options.filter(e=>!e.numberOnly&&(turnIn?e.token===ctx.row[1]:!e.token));
+  let selected=options.filter(e=>(!e.numberOnly||e.encounter&&ctx.prose)&&(turnIn?e.token===ctx.row[1]:!e.token));
   if(ctx.first==="Character"&&ctx.row)selected=selected.filter(e=>!e.race||e.race===ctx.row[0]);
   if(ctx.first==="Family"&&ctx.col==="Ability")selected=selected.filter(e=>e.pet);
   const levelTen=ctx.col==="Level 10 leads"||ctx.col==="Level 10 and quests";
@@ -59,6 +62,19 @@ function combined(options){
   // A homonym is not a canonical ID. Show the actual choices, with each
   // identity and its own icon, rather than silently choosing by file order.
   return {name:options[0].name,kind:options[0].kind,variants:options};
+}
+// Writ, design and scroll tables shorten the label, e.g. "Imbue Lesser
+// Flame" for "Scroll of Imbue Lesser Flame". Match only the name in that
+// numbered field. Never publish these aliases throughout the dictionary,
+// where they could replace a product, a spell or a different quest.
+function numberedLabel(ctx,text,n){
+  const c=ctx.col;
+  if(c==="Scroll"||c==="Design and teaching item"||c==="Archived item"||
+     c==="Writ and quest"&&n.kind==="quest"||c==="Quest"&&text.startsWith("<NYI>")){
+    const label=text.slice(0,n.from).replace(/\s*(?:·\s*)?$/,"");
+    if(!label.includes("#")&&label.length)return label.length;
+  }
+  return 0;
 }
 export function matcher(entries,collect=false){
   const buckets=new Map(),index=new Map();
@@ -108,8 +124,10 @@ export function matcher(entries,collect=false){
           const direct=pool.filter(e=>same(e,intended));
           if(direct.length||intended)pool=direct;
           if(!intended){
-            pool=pool.filter(e=>!e.race||ctx.col==="Active tools"||ctx.col==="Passive effects"||
-              ctx.prose&&name.includes(" ")||ctx.row?.[0]?.endsWith(e.race));
+            pool=pool.filter(e=>!e.race||ctx.prose&&(
+              name.includes(" ")||text.includes(e.race)||e.homeRace||
+              /^(?:eureka!|ruthless|plainsrunning|skysight|stoneform|shadowmeld|cannibalize)$/.test(name)
+            )||ctx.row?.[0]?.endsWith(e.race));
             // Products and crafting actions share a name. Prefer the
             // finished item in ordinary prose, the spell in recipe fields.
             if(pool.some(e=>e.kind==="item"))pool=pool.filter(e=>!(e.kind==="recipe"&&e.entity==="spell"));
@@ -117,6 +135,12 @@ export function matcher(entries,collect=false){
           }
           const hinted=ctx.col==="Token"?ctx.row[1]:ctx.col==="Recipe"&&ctx.first==="Design and teaching item"?ctx.row[2]:null;
           if(hinted&&/^#\d+$/.test(hinted))pool=pool.filter(e=>e.id===+hinted.slice(1));
+          // Crafted gear can share the exact name and texture of a token
+          // reward. Use the client's confirmed set only in token contexts.
+          if(ctx.col==="Six pieces"||/^Corrupted .+ → $/.test(prior)){
+            const rewards=pool.filter(e=>e.tier1);
+            if(rewards.length)pool=rewards;
+          }
           pool=choose(pool,ctx);
           if(!intended&&generic.test(name))break;
           if(pool.length>1&&pool.some(e=>e.race)&&pool.some(e=>!e.race))pool=pool.filter(e=>!e.race);
@@ -136,24 +160,27 @@ export function matcher(entries,collect=false){
     // Reference-only columns and later ranks may only print a number.
     for(const n of numbered){
       const entry=index.get(n.kind+":"+n.id);
-      if(entry&&!hits.some(h=>h[1]<n.to&&h[2]>n.from))hits.push([entry,n.from,n.to,true]);
+      if(!entry)continue;
+      const end=numberedLabel(ctx,text,n);
+      if(end&&!hits.some(h=>h[1]<end))hits.push([entry,0,end,true]);
+      if(!hits.some(h=>h[1]<n.to&&h[2]>n.from))hits.push([entry,n.from,n.to,true]);
     }
     if(numbered.length)hits.sort((a,b)=>a[1]-b[1]);
     for(const hit of hits)emit(...hit);
   };
 }
-const kinds={item:"Item",spell:"Spell",talent:"Talent",quest:"Quest",recipe:"Recipe"};
-const symbols={item:"◆",spell:"✦",talent:"✧",quest:"!",recipe:"❖"};
-export function tooltips(book,entries,h,signal){
-  const tips=entries.filter(e=>Object.hasOwn(kinds,e.kind)&&typeof e.name==="string"&&Array.isArray(e.lines)&&e.lines.length);
-  if(!tips.length)return {annotate(){}};
+import {runs} from "./guide-labels367.js";
+import {attributes,cardRenderer,decorate,usable} from "./guide-cards367.js";
+
+export function tooltips(book,entries,h,signal,intro){
+  const tips=entries.filter(usable);
+  if(!tips.length)throw Error("Guide details unavailable");
   const lookup=matcher([...tips,...entries.filter(e=>e.block&&typeof e.name==="string")]);
-  const cards=new WeakMap();
+  const cards=new WeakMap(),render=cardRenderer(h,tips);
   const id="olympus-game-tip";
   const tip=h("aside",{class:"volTip",id,role:"tooltip",hidden:true});
   book.append(tip);
-  let active=null,leave=0,pressed=null,shownAt=0;
-  const attr=e=>({"data-kind":e.kind,"data-quality":e.quality});
+  let active=null,leave=0,pressed=null,shownAt=0,pinned=null;
   function annotate(root){
     const grids=new WeakMap(),rows=new WeakMap();
     const inTable=n=>{
@@ -167,50 +194,36 @@ export function tooltips(book,entries,h,signal){
     const nodes=[];
     while(walker.nextNode()){
       const n=walker.currentNode;
-      if(n.length>=2&&!n.parentElement.closest("a,button,label,select,summary,fieldset,legend,h2,h3,h4,h5,thead,abbr,code,pre,.bkNav"))nodes.push(n);
+      if(n.length>=2&&!n.parentElement.closest("a,button,label,select,summary,h2,thead,abbr,code,pre,.bkNav,.volTerm,.volId,.volTip,.volSource"))nodes.push(n);
     }
     for(const n of nodes){
       const text=n.data;
-      let start=0;
+      const segments=runs(text,inTable(n),lookup);
+      if(!segments.length)continue;
       const parts=[];
-      lookup(text,(e,from,to)=>{
-        const term=h("span",{class:"volTerm",tabindex:0,...attr(e),text:text.slice(from,to)});
+      for(const s of segments){
+        if(typeof s==="string"){parts.push(s);continue;}
+        const changed=s.raw!==s.text;
+        const props={text:s.text,"data-original":changed?s.raw:null};
+        if(!s.e){
+          parts.push(h("span",{class:s.text?"volSource":"volId",...props,text:s.text||s.raw}));
+          continue;
+        }
+        const e=s.e,first=e.variants?.[0]||e;
+        const term=h("span",{...props,class:"volTerm",tabindex:0,...attributes(first),"data-record":e.id});
+        decorate(term,e);
         cards.set(term,e);
-        parts.push(text.slice(start,from),term);
-        start=to;
-      },inTable(n));
-      if(parts.length)n.replaceWith(...parts,text.slice(start));
+        parts.push(term);
+        if(changed&&e.id)parts.push(h("span",{class:"volId","data-original":"",text:" #"+e.id}));
+      }
+      n.replaceWith(...parts);
     }
   }
   function dismiss(){
     clearTimeout(leave);
     active?.removeAttribute("aria-describedby");
-    active=null;
+    active=pinned=null;
     tip.hidden=true;
-  }
-  function badge(entry){
-    const label=kinds[entry.kind];
-    if(Number.isSafeInteger(entry.sprite)&&entry.sprite>=0){
-      const slot=entry.sprite;
-      const img=h("img",{src:"/static/wow/guide-icons366/"+Math.floor(slot/256)+".webp",alt:""});
-      const badge=h("span",{class:"volGameIcon","aria-hidden":"true"},img);
-      img.style.left=-(slot%16)*100+"%";
-      img.style.top=-(Math.floor(slot/16)%16)*100+"%";
-      return badge;
-    }
-    return entry.icon&&/^\/static\/wow\/[\w/-]+\.(?:png|jpg|webp)$/.test(entry.icon)
-      ?h("img",{src:entry.icon,width:38,height:38,alt:""})
-      :h("span",{class:"volEmblem","aria-hidden":"true",text:symbols[entry.kind],title:label});
-  }
-  function title(entry){
-    const type=entry.kind==="recipe"&&entry.name.startsWith("Deprecated ")?"Retired recipe":entry.kind==="recipe"?(entry.entity==="spell"?"Crafting spell":"Teaching item"):kinds[entry.kind];
-    return h("div",{class:"volTipTop",...attr(entry)},badge(entry),
-      h("div",null,h("strong",{text:entry.name}),h("small",{text:type+(entry.id?" · #"+entry.id:"")+(entry.unavailable?" · icon unavailable":"")})));
-  }
-  function contents(entry){
-    const lines=entry.lines.map(text=>h("p",{text,class:/^(\+|Equip|Use:|Effect|Chance)/.test(text)?"volEffect":""}));
-    if(entry.subtitle)lines.unshift(h("p",{text:entry.subtitle,class:"volDetail"}));
-    return [title(entry),...lines];
   }
   function show(term){
     const entry=cards.get(term);
@@ -221,10 +234,12 @@ export function tooltips(book,entries,h,signal){
     active=term;
     shownAt=window.scrollY;
     active.setAttribute("aria-describedby",id);
-    tip.replaceChildren(...(entry.variants
-      ?[h("p",{class:"volDetail",text:"Several records share this name. Match the ID or requirements."}),...entry.variants.flatMap(contents)]
-      :contents(entry)));
+    tip.replaceChildren(...render(entry));
     tip.hidden=false;
+    place(term);
+    tip.scrollTop=0;
+  }
+  function place(term){
     tip.style.left="8px";
     tip.style.top="8px";
     const rect=term.getBoundingClientRect(),max=document.documentElement.clientWidth;
@@ -235,16 +250,19 @@ export function tooltips(book,entries,h,signal){
     const y=below>=height||below>=above?rect.bottom+7:rect.top-height-7;
     tip.style.top=Math.max(8,Math.min(innerHeight-height-8,y))+"px";
     tip.style.left=Math.max(8,Math.min(max-tip.offsetWidth-8,rect.left))+"px";
-    tip.scrollTop=0;
+    shownAt=window.scrollY;
   }
-  const on=(node,type,fn)=>node.addEventListener(type,fn,{signal});
+  const on=(node,type,fn)=>{
+    node.addEventListener(type,fn,{signal});
+    if(intro&&node===book)intro.addEventListener(type,fn,{signal});
+  };
   on(book,"pointerover",e=>{
     if(e.pointerType==="touch")return;
     if(tip.contains(e.target))clearTimeout(leave);
     if(cards.has(e.target))show(e.target);
   });
   on(book,"pointerout",e=>{
-    if(e.pointerType==="touch"||!active)return;
+    if(e.pointerType==="touch"||!active||pinned)return;
     if(e.target===active||tip.contains(e.target)){
       clearTimeout(leave);
       leave=setTimeout(dismiss,180);
@@ -258,12 +276,22 @@ export function tooltips(book,entries,h,signal){
   });
   on(book,"click",e=>{
     if(cards.has(e.target)){
-      if(pressed===e.target)dismiss();else show(e.target);
+      if(pressed===e.target)dismiss();
+      else {show(e.target);pinned=e.target;}
     }
     pressed=null;
   });
-  on(document,"keydown",e=>{if(e.key==="Escape"&&active)dismiss();});
-  on(window,"scroll",()=>{if(active&&Math.abs(window.scrollY-shownAt)>1)dismiss();});
+  on(document,"keydown",e=>{if(!active)return;
+    if(e.key==="Escape")dismiss();
+    if(e.target===active&&["PageUp","PageDown"].includes(e.key)){
+      e.preventDefault();tip.scrollBy(0,(e.key==="PageUp"?-1:1)*tip.clientHeight*.8);
+    }});
+  on(window,"scroll",()=>{
+    if(!active||Math.abs(window.scrollY-shownAt)<=1)return;
+    const r=active.getBoundingClientRect();
+    if((pinned||document.activeElement===active)&&r.top>=0&&r.bottom<=innerHeight)place(active);
+    else dismiss();
+  });
   on(window,"resize",dismiss);
   on(book,"input",dismiss);
   signal?.addEventListener("abort",dismiss,{once:true});

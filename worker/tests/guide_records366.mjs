@@ -20,6 +20,13 @@ for(const {slug} of checks){
     if(e.block)continue;
     assert(!e.unavailable&&e.lines.length&&e.name,slug+" "+e.name);
     const kind=namespace(e),key=kind+":"+(e.id||e.token);
+    for(const detail of e.lines){
+      assert(!/\b(?:item \d+|unknown reward #\d+)/i.test(detail),slug+" incomplete reference in "+detail);
+    }
+    if(e.id===3127&&name==="class-warrior"){
+      assert.equal(e.lines.filter(t=>/^Level \d+ · /.test(t)).length,1);
+      assert(e.lines.some(t=>/^Level 6 · 1s\b/.test(t)));
+    }
     if(!e.id)assert(e.token&&kind==="quest"&&e.lines.some(l=>l.includes("No confirmed quest ID")));
     if(e.currentId)assert(e.id===1310706&&e.currentId===399956&&e.lines.some(l=>l.includes("retired")));
     if(e.definition)assert.equal(e.id,talents.get(e.definition).id);

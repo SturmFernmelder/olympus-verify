@@ -296,6 +296,7 @@
           el("p", { class: "uni-verdict" }, el("strong", { text: correct ? "Correct." : choice === null ? "Not answered." : "Not quite." }), " ", correct ? "" : "The answer is: " + q.choices[q.answer] + "."),
           el("p", { text: q.explanation }),
           el("p", { class: "small muted", text: "Based on:" }), el("ul", { class: "uni-facts" }, q.facts.map(id => factItem(ctx, ctx.facts.get(id)))));
+        ctx.annotate?.(feedback);
         if (onGraded) onGraded(correct);
         return correct;
       };
@@ -327,6 +328,7 @@
           blocks, summary,
           pool.length > picked.length || attempt ? el("div", { class: "btn-row" }, el("button", { type: "button", class: "btn small", text: "New set of questions", onclick: () => { store.next(key); draw(); const first = holder.querySelector("legend"); if (first) { first.setAttribute("tabindex", "-1"); first.focus(); } } })) : null,
         ].flat().filter(Boolean));
+        ctx.annotate?.(holder);
       };
       draw();
       return holder;
@@ -359,7 +361,22 @@
     async function guideView(ctx, entry, topic, catalog) {
       const base = topic.slug;
       const file = base.replaceAll("/", "-") + ".json";
-      const [volume,tips] = await Promise.all([getJson("volumes/" + file),getJson("tooltips/" + file).catch(() => [])]);
+      const path = "tooltips/" + file;
+      async function loadTips() {
+        const entries = await getJson(path);
+        if (Array.isArray(entries) && entries.some(e => e?.name && Number.isSafeInteger(e.sprite) && e.lines?.length)) return entries;
+        cache.delete(path);
+        throw Error("Invalid game details");
+      }
+      // A single transient asset failure used to disable all details until navigation.
+      async function firstLoad() {
+        try { return await loadTips(); }
+        catch {
+          if (!alive) return [];
+          try { return await loadTips(); } catch { return []; }
+        }
+      }
+      const [volume,tips] = await Promise.all([getJson("volumes/" + file),firstLoad()]);
       if (!alive) return [];
       const g = ctx?.guide, owner = route.spec ? g.specs.find(s => s.id === route.spec) : g;
       const practice = [], extras = [];
@@ -407,7 +424,7 @@
       const trail = [["#/guides","Forever guides"]];
       if (route.spec) trail.push([guideHref(entry),entry.name]);
       return [crumbs(...trail,[null,topic.title]),...options.library.reader({catalog,t:topic,volume,h:options.h,icon:courseIcon,
-        practice,start:initial,overview,tail:extras,tips,signal:lifecycle.signal})];
+        practice,start:initial,overview,tail:extras,tips,loadTips,practiceContext:ctx,signal:lifecycle.signal})];
     }
 
     const examPool = (ctx, scopeKey, tier) => R.examPool(ctx.questions, scopeKey, tier, ctx.guide.kind === "class" ? ctx.guide.id : null);

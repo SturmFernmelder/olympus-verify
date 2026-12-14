@@ -27,5 +27,29 @@ export function grid(s,h) {
   const node=h("div",{class:"bkGrid"},large?h("div",{class:"bkNav"},find,count):null,
     h("table",{"aria-label":s.title},h("thead",null,h("tr",null,s.columns.map(text=>h("th",{scope:"col",text})))),
       h("tbody",null,rows.map(r=>r.node))));
-  return {node,filter:text=>{if(large)apply(text,true);}};
+  // A resolved label can be absent in the source (e.g. a prerequisites column).
+  // Index it alongside the original numeric ID, also after a details retry.
+  function indexLabels(){
+    // Keep pure technical columns available on demand. Name and location
+    // remain in the adjacent column and still work in both search boxes.
+    const labelsByColumn={"Spell and ID":"Spell","Level and spell ID":"Level and spell","Recipe ID":"Recipe","Related IDs":"Related quests"};
+    s.columns.forEach((key,i)=>{
+      const hide=key==="NPC"||key==="ID"||key==="Game reference";
+      const label=labelsByColumn[key];
+      if(!hide&&!label)return;
+      const head=node.querySelector("thead tr").cells[i];
+      if(hide)head.classList.add("volTech");
+      if(label)head.textContent=label;
+      for(const row of rows){
+        const cell=row.node.cells[i];
+        if(hide)cell.classList.add("volTech");
+        if(label&&i)cell.dataset.col=label;
+      }
+    });
+    for(const row of rows){
+      const labels=[...row.node.querySelectorAll(".volTerm[data-original]")].map(n=>n.textContent);
+      if(labels.length)row.key+=" "+fold(labels.join(" "));
+    }
+  }
+  return {node,indexLabels,filter:text=>{if(large)apply(text,true);}};
 }

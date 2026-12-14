@@ -17,4 +17,6 @@ for(const source of [...fieldSources358,...fieldCatalog358.flatMap(g=>g.sources)
 
 await import('./guide_tooltips364.mjs');
 await import('./guide_records366.mjs');
+await import('./guide_names367.mjs');
+await import('../scripts/guide-gear367.test.mjs');
 await import('./guide_volumes363_browser.mjs');

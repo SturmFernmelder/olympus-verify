@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {extraAbilities} from "./guide-abilities366.mjs";
+import {enrichGear} from "./guide-gear367.mjs";
 import {items} from "./guide-items364.mjs";
 import {spells} from "./guide-spells364.mjs";
 import {formulas,products} from "../public/static/university/handbook-craft360-data.js";
@@ -80,6 +81,7 @@ export function artwork(entry){
   const kind=namespace(entry);
   const file=kind==="quest"?art.quest:kind==="item"?db.items[entry.id]?.icon:
     (entry.definition?db.talents[entry.scope+"/"+(entry.aliases?.[0]||entry.name)]?.icon:null)||db.spells[entry.currentId||entry.id]?.icon;
+  if(kind==="item")enrichGear(entry);
   delete entry.icon;
   if(kind==="spell"&&db.spells[entry.id]?.facts)entry.lines.push(db.spells[entry.id].facts);
   if(!file){
@@ -90,8 +92,17 @@ export function artwork(entry){
   const slot=art.icons[file||134400];
   assert(Number.isSafeInteger(slot),"Missing FileDataID "+file+" for "+entry.name);
   entry.sprite=slot;
-  entry.lines=distinct(entry.lines.map(text=>text.replace(
-    /Teaching item[^#]*#(\d+)\b/g,(label,id)=>db.items[id]?.deprecated?"Retired teaching item #"+id:label)));
+  // Resolve secondary labels before pruning the per-guide dictionary.
+  // A quest in a class guide can reference loot only shown in its dungeon.
+  entry.lines=distinct(entry.lines.map(text=>text
+    .replace(/Teaching item[^#]*#(\d+)\b/g,(line,id)=>{
+      const rec=db.items[id];
+      if(rec?.deprecated)return "Retired teaching item #"+id;
+      if(rec?.name&&line==="Teaching item #"+id)return "Teaching item · "+rec.name+" #"+id;
+      return line;
+    })
+    .replace(/Unknown Reward #(\d+)\b/gi,(raw,id)=>db.items[id]?.name?db.items[id].name+" #"+id:raw)
+    .replace(/\bitem (\d+)(?: #\1)?\b/gi,(raw,id)=>db.items[id]?.name?db.items[id].name+" #"+id:raw)));
   return entry;
 }
 export function walk(volume,visit){

@@ -19,6 +19,13 @@ async function scenario() {
   const all = selector => [...document.querySelectorAll('main '+selector)].filter(n=>n.getClientRects().length);
   const one = selector => all(selector)[0];
   const text = node => node?.textContent.trim();
+  // Check every original guide character independently of the readable
+  // substitutions. A displayed label never replaces the stored source.
+  function sourceText(node) {
+    if(node.hasAttribute("data-original"))return node.dataset.original;
+    if(!node.childElementCount)return node.textContent;
+    return Array.from(node.childNodes,n=>n.nodeType===3?n.data:sourceText(n)).join("");
+  }
   const shelf = () => one('.volBar input[type=search][aria-label="Search Forever guides"]');
   const cards = () => all('.volCard a');
   const chapters = () => [...document.querySelectorAll('main .volBook .volChapter')];
@@ -193,7 +200,12 @@ async function scenario() {
       term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
       await until(()=>tooltip()&&text(tooltip()).includes(name),name+' hover');
       const heading=[...tooltip().querySelectorAll('.volTipTop')].find(h=>
-        text(h.querySelector('strong'))===name&&text(h.querySelector('small')).split(' · ').includes('#'+record));
+        text(h.querySelector('strong'))===name&&h.dataset.record===String(record));
+      const inline=getComputedStyle(term,'::before');
+      check(name+' has a visible inline client icon and no visible database suffix',
+        inline.backgroundImage.includes(iconRoot+Math.floor(icons[icon]/256)+'.webp')&&
+        parseFloat(inline.width)>12&&inline.backgroundSize==='1600% 1600%'&&
+        !tooltip().innerText.includes('#'+record));
       const frame=heading?.querySelector('.volGameIcon'), img=frame?.querySelector('img');
       const slot=icons[icon], file=Math.floor(slot/(side*side));
       check(name+' #'+record+' uses its client texture '+icon,
@@ -213,6 +225,20 @@ async function scenario() {
       check(name+' icon stays inside the visible tooltip',
         bounds.left>=Math.max(0,box.left)-1&&bounds.top>=Math.max(0,box.top)-1&&
         bounds.right<=Math.min(width,box.right)+1&&bounds.bottom<=Math.min(innerHeight,box.bottom)+1);
+      if(record===18510){
+        const content=tooltip().innerText;
+        const toggle=one('.volIds input');
+        check('Secondary source IDs are opt-in',!/\bID \d+|#\d+/.test(content));
+        toggle.click();
+        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        check('Inspection view shows the original item and crafting spell IDs',
+          tooltip().innerText.includes('#18510')&&tooltip().innerText.includes('#22927'));
+        toggle.click();
+        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        check('Hide of the Wild has quality, slot, base stats and green equip effects',
+          heading.dataset.quality==='4'&&content.includes('Back')&&content.includes('+8 Stamina')&&
+          content.includes('48 Armor')&&tooltip().querySelector('.volEffect'));
+      }
       term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await until(()=>!tooltip(),'dismiss '+name);
     }
@@ -246,8 +272,12 @@ async function scenario() {
     const match=()=>visible().find(c=>text(c.querySelector('h3'))===hit.s.title&&c.textContent.includes(hit.q));
     const rows=()=>[...match().querySelectorAll('tbody tr')].filter(r=>r.getClientRects().length);
     check('Late table row is readable before filtering',match()&&rows().length===hit.s.rows.length);
+    const ids=one('.volIds input');
+    check('IDs are opt in and searchable',ids&&!ids.checked&&!match().innerText.includes(hit.q));
+    ids.click();
     check('Native browser find reaches the late table row',window.find(hit.q,false,false,true)&&match().querySelector('tbody').contains(getSelection().anchorNode));
     getSelection().removeAllRanges();
+    ids.click();
     type(inside(),hit.q);
     check('Guide search reveals the late table row',match()&&rows().some(tr=>tr.textContent.includes(hit.q)));
     layout('Filtered grid');
@@ -322,7 +352,36 @@ async function scenario() {
         const backdrop=one('.uni-head .guideBackdrop359')?.getAttribute('src');
         check('Combined Spire guide retains a wing illustration',backdrop===guideArt359('Upper Blackrock Spire').backdrop&&backdrop!==guideArt359('').backdrop);
       }
+      if(t.slug==='dungeon/ragefire-chasm'){
+        const retry=one('.volRetry button');
+        check('A second details failure leaves a usable guide with a retry',retry&&visible().length>0&&!one('.volTerm'));
+        type(inside(),'fire');
+        retry.click();
+        await until(()=>!one('.volRetry button')&&document.querySelector('main .volTerm'),'retry details in place');
+        check('Retry preserves search',inside().value==='fire');
+        button('.volFind','Clear').click();
+      }
       const source=await read(t.slug.replaceAll('/','-'));
+      if(!document.querySelector('.volChapter .volTerm'))throw Error('No interactive references in '+t.slug);
+      if(t.slug==='class/warrior'){
+        check('Trainer rows resolve empty spell names and set lists show individual pieces',
+          document.querySelector('.volTerm[data-record="3127"]')?.innerText==='Parry'&&
+          document.querySelector('.volTerm[data-record="280986"]')?.innerText.length>5);
+      }
+      if(t.slug==='profession/alchemy'){
+        for(const id of [4597,4596,929,1244433]){
+          const term=one('.volChapter .volTerm[data-record="'+id+'"]');
+          term.scrollIntoView({block:'center'});
+          await tick();
+          term.focus();
+          term.click();
+          window.scrollBy(0,12);
+          await tick();
+          check('An Alchemy tap keeps the correct recipe or product through a small scroll '+id,
+            tooltip()?.querySelector('.volTipTop')?.dataset.record===String(id));
+          term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        }
+      }
       const live=written();
       const expected=new Map(source.sections.map(s=>[s.group+' / '+s.title,s]));
       if(live.length!==source.sections.length)throw Error('Chapter count at '+t.slug+' ('+live.length+'/'+source.sections.length+')');
@@ -332,12 +391,12 @@ async function scenario() {
         if(!section)throw Error('Unexpected chapter at '+t.slug+' / '+key);
         expected.delete(key);
         const steps=c.querySelectorAll('.volPage > p');
-        if(steps.length!==section.steps.length||section.steps.some((p,i)=>p!==steps[i].textContent))throw Error('Changed text in '+key);
+        if(steps.length!==section.steps.length||section.steps.some((p,i)=>p!==sourceText(steps[i])))throw Error('Changed text in '+key);
         const rows=c.querySelectorAll('tbody tr:not([hidden])');
         if(rows.length!==(section.rows?.length||0))throw Error('Missing rows in '+key);
         rows.forEach((row,i)=>{
           const values=section.rows[i];
-          if(values.length!==row.cells.length||values.some((v,j)=>String(v)!==row.cells[j].textContent))throw Error('Changed row '+(i+1)+' in '+key);
+          if(values.length!==row.cells.length||values.some((v,j)=>String(v)!==sourceText(row.cells[j])))throw Error('Changed row '+(i+1)+' in '+key);
         });
         rowsSeen+=rows.length;
       }
@@ -380,6 +439,7 @@ const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
   '<div id="app"></div><script src="/scenario.js"></script><script src="/static/app.js" defer></script></html>';
 const mime = {json:'application/json',js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
 let active;
+const unavailable=new Map();
 const server = http.createServer(async (req, res) => {
   const run = active, base = '/viewport/' + run?.width + '/' + run?.token;
   const reply = (status, body = '', type = 'text/plain') => {
@@ -403,6 +463,11 @@ const server = http.createServer(async (req, res) => {
   if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
   if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
   const file = req.url.split('?')[0];
+  if(file==='/static/university/tooltips/dungeon-ragefire-chasm.json'||file==='/static/university/tooltips/class-paladin-holy.json'){
+    const key=run.token+file, count=unavailable.get(key)||0;
+    unavailable.set(key,count+1);
+    if(count<(file.includes('paladin')?1:2))return reply(503);
+  }
   if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|json|css|png|jpg|webp|woff2|svg)$/.test(file)) {
     try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
     catch { return reply(404); }
