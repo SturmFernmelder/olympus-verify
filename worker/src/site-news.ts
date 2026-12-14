@@ -78,6 +78,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".365", date: "2026-12-14", lines: [
+    "Jump to section now keeps the heading in view, even when a long gear or ability table comes before it."
+  ]},
   {build: ".364", date: "2026-12-14", lines: [
     "Each guide now scrolls from start to finish. Use Find anywhere on the page, including the last row of a long table.",
     "Hover over an underlined name, focus it with the keyboard or tap it for game details. Press Escape or tap outside to close the tooltip."
