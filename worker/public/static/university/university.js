@@ -115,6 +115,7 @@
     const doc = container.ownerDocument || root.document;
     const R = root.OlympusUniversityRules;
     let alive = true, sequence = 0;
+    const lifecycle = new AbortController();
     const listeners = [];
     const el = (tag, props, ...kids) => {
       const node = doc.createElement(tag);
@@ -357,7 +358,9 @@
     // walkthrough. Older track and lesson bookmarks select the matching entry.
     async function guideView(ctx, entry, topic, catalog) {
       const base = topic.slug;
-      const volume = await getJson("volumes/" + base.replaceAll("/", "-") + ".json");
+      const file = base.replaceAll("/", "-") + ".json";
+      const [volume,tips] = await Promise.all([getJson("volumes/" + file),getJson("tooltips/" + file).catch(() => [])]);
+      if (!alive) return [];
       const g = ctx?.guide, owner = route.spec ? g.specs.find(s => s.id === route.spec) : g;
       const practice = [], extras = [];
       let initial, overview;
@@ -387,7 +390,7 @@
             el("header", {class:"uni-head"}, el("div", null, el("h1", {text:label}),
               el("p", {role:"status",text:message}), link(href,"Open the " + topic.title + " guide","btn")))];
         }
-        overview = el("details", {class:"volNote"}, el("summary", {text:name + " & game data"}),
+        overview = el("div", {class:"volOverview"}, el("h3", {text:name + " & game data"}),
           owner.overview.lead !== topic.summary ? el("p", {text:owner.overview.lead}) : null,
           el("ul", {class:"uni-list"}, owner.overview.points.map(p => el("li", { text:p.text }))),
           factList(ctx, owner.overview.facts));
@@ -404,7 +407,7 @@
       const trail = [["#/guides","Forever guides"]];
       if (route.spec) trail.push([guideHref(entry),entry.name]);
       return [crumbs(...trail,[null,topic.title]),...options.library.reader({catalog,t:topic,volume,h:options.h,icon:courseIcon,
-        practice,start:initial,overview,tail:extras})];
+        practice,start:initial,overview,tail:extras,tips,signal:lifecycle.signal})];
     }
 
     const examPool = (ctx, scopeKey, tier) => R.examPool(ctx.questions, scopeKey, tier, ctx.guide.kind === "class" ? ctx.guide.id : null);
@@ -482,6 +485,12 @@
           if (alive) {
             shell.replaceChildren(...parts.filter(Boolean));
             if (shell.isConnected) doc.title = topic.title + " · Forever guides — Olympus";
+            const target = shell.querySelector('[data-bookmark="current"]');
+            if (target) requestAnimationFrame(() => {
+              if (!alive || !target.isConnected) return;
+              target.focus({preventScroll:true});
+              target.scrollIntoView({block:"start"});
+            });
           }
           return;
         }
@@ -501,7 +510,7 @@
       }
     }
     render();
-    return { destroy() { alive = false; for (const [node, type, fn] of listeners) node.removeEventListener(type, fn); listeners.length = 0; shell.remove(); } };
+    return { destroy() { alive = false; lifecycle.abort(); for (const [node, type, fn] of listeners) node.removeEventListener(type, fn); listeners.length = 0; shell.remove(); } };
   }
 
   root.OlympusUniversity = Object.freeze({ mount, parseRoute, store: Object.freeze({ key: KEY }) });
