@@ -206,20 +206,6 @@ async function scenario() {
         inline.backgroundImage.includes(iconRoot+Math.floor(icons[icon]/256)+'.webp')&&
         parseFloat(inline.width)>12&&inline.backgroundSize==='1600% 1600%'&&
         !tooltip().innerText.includes('#'+record));
-      if(record===18510){
-        const content=tooltip().innerText;
-        const toggle=one('.volIds input');
-        check('Secondary source IDs are opt-in',!/\bID \d+|#\d+/.test(content));
-        toggle.click();
-        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-        check('Inspection view shows the original item and crafting spell IDs',
-          tooltip().innerText.includes('#18510')&&tooltip().innerText.includes('#22927'));
-        toggle.click();
-        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-        check('Hide of the Wild has quality, slot, base stats and green equip effects',
-          heading.dataset.quality==='4'&&content.includes('Back')&&content.includes('+8 Stamina')&&
-          content.includes('48 Armor')&&tooltip().querySelector('.volEffect'));
-      }
       const frame=heading?.querySelector('.volGameIcon'), img=frame?.querySelector('img');
       const slot=icons[icon], file=Math.floor(slot/(side*side));
       check(name+' #'+record+' uses its client texture '+icon,
@@ -239,6 +225,20 @@ async function scenario() {
       check(name+' icon stays inside the visible tooltip',
         bounds.left>=Math.max(0,box.left)-1&&bounds.top>=Math.max(0,box.top)-1&&
         bounds.right<=Math.min(width,box.right)+1&&bounds.bottom<=Math.min(innerHeight,box.bottom)+1);
+      if(record===18510){
+        const content=tooltip().innerText;
+        const toggle=one('.volIds input');
+        check('Secondary source IDs are opt-in',!/\bID \d+|#\d+/.test(content));
+        toggle.click();
+        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        check('Inspection view shows the original item and crafting spell IDs',
+          tooltip().innerText.includes('#18510')&&tooltip().innerText.includes('#22927'));
+        toggle.click();
+        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        check('Hide of the Wild has quality, slot, base stats and green equip effects',
+          heading.dataset.quality==='4'&&content.includes('Back')&&content.includes('+8 Stamina')&&
+          content.includes('48 Armor')&&tooltip().querySelector('.volEffect'));
+      }
       term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await until(()=>!tooltip(),'dismiss '+name);
     }
