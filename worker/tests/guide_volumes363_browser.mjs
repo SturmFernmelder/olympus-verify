@@ -188,6 +188,27 @@ async function scenario() {
       singleLibrary();
       check('Canonical route from '+old,location.hash===(destination?base+destination:'#/guides'));
     }
+    for(const [slug,term,expected] of [
+      ['profession/blacksmithing','Bronze Warhammer','Bronze Warhammer × 4'],
+      ['raid/hyjal-summit','Soul Vigor','30%'],
+      ['raid/hyjal-summit','#1250316','20.7 s'],
+      ['profession/tailoring','#22815','#22813'],
+      ['class/rogue/assassination','Dirty Deeds','Subtlety']
+    ]) {
+      location.hash=base+slug;
+      await until(()=>ready(slug),slug+' walkthrough');
+      type(inside(),term);
+      let found=false;
+      for(let step=0;step<60;step++){
+        const body=text(one('.volPage'));
+        if(body.includes(term)&&body.includes(expected)){found=true;break;}
+        const next=all('.volFoot button').find(b=>text(b)==='Next chapter');
+        if(!next||next.disabled)break;
+        next.click();
+      }
+      check('Find merged '+slug+' evidence for '+term,found);
+      layout(slug+' search result');
+    }
     const warrior=base+'class/warrior';
     for(const [suffix,label] of [['101/warrior-101-macros','Essential macros'],['301','301 Advanced']]) {
       location.hash=warrior+'/'+suffix;
