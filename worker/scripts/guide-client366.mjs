@@ -165,16 +165,27 @@ for(const id of wanted.item){
     }
   }
 }
-// ForeverDungeonJournal/Systems/Raids.lua LEGENDARY_NAME. Stats and the
-// image association are documented at the following matching-build record:
-// https://foreverchanges.pro/item/266153/taldramir-the-whispering-wood
-// No local Item or ItemSparse row at 71346. The 7957679 texture is encrypted.
-// Show the client's question mark and a disclosure, never a different staff.
-if(wanted.item.has(266153)){
-  assert(!itemIcons[266153]&&!info[266153],"Check Taldramir against the new local record");
-  data.items[266153]={name:"Taldramir, the Whispering Wood",icon:134400,journalOnly:true,
-    quality:5,level:65,min:60,bind:1,type:[2,10,17],delay:3000,classes:1104,
-    stats:{spi:15,int:38,sta:10,dps:45.7}};
+// The running client can load items absent from local DB2, and distinguishes
+// conditional effects from permanent bonuses. Resolve by ID, never by name.
+const clientRead=file(new URL("guide-observed368.json",import.meta.url));
+assert(clientRead.build===data.build&&clientRead.locale==="enUS");
+const pending=Object.keys(data.items).filter(id=>data.items[id].statsConflict);
+assert(!itemIcons[266153]&&!info[266153]&&wanted.item.has(266153),"Review the current Taldramir record");
+assert.deepEqual(Object.keys(clientRead.items).sort(),[...pending,"266153"].sort());
+for(const [id,r] of Object.entries(clientRead.items)){
+  if(id==="266153"){
+    assert(r.name==="Taldramir, the Whispering Wood"&&r.texture===7957679&&r.slot==="Two-Hand"&&r.type==="Staff");
+    data.items[id]={name:r.name,icon:r.texture,quality:r.quality,level:r.ilvl,min:r.min,
+      bind:1,type:[2,10,17],delay:3000,classes:1104};
+  }
+  const row=data.items[id];
+  assert.deepEqual([row.name,row.level,row.min,row.quality,row.icon,...row.type.slice(0,2)],
+    [r.name,r.ilvl,r.min,r.quality,r.texture,r.class,r.subclass],"Review observed equipment "+id);
+  assert(r.lines.includes("Requires Level "+row.min)&&r.lines.length>=4,"Incomplete client card "+id);
+  assert(r.lines.every(t=>t.trim()&&!/[|<>]|collected this appearance|\(\d+\/\d+\)/i.test(t)),"Unexpected display data "+id);
+  assert.equal(r.speed,row.delay?"Speed "+(row.delay/1000).toFixed(2):undefined);
+  row.observed=true;
+  delete row.statsConflict;
 }
 for(const id of wanted.spell){
   const rec=spellInfo[id];

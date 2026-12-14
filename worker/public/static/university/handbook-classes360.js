@@ -1125,7 +1125,7 @@ function travel360(name){
 
 // Olympus scoring is deliberately visible and reproducible. An objective ranks
 // a bounded set of fixed stats, and never estimates an unknown proc or set bonus.
-const labels361={...statLabel,hit:"hit",crit:"crit",expertise:"expertise",blockValue:"block value",
+const labels361={...statLabel,hit:"hit",rangedHit:"ranged hit",crit:"crit",expertise:"expertise",blockValue:"block value",
   blockPct:"block",parry:"parry",feralAp:"feral attack power",spellPen:"spell penetration",sp:"spell power",
   spFire:"Fire power",spNature:"Nature power",spShadow:"Shadow power",spHoly:"Holy power",
   spFrost:"Frost power",spArcane:"Arcane power",spd:"swing time"};
@@ -1161,11 +1161,17 @@ function priorities361(s,slot) {
   const v=role==="healer"?{...w,heal:0.4,mp5:6,int:2,spi:1}:
     role==="shield"||role==="bear"?{...w,sta:0.6,defense:1,agi:1,str:1,hit:10,expertise:6,ap:0.6,
       ...(role==="bear"?{feralAp:0.6}:slot==="MainHand"?{dps:4}:{})}:{...w,hit:0};
+  // Stoneshatter only helps ranged attacks. Use the same hit cap in both
+  // ranged columns and leave melee builds (including Survival) untouched.
+  if(role==="bow"){
+    w.rangedHit=w.hit;
+    v.rangedHit=v.hit;
+  }
   return {role,left,right,why:dexterity?why+" Both columns assume Mental Dexterity 3/3 for melee, giving each point of Intellect the weight of one attack power. Without that talent reduce the Intellect weight to zero. At ranks 1 and 2 use 33% and 66% of that weight.":why,w,v};
 }
 const round361=x=>Number(x.toFixed(2));
 const place361=(s,key)=>key==="Ranged"&&["druid","shaman","paladin"].includes(s.classId)?"Relic":slotLabel[key]||key;
-const stats361=stats=>Object.entries(stats).filter(([k])=>labels361[k]).map(([k,v])=>v+" "+labels361[k]).join(", ");
+const stats361=stats=>Object.entries(stats).filter(([k])=>labels361[k]).map(([k,v])=>v+(k==="rangedHit"?"% ":" ")+labels361[k]).join(", ");
 const method361={npc:"Boss",rare:"Rare",world:"Drop lead",profession:"Craft",questName:"Quest",vendor:"Vendor"};
 function obtain361(id){
   const [name,req,kind,where,zone,,effect,more]=armory[id];

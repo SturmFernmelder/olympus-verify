@@ -2,6 +2,24 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .368 · Forever client tooltips
+
+Run the bounded release checks and inspect the current guide dictionaries with
+`node worker/tests/guide_client368.mjs`, `node worker/tests/guide_quests368.mjs`
+and the guide browser checks. Confirm Taldramir, Stoneshatter, a crafted set and
+the Gnomeregan chain on the member site. Roll back the Worker and matching
+assets together to .367 if necessary. No D1 schema or permission change.
+
+The enUS observations in `worker/scripts/guide-observed368.json` come from
+Forever 1.60.1.71346. For a new build, recheck each item by ID, comparing the
+item link and tooltip ID, texture from all three item APIs, item level, required
+level and quality. Use the client tooltip lines for effects and their units.
+Exclude personal appearance state and equipped piece counts. Keep only the
+item tile for 7957679 from the game rendering, never a full screenshot.
+Record an explicit quest load result and compare the quest title to its
+hyperlink before updating the references. Regenerate volumes, game evidence,
+icon sheets and tooltip dictionaries in that order.
+
 ## Build .355 · Forever raid operations
 
 - Exercise [the 21 updated workflows](raid-operations355.md) with the raidPlanner Workerd group, D1, synthetic provider responses and wide and narrow planner tests. Check the current bounded release targets, exact commit review, candidate bundle and post-merge CI.

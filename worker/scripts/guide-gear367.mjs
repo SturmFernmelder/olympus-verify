@@ -2,6 +2,7 @@
 // GearQuest projection. This module is never fetched by the reader.
 import fs from "node:fs";
 const {items}=JSON.parse(fs.readFileSync(new URL("guide-evidence366.json",import.meta.url)));
+const observed=JSON.parse(fs.readFileSync(new URL("guide-observed368.json",import.meta.url))).items;
 const slots=["","Head","Neck","Shoulder","Shirt","Chest","Waist","Legs","Feet","Wrist",
   "Hands","Finger","Trinket","One-Hand","Off Hand","Ranged","Back","Two-Hand","Bag",
   "Tabard","Chest","Main Hand","Off Hand","Held In Off-hand","Projectile","Thrown",
@@ -43,16 +44,12 @@ const signed=n=>n>0?"+"+n:String(n);
 function statLines(row){
   const v=row.stats||{};
   const lines=[];
-  if(row.journalOnly)lines.push("109 - 165 Damage");
   if(v.dps)lines.push("("+v.dps.toFixed(1)+" damage per second)");
   if(v.armor)lines.push(v.armor+" Armor");
   if(row.bag)lines.push(row.bag+" Slot Bag");
   for(const [key,name] of Object.entries(base))if(v[key])lines.push(signed(v[key])+" "+name);
   for(const [key,name] of Object.entries(bonuses)){
     if(v[key])lines.push("Equip: "+signed(v[key])+(percent.has(key)?"% ":" ")+name);
-  }
-  if(row.journalOnly){
-    lines.push("Equip: Healing can grant a wisp that restores 720 health over 18 sec. Below 20% health, the target receives the remaining healing immediately.");
   }
   return lines;
 }
@@ -72,21 +69,28 @@ export function enrichGear(card){
     const allowed=Object.keys(classes).filter(bit=>bit&row.classes).map(bit=>classes[bit]);
     if(allowed.length&&allowed.length<Object.keys(classes).length)gear.classes=allowed.join(", ");
   }
-  const stats=statLines(row);
+  const read=row.observed&&observed[card.id];
+  const stats=read?read.lines.filter(t=>!/^(?:Binds |Requires Level |Classes: |Crafted$|Unique\b)/.test(t)):statLines(row);
+  if(read){
+    gear.slot=read.slot;
+    if(read.type)gear.type=read.type;
+    const unique=read.lines.find(t=>t.startsWith("Unique"));
+    if(unique)gear.unique=unique;
+    if(read.lines.includes("Crafted"))gear.crafted=true;
+    const set=stats.findIndex(t=>/^\(\d+\) Set:/.test(t));
+    if(set>0)gear.set=stats.splice(set-1);
+  }
   if(stats.length)gear.stats=stats;
-  if(row.journalOnly)card.journalOnly=true;
   if(row.tier1)card.tier1=true;
   if(Object.keys(gear).length)card.gear=gear;
 
   // guide-items364 used to include a combined stat row. Keep acquisition,
   // material, profession and quest information, and avoid showing stats from
   // a different item level when the game and GearQuest disagree.
-  if(stats.length||row.statsConflict){
+  if(stats.length){
     card.lines=card.lines.filter(line=>!/^[-\d.]+ (?:Stamina|Strength|Agility|Intellect|Spirit|armor|Defense|weapon DPS|sec per swing|hit|crit|dodge|parry|block value|attack power|ranged attack power|expertise|spell power|spell damage|healing|mana per 5 sec|spell penetration|\w+ power)(?:, |$)/.test(line));
   }
-  if(row.statsConflict)card.lines.push("Equipment stats vary between versions. Check the item in game.");
   if(reagents[card.id])card.lines=["Engineering reagent for "+reagents[card.id]+".","Name from the Forever Atlas item index."];
-  if(card.journalOnly)card.lines=["Listed in the Forever Dungeon Journal."];
   if(row.skill&&skills[row.skill[0]]){
     const [skill,rank]=row.skill;
     const required=skills[skill]+(rank?" ("+rank+")":"");

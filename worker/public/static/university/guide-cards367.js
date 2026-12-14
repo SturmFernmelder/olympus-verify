@@ -5,7 +5,7 @@ const qualities=["Poor","Common","Uncommon","Rare","Epic","Legendary","Artifact"
 const sheet=slot=>"/static/wow/guide-icons366/"+Math.floor(slot/256)+".webp";
 export const usable=e=>e&&Object.hasOwn(types,e.kind)&&typeof e.name==="string"&&
   Number.isSafeInteger(e.sprite)&&e.sprite>=0&&Array.isArray(e.lines)&&e.lines.length;
-export const attributes=e=>({"data-kind":e.kind,"data-quality":e.quality,"data-journal":e.journalOnly||undefined});
+export const attributes=e=>({"data-kind":e.kind,"data-quality":e.quality});
 
 // A single inline sprite per term, including a full named fallback for what
 // used to be an isolated number. Equal names need not have equal icons.
@@ -67,7 +67,7 @@ export function cardRenderer(h,entries){
     const name=label(e);
     const kind=e.kind==="recipe"?(e.entity==="spell"?"Crafting spell":"Teaching item"):types[e.kind];
     const rank=e.subtitle?.match(/\bRank \d+(?:\/\d+)?/)?.[0];
-    const tag=e.journalOnly?"Journal entry":gear?qualities[e.quality]:e.kind==="quest"?"Quest":rank||kind;
+    const tag=gear?qualities[e.quality]:e.kind==="quest"?"Quest":rank||kind;
     const head=h("div",{class:"volTipTop",...attributes(e),"data-record":e.id},
       image(h,e),h("div",null,h("strong",{text:name}),
         h("small",null,tag||kind,e.id?h("span",{class:"volId",text:" · #"+e.id}):null)));
@@ -81,7 +81,9 @@ export function cardRenderer(h,entries){
     const facts=e.lines.find(l=>l.startsWith("Base · "));
     if(gear){
       if(gear.level>0)line("Item Level "+gear.level,"volGold");
+      if(gear.crafted)line("Crafted","volGold");
       line(gear.bind);
+      line(gear.unique);
       line(gear.slot||gear.type,"",gear.slot&&gear.type);
       const stats=gear.stats||[];
       for(const stat of stats)if(!/^Equip:|^Use:|^Chance on hit:/i.test(stat)){
@@ -94,6 +96,10 @@ export function cardRenderer(h,entries){
         !(gear.slot&&/Item level|Requires level/i.test(info)&&t===info.split(" · ")[0]&&!/^Guide level/.test(t)));
       for(const t of supplemental)line(clean(t,e),"volDetail");
       for(const stat of stats)if(/^Equip:|^Use:|^Chance on hit:/i.test(stat))line(stat,"volEffect");
+      if(gear.set){
+        line(gear.set[0],"volGold");
+        for(const bonus of gear.set.slice(1))line(bonus,"volDetail");
+      }
     }else if(info){
       for(const t of info.split(" · ").filter(x=>x!==rank)){
         if(/^Item level /i.test(t))line(t,"volGold");
@@ -123,7 +129,6 @@ export function cardRenderer(h,entries){
         (gear&&!/^(?:Retired |Marked as )/.test(s)))notes.push(s);
       else line(s,/^(?:Start|Turn in|Earlier|Check next) ·/.test(s)?"":"volGold");
     }
-    if(e.journalOnly)line("The exact icon is unavailable in this client build.","volDetail");
     if(/^(Untitled|Unidentified)/.test(name))line("The name is unavailable in this build.","volDetail");
     for(const t of notes)line(t,"volNoteLine");
     const refs=[...new Set([info,...e.lines].flatMap(t=>t.match(/(?<!Secret Note )#\d+\b/gi)||[]))];
