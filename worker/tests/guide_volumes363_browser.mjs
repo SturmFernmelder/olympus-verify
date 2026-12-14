@@ -175,6 +175,47 @@ async function scenario() {
       await until(()=>!tooltip(),'dismiss '+action+' tooltip');
       check('Dismiss '+action+' details and preserve keyboard focus',!term.hasAttribute('aria-describedby')&&(action!=='focus'||document.activeElement===term));
     }
+    // Only the test reads the atlas inventory. The site already has the
+    // slot in the guide, so opening a tooltip needs just its own image.
+    const iconRoot='/static/wow/guide-icons366/';
+    const inventory=await fetch(iconRoot+'index.json');
+    if(!inventory.ok)throw Error('Guide icon inventory returned '+inventory.status);
+    const {icons,side,tile}=await inventory.json();
+    const terms=all('.volPage .volTerm');
+    for(const [name,record,icon] of [
+      ['Flash of Light',19750,135907],['Hide of the Wild',18510,133753],
+      ['In Dreams',5944,132049],['Holy Shock',1311606,135972]
+    ]){
+      const term=terms.find(n=>text(n)===name);
+      check(name+' is interactive',term&&term.tabIndex===0);
+      term.scrollIntoView({block:'center'});
+      await tick();
+      term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+      await until(()=>tooltip()&&text(tooltip()).includes(name),name+' hover');
+      const heading=[...tooltip().querySelectorAll('.volTipTop')].find(h=>
+        text(h.querySelector('strong'))===name&&text(h.querySelector('small')).split(' · ').includes('#'+record));
+      const frame=heading?.querySelector('.volGameIcon'), img=frame?.querySelector('img');
+      const slot=icons[icon], file=Math.floor(slot/(side*side));
+      check(name+' #'+record+' uses its client texture '+icon,
+        img&&Number.isSafeInteger(slot)&&slot>=0&&img.src===new URL(iconRoot+file+'.webp',location.href).href);
+      await img.decode();
+      const image=img.getBoundingClientRect(), bounds=frame.getBoundingClientRect(), box=tooltip().getBoundingClientRect();
+      const style=getComputedStyle(frame), w=frame.clientWidth, h=frame.clientHeight;
+      const col=slot%side, row=Math.floor(slot/side)%side;
+      // An unscaled or displaced sheet can show part of a neighbouring icon
+      // even when the file and FileDataID are correct. Check rendered pixels.
+      check(name+' decodes a full sheet and displays exactly the selected tile',
+        img.naturalWidth===side*tile&&img.naturalHeight===side*tile&&w>0&&h===w&&
+        style.overflowX==='hidden'&&style.overflowY==='hidden'&&
+        Math.abs(image.width-w*side)<1&&Math.abs(image.height-h*side)<1&&
+        Math.abs(image.left+col*w-bounds.left-frame.clientLeft)<1&&
+        Math.abs(image.top+row*h-bounds.top-frame.clientTop)<1);
+      check(name+' icon stays inside the visible tooltip',
+        bounds.left>=Math.max(0,box.left)-1&&bounds.top>=Math.max(0,box.top)-1&&
+        bounds.right<=Math.min(width,box.right)+1&&bounds.bottom<=Math.min(innerHeight,box.bottom)+1);
+      term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await until(()=>!tooltip(),'dismiss '+name);
+    }
     type(inside(),'nomatchingchapterzzzxq');
     check('No match hides every chapter',!visible().length&&chapters().every(c=>c.hidden));
     button('.volFind','Clear').click();

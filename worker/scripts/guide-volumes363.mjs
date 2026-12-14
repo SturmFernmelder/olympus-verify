@@ -338,6 +338,14 @@ for(const topic of topics.values()){
   const names=new Set();
   assert(compiled.sections.some(s=>s.group==="Walkthrough"),topic.slug);
   for(const s of compiled.sections){
+    // Current enUS QuestCache and the matching faction hand-ins. Apply
+    // only to the cited quest, never to similarly named people or areas.
+    if(s.columns?.includes("Quest"))for(const row of s.rows){
+      const i=s.columns.indexOf("Quest");
+      row[i]=row[i].replace("The Great Fras Siabi #5214","The Great Ezra Grimm #5214")
+        .replace("Darkspear's Standard Care Package · #98914","Theramore Standard Care Package · #98914")
+        .replace("Darkspear's Advanced Care Package · #98915","Theramore Advanced Care Package · #98915");
+    }
     const tag=topic.slug+" "+s.title;
     assert(s.title&&!names.has(s.title)&&s.group&&(s.steps.length||s.rows?.length),tag);
     names.add(s.title);
