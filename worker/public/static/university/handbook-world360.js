@@ -248,14 +248,27 @@ function worldGuide(g,db) {
     ]), flightList(db));
   const race = races.find(([name])=>(" "+s+" ").includes(" "+name.toLowerCase()+" "));
   const start = Object.keys(firstPlaces).find(n=>s.includes(clean(n)));
-  const area = Object.keys(db.flights).concat(["Zephras Isle","Shen'dralas","Mount Hyjal","Deadwind Pass","Moonglade","Silithus","Azshara","Teldrassil","Durotar","Dun Morogh","Tirisfal Glades","Elwynn Forest","Mulgore","Loch Modan","The Barrens","Stormwind City","Un'Goro Crater","The Hinterlands","Westfall","Winterspring","Felwood","Badlands","Riverglades","Darnassus"]).find(n=>(" "+s+" ").includes(" "+clean(n)+" "));
+  // A guide can be retitled without changing its original slug. Choose a named survival
+  // route from the current listing when it points to a real area in this client.
+  const survival=clean(g.title).match(/^(.+?) (?:hardcore )?survival guide\b/);
+  const current=survival&&index.find(([,q])=>q.zone&&clean(q.zone)===survival[1])?.[1].zone;
+  const area = current||Object.keys(db.flights).concat(["Zephras Isle","Shen'dralas","Mount Hyjal","Deadwind Pass","Moonglade","Silithus","Azshara","Teldrassil","Durotar","Dun Morogh","Tirisfal Glades","Elwynn Forest","Mulgore","Loch Modan","The Barrens","Stormwind City","Un'Goro Crater","The Hinterlands","Westfall","Winterspring","Felwood","Badlands","Riverglades","Darnassus"]).find(n=>(" "+s+" ").includes(" "+clean(n)+" "));
   if (/how to get to|travel|flight points|zones and maps|zone map level|zeppelins/.test(s) && !s.includes("riverglades")) return travelBook(s,db);
   if (/riverglades/.test(s) && !/race|profession/.test(s))return {title:"Riverglades • choose an approach",basis:[citations.river],sections:[
     section("Arrive with a return route","For the 36–44 stretch, take the north road out of Redridge or head south from the Badlands. From Kalimdor, ride east of Gadgetzan to Steamwheedle Port near 68.6, 23 and board the ship to Powderfuse Port. Check the destination before stepping aboard.",
       "Alliance can set up at Farholde Keep to the south. Horde can use Rog’mar near the center. Pick up your flight connection before grouping for Krol’dok Stronghold. Check for the Blood Master’s Ring chain when several people are free and plan a second circuit if the arena is contested."),...areaSections("Riverglades",db)]};
-  if(start || area && /(?:^| )(quests|leveling|map|zone|walkthrough|hardcore|guide zephras isle)(?: |$)/.test(s) && !/dungeon|raid|reputation|profession/.test(s)) {
+  if(current || start || area && /(?:^| )(quests|leveling|map|zone|walkthrough|hardcore|guide zephras isle)(?: |$)/.test(s) && !/dungeon|raid|reputation|profession/.test(s)) {
     const zone=start?firstPlaces[start]:area;
-    return primary(zone+" • questing circuit",...areaSections(zone,db,start),groupPlan[1]);
+    const survivalPlan=/hardcore/.test(s)||survival ?
+      section("Plan the retreat before the pull",
+        "Find a clear road, a friendly contact and a way back from the first objective in "+zone+". Turn the camera toward the route you intend to use if a patrol appears. Check behind you after each pull. A safe entrance can fill with returning enemies while you fight inside.",
+        zone==="Duskwood"?"Set your return in Darkshire if it is friendly to you. Check the road for Stitches before travelling west. At Raven Hill, work from the outer graves toward your objective. Avoid relying on an empty road, and keep an alternate exit in sight if another group moves a pack toward you.":
+        zone==="Desolace"?"Scout your route from Stonetalon before heading for the coast. Check Gelkis and Magram standing separately and verify the camp you plan to visit is friendly. Leave submerged, cave and escort objectives for a group if your escape would depend on an unavailable cooldown.":
+        "Keep the first circuit close to friendly territory. Use your trainer stop to replenish supplies and test an escape on an ordinary enemy. Read the target level in the field before committing to a camp. A low quest minimum does not make the last enemy safe.",
+        "Skip an interior objective if you cannot get back out past fresh enemies. Wait for your recovery tool before the next pull and break off early if your connection becomes unreliable. The quest and rare lists include later targets, including ones too strong for a new arrival.") : null;
+    const result=primary(zone+" • questing circuit",survivalPlan,...areaSections(zone,db,start),groupPlan[1]);
+    if(current && !s.includes(clean(current)) && !s.endsWith("my guide"))result.basis.push("The current reference title says "+current+". The original address still names an earlier route. This guide follows the title.");
+    return result;
   }
   if(race && !/raid|dungeon|reputation|quest chain/.test(s) || /race|racial|skyborne|character creation/.test(s) && !g.character_class) {
     const [name,zone,first,advice]=race||[];

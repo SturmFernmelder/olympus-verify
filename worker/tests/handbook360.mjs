@@ -37,6 +37,8 @@ const all=[...byID.values()];
 const counts=Object.fromEntries(Object.entries(Object.groupBy(all,x=>x.kind)).map(([k,a])=>[k,a.length]));
 assert.equal(all.length,read("library/manifest").counts?.guides??library.length);
 assert(all.length>=3920);
+const retitled=library.find(g=>g.title?.startsWith("Duskwood Survival Guide"));
+if(retitled)assert.match(bookFor(retitled,details[retitled.id],atlas).title,/^Duskwood/);
 const cases=[
  ["sleeping-bag",/211527/],["18-slot-bag-and-running-speed-trinket",/260307/],["an-enticing-offer",/Duskweed/],
  ["how-does-hit-chance",/Surefooted/],["pvp-tier-list-dps",/Affliction/],["raid-sets-sources",/token/i],
