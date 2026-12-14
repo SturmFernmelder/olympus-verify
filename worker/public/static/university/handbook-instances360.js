@@ -6,6 +6,7 @@ import {expeditionNotes359} from "../guide-expeditions359.js";
 import {chainIds, questLeads, wingData, raidSets} from "./handbook-instances360-facts.js";
 import {chainFacts,mapFacts,realOffers} from "./handbook-instances361-data.js";
 import {chainTables,mapSections,prisonAccess,realShop} from "./handbook-instances361-routes.js";
+import {castChapter,timingSource} from "./handbook-timings362.js";
 
 const section = (title, ...steps) => ({title, steps});
 const byName = new Map(guideInstances358.map(g => [g.title, g]));
@@ -325,6 +326,12 @@ function raidBook(book, focus, lootFirst, leader) {
   const sections = [section("Make a plan for " + book,
     barrow ? "Level 60 · 10 players. Pick a common entrance. Collect the five opening shards before investigating the prison. Check each player’s saved raid before zoning in." : d.summary,
     "These are suggested assignments. Use Olympus channels for your actual jobs and loot rules. Before the pull, say who takes over if the assigned player is moved, trapped or defeated.")];
+  function addTiming(boss) {
+    const chapter=castChapter(boss);
+    if(!chapter)return;
+    sections.push(chapter);
+    if(!basis.includes(timingSource))basis.push(timingSource);
+  }
   if (leader) sections.push(section("Leader’s first ready check",
     "Ask for the last completed encounter in each player’s saved instance. State the intended endpoint for this session and agree when to stop for a replacement. Give each tank, healer and interrupt team a named backup and an audible handoff.",
     hyjal ? "Name the first branch and confirm two jobs before moving. The lake needs pearl runners. The snow route needs both dispel timing and friendly-target healing. Decay needs a direction of travel and a safe side for mushrooms." :
@@ -339,6 +346,7 @@ function raidBook(book, focus, lootFirst, leader) {
     basis.push(extraBasis[0],extraBasis[lateNames.indexOf(focus.boss)+1]);
   } else if (focus?.index) {
     sections.push(d.sections[focus.index],section(focus.boss+" · make the next call",focus.advice));
+    addTiming(focus.boss);
   }
   const rating = focus?.boss || book;
   const items = entries.filter(([name])=>!focus||name===focus.boss).map(([name])=>itemList(name));
@@ -351,12 +359,14 @@ function raidBook(book, focus, lootFirst, leader) {
   for (const [i,s] of d.sections.entries()) {
     if (focus?.index===i) continue;
     if (focus && (hyjal||barrow) && i!==0 && i!==d.sections.length-1) continue;
-    const notes = !focus ? entries.filter(([,ix])=>ix===i).map(([,ix,advice])=>advice) : [];
-    sections.push(section(s.title, ...s.steps, ...notes));
+    const matches = !focus ? entries.filter(([,ix])=>ix===i) : [];
+    sections.push(section(s.title, ...s.steps, ...matches.map(([,ix,advice])=>advice)));
+    for (const [boss] of matches) addTiming(boss);
   }
+  if (book==="Onyxia’s Lair") addTiming("Onyxia");
   if(hyjal && (!focus || focus.boss==="Bandalar")){
     sections.push(section("Bandalar · rehearse the first two waves",
-      "Place the boss facing away from the room with a free approach for the second tank. Start the first pickup call around 15 seconds and plan the next one a minute later. If the wave runs toward a healer, bring it along the flank into cleave range. Keep that path outside Wild Slash.",
+      "Place the boss facing away from the room with a free approach for the second tank. Use 15 seconds as an early readiness call for the pickup team. Watch for Force of Nature before committing a pickup. Prepare for the next wave about a minute later and act on the live cast. If the wave runs toward a healer, bring it along the flank into cleave range. Keep that path outside Wild Slash.",
       "Space the starting positions roughly ten yards apart. When the Wrath target is rooted, the nearest players should move before waiting for the dispel. Put one healer on the pickup and another on the boss tank for the overlap. If reflected damage spikes while clearing adds, stop incidental attacks until the healers regain ground."));
     basis.push("https://www.method.gg/wow-forever/raids/hyjal-summit/bandalar");
   }

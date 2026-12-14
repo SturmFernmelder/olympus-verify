@@ -36,7 +36,7 @@ const summit = {
       "Agree on directions using markers you can see in the mist. Leave healers with the main tank when a Mist-Forgotten Horror appears. Send the rest of the damage group with its own healer straight to the marked add.",
       "Move the boss clear of the Horror’s fog. Prioritize the add while it pulses damage. If Gruesome Wail lands during the search, use a planned group defensive and call the next marker aloud."),
     part("Lake route · Gharalis the Abyssal",
-      "Scout the underwater pearls and their stands. Name three runners, agree on a countdown and place all three promptly. Bring the group back to shore for the pull.",
+      "Locate all four Pearls of Elune below the surface and plan a clear swim back to the platform. Check that every diver has returned to the group before starting the fight.",
       "Keep one access lane to the water open for players clearing Reeking Miasma. Move the boss along the shoreline as acid collects. Prepare group healing before Boiling Scream, then cover the lingering damage.",
       "When Kathris appears, switch to her immediately. Hold a burst ability for the apparition so she retreats before Gharalis recovers."),
     part("Lake route · Kathris the Haunted",

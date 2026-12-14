@@ -47,3 +47,11 @@ A publisher URL is a reading reference. Measure the decisions available to a pla
 - In the reader, search for an objective or recipe inside a long table. Confirm the matching row loads and the checklist still works after reset. Example bookmarks are 875ca583ac00 for battlegrounds, a5ab00850b2b for Blacksmithing and 6e657927d2c5 for a Rogue comparison.
 
 Article checks use transient public data. Retain only factual game observations, coverage measurements and source links. Do not publish publisher article bodies, personal files or the review workspace. Automated topic and name comparisons are leads for editorial review. They cannot certify that every decision, warning or variant was covered.
+
+## Selected builds and raid observations in .362
+
+Treat the selected Talents tab separately from leveling and gear. Compare its selected ID to the linked selector and the numbers in each rank cell to the calculator, including branch budgets, caps, prerequisite talents and the earlier points required per row. Keep a warning when the visible panel is inconsistent. The route order is an independent Olympus suggestion. The Druid panel differs in a cap for an unused Balance talent.
+
+The local Forever 1.60.1 sample contains 34 raid attempts on seven encounters. For each spell, use only the earliest successful cast by the named boss per pull. Measure from encounter start, include kills and unsuccessful pulls, and omit pulls lacking that spell. Show the sample count, median and range rounded to tenths of a second. Never treat a cast success as the moment a warning appears. Do not commit logs, player identifiers or group rosters.
+
+In the reader, related links reference exact chapter titles. Check destination titles and IDs against live book objects after changes. Where a book links to itself, clear any search that hides the target and preserve reading progress.

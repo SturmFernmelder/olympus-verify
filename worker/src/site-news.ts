@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".362", date: "2026-12-14", lines: [
+    "Jump to related chapters, including class controls, leveling routes and crafting practice.",
+    "See which talent tabs matched their links and where a player profile exceeds a rank limit. Compare the checked sequence before a reset.",
+    "Compare first casts across observed raid attempts. Find both recipes for the Gordok Ogre Suit in the trade camp guide."
+  ]},
   {build: ".361", date: "2026-12-13", lines: [
     "See which enemies and items count for a quest, compare hand-in rewards and follow related dungeon steps.",
     "Compare equipment by slot, check the prices of consecutive spell ranks and find a plan for an unexpected second pack.",

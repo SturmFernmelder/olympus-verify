@@ -1,7 +1,18 @@
 // Factual rank totals from each listing's visible initial panel, checked
 // against the named talents in the local calculator. Populated ranks only.
-// These observations do not identify a separately selectable tab.
+// Tab-specific verification is kept separately from the observed ranks.
 export const observed = {
+  "5073d6b4c9b3":["druid",[["Balance",[]],["Feral Combat",[["Ferocity",5],["Feral Swiftness",2],["Feral Instinct",3],["Thick Hide",3],["Shredding Attacks",3],["Savage Fury",2],["Feral Charge",1],["Sharpened Claws",2],["Predatory Strikes",3],["Lacerate",1],["Predatory Discipline",1],["Leader of the Pack",1],["Natural Instinct",2],["Rend and Tear",5],["Natural Reaction",5],["Primal Bite",1],["Shifting Power",1]]],["Restoration",[["Heart of the Wild",5],["Naturalist",5]]]]],
+  "6611fee9c8ca":["druid",[["Balance",[["Genesis",5],["Moonglow",3],["Nature's Majesty",2],["Nature's Splendor",1]]],["Feral Combat",[]],["Restoration",[["Nature's Focus",5],["Heart of the Wild",5],["Naturalist",5],["Reflection",3],["Gift of Nature",5],["Bloom",1],["Tranquil Spirit",2],["Improved Rejuvenation",3],["Swiftmend",1],["Nature's Swiftness",1],["Living Spirit",3],["Improved Regrowth",5],["Wild Growth",1]]]]],
+  "7b95b1f00f29":["druid",[["Balance",[]],["Feral Combat",[]],["Restoration",[["Nature's Focus",5],["Naturalist",3],["Reflection",3]]]]],
+  "b414fe0dc001":["paladin",[["Holy",[["Divine Strength",5]]],["Protection",[["Divine Intellect",5],["Redoubt",5],["Templar's Bulwark",1],["Shield Specialization",2],["Toughness",5],["Improved Righteous Fury",3],["Anticipation",5],["Holy Shield",1],["Reckoning",5],["Iron Creed",3],["Shieldsworn",1]]],["Retribution",[["Deflection",5],["Benediction",5]]]]],
+  "083595be8583":["druid",[["Balance",[]],["Feral Combat",[["Ferocity",5],["Feral Swiftness",2],["Feral Instinct",3]]],["Restoration",[]]]],
+  "27191cec4998":["druid",[["Balance",[["Genesis",5],["Nature's Majesty",2],["Nature's Reach",2]]],["Feral Combat",[["Ferocity",5],["Furor",3],["Feral Swiftness",2],["Feral Instinct",3],["Savage Fury",2],["Feral Charge",1],["Sharpened Claws",2],["Predatory Strikes",3],["Lacerate",1],["Blood Frenzy",2],["Leader of the Pack",1],["Natural Instinct",2],["Rend and Tear",5],["Primal Bite",1]]],["Restoration",[["Heart of the Wild",5],["Natural Shapeshifter",3]]]]],
+  "6498da7293ba":["priest",[["Discipline",[["Wand Specialization",2],["Twin Disciplines",5],["Mental Strength",3],["Mental Agility",3],["Inner Focus",1],["Improved Power Word: Shield",3],["Meditation",3],["Soul Warding",1],["Penance",1],["Renewed Hope",5],["Divine Aegis",3]]],["Holy",[]],["Shadow",[["Shadow Focus",3],["Spirit Tap",5],["Improved Shadow Word: Pain",2]]]]],
+  "ceb02f3ff6ea":["paladin",[["Holy",[["Divine Strength",5],["Improved Seals",5],["Holy Conduit",2]]],["Protection",[["Divine Intellect",5],["Precision",3]]],["Retribution",[["Benediction",5],["Improved Judgement",2],["Conviction",3],["Sanctified Judgement",3],["Vindication",1],["Seal of Command",1],["Pursuit of Justice",2],["Sacred Arbiter",1],["Two-Handed Weapon Specialization",3],["Repentance",1],["Vengeance",3],["Champion of the Light",5],["Unsealed Wrath",1]]]]],
+  "4d53fec7d0e5":["shaman",[["Elemental",[]],["Enhancement",[["Thundering Strikes",5],["Ancestral Knowledge",4],["Guardian Totems",2],["Mental Dexterity",3],["Shamanistic Focus",1],["Stormstrike",1],["Improved Ghost Wolf",2]]],["Restoration",[["Improved Healing Wave",5],["Tidal Focus",5],["Mindfulness",3],["Improved Reincarnation",2],["Ancestral Healing",3],["Healing Focus",1],["Water Shield",1],["Mana Tide Totem",1],["Healing Way",3],["Nature's Swiftness",1],["Purification",5],["Riptide",1]]]]],
+  "e56eb0f3dfea":["druid",[["Balance",[["Genesis",5],["Nature's Majesty",2]]],["Feral Combat",[["Ferocity",1],["Furor",5],["Feral Swiftness",2],["Brutal Impact",2],["Shredding Attacks",1],["Savage Fury",2],["Feral Charge",1],["Sharpened Claws",2],["Predatory Strikes",3],["Predatory Discipline",1],["Blood Frenzy",2],["Leader of the Pack",1],["Natural Instinct",2],["Rend and Tear",5],["Shifting Power",1]]],["Restoration",[["Heart of the Wild",5],["Naturalist",5],["Natural Shapeshifter",3]]]]],
+  "dc4592de50c6":["druid",[["Balance",[["Improved Wrath",4]]],["Feral Combat",[["Furor",5],["Feral Swiftness",2]]],["Restoration",[]]]],
   "ec8f143803b0":["warlock",[["Affliction",[["Suppression",5],["Grim Reach",2],["Soul Harvest",2],["Improved Drains",3],["Improved Bane of Agony",2],["Pandemic",3]]],["Demonology",[["Improved Health Funnel",2],["Unholy Power",5],["Demonic Aegis",2],["Fel Vitality",3],["Demonic Energies",2],["Demonic Sacrifice",1],["Master Summoner",2],["Fel Domination",1],["Demonic Brand",3],["Improved Felhunter",3],["Soul Link",1],["Demonic Knowledge",3],["Master Demonologist",5],["Demonic Pact",1]]],["Destruction",[]]]],
   "5a9a5bb02782":["druid",[["Balance",[["Genesis",5],["Improved Moonfire",1],["Nature's Majesty",2],["Nature's Reach",2],["Nature's Splendor",1]]],["Feral Combat",[["Furor",5],["Feral Swiftness",2],["Feral Instinct",1],["Brutal Impact",2],["Thick Hide",2],["Feral Charge",1],["Sharpened Claws",2],["Blood Frenzy",2]]],["Restoration",[["Heart of the Wild",5],["Naturalist",5],["Natural Shapeshifter",3],["Gift of Nature",4],["Bloom",1],["Improved Rejuvenation",3],["Swiftmend",1],["Nature's Swiftness",1]]]]],
   "51eeb92d57c7":["rogue",[["Assassination",[["Remorseless Attacks",2]]],["Combat",[["Coup de Grace",3],["Efficient Strikes",2],["Deflection",3],["Precision",3],["Endurance",2],["Riposte",1],["Composure",2],["Flawless Execution",1],["Weapon Expertise",2],["Aggression",1],["Dual Wield Specialization",2],["Blade Flurry",1],["Hack and Slash",2],["Flash of Steel",2]]],["Subtlety",[["Master of Deception",2],["Opportunity",5],["Camouflage",2],["Improved Ambush",3],["Initiative",3],["Premeditation",1],["Serrated Blades",3],["Ghostly Strike",1],["Preparation",1],["Hemorrhage",1]]]]],
@@ -159,4 +170,37 @@ export const observed = {
   "c6ed968a9943":["warlock",[["Affliction",[["Suppression",4],["Improved Corruption",5],["Grim Reach",2],["Soul Harvest",2],["Improved Drains",3],["Improved Bane of Agony",2],["Fel Concentration",3],["Amplify Curse",1],["Pandemic",3],["Malevolence",4],["Curse of Exhaustion",1],["Siphon Life",1],["Soul Siphon",3],["Shadow Mastery",5],["Wrack",1]]],["Demonology",[["Demonic Embrace",5],["Demonic Aegis",2],["Fel Vitality",3],["Demonic Sacrifice",1]]],["Destruction",[]]]],
   "f91f92f2bc4f":["warrior",[["Arms",[["Deflection",5],["Improved Rend",3],["Improved Charge",2],["Improved Overpower",2],["Deep Wounds",3],["Spearing Strike",1],["Two-Handed Weapon Specialization",3],["Impale",2],["Bloodthrill",2],["Sweeping Strikes",1],["Weaponmaster",5],["Improved Slam",2],["Mortal Strike",1]]],["Fury",[["Cruelty",5],["Lingering Rage",2],["Unbridled Wrath",5],["Piercing Howl",1],["Enrage",5],["Reckless Swings",1]]],["Protection",[]]]],
   "6fdde8c2d44f":["warrior",[["Arms",[["Deflection",5],["Improved Rend",3],["Improved Tactical Mastery",3],["Improved Overpower",2],["Anger Management",1],["Deep Wounds",3],["Spearing Strike",1],["Two-Handed Weapon Specialization",3],["Impale",2],["Bloodthrill",2],["Sweeping Strikes",1],["Weaponmaster",5],["Improved Hamstring",3],["Mortal Strike",1]]],["Fury",[["Booming Voice",5],["Cruelty",5],["Piercing Howl",1],["Enrage",5]]],["Protection",[]]]],
+};
+
+// Exact linked selections verified in Edge, 14 December 2026. The selected
+// Talents tab, rank grid and branch totals were checked together. A second
+// selector on a URL can target equipment or a walkthrough independently.
+export const checkedQuery = {
+  "098e0093f96e": "ws-ngf5-5=activeVariantId%2C2",
+  "180454b60aeb": "ws-ngf5-5=activeVariantId%2C2",
+  "2c160afafb36": "ws-ngf5-5=activeVariantId%2C4",
+  "3727c2579cfb": "ws-ngf5-5=activeVariantId%2C1",
+  "1f876e7ed34e": "ws-ngf5-5=activeVariantId%2C2",
+  "0a9a9ab7d7e1": "ws-ngf5-5=activeVariantId%2C1",
+  "198f7e3ad51b": "ws-ngf5-5=activeVariantId%2C2",
+  "5073d6b4c9b3": "ws-ngf5-5=activeVariantId%2C1",
+  "10370855f921": "ws-ngf5-5=activeVariantId%2C2",
+  "4fe7436b613c": "ws-ngf5-5=activeVariantId%2C4",
+  "52ac56e69776": "ws-ngf5-5=activeVariantId%2C4",
+  "f83491d8bc37": "ws-ngf5-5=activeVariantId%2C2",
+  "18756c8ed7cb": "ws-ngf5-23=activeVariantId%2C1",
+  "cf3c2f348ce9": "ws-ngf5-5=activeVariantId%2C2",
+  "be965bf9e998": "ws-ngf5-5=activeVariantId%2C2",
+  "8650b8c0c1fb": "ws-ngf5-5=activeVariantId%2Cb30cf415-9ef7-4cae-9e15-d0194c6feda8",
+  "4fc25fa367a1": "ws-ngf5-5=activeVariantId%2C5",
+  "6611fee9c8ca": "ws-ngf5-5=activeVariantId%2C4",
+  "be5b4530fcf6": "ws-ngf5-42=activeVariantId%2C10",
+  "d3719382419e": "ws-ngf5-42=activeVariantId%2C11",
+  "74745ee5f5ce": "ws-ngf5-5=activeVariantId%2C2",
+  "391343a1f3dc": "ws-ngf5-5=activeVariantId%2C3",
+  "6e657927d2c5": "ws-ngf5-25=activeVariantId%2C1",
+  "818d1859aae4": "ws-ngf5-25=activeVariantId%2C3",
+  "0acf4aa874cd": "ws-ngf5-25=activeVariantId%2C1",
+  "f3e184b870a1": "ws-ngf5-25=activeVariantId%2C11&ws-ngf5-39=activeVariantId%2C5",
+  "9148dae9e983": "ws-ngf5-25=activeVariantId%2C3"
 };

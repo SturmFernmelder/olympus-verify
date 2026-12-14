@@ -207,6 +207,8 @@ async function scenario() {
       ["a5ab00850b2b","Armorsmith","Bronze Warhammer","Bronze Warhammer × 4"],
       ["875ca583ac00","PvP","#8168","Maximum level 29"],
       ["3eea612a896f","Kathris","Soul Vigor",""],
+      ["e96b8d4ca7bb","Bandalar","#1250316","20.7 s"],
+      ["f75da3ae91d2","Trade camps","#22815","#22813"],
       ["6e657927d2c5","Rogue","Dirty Deeds","Subtlety"]
     ]) {
       location.hash="#/guides/source/guides/"+id;
@@ -219,6 +221,20 @@ async function scenario() {
       if(label==="Rogue")check("Rogue reset path is visible",all(".bkChapter").some(n=>n.getClientRects().length&&n.querySelector("h3").textContent.includes("Reset path")&&n.textContent.includes(term)));
       layout(label+" filtered guide");
     }
+    location.hash="#/guides/source/guides/ebc6e03e9da0";
+    const related='nav[aria-label="Related chapters"]';
+    await until(()=>all(related+" button").length,"chapter shortcut");
+    const shortcut=all(related+" button")[0], inBook=all(".bkIndex input")[0];
+    inBook.value="match-no-current-chapter";
+    inBook.dispatchEvent(new Event("input",{bubbles:true}));
+    shortcut.click();
+    check("shortcut reveals filtered target",!inBook.value&&document.activeElement.textContent.includes(shortcut.textContent));
+    layout("chapter shortcuts");
+    location.hash="#/guides/source/guides/ba4d4d46f9fe";
+    await until(()=>all(related+" a").some(a=>a.hash.endsWith("/d02793713e99")),"related leveling guide");
+    all(related+" a").find(a=>a.hash.endsWith("/d02793713e99")).click();
+    await until(()=>all(".bkBook h2").some(n=>n.textContent.includes("Balance Druid · Leveling")),"related target");
+    check("related guide opens in Olympus",location.hash.endsWith("/d02793713e99"));
     location.hash="#/guides/field/hyjal-summit";
     await until(()=>location.hash==="#/guides/read/hyjal-summit" && all(".fgChapters").length,"saved guide link");
     check('no uncaught browser errors', !errors.length);

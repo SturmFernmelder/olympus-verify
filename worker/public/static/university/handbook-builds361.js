@@ -1,5 +1,14 @@
-import {observed} from "./handbook-builds361-data.js";
+import {observed,checkedQuery} from "./handbook-builds361-data.js";
 import {trees,training} from "./handbook-classes360-data.js";
+
+// A selected leveling walkthrough can coexist with an unrelated talent panel.
+export function panelEvidence(g) {
+  if (!g.url.includes("activeVariantId")) return "initial";
+  if (checkedQuery[g.id] && g.url.split("?")[1]===checkedQuery[g.id]) return "matched";
+  if (g.id==="a384ffaae88b" && g.url.endsWith("?ws-ngf5-32=activeVariantId%2C8")) return "warriorRoute";
+  if (g.id==="3d9d2b40f141" && g.url.endsWith("?ws-ngf5-40=activeVariantId%2C91e594bd-f37c-4078-95cd-2814e1ab831d")) return "hordeRoute";
+  return "uncertain";
+}
 
 // Compare two complete point budgets, never add them together. The displayed
 // row order is an independent suggestion rather than an observed spend history.
@@ -41,7 +50,14 @@ export function allocation(g) {
     "The initial talent panel on the linked Mobalytics page showed "+splits.join(", ")+". That accounts for "+spent+" points, a level "+(spent+9)+" budget with one point per level from 10. The route below invests in "+largest+" first. This is one legal order in the Olympus calculator. It cannot establish which talent the player learned first.",
     "Pick this route or an Olympus preset for a single reset. Do not combine rows from the two. Compare required talents before spending. Stop if the current client shows a different cap or prerequisite."
   ];
-  if(g.url.includes("activeVariantId"))steps.push("The URL asks for another variant. The initial display did not identify that tab reliably. This table describes only the visible allocation.");
+  if(g.id==="be965bf9e998")steps.push("This is a level 30 Retribution checkpoint in a Protection guide. The 21 points go into Retribution. Keep a separate tanking plan and compare the Protection route before changing roles.");
+  if(g.url.includes("/profile/"))steps.push("This table uses the visible player profile checked on 14 December 2026. The publisher appendix describes the earlier directory entry. Compare the budget against your level before using the table.");
+  const panel=panelEvidence(g);
+  if(panel==="matched")steps.push("On 14 December 2026 the selected talent tab matched this link. The three branch totals and each invested rank agree with the table. Separate gear and leveling tabs can change independently. Recheck the split above if you switch tabs before a reset.");
+  if(panel==="warriorRoute")steps.push("The link selects the level 51–60 walkthrough. The talent panel stays on the level 1–30 option. Use the 21 points below for the early route only. For the last ten levels compare the separate level 60 plan before committing points.");
+  if(panel==="hordeRoute")steps.push("The selected tab controls the Horde leveling route. The talent panel stays on the level 1–40 dungeon option. Treat this as a 31-point checkpoint. Check your level and intended role before choosing a path for the remaining 20 points.");
+  if(panel==="uncertain")steps.push("The link opened the default talent panel. Its selected tab did not match the requested option. Verify the title and compare every invested rank before resetting. Keep your current build if you cannot identify the intended variant.");
+  if(cls==="druid" && !talents.has("Balance/Improved Starfire"))steps.push("The local calculator and the publisher grid disagree on the limit for Improved Starfire. This order spends no points in that talent. If you change the plan, use the cap shown by your current game client.");
   const result=[{title:"Rebuild the visible "+totals.join("/")+" allocation",steps,
     columns:["Level","Tree","Talent","Before spending","What to check"],rows}];
   const preset=training[cls].plans.find(p=>p.level===spent+9&&p.context===(spent===51?"raid":"leveling")&&

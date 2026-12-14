@@ -2,7 +2,7 @@
 // of a class manual from our reviewed courses, practice notes and local facts.
 // Visible rank totals are credited separately. Spend orders and prose are Olympus’s own.
 import {training,bands,equipment,tier,firstTen,reference,rankIndex,materials,trees,candidates,armory} from "./handbook-classes360-data.js";
-import {allocation} from "./handbook-builds361.js";
+import {allocation,panelEvidence} from "./handbook-builds361.js";
 import {effects} from "./handbook-effects361.js";
 import {updateEquipment} from "./handbook-instances360-equipment-updates.js";
 import {guideClasses358} from "../guide-classes358.js";
@@ -439,11 +439,20 @@ export function classGuide(g,detail) {
   if(observed){
     sections.unshift(...observed,...variants);
     basis.push(g.url);
-    if(g.url.includes("activeVariantId"))gaps.push("Only the initial panel could be verified. Its talent split may differ from the requested tab.");
+    if(panelEvidence(g)==="uncertain")gaps.push("The requested talent tab could not be matched to the displayed build. The default allocation is shown for comparison.");
   }else if(loose){
     sections.unshift(...variants);
-    gaps.push(variants.length?"The alternative point path is checked against the Olympus calculator. The original player’s individual ranks have not been verified.":
-      "Olympus builds below use our own point orders. The exact ranks of the referenced player build are unavailable.");
+    const conflict={
+      c7d5862a2a01:"The 31/16/4 grid spends only eight points before the third Beast Mastery row. Ten are needed. Use the legal Olympus order below before investing in pet movement or damage.",
+      bfdce5927184:"The displayed 31/20/0 build reaches the third Beast Mastery row two points early. Spend at least ten in the first two rows before copying a later rank.",
+      ea156d57f912:"One Affliction slot shows three points with a two-point limit. The 31/7/13 total alone cannot tell you where the extra point belongs. Use the checked order below.",
+      "9f0d6a66090d":"Two Arms ranks exceed the displayed caps in the 39/10/2 profile. Check the early rows before planning around a late Arms talent. Use the legal route below.",
+      "4375f9687657":"The 13/38/0 profile exceeds two displayed rank limits. Rebuild the early rows from the Olympus order and check the next row unlocks before buying later ranks.",
+      a6d60a69121c:"The profile reports 0/13/38, but the visible ranks add to 48 and include five points in a three-point Frost slot. Use the checked Olympus order for a reset.",
+      "2c61fd8a8e9f":"The reported 13/0/33 split needs 46 points. The visible grid adds to 43 and exceeds several caps. Check the level budget first and use the Olympus route below."
+    }[g.id];
+    gaps.push(conflict||(variants.length?"The alternative point path is checked against the Olympus calculator. The original player’s individual ranks have not been verified.":
+      "Olympus builds below use our own point orders. The exact ranks of the referenced player build are unavailable."));
   }
   if(equipmentFocus||leveling||enchants||tierOne||tank||(!whole&&!race&& !classQuest)){
     basis.push(gearNote);
