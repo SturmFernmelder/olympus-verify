@@ -1,3 +1,4 @@
+import {numbers,cellContext,nameScope} from "./guide-context366.js";
 // The compiler and browser share the same longest-name matcher. Numeric
 // identifiers only disambiguate a matching name, never an unrelated ID.
 const normalize=text=>text.toLowerCase().replace(/[’‘]/g,"'").replace(/[‑‐]/g,"-");
@@ -7,37 +8,82 @@ const generic=/^(?:and|the|this|that|it|you|to|for|a|first|next|run|one|two|wate
 // Allow common sentence openers, but never peel a smaller item out of a
 // proper noun such as Major Healing Potion or a place like Dire Maul.
 const actions=new Set(("a an the your each at if when while on use cast casting get learn before after apply take bring then visit open train compare turn save hold check start give pick clear leave run find equip put complete buy deliver finish choose read from have kill practice drop try make with for farm wait combine swap spend craft budget collect set grab hand test return go stop plan pull add refresh loot reserve accept target avoid press trade pair stack bind gather keep move mark recover reach unlock do what where without aim delay requires repeated sustained maintain fire build watch track fit trace search five coordinate work renew inspect eat locate time establish pack wear expect prioritize heal activate alternate place drink").split(" "));
-function standalone(text,from,to,entry){
-  if(entry.kind==="quest"&&(!entry.identified||!entry.name.includes(" ")))return false;
+function standalone(text,from,to,entry,field){
+  if(!field&&entry.kind==="quest"&&(!entry.identified||!entry.name.includes(" ")))return false;
   const title=text.slice(from,to);
-  if(title[0]!==entry.name[0])return false;
+  if(title[0]!==entry.name[0]&&title[0]!==entry.name.replace(/^"/,"")[0]&&!entry.aliases?.some(a=>a[0]===title[0]))return false;
   const next=text.slice(to,to+65);
   if(/^\s+\p{Lu}/u.test(next))return false;
   const before=text.slice(Math.max(0,from-54),from);
   const prior=before.match(/([\p{Lu}][\p{L}’'-]*)\s+$/u)?.[1];
   if(prior&&!actions.has(prior.toLowerCase()))return false;
   if(entry.kind==="quest"){
-    if(title.replace(/[’]/g,"'")!==entry.name.replace(/[’]/g,"'"))return false;
+    if(normalize(title)!==normalize(entry.name).replace(/^"/,"")&&!entry.aliases?.some(a=>normalize(a)===normalize(title)))return false;
     if(/\b(?:defeat|kill|talk to|speak to|turn in to|from the body of)\s+$/i.test(before)||/^\s*·[^·]*\(\d+(?:\.\d+)?,/.test(next))return false;
   }
   return true;
 }
+export const namespace=e=>e.entity||(e.kind==="recipe"?"item":e.kind==="talent"?"spell":e.kind);
+function same(entry,kind){
+  if(!kind)return true;
+  if(kind==="pet")return entry.pet;
+  if(kind==="racial")return entry.race;
+  if(kind==="craft")return entry.kind==="recipe"&&namespace(entry)==="spell";
+  if(kind==="talent")return entry.kind==="talent";
+  return namespace(entry)===kind;
+}
+function choose(options,ctx){
+  const turnIn=ctx.first==="Slot"&&ctx.col==="Quest"&&ctx.row;
+  let selected=options.filter(e=>!e.numberOnly&&(turnIn?e.token===ctx.row[1]:!e.token));
+  if(ctx.first==="Character"&&ctx.row)selected=selected.filter(e=>!e.race||e.race===ctx.row[0]);
+  if(ctx.first==="Family"&&ctx.col==="Ability")selected=selected.filter(e=>e.pet);
+  const levelTen=ctx.col==="Level 10 leads"||ctx.col==="Level 10 and quests";
+  if(selected.some(e=>e.atTen)&&levelTen)selected=selected.filter(e=>e.atTen);
+  else if(selected.some(e=>!e.atTen))selected=selected.filter(e=>!e.atTen);
+  if(selected.length>1&&ctx.row&&selected.every(e=>e.kind==="quest")){
+    const here=selected.filter(e=>e.zone&&ctx.row.some(c=>c===e.zone||String(c).endsWith(" in "+e.zone)));
+    if(here.length)selected=here;
+    if(selected.some(e=>e.classes)&&ctx.col==="Source")selected=selected.filter(e=>e.classes);
+    const group=ctx.row[0];
+    if(group==="Alliance"||group==="Horde"){
+      const faction=selected.filter(e=>e.subtitle?.startsWith(group));
+      if(faction.length)selected=faction;
+    }
+  }
+  if(selected.length<2)return selected;
+  const local=selected.filter(e=>e.identified);
+  if(local.length)return local;
+  return selected;
+}
+function combined(options){
+  // A homonym is not a canonical ID. Show the actual choices, with each
+  // identity and its own icon, rather than silently choosing by file order.
+  return {name:options[0].name,kind:options[0].kind,variants:options};
+}
 export function matcher(entries,collect=false){
-  const buckets=new Map();
+  const buckets=new Map(),index=new Map();
   for(const e of entries){
-    if(!e.name||e.name.length<3)continue;
-    const name=normalize(e.name);
-    const first=name.match(words)?.[0];
-    if(!first||!name.startsWith(first))continue;
-    if(!buckets.has(first))buckets.set(first,new Map());
-    const names=buckets.get(first);
-    if(!names.has(name))names.set(name,[]);
-    names.get(name).push(e);
+    if(e.id){
+      const token=namespace(e)+":"+e.id;
+      if(!index.has(token))index.set(token,e);
+    }
+    for(const title of [e.name,...(e.aliases||[])]){
+      if(!title||title.length<3)continue;
+      const name=normalize(title).replace(/^"/,"");
+      const first=name.match(words)?.[0];
+      if(!first||!name.startsWith(first))continue;
+      if(!buckets.has(first))buckets.set(first,new Map());
+      const names=buckets.get(first);
+      if(!names.has(name))names.set(name,[]);
+      if(!names.get(name).includes(e))names.get(name).push(e);
+    }
   }
   for(const [key,values] of buckets)buckets.set(key,[...values].sort((a,b)=>b[0].length-a[0].length));
-  return function scan(text,emit){
+  return function scan(text,emit,ctx={}){
     const input=normalize(text);
     if(input.length!==text.length)return;
+    const numbered=numbers(text,ctx);
+    const hits=[];
     let through=0;
     for(const m of input.matchAll(words)){
       if(m.index<through)continue;
@@ -47,23 +93,53 @@ export function matcher(entries,collect=false){
         if(!input.startsWith(name,m.index))continue;
         const end=m.index+name.length;
         if(/[\p{L}\p{N}]/u.test(input[end]||""))continue;
-        const id=input.slice(end,end+22).match(/^\s*(?:[·(]\s*)?#(\d+)\b/);
-        // Avoid treating ordinary prose as spells, especially short verbs.
         through=end;
-        if(!id&&generic.test(name))break;
-        let pool=options;
-        if(id)pool=pool.filter(e=>e.id===Number(id[1]));
+        const suffix=input.slice(end,end+40);
+        const id=suffix.match(/^\s*(?:[·(,]\s*)?(?:(?:spell|item|quest|talent)\s+)?#(\d+)\b/);
+        const prior=text.slice(0,m.index);
+        const intended=nameScope(ctx,prior,suffix);
+        if(intended==="ignore"&&!id)break;
+        const ref=id&&numbered.find(n=>n.from===end+id[0].indexOf("#"));
+        if(ctx.kind==="ignore")break;
+        let pool=options.filter(e=>!e.block);
+        if(id){
+          pool=pool.filter(e=>e.id===Number(id[1])&&same(e,ref?.kind||intended));
+        }else{
+          const direct=pool.filter(e=>same(e,intended));
+          if(direct.length||intended)pool=direct;
+          if(!intended){
+            pool=pool.filter(e=>!e.race||ctx.col==="Active tools"||ctx.col==="Passive effects"||
+              ctx.prose&&name.includes(" ")||ctx.row?.[0]?.endsWith(e.race));
+            // Products and crafting actions share a name. Prefer the
+            // finished item in ordinary prose, the spell in recipe fields.
+            if(pool.some(e=>e.kind==="item"))pool=pool.filter(e=>!(e.kind==="recipe"&&e.entity==="spell"));
+            if(pool.some(e=>(e.kind==="spell"||e.kind==="talent")&&!e.numberOnly))pool=pool.filter(e=>e.kind!=="recipe");
+          }
+          const hinted=ctx.col==="Token"?ctx.row[1]:ctx.col==="Recipe"&&ctx.first==="Design and teaching item"?ctx.row[2]:null;
+          if(hinted&&/^#\d+$/.test(hinted))pool=pool.filter(e=>e.id===+hinted.slice(1));
+          pool=choose(pool,ctx);
+          if(!intended&&generic.test(name))break;
+          if(pool.length>1&&pool.some(e=>e.race)&&pool.some(e=>!e.race))pool=pool.filter(e=>!e.race);
+          const exactField=intended&&(ctx.kind||ctx.col)&&text[m.index]===text[m.index].toUpperCase();
+          pool=pool.filter(e=>standalone(text,m.index,end,e,exactField));
+        }
         if(pool.length>1){
           const exact=pool.filter(e=>e.name===text.slice(m.index,end));
           if(exact.length)pool=exact;
         }
-        // Many one-word quests are also the name of a creature, zone or
-        // material. Only annotate those with a recorded number.
-        if(pool.length===1&&!pool[0].block&&(id||standalone(text,m.index,end,pool[0])))emit(pool[0],m.index,end,!!id);
+        if(pool.length===1)hits.push([pool[0],m.index,end,!!id]);
+        else if(!id&&pool.length>1&&pool.every(e=>e.identified||intended||e.race)&&pool.every(e=>e.id||e.kind==="talent"))hits.push([combined(pool),m.index,end,false]);
         else if(collect)emit(null,m.index,end,false);
         break;
       }
     }
+    // Reference-only columns and later ranks may only print a number.
+    for(const n of numbered){
+      const entry=index.get(n.kind+":"+n.id);
+      if(entry&&!hits.some(h=>h[1]<n.to&&h[2]>n.from))hits.push([entry,n.from,n.to,true]);
+    }
+    if(numbered.length)hits.sort((a,b)=>a[1]-b[1]);
+    for(const hit of hits)emit(...hit);
   };
 }
 const kinds={item:"Item",spell:"Spell",talent:"Talent",quest:"Quest",recipe:"Recipe"};
@@ -79,11 +155,19 @@ export function tooltips(book,entries,h,signal){
   let active=null,leave=0,pressed=null,shownAt=0;
   const attr=e=>({"data-kind":e.kind,"data-quality":e.quality});
   function annotate(root){
+    const grids=new WeakMap(),rows=new WeakMap();
+    const inTable=n=>{
+      const cell=n.parentElement.closest("th,td"),row=cell?.parentElement,table=cell?.closest("table");
+      if(!table?.tHead||!row?.cells)return {prose:true};
+      if(!grids.has(table))grids.set(table,[...table.tHead.rows[0].cells].map(c=>c.textContent));
+      if(!rows.has(row))rows.set(row,[...row.cells].map(c=>c.textContent));
+      return cellContext(grids.get(table),rows.get(row),cell.cellIndex);
+    };
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const nodes=[];
     while(walker.nextNode()){
       const n=walker.currentNode;
-      if(n.length>=3&&!n.parentElement.closest("a,button,label,select,summary,fieldset,legend,h2,h3,h4,h5,thead,abbr,code,pre,.bkNav"))nodes.push(n);
+      if(n.length>=2&&!n.parentElement.closest("a,button,label,select,summary,fieldset,legend,h2,h3,h4,h5,thead,abbr,code,pre,.bkNav"))nodes.push(n);
     }
     for(const n of nodes){
       const text=n.data;
@@ -94,7 +178,7 @@ export function tooltips(book,entries,h,signal){
         cards.set(term,e);
         parts.push(text.slice(start,from),term);
         start=to;
-      });
+      },inTable(n));
       if(parts.length)n.replaceWith(...parts,text.slice(start));
     }
   }
@@ -103,6 +187,30 @@ export function tooltips(book,entries,h,signal){
     active?.removeAttribute("aria-describedby");
     active=null;
     tip.hidden=true;
+  }
+  function badge(entry){
+    const label=kinds[entry.kind];
+    if(Number.isSafeInteger(entry.sprite)&&entry.sprite>=0){
+      const slot=entry.sprite;
+      const img=h("img",{src:"/static/wow/guide-icons366/"+Math.floor(slot/256)+".webp",alt:""});
+      const badge=h("span",{class:"volGameIcon","aria-hidden":"true"},img);
+      img.style.left=-(slot%16)*100+"%";
+      img.style.top=-(Math.floor(slot/16)%16)*100+"%";
+      return badge;
+    }
+    return entry.icon&&/^\/static\/wow\/[\w/-]+\.(?:png|jpg|webp)$/.test(entry.icon)
+      ?h("img",{src:entry.icon,width:38,height:38,alt:""})
+      :h("span",{class:"volEmblem","aria-hidden":"true",text:symbols[entry.kind],title:label});
+  }
+  function title(entry){
+    const type=entry.kind==="recipe"&&entry.name.startsWith("Deprecated ")?"Retired recipe":entry.kind==="recipe"?(entry.entity==="spell"?"Crafting spell":"Teaching item"):kinds[entry.kind];
+    return h("div",{class:"volTipTop",...attr(entry)},badge(entry),
+      h("div",null,h("strong",{text:entry.name}),h("small",{text:type+(entry.id?" · #"+entry.id:"")+(entry.unavailable?" · icon unavailable":"")})));
+  }
+  function contents(entry){
+    const lines=entry.lines.map(text=>h("p",{text,class:/^(\+|Equip|Use:|Effect|Chance)/.test(text)?"volEffect":""}));
+    if(entry.subtitle)lines.unshift(h("p",{text:entry.subtitle,class:"volDetail"}));
+    return [title(entry),...lines];
   }
   function show(term){
     const entry=cards.get(term);
@@ -113,14 +221,9 @@ export function tooltips(book,entries,h,signal){
     active=term;
     shownAt=window.scrollY;
     active.setAttribute("aria-describedby",id);
-    const icon=entry.icon&&/^\/static\/wow\/[\w/-]+\.(?:png|jpg|webp)$/.test(entry.icon)
-      ?h("img",{src:entry.icon,width:38,height:38,alt:""})
-      :h("span",{class:"volEmblem","aria-hidden":"true",text:symbols[entry.kind]});
-    const title=h("div",{class:"volTipTop",...attr(entry)},icon,
-      h("div",null,h("strong",{text:entry.name}),h("small",{text:kinds[entry.kind]+(entry.id?" · #"+entry.id:"")})));
-    const lines=entry.lines.map(text=>h("p",{text,class:/^(\+|Equip|Use:|Effect|Chance)/.test(text)?"volEffect":""}));
-    if(entry.subtitle)lines.unshift(h("p",{text:entry.subtitle,class:"volDetail"}));
-    tip.replaceChildren(title,...lines);
+    tip.replaceChildren(...(entry.variants
+      ?[h("p",{class:"volDetail",text:"Several records share this name. Match the ID or requirements."}),...entry.variants.flatMap(contents)]
+      :contents(entry)));
     tip.hidden=false;
     tip.style.left="8px";
     tip.style.top="8px";

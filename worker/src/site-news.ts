@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".366", date: "2026-12-14", lines: [
+    "Guides now show icons from WoW Forever. Hover, tap or focus a highlighted name or number to see its details.",
+    "Compare ranks, racial abilities and pet skills. Recipe cards distinguish the teaching item, crafting spell and finished product."
+  ]},
   {build: ".365", date: "2026-12-14", lines: [
     "Jump to section now keeps the heading in view, even when a long gear or ability table comes before it."
   ]},

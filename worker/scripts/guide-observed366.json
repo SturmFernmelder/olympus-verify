@@ -1,0 +1,86 @@
+{
+  "1250316": {
+    "name": "Force of Nature",
+    "icon": 136062
+  },
+  "1250320": {
+    "name": "Force of Nature",
+    "icon": 136062
+  },
+  "1250381": {
+    "name": "Entangling Roots",
+    "icon": 136100
+  },
+  "1250387": {
+    "name": "Heaven's Wrath",
+    "icon": 252174
+  },
+  "1258277": {
+    "name": "Putrid Strike",
+    "icon": 132318
+  },
+  "1258572": {
+    "name": "Rotting Breath",
+    "icon": 1029009
+  },
+  "1258747": {
+    "name": "Mycosis",
+    "icon": 134530
+  },
+  "1298801": {
+    "name": "Summon Totem",
+    "icon": 136243
+  },
+  "1302496": {
+    "name": "Totemic Resurgence",
+    "icon": 538574
+  },
+  "1302609": {
+    "name": "Bitter Cold",
+    "icon": 1698698
+  },
+  "1302623": {
+    "name": "Rime Slam",
+    "icon": 135853
+  },
+  "1302882": {
+    "name": "Frigid Squall",
+    "icon": 136213
+  },
+  "1302987": {
+    "name": "Stalagmite Upheaval",
+    "icon": 135855
+  },
+  "1304518": {
+    "name": "Amethyst Attunement",
+    "icon": 133255
+  },
+  "1304936": {
+    "name": "Furious Smash",
+    "icon": 458718
+  },
+  "1305127": {
+    "name": "Amethyst Expulsion",
+    "icon": 134567
+  },
+  "1305338": {
+    "name": "Snowdrift",
+    "icon": 135836
+  },
+  "1305867": {
+    "name": "Geode Pulse",
+    "icon": 132781
+  },
+  "1308194": {
+    "name": "Coiled Gallows",
+    "icon": 237430
+  },
+  "1311628": {
+    "name": "Blizzard",
+    "icon": 135857
+  },
+  "1322304": {
+    "name": "Crystal Breaker",
+    "icon": 135599
+  }
+}
