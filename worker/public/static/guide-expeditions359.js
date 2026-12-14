@@ -9,7 +9,7 @@ export const expeditionNotes359 = {
       "At Nordrassil, ask three people to describe the first job they expect on their path. Listen for the pearl runners at the lake, the five landing spots for Lunar Mark in the snow and the direction of travel through decay.",
       "Before changing paths, erase the previous movement plan. A player trained to spread immediately on Anara may need to wait for a Mycosis drop behind the group. Walk the next safe lane with the dispeller before combat."),
     section("Diagnose the first missed call",
-      "For a failed lake pull, check the first runner to reach shore. Could they see the last stand? If the three placements drifted apart, move the countdown to the moment all three runners report a pearl in hand.",
+      "After a failed lake pull, check each diver’s route to the platform. Did anyone run out of air or lose sight of the way back? Confirm all four Pearls of Elune were collected and the last diver has returned before regrouping for another attempt.",
       "At Nythus, compare when the last bramble broke with the beginning of the damage window. If several attackers were still trapped, assign the nearest pair to rescue duty early. Check that the lightning group remains in reach after the rescue.")
   ],
   "The Barrow Deeps": [

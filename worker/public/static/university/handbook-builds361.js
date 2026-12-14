@@ -50,6 +50,8 @@ export function allocation(g) {
     "The initial talent panel on the linked Mobalytics page showed "+splits.join(", ")+". That accounts for "+spent+" points, a level "+(spent+9)+" budget with one point per level from 10. The route below invests in "+largest+" first. This is one legal order in the Olympus calculator. It cannot establish which talent the player learned first.",
     "Pick this route or an Olympus preset for a single reset. Do not combine rows from the two. Compare required talents before spending. Stop if the current client shows a different cap or prerequisite."
   ];
+  if(g.id==="be965bf9e998")steps.push("This is a level 30 Retribution checkpoint in a Protection guide. The 21 points go into Retribution. Keep a separate tanking plan and compare the Protection route before changing roles.");
+  if(g.url.includes("/profile/"))steps.push("This table uses the visible player profile checked on 14 December 2026. The publisher appendix describes the earlier directory entry. Compare the budget against your level before using the table.");
   const panel=panelEvidence(g);
   if(panel==="matched")steps.push("On 14 December 2026 the selected talent tab matched this link. The three branch totals and each invested rank agree with the table. Separate gear and leveling tabs can change independently. Recheck the split above if you switch tabs before a reset.");
   if(panel==="warriorRoute")steps.push("The link selects the level 51–60 walkthrough. The talent panel stays on the level 1–30 option. Use the 21 points below for the early route only. For the last ten levels compare the separate level 60 plan before committing points.");
