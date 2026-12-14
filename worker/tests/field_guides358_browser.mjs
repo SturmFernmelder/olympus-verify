@@ -32,9 +32,9 @@ async function scenario() {
     checks.push(name);
   }
   const all = selector => [...document.querySelectorAll('main ' + selector)].filter(n => n.getClientRects().length);
-  const guides = () => all('article a[href^="#/guides/field/"]');
+  const guides = () => all('article a[href^="#/guides/read/"]');
   const find = text => guides().find(a => a.textContent.includes(text));
-  const input = () => all('input[type="search"]').find(n => (n.ariaLabel || [...n.labels].map(l => l.textContent).join(' ')).includes('Search field guides'));
+  const input = () => all('input[type="search"]').find(n => (n.ariaLabel || [...n.labels].map(l => l.textContent).join(' ')).includes('Search Forever guides'));
   const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
   async function until(test, label) {
     const start = performance.now();
@@ -56,12 +56,19 @@ async function scenario() {
     node?.focus();
     check(label + ' is keyboard reachable', node && node.tabIndex >= 0 && document.activeElement === node);
   }
+  const facet = key => document.querySelector('[data-library="'+key+'"]');
+  async function pick(key,value) {
+    if (facet(key).closest("details")) facet(key).closest("details").open=true;
+    await until(()=>!facet(key).disabled && [...facet(key).options].some(o=>o.value===value), key+" options");
+    const node=facet(key);
+    focus(node,key);
+    node.value=value;
+    node.dispatchEvent(new Event("change",{bubbles:true}));
+    check(key+" retains its selection",node.value===value);
+  }
   async function category(label, valid) {
-    const button = all('button').find(n => n.textContent.trim().startsWith(label));
-    focus(button, label);
-    button.click();
-    await until(valid, label + ' results');
-    check(label + ' identifies its selection', button.getAttribute('aria-pressed') === 'true');
+    await pick("category",label==="All"?"":label);
+    await until(valid,label+" results");
   }
   async function search(term, valid) {
     const node = input();
@@ -78,6 +85,12 @@ async function scenario() {
   try {
     await until(() => input() && find('Hyjal Summit'), 'guide directory');
     await document.fonts.ready;
+    await until(()=>!facet("category").disabled, "loaded publisher metadata");
+    check("old hub redirects to one library", location.hash==="#/guides" && !all('a[href^="#/guides/field"]').length);
+    check("all 89 walkthroughs visible on browse", guides().length===89);
+    const backgrounds = all(".uni-card[data-course]");
+    check("26 course illustrations", backgrounds.length===26 && backgrounds.every(n=>getComputedStyle(n,"::before").backgroundImage.includes("/static/wow/")));
+    check("38 instance illustrations", all(".guideBackdrop359").length===38);
     layout('Directory');
     focus(input(), 'Labelled search');
     await category('Classes', () => find('Feral Druid · Bear') && find('Feral Druid · Cat') && !find('Hyjal Summit'));
@@ -88,21 +101,21 @@ async function scenario() {
     check('at least twelve profession guides', new Set(guides().map(a => a.hash)).size >= 12);
     layout('Professions');
     await category('Preparation', () => find('Join your first Olympus raid') && !find('Alchemy'));
-    await category('Dungeons', () => find('Blackrock Depths') && !find('Join your first Olympus raid'));
-    await search('Gahz’rilla', () => find('Zul’Farrak') && !find('Blackrock Depths'));
+    await category('Dungeons', () => find('Ragefire Chasm') && !find('Join your first Olympus raid'));
+    await search('Gahz’rilla', () => find('Zul’Farrak') && !find('Ragefire Chasm'));
     await search('zzzz-no-guide-🗺', () => !guides().length);
     const reset = all('button').find(n => n.textContent.includes('Reset'));
     focus(reset, 'Reset');
     reset.click();
-    check('reset restores all topics and focus', find('Blackrock Depths') && find('Holy Priest') && document.activeElement === input() && input().value === '');
-    await category('Raids', () => find('Hyjal Summit') && !find('Blackrock Depths'));
-    await category('All', () => find('Hyjal Summit') && find('Blackrock Depths') && find('Alchemy') && find('Holy Priest'));
+    check('reset restores all topics and focus', find('Ragefire Chasm') && find('Holy Priest') && document.activeElement === input() && input().value === '');
+    await category('Raids', () => find('Hyjal Summit') && !find('Ragefire Chasm'));
+    await category('All', () => find('Hyjal Summit') && find('Ragefire Chasm') && find('Alchemy') && find('Holy Priest'));
     await search('Bandalar', () => find('Hyjal Summit') && !find('Holy Priest'));
     await post('progress', {count:checks.length,name:'Guide filters and search'});
     const raid = find('Hyjal Summit');
     focus(raid, 'Raid guide');
     raid.click();
-    await until(() => location.hash === '#/guides/field/hyjal-summit' && all(':is(h1,h2,h3,h4)').some(n => n.textContent.includes('Bandalar')), 'raid encounter notes');
+    await until(() => location.hash === '#/guides/read/hyjal-summit' && all('.fgChapters h3').some(n => n.textContent.includes('Bandalar')), 'raid encounter notes');
     check('reader has encounter instructions and source links', all('li').length >= 2 && all('a[href^="https://"]').length >= 1);
     layout('Raid reader');
     const jump = all('button').find(n => n.textContent.includes('Bandalar'));
@@ -115,16 +128,49 @@ async function scenario() {
     check('review increments the local count', all('[role=status]').some(n => /^1\b/.test(n.textContent)));
     check('reader sources have safe new tabs', all('a[href^="https://"]').every(a => a.target === '_blank' && a.relList.contains('noopener')));
     history.back();
-    await until(() => location.hash === '#/guides/field' && input(), 'browser Back returns to search');
+    await until(() => location.hash === '#/guides' && input(), 'browser Back returns to search');
+    check("query restored after navigation",input().value==="Bandalar");
     await search('', () => find('Feral Druid · Bear'));
     find('Feral Druid · Bear').click();
     await until(() => !input() && all(':is(h1,h2,h3)').some(n => n.textContent.includes('Feral Druid · Bear')), 'bear build');
     check('class guide has steps and sources', all('li').length >= 2 && all('a[href^="https://"]').length >= 1);
     layout('Class reader');
     check('class course link is available', all('a[href="#/guides/class/druid"]').length === 1);
-    all('a[href="#/guides/field/sources"]')[0].click();
+    all('a[href="#/guides/read/sources"]')[0].click();
     await until(() => all('article a[href^="https://"]').length >= 17, 'source directory');
     layout('Source directory');
+    location.hash="#/guides";
+    await until(()=>input() && facet("collection"),"return to library");
+    await pick("collection","guides");
+    const status=()=>all(".libCount")[0]?.textContent||"";
+    await until(()=>status().includes("3,920"),"all guide entries");
+    await pick("specialization","Affliction");
+    await pick("section","Rotation");
+    await pick("source","Icy Veins");
+    await pick("sort","az");
+    await until(()=>all(".libResults article").length,"filtered references");
+    layout("Filtered guide list");
+    all(".libResults h3 a")[0].click();
+    await until(()=>all(".libFacts dd").length && all(".libJumps a").length,"direct section links");
+    check("reference sections point to publisher",all(".libJumps a").every(a=>a.hash && a.hostname==="www.icy-veins.com" && a.relList.contains("noreferrer")));
+    layout("Publisher reference");
+    history.back();
+    await until(()=>input() && facet("section").value==="Rotation","restored filters");
+    await pick("collection","all");
+    await until(()=>status().includes("28,831"),"complete directory");
+    all(".libPages button").find(n=>n.textContent==="Next").click();
+    check("next page",status().includes("25–48"));
+    await pick("version","1.60.1.71346");
+    await until(()=>status().includes("2,713"),"mixed patch and exact build mentions");
+    await pick("sort","relevance");
+    await pick("collection","atlas");
+    await until(()=>status().includes("82,470"),"sitemap");
+    await search("battle-pet 39",()=>all(".libResults h3 a")[0]?.textContent==="battle-pet 39");
+    all(".libResults h3 a")[0].click();
+    await until(()=>all(".libFacts a").some(a=>a.href.endsWith("/battle-pet/39")),"game record");
+    layout("Game reference");
+    location.hash="#/guides/field/hyjal-summit";
+    await until(()=>location.hash==="#/guides/read/hyjal-summit" && all(".fgChapters").length,"saved guide link");
     check('no uncaught browser errors', !errors.length);
     await post('result', {width,checks});
   } catch (error) {
@@ -145,7 +191,7 @@ const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
   '<link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/wow-cursor.css">' +
   '<script type="application/json" id="boot">{"signedIn":true,"user":{"username":"Fixture","isAdmin":false},"settings":{},"meta":{}}</script>' +
   '<div id="app"></div><script src="/scenario.js"></script><script src="/static/app.js" defer></script></html>';
-const mime = {js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
+const mime = {json:'application/json',js:'text/javascript', css:'text/css', png:'image/png', jpg:'image/jpeg', webp:'image/webp', woff2:'font/woff2', svg:'image/svg+xml'};
 let active;
 const server = http.createServer(async (req, res) => {
   const run = active, base = '/viewport/' + run?.width + '/' + run?.token;
@@ -170,7 +216,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url === base + '/page') return reply(200, html, 'text/html; charset=utf-8');
   if (req.url === '/scenario.js') return reply(200, '(' + scenario.toString() + ')();', 'text/javascript; charset=utf-8');
   const file = req.url.split('?')[0];
-  if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|css|png|jpg|webp|woff2|svg)$/.test(file)) {
+  if (/^\/static\/(?:[\w-]+\/)*[\w.-]+\.(?:js|json|css|png|jpg|webp|woff2|svg)$/.test(file)) {
     try { return reply(200, await fs.readFile(new URL('../public' + file,import.meta.url)), mime[path.extname(file).slice(1)]); }
     catch { return reply(404); }
   }

@@ -1751,7 +1751,7 @@
       if (can("applicantWrite") && (anyCommunity() || can("armyRead"))) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
-      const resources = [["#/guides", "Class & profession guides"], ["#/guides/field", "Forever field guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/guides/library", "Publisher library"], ["#/updates", "Game updates"]];
+      const resources = [["#/guides", "Forever guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/updates", "Game updates"]];
       if (S.qrVerification && S.qrVerification.enabled === true) resources.push(["/static/qr-phase1.html", "Verify in game"]);
       add(nav, group("Resources", resources));
     }
@@ -1865,7 +1865,7 @@
     if (head === "guild-rosters") return "Guild rosters";
     if (head === "prime-applications") return "PRIME membership applications";
     if (head === "raider-applications") return "PRIME raider applications";
-    if (head === "resources") return "Class & profession guides";
+    if (head === "resources") return "Forever guides";
     if (head === "guides") return guideTitle218(sub, detail);
     if (head === "vote") { const ballot = M().ballots.find(b => b.key === dec(sub || "")); return ballot ? `${ballot.label} · Vote` : "Vote"; }
     if (head === "roles" && sub) { const role = M().positions.find(p => p.key === dec(sub)); if (role) return `${role.label} · Roles`; }
@@ -1970,6 +1970,13 @@
       return;
     }
     let route = currentRoute();
+    // Keep existing bookmarks without maintaining a second directory.
+    if (/^guides\/field(?:\/|$)/.test(route)) {
+      const tail = route.slice("guides/field".length).replace(/^\//, "");
+      route = tail ? "guides/read/" + tail : "guides";
+      history.replaceState(null, "", "#/" + route);
+      lastHash = location.hash;
+    }
     const first = route.split("/")[0];
     let scrollTo = "";
     const legacyNews = route === "community/news" || route === "community/news/";
@@ -2174,30 +2181,32 @@
     if (!live()) instance.destroy();
   };
   ROUTES.addons = resourcesView("addons");
-  // Evergreen Stage 2 (12 Nov 2026, CL2-205): #/guides is the Class & profession guides hub (university/university.js). The publisher library
+  // Evergreen Stage 2 (12 Nov 2026, CL2-205): #/guides is the Forever guides hub (university/university.js). The publisher library
   // moved to #/guides/library, #/resources stays an alias of the hub, the tools keep their .218 renderer, and the .218 class,
   // spec and profession links (#/guides/class/<c>[/<spec>], #/guides/profession/<p>) open the matching course.
   ROUTES.guides = (main, parts) => parts.length === 1 && parts[0] === "library" ? resourcesView("guides")(main)
-    : parts[0] === "field" ? fieldView358(main, parts.slice(1))
+    : parts[0] === "read" || parts[0] === "source" ? guideReader359(main, parts)
     : parts[0] === "tools" ? guidesView218(main, parts) : universityView(main, parts);
-  async function fieldView358(main, parts) {
+  async function guideReader359(main, [kind, ...parts]) {
     const user = S.user, route = currentRoute();
     const live = () => S.signedIn && S.user === user && currentRoute() === route && main.isConnected;
-    const loading = h("p", { role:"status", text:"Opening the field guides…" });
+    const loading = h("p", { role:"status", text:"Opening the guide…" });
     add(main,loading);
     try {
-      const { renderFieldGuides358 } = await import("/static/field-guides358.js");
+      const [library] = await Promise.all([import("/static/guide-library359.js"),
+        memberToolStyle("OlympusUniversity","/static/university/university.css")]);
       if (!live()) return;
       loading.remove();
-      renderFieldGuides358(main, parts, {h, frame});
+      if (kind === "read") library.readWalkthrough(main, parts, {h, frame});
+      else await library.readReference(main, parts, {h, frame, live});
     } catch {
       if (!live()) return;
       clear(main);
-      add(main,frame("Forever field guides",null,h("p",{role:"alert",text:"The guides could not load. Reopen the page or try the courses."}),
+      add(main,frame("Forever guides",null,h("p",{role:"alert",text:"The guides could not load. Reopen the page or try the courses."}),
         h("a",{class:"btn",href:"#/guides",text:"Browse courses"})));
     }
   }
-  ROUTES.resources = (main, parts) => parts.length ? add(main, frame("Class & profession guides", null, h("p", { text: "There is no such page." }), h("a", { class: "btn", href: "#/guides", text: "Class & profession guides" }))) : universityView(main, []);
+  ROUTES.resources = (main, parts) => parts.length ? add(main, frame("Forever guides", null, h("p", { text: "There is no such page." }), h("a", { class: "btn", href: "#/guides", text: "Forever guides" }))) : universityView(main, []);
   ROUTES.updates = resourcesView("updates");
   // .218 Olympus guides and tools (guides218.js renders them). "Attach to my application" only carries a build into the open
   // application form for the applicant to check and save; it never saves, never ticks a consent and never changes board sharing.
@@ -2213,10 +2222,10 @@
   const GUIDE_RACES218 = { dwarf: "Dwarf", gnome: "Gnome", human: "Human", "night-elf": "Night Elf", skyborne: "Skyborne" };
   function guideTitle218(kind, key) {
     const k = dec(key || ""), hub = "Guides";
-    if (!kind) return "Class & profession guides";
-    if (kind === "field") return "Forever field guides";
+    if (!kind) return "Forever guides";
+    if (kind === "read" || kind === "source") return "Forever guides";
     if (kind === "library") return "Publisher library";
-    if (kind === "class") { const cls = M().classes.find(c => c.key === k); return cls ? `${cls.label} guide · ${hub}` : hub; }
+    if (kind === "class") { const cls = (M().classes || []).find(c => c.key === k); return cls ? `${cls.label} guide · ${hub}` : hub; }
     if (kind === "race" && own(GUIDE_RACES218, k)) return `${GUIDE_RACES218[k]} guide · ${hub}`;
     if (kind === "profession") { const p = (M().professions || []).find(x => x.key === k || x.key === k.replace("-", "_")); return p ? `${p.label} guide · ${hub}` : hub; }
     if (kind === "exam") return `Mastery exam · ${hub}`;
@@ -2228,13 +2237,16 @@
     return memberTool(main, "OlympusUniversity", "/static/university/university.js", "/static/university/university.css", async () => {
       // The page refuses any course file that fails the shared rules, so the rules load before the first mount.
       await loadMemberScript("OlympusUniversityRules", "/static/university/validate.js");
-      return { parts: parts.map(dec), talentRevision: M().talentSnapshotRevision, canAttach: talentAttachAllowed218(), attachReason: TALENT_ATTACH_CLOSED218, onAttach: attachTalentBuild218 };
+      const library = !parts.length ? await import("/static/guide-library359.js").catch(() => null) : null;
+      const relatedWalkthroughs = ["class", "profession"].includes(parts[0])
+        ? await import("/static/field-guides358.js").then(m => m.fieldCatalog358.filter(x => x.course === parts.slice(0, 2).join("/"))).catch(() => []) : [];
+      return { library, h, user:S.user, relatedWalkthroughs, parts: parts.map(dec), talentRevision: M().talentSnapshotRevision, canAttach: talentAttachAllowed218(), attachReason: TALENT_ATTACH_CLOSED218, onAttach: attachTalentBuild218 };
     });
   }
   function guidesView218(main, parts) {
     const [kind, first] = parts.map(dec);
     const view = kind === "tools" && first && parts.length === 2 ? "tool" : null;
-    if (!view) { add(main, frame("Guides", null, h("p", { text: "There is no such tool." }), h("a", { class: "btn", href: "#/guides", text: "Class & profession guides" }))); return; }
+    if (!view) { add(main, frame("Guides", null, h("p", { text: "There is no such tool." }), h("a", { class: "btn", href: "#/guides", text: "Forever guides" }))); return; }
     return memberTool(main, "OlympusGuides", "/static/guides218.js", "/static/guides218.css", {
       view, tool: first, talentRevision: M().talentSnapshotRevision,
     });

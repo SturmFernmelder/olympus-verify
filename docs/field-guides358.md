@@ -1,8 +1,16 @@
 # Olympus Forever field guides
 
-Open [Field guides](https://olympus.roachcouncil.com/#/guides/field) from the existing Guides section. Choose a category and search by class, role, profession, instance, mechanic or task. Open a result to jump between sections, check preparation steps and follow the sources. Progress and search text stay in the page. They do not change course credit, a raid application or an RSVP.
+Open [Forever guides](https://olympus.roachcouncil.com/#/guides) for the courses, exams, preparation tools, 89 Olympus walkthroughs and the third-party reference catalog. Old bookmarks to the field index and its individual pages open the unified hub and matching readers. Each promotion, application, exam or RSVP remains independent of a guide checklist.
 
-The first edition contains 89 original guides. It covers the nine classes with separate Bear and Cat guidance, twelve professions, additional trade and preparation topics, 35 dungeon or wing entries, and the three opening raids. Existing University lessons, exams, planners and tools are still available. The seventeen-reference directory distinguishes sites that were readable from previews and links only.
+## December 13 library update in Build .359
+
+Search by class, role, spec, item, patch, author or mechanic. Use the collection menu for articles, other languages or game records. Click Filter results to narrow the selection, then choose a sort order. Search and paging survive a trip to a guide within the same member page. No search text goes to the server. Existing exam progress uses the same local storage as before.
+
+The primary directory has 28,831 entries across eleven sources. Its 3,920 guide records include different builds, editions and community listings. Entries preserve author, build, dates and testing conditions where recorded. Section links point to the original publisher. A listing alone cannot establish what an author tested. The 82,470 Warcraft DB sitemap entries form a separate collection with 287 overlapping source URLs. Its records are pointers, not independently verified guides. Do not count all collections as distinct articles.
+
+All previous Olympus chapters and walkthroughs remain. New exercises use [local talent evidence](guide-specs359.md), [trade data](guide-trades359.md) and [expedition references](guide-expeditions359.md). The nine preparation guides also draw on Forever Atlas 1.36.1 KeyQuests.lua, ReadinessData.lua and AtlasQuestIndex.lua and Mastercraft 2.4.2 RecipeData.lua. Check the current client before relying on a particular requirement. Meeting points and practice exercises are proposals. Only Olympus channels set guild assignments or loot rules.
+
+From the checkout root, run `python scripts/university/build-library.py <Forever-Guide-Library> --check` against the privately maintained metadata directory. Omit `--check` to regenerate after reviewing source and edition details. Run `node worker/tests/guide_library359.mjs <Forever-Guide-Library>` to check original and expanded guide sections and compare rendered record words to the six Markdown exports including the original access checks. Without the export path this checks packaged data and reader links only. Source article bodies, personal files and private access logs are excluded. The existing signed-in static route serves all assets.
 
 ## Updating the edition
 

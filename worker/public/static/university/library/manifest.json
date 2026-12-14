@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "pages": 28831,
+  "warcraft": 82470,
+  "sources": [
+    {
+      "source": "Wowhead Forever",
+      "root": "https://www.wowhead.com/forever"
+    },
+    {
+      "source": "Maxroll",
+      "root": "https://maxroll.gg/wow-forever"
+    },
+    {
+      "source": "Icy Veins",
+      "root": "https://www.icy-veins.com/wow-forever/"
+    },
+    {
+      "source": "Method",
+      "root": "https://www.method.gg/wow-forever"
+    },
+    {
+      "source": "Mobalytics",
+      "root": "https://mobalytics.gg/wow-forever"
+    },
+    {
+      "source": "Warcraft Tavern",
+      "root": "https://www.warcrafttavern.com/forever/guides/"
+    },
+    {
+      "source": "WoW-Professions",
+      "root": "https://www.wow-professions.com/forever"
+    },
+    {
+      "source": "The Forever Era",
+      "root": "https://theforeverera.com/en/"
+    },
+    {
+      "source": "Warcraft DB",
+      "root": "https://forever.warcraftdb.com/"
+    },
+    {
+      "source": "ForeverDB",
+      "root": "https://foreverdb.net/"
+    },
+    {
+      "source": "WCLBox Forever",
+      "root": "https://wowforever.wclbox.com/en"
+    }
+  ],
+  "sections": 4983,
+  "games": 102562,
+  "facts": 17176,
+  "files": [
+    {
+      "name": "guides",
+      "count": 3920,
+      "categories": {
+        "Guide candidate": 3920
+      }
+    },
+    {
+      "name": "extras",
+      "count": 1281,
+      "categories": {
+        "Hub": 297,
+        "Dungeon journal": 248,
+        "World reference": 704,
+        "Alternate view": 32
+      }
+    },
+    {
+      "name": "languages",
+      "count": 5980,
+      "categories": {
+        "Locale link": 5980
+      }
+    },
+    {
+      "name": "articles",
+      "count": 8050,
+      "categories": {
+        "Tools & support": 617,
+        "Articles & updates": 4055,
+        "Other pages": 695,
+        "Companion reference": 2683
+      }
+    },
+    {
+      "name": "database",
+      "count": 9600,
+      "categories": {
+        "Database": 9600
+      }
+    },
+    {
+      "name": "warcraft-1",
+      "count": 20618,
+      "categories": {
+        "Warcraft DB": 20618
+      }
+    },
+    {
+      "name": "warcraft-2",
+      "count": 20618,
+      "categories": {
+        "Warcraft DB": 20618
+      }
+    },
+    {
+      "name": "warcraft-3",
+      "count": 20618,
+      "categories": {
+        "Warcraft DB": 20618
+      }
+    },
+    {
+      "name": "warcraft-4",
+      "count": 20616,
+      "categories": {
+        "Warcraft DB": 20616
+      }
+    }
+  ],
+  "sitemaps": {
+    "battle-pet": "https://forever.warcraftdb.com/sitemap/battle-pet.xml",
+    "class": "https://forever.warcraftdb.com/sitemap/class.xml",
+    "continent": "https://forever.warcraftdb.com/sitemap/continent.xml",
+    "currency": "https://forever.warcraftdb.com/sitemap/currency.xml",
+    "enchantment": "https://forever.warcraftdb.com/sitemap/enchantment.xml",
+    "encounter": "https://forever.warcraftdb.com/sitemap/encounter.xml",
+    "event": "https://forever.warcraftdb.com/sitemap/event.xml",
+    "faction": "https://forever.warcraftdb.com/sitemap/faction.xml",
+    "instance": "https://forever.warcraftdb.com/sitemap/instance.xml",
+    "item": "https://forever.warcraftdb.com/sitemap/item.xml",
+    "item-set": "https://forever.warcraftdb.com/sitemap/item-set.xml",
+    "language": "https://forever.warcraftdb.com/sitemap/language.xml",
+    "npc": "https://forever.warcraftdb.com/sitemap/npc.xml",
+    "object": "https://forever.warcraftdb.com/sitemap/object.xml",
+    "pet-family": "https://forever.warcraftdb.com/sitemap/pet-family.xml",
+    "profession": "https://forever.warcraftdb.com/sitemap/profession.xml",
+    "pvp": "https://forever.warcraftdb.com/sitemap/pvp.xml",
+    "quest": "https://forever.warcraftdb.com/sitemap/quest.xml",
+    "race": "https://forever.warcraftdb.com/sitemap/race.xml",
+    "spell": "https://forever.warcraftdb.com/sitemap/spell.xml",
+    "title": "https://forever.warcraftdb.com/sitemap/title.xml",
+    "toy": "https://forever.warcraftdb.com/sitemap/toy.xml",
+    "zone": "https://forever.warcraftdb.com/sitemap/zone.xml",
+    "navigation": "https://forever.warcraftdb.com/sitemap/pages.xml",
+    "talents": "https://forever.warcraftdb.com/sitemap/pages.xml",
+    "list": "https://forever.warcraftdb.com/sitemap/pages.xml"
+  }
+}
