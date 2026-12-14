@@ -1,0 +1,804 @@
+// Olympus workshop, 13 December 2026. The game can list a spell before a
+// trainer sells it. Keep recipe inputs and difficulty separate from access.
+import { fishingCostumes } from "./handbook-collect360.js";
+import { formulas, products, gear, rankStops } from "./handbook-craft360-data.js";
+
+const section = (title, ...steps) => ({ title, steps });
+const name = key => key.split("-").map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
+const books = Object.keys(formulas);
+const source = "Olympus profession courses and Forever Atlas 1.36.1. RecipeLedger game snapshot 1.60.1.71091 with English names from 1.60.1.71037. The client decides access, current costs and skill gains.";
+const rankBasis = "TrainingData • ClassicDB location leads against the Forever maps. NPCs and rank offers can change in Forever.";
+const campBasis = "Forever Atlas UtilityConvenience • 1.60.1.70959 camping records with possible blueprint sources. Drop chances are unknown.";
+const favorBasis = "Forever Atlas RecipeFavorData • matching Alliance and Horde trade camp prices at the time of the survey.";
+const mapBasis = "Forever Atlas GatheringData and MaterialFarmData • Classic scouting leads mapped against Forever. Terrain, spawns and yields may differ.";
+const make = (title, sections, basis = [], gap) => ({
+  title, sections, basis: [source, ...basis], ...(gap ? { partial: true, gap } : {})
+});
+
+const lessons = {
+  alchemy: [
+    "Choose a repeat order before you buy herbs. Mana users can use your early potions. A tailor may buy your dyes even while potion prices are low. Reserve Sungrass and Golden Sansam for a First Aid partner making the ordinary Superior and Major Healing Potions.",
+    "Pick Silverleaf and Peacebloom on the same loop. For ten Minor Defense brews, set aside ten of each and ten Empty Vials. When only one herb runs short, price that ingredient against a switch to Minor Mana Potion before gathering another stack.",
+    "Keep oils separate from potions in the bank. Blackmouth Oil can become a Swim Speed Potion. Price the two stages separately before consuming your whole stock. At higher skill, check whether a tailor has a Magenta or Cerulean Dye order before refining scarce herbs.",
+    "Pair your first lab visit with a flask order. One Flask of the Titans craft requires 30 Gromsblood, 10 Stonescale Oil, a Black Lotus and a Crystal Vial in the snapshot. A group placing the lab can split the kit cost, but each flask still needs its own ingredients.",
+    "Lilyssia Nightbreeze in Stormwind (56,86) and Yelmak in Orgrimmar (57,33) are early leads. For higher ranks try Ainethil in Darnassus, then Kylanna Windwhisper in Feralas. On Horde check Rogvar in Swamp of Sorrows.",
+    [7183,2331,2334,3171,3173,3177,3452,11449,11448,11465,11478,17555,17571,17573,17574]
+  ],
+  blacksmithing: [
+    "Start by separating stone from metal. Sharpening stones are useful while leveling. Grinding stones feed other crafts. Keep enough copper for a rod if your enchanter needs one, then work down the armor orders.",
+    "Ten Rough Grinding Stones take twenty Rough Stone before any bonuses. Compare that with making twenty Rough Sharpening Stones from the same pile. The second choice only makes sense if it can still advance your skill or somebody plans to use the stones.",
+    "Buy bronze in finished bars only after checking the price of smelting. Save Coarse Grinding Stones for camp equipment. Before switching to steel, price Coal with the Iron Bar and leave enough money to train.",
+    "Ask which plate slots people still need before committing Thorium. For specialization, compare the actual bind and branch requirement on your chosen plan. Armorsmith is the armor route. The traditional Weaponsmith route branches into axe, hammer and sword work. Confirm the available quest chain in Forever before committing.",
+    "Therum Deepforge in Stormwind (64,37) or Saru Steelfury in Orgrimmar (82,23) can be your first stop. Check Brikk Keencraft in Booty Bay (29,76 on the Stranglethorn map) for advanced training.",
+    [2660,3320,2661,3323,2666,2668,2672,9985,3506,3501,3508,9916,9931,9935,9961,16647,16649,16652,16657,16663,16730]
+  ],
+  leatherworking: [
+    "Keep scraps, ordinary leather, hides and Pristine materials in distinct stacks. Hides enable different recipes. Treat an upgrade from lower leather as a purchase paid for with usable stock.",
+    "Five pairs of Handstitched Leather Boots require ten Light Leather and five Coarse Thread before bonuses. If the boots will sit unsold, switch to an armor kit or make a requested reagent bag. Check the bag slot and binding before advertising it.",
+    "Price a Heavy Leather against five Medium Leather. A conversion consumes the same five Medium Leather needed for a Tanning Rack. Set aside the rack materials first. Compare kits with Nightscape pieces once Thick Leather becomes available.",
+    "Match a specialty to orders. Check Dragonscale first for scaled mail, Tribal for Devilsaur requests and Elemental for elemental materials. Confirm each pattern in your profession pane, including its specialization, before buying hides. A bound personal piece cannot fill a trade order.",
+    "Start near Simon Tanner in Stormwind (72,63) or Karolek in Orgrimmar (63,44). Try Telonis in Darnassus or Una in Thunder Bluff for Expert. For Artisan, look up Caryssia Moonhunter or Hahrana Ironhide in Feralas for your faction.",
+    [2149,3753,2160,2161,9065,3763,9068,2168,3766,3764,3780,3774,7151,9201,7156,10487,10507,10511,14930,10558,19052,19071,19083,19092,19098]
+  ],
+  tailoring: [
+    "Decide whether the next order needs raw cloth or bolts. Bandages use cloth directly, and a bolt cannot be split back into cloth. Set aside your First Aid supply first. Price colored dyes separately from ordinary thread.",
+    "A ten-belt teaching run takes ten Linen Bolts and ten Coarse Thread. If your bolt recipe produces one each, start with twenty Linen Cloth. Stop at a skill transition and use any spare bolts for shirts, gloves or bags.",
+    "Keep Silk Cloth for the Spinning Wheel and move up to Mageweave when a learned recipe still has enough room for skill gains. Your next bag may need a different dye supplier. Confirm the entire bill before trading away your Mageweave Bag stock.",
+    "For a Runecloth Bag gather five Runecloth Bolts, two Rugged Leather, one Rune Thread, four Magenta Dye and two Cerulean Dye. At one bolt per cast that is 25 raw Runecloth. For Mooncloth, bring two Felcloth and check the conversion cooldown before travelling. A Classic moonwell lead is the Temple of the Moon in Darnassus.",
+    "Sellandus in Stormwind (52,83) or Magar in Orgrimmar (64,50) are early leads. Look for Georgio Bolero in Stormwind for Expert. Check Timothy Worthington in Dustwallow Marsh or Daryl Stack in Hillsbrad Foothills for advanced work.",
+    [2963,8776,3840,2397,2964,3757,3843,3850,3855,8758,3813,8764,8766,3861,8799,12048,12053,18405,12065,18418,18438,18444,18445,18449,18453]
+  ],
+  engineering: [
+    "Separate work for other players from personal gadgets. Inspect the use requirement and binding first. A SAF-T order may suit a non-engineer, while a self-only device cannot be delivered to a buyer.",
+    "Reserve one Handful of Copper Bolts and one Copper Tube for a Reagent Bot. Make reusable parts before finished gadgets. When a component turns gray, craft only the number required by the next design.",
+    "Plan the Repair Bot as two Whirring Bronze Gizmos, a Bronze Tube and a Heavy Leather. Compare the price of premade parts with your material cost. Bring the component stack to an anvil before forming the party.",
+    "Compare Gnomish devices such as the Net-o-Matic with Goblin utility before committing to a branch. Classic travel options point to Gadgetzan for Gnomish engineering and Everlook for Goblin engineering. Check the Forever specialization trainer and the actual schematic. A teammate knowing a schematic does not waive your own use requirements.",
+    "Lilliam Sparkspindle in Stormwind (62,30) or Roxxik in Orgrimmar (76,25) are early leads. Check Buzzek Bracketswing in Gadgetzan (52,28 on the Tanaris map) before carrying a full bag of late materials.",
+    [3918,3922,3924,3926,3932,3934,3938,3942,3953,3956,3958,3961,3965,12589,12594,12599,12618,12622,19791,19794,19825]
+  ],
+  enchanting: [
+    "Bring a spare item of the right slot for practice. Each new enchant may replace the old one. Get the owner's agreement on the precise effect and target before applying a paid enchant.",
+    "Bracer training starts cheaply if you have Motes of Magic. Five Inferior Stamina applications need five motes. Inspect the next dust recipe before converting the rest. A wand can be a better use of materials when a leveling caster wants one.",
+    "Disenchant only an expendable item. Remove upgrades and shared gear from the working bag. Sort spare pieces by item level, quality and armor or weapon, then record the material and count per result. Measure several from the same group before paying for another batch.",
+    "At high skill, compare the cost of shard-heavy enchants against repeat oil orders. Check trade camp standing before promising a necklace enchant. A two-handed enchant needs a matching target. Inspect the rod requirement before buying a formula.",
+    "Try Lucan Cordell in Stormwind (53,75) or Godan in Orgrimmar (54,39), then Kitta Firewind in Elwynn or Hgarth in Stonetalon. The Classic Artisan lead is Annora in Uldaman. Verify access before building a trip around it.",
+    [7418,7420,7426,7457,7771,7779,13421,13501,13622,13640,13648,13661,13663,13746,13836,13887,20020,20014,25128,20015,20028]
+  ],
+  cooking: [
+    "Pick a menu by what the group lacks. Check Sage's Tea for healing, Grilled Squid for critical strikes or Nightfin Soup for spell damage. Test the Well Fed effect on yourself before planning a complete raid order.",
+    "If you are just starting, keep Stringy Wolf Meat, Chunk of Boar Meat and Small Eggs in separate stacks. Learn one dish you can make with your actual drops. Test it at a fire and eat long enough for the buff to appear.",
+    "Turn spare fish into skill by learning the matching recipe first. A Raw Bristle Whisker Catfish and a Raw Mithril Head Trout serve different recipes. Once you have a market, price a stack of meals against the catch plus spices and fire cost.",
+    "Twenty Nightfin Soup crafts use twenty Raw Nightfin Snapper and twenty Refreshing Spring Water. Confirm your recipe and workstation before promising dinner. Save the fish for the next camp if the Iron Oven slot is already committed.",
+    "Start with Stephen Ryback in Stormwind (78,53) or Zamja in Orgrimmar (57,54). Check Shandrina in Ashenvale or Wulan in Desolace for the Expert Cookbook. At higher skill, check Dirge Quikcleave in Gadgetzan for Clamlette Surprise.",
+    [2538,2540,2541,2544,2546,6500,3399,4094,21175,18238,18243,22480]
+  ],
+  "first-aid": [
+    "Put bandages, healing potions and remedies in separate groups on your bars. A bandage needs an uninterrupted channel. For a bleed or disease, wait until combat ends before using the appropriate tourniquet or poultice. Check the shared remedy cooldown before using a second one.",
+    "Start with ten Linen Cloth, which allows ten ordinary or five Heavy Linen Bandage casts. Check your current bandage skill and the next recipe before handing extra cloth to a tailor. Save three ordinary bandages and water for a First Aid Kit.",
+    "Buy the manuals before gathering for potions. At 215 the Superior version uses Sungrass. At 275 the Major version uses Golden Sansam. Ten Major Healing Potion crafts require ten Crystal Vials, thirty Soothing Spices and ten Golden Sansam.",
+    "At character level 35 and skill 225, check Triage. Clear bag space and find the quest bandages before starting. Place yourself with sight of the beds, prioritize the most seriously injured patient and let each channel complete. Check back with the doctor for later cloth recipes.",
+    "Start with Shaina Fuller in Stormwind (53,45) or Arnok in Orgrimmar (34,85). Check Deneb Walker in Arathi or Balai Lok’Wein in Dustwallow for Expert First Aid. The Alliance Triage lead is Doctor Gustaf VanHowzen in Dustwallow (68,49), the Horde lead Doctor Gregory Victor in Arathi (73,37).",
+    [3275,3276,3277,3278,7928,1244434,7929,10840,1244435,1259349,1244436]
+  ]
+};
+
+const field = {
+  mining: [
+    "Learn Mining, acquire a pick and turn on Find Minerals. A starter quest item, Mining for Dummies, is another lead if you have it. Decide before leaving whether you need ore, stone or bars. A blacksmith who still needs Rough Stone may care more about early veins than smelting skill.",
+    "Check Gelman Stonehand in Stormwind (59,38) or Makaru in Orgrimmar (73,26). A further lead is Pikkle in Gadgetzan. Keep raw ore until you have checked which smelts the trainer actually offers.",
+    "Copper from 1 • Follow the lower hills in Elwynn or the rocky edges of Durotar, then reverse along the opposite side of a valley. Recheck the slope above a minimap dot before entering a cave. Keep every Rough Stone and split off copper for a Lodestone.",
+    "Tin around 65, Silver around 75 • Try the slopes around Redridge or the Barrens. Check a second hill after two crowded nodes. Keep copper bars for bronze. A Bronze smelt takes one Copper Bar and one Tin Bar, so 14 copper and nine tin bars support nine casts with five copper left.",
+    "Iron around 125, Gold around 155 • Loop the outer cliffs of Arathi or Badlands, cutting inward at a ridge instead of crossing open ground. Use Iron Ore for smelting only after saving one for the Rock Garden. Steel also takes Coal, so check a vendor before converting the whole stack.",
+    "Mithril around 175 • Cross the Badlands along the foot of its hills, prioritizing the cliff edges you can reach without dismounting to fight. On a congested route try the Blasted Lands. Check for Truesilver around 230 and keep one bar for your Foundry.",
+    "Small Thorium around 245, Rich Thorium around 275 • Try Burning Steppes for both. Test a second circuit in the Plaguelands if the first is heavily contested. Dark Iron uses eight ore per smelt in these files. Confirm the special forge is accessible before treating it as ready cash.",
+    "Check the Heavy Thorium recipe separately at the Molten Foundry. One craft lists one Heavy Thorium Ore. A regular Thorium Bar cannot substitute. Separate scarce Pitchblende for Azerothium. One craft uses two Pitchblende and a Coal."
+  ],
+  herbalism: [
+    "Train Herbalism or investigate Wild Harvest if you have the opening book. Turn on Find Herbs. Pair one long objective such as a dye order with a common local pickup. A run can still pay for itself if the scarce herb never appears.",
+    "Start near Tannysa in Stormwind (54,84) or Jandi in Orgrimmar (56,40). Flora Silverwind in Booty Bay is a neutral lead. Check your next cap before setting off on a long coastal trip.",
+    "Skill 1–49 • Start on a woodland edge in Elwynn or a short Durotar circuit. Alternate open ground for Peacebloom with a tree line for Silverleaf. Probe slopes for Earthroot around 15. Save one each of Peacebloom and Silverleaf for an Incense Candle.",
+    "50–114 • Use Loch Modan or the Barrens to look for Mageroyal and, around 70, Briarthorn. Keep the Swiftthistle you find. One goes into a Fermenter. Check for Bruiseweed around 100. If you are after Stranglekelp, treat it as a separate shore run with time to surface.",
+    "115–184 • Try Duskwood or Hillsbrad for Wild Steelbloom and Kingsblood. Follow the water in Hillsbrad when Liferoot opens around 150, then climb away from the bank to compare Fadeleaf and Goldthorn opportunities.",
+    "185–249 • Compare the herb mix in the Hinterlands against a separate dry-country loop in Badlands. Khadgar’s Whisker starts near 185, Firebloom near 205 and Purple Lotus near 210 in the reference. Put one Purple Lotus aside with an Arthas’ Tears for your Greenhouse.",
+    "250–300 • Test Felwood for Gromsblood, Golden Sansam, Dreamfoil and Mountain Silversage as you pass 250, 260, 270 and 280. At 290 try Winterspring for Icecap. Black Lotus at 300 is a bonus target. Set your route by the common herbs.",
+    "Separate Frilled Lichen, Rosecap and Stranglevine from regular herbs. Ask an alchemist which dye is short before committing scarce stock. For seed work, check the current Greenhouse and Seed Hybridizer tooltips for the accepted seed combination and number consumed. Test one combination, then label seed stacks by the harvest you actually got."
+  ],
+  skinning: [
+    "Train Skinning, or inspect Pelt Collecting for Beginners if it drops. Carry your skinning tool and leave room for hides, scraps and scales. Clear loot from the corpse first. If a party is sharing kills, agree who skins which group.",
+    "Check Maris Granger in Stormwind (72,62) or Thuwd in Orgrimmar (63,45). Inspect your skill cap before crossing to another zone. An additional level in the target creature can change whether you can skin it.",
+    "Light Leather • Begin with Prowlers and Rockhide Boars in Elwynn, Crag Boars in Dun Morogh or Duskbats in Tirisfal. Choose a short path with a vendor at the end. Set aside five Light Leather for a Camp Tent or three for a Camp Chair.",
+    "Medium Leather • Compare Goretusks in Westfall with Black Bear Patriarchs in Loch Modan. When both are poor for skill, try the Young Wetlands Crocolisks around 110. Five Medium Leather can become one Heavy Leather if you know that conversion. The same five can fund the leather in a Tanning Rack.",
+    "Heavy Leather • Around 155 try Scorpashi Snappers in Desolace. Add Drywallow Crocolisks or Bloodfen Raptors in Dustwallow from about 180. Count hides and leather separately and check a small sample before committing to a long run. Keep four Heavy Leather if a Trapper’s Workbench is next.",
+    "Thick Leather • Try Ironfur Bears in Feralas around 210 or Blisterpaw Hyenas in Tanaris from 225. Stop after ten successful skins to compare the mix. Five Thick Leather plus two Silken Thread go into one Nightscape Headband.",
+    "Rugged Leather • Start with Diemetradons in Un’Goro near 260, then compare Plaguebats in the Eastern Plaguelands around 275 with Shardtooth Maulers in Winterspring around 280. Keep five Rugged Leather for a Sewing Machine. If your targets are too high, return to the previous area instead of paying for repairs.",
+    "Price Pristine materials independently. A tailor may need Pristine Hide for the Bottomless Reagent Bag. Do not commit those drops to an ordinary leather order. Include the time to kill, loot and skin when comparing a contested zone with a quieter circuit."
+  ],
+  fishing: [
+    "Train Fishing and bring a pole, a lure, several free slots and the cooking recipes for your target catch. Equip the pole, face open water, cast Fishing from your spellbook and watch your own float. Interact as it splashes. Recast if the channel ends. Re-equip your combat gear before moving off.",
+    "Try Arnold Leland in Stormwind (55,70) or Lumak in Orgrimmar (70,29). For Expert check Old Man Heming in Booty Bay for The Bass and You. For Artisan at level 35, check Nat Pagle on the Dustwallow coast (59,60) and read the quest targets before travelling.",
+    "Skill 1–75 • Start at a safe freshwater bank near town. Set aside one Raw Brilliant Smallfish and an Empty Vial for a Fish Bowl. Cook the rest if you have the recipe. A Shiny Bauble gives +25 for ten minutes in the gear snapshot. Use that interval to compare catches.",
+    "75–150 • Compare two inland banks using ten casts each. Longjaw Mud Snapper and Bristle Whisker Catfish have simple one-fish recipes. At 50 skill, Nightcrawlers offer +50 for ten minutes. At 100 skill and level 25, a Big Iron Fishing Pole offers +20 if you have one.",
+    "150–225 • Keep two Raw Mithril Head Trout for the Fishing Rack. Cook the surplus as Mithril Headed Trout. If fish escape frequently, try a fresh lure or drop back to easier water. A temporary bonus does not prove the permanent base skill needed for training.",
+    "225–300 • Separate pool fishing from open-water fishing in your notes. Shift routes by what the cook can turn into meals. For twenty Nightfin Soup casts set aside twenty Raw Nightfin Snapper and twenty Refreshing Spring Water. Save one serving of Seasonal Fish Steaks for the Fishing Hut kit if your group needs it.",
+    "For a Stranglethorn contest, bind your return near Booty Bay if practical and check the posted start and finish times for this realm. Scout two short stretches of coast and plan your turn-in before the event begins. Look for contest schools, cast into the ripples and leave a depleted pool immediately. Keep rare fish separate and check the reward NPC before cooking or selling them."
+  ]
+};
+
+const drops = {
+  1263005: "Rath’mael in the Ruins of Lordaeron", 1263041: "Gilnid in the Deadmines",
+  1283400: "Lord Serpentis in Wailing Caverns", 1263034: "Sneed in the Deadmines",
+  1263031: "Razorclaw the Butcher in Shadowfang Keep", 1262975: "the Relic Guardian at the Wetlands Excavation Site",
+  1262985: "Lady Anacondra in Wailing Caverns", 1263032: "the Unstable Sentinel in Dalaran",
+  1291341: "Slavecrusher Grox", 1262978: "Cookie in the Deadmines", 1263056: "Rath’mael (reports differ)",
+  1262996: "Commander Springvale in Shadowfang Keep", 1262980: "Shadetooth at the Wetlands Excavation Site",
+  1262982: "Houndmaster Loksey or The Beast", 1263078: "Ras Frostwhisper", 1263073: "Golem Lord Argelmach",
+  1263067: "Quartermaster Zigris", 1263082: "Nanaya", 1263083: "Ezra Grimm", 1263001: "Doctor Theolen Krastinov",
+  1262998: "Jammal’an the Prophet", 1263070: "Tendris Warpwood", 1263079: "Vectus", 1263071: "Ambassador Flamelash",
+  1263080: "Baroness Anastari", 1262990: "Gelihast in Blackfathom Deeps"
+};
+const campRules = section("Set up a camp with room to work",
+  "Complete the opening camping quest, then put a fire kit and the separate profession kits in your bags. Pick a safe outdoor stop outside a major city. Cooking supplies the fire. Each player should reserve a different job before anybody places a feature.",
+  "The basic camp has three slots. A compact team could use a Tanning Rack, a Spinning Wheel and a third feature for repairs. The larger kits raise the budget to five or ten. Allow one feature per contributor. Check the shared cooldown before using a slot for a duplicate buff.",
+  "Test a single recipe beside the station. If the button stays disabled, check the tool, exact station and recipe requirements before moving the camp. A Spinning Wheel and a Loom are different facilities. A work order also needs the materials for the finished items.",
+  "Sit or craft near the fire for about a minute and inspect your buffs. For a group already carrying Arcane Intellect, prioritize a missing benefit over the Incense Candle. A Fish Bowl competes with Blessing of Kings and a First Aid Kit with Fortitude.");
+const rankNotes = "Plan for caps of 75, 150, 225 and 300. For primary crafts check the next trainer around skill 50, 125 and 200, usually at level 10, 20 and 35. Gathering, quests, books and secondary skills can use different gates. The live trainer decides.";
+const campRows = p => formulas[p].filter(x => x[7] === "Camping" && x[0] !== 1263425);
+function kit(p, [id, title, required, , , book, bill]) {
+  const level = required === 1 && title !== "Basic Campfire" ? 20 : required;
+  return name(p) + " " + level + " · " + title + " — " + bill + "." +
+    (book ? " Blueprint #" + book + "." : "") + (drops[id] ? " Possible source — " + drops[id] + "." : "");
+}
+function campList(p) {
+  return section(name(p) + " camp kits", ...campRows(p).sort((a,b) => a[2]-b[2]).map(r => kit(p,r)));
+}
+const campIndex = books.map(campList);
+const rep = ["","","","","","Friendly","Honored","Revered","Exalted"];
+function bill([id, title, min, yellow, gray, book, cost, , price, rank]) {
+  const difficulty = yellow && gray >= yellow ? " · yellow " + yellow + ", gray " + gray : "";
+  const learn = book ? " · item #" + book : "";
+  const offer = price ? " · " + price + " Favor" + (rep[rank] ? ", " + rep[rank] : "") : "";
+  return title + (min > 1 ? " · skill " + min : "") + difficulty + learn + offer + ". " + cost + ".";
+}
+function appendix(p, rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    if (!groups.has(r[7])) groups.set(r[7], []);
+    groups.get(r[7]).push(bill(r));
+  }
+  return [...groups].map(([category, steps]) => section(name(p) + " · " + category, ...steps));
+}
+const usage = section("Read the recipe list",
+  "Each bill covers one cast. The skill field appears where the game lists a minimum above one. Yellow and gray indicate difficulty changes. A missing minimum does not imply starter access. Check training, specialization, tools, reputation and the station before buying. Some recipes in the files may be unavailable.",
+  "Look up the numbered teaching item if one is listed. For a five-cast test, multiply each quantity by five, subtract your stock and compare that shopping list with the next option. At yellow, reassess after every few casts. At gray, stop for skill gains. A craft can still fill an order.");
+const receive = section("Check the trade camp before spending",
+  "For Alliance, visit the Azeroth Commerce Authority near Three Corners in western Redridge, around 10,73. On Horde check Durotar Supply and Logistics in the Barrens around 50,30. Inspect the recipe first. Its price in Merchant’s Favor is separate from its standing requirement.",
+  "Read a Waylaid Crate’s full request before buying anything. Compare the price of a filled order with what you would earn selling the same materials. If the crate is on the Auction House, add its price to the input cost. Fill it, seal it and hand the completed crate to the matching faction. On Alliance, check Marcy Baker.",
+  "A Craftsman’s Writ can help with standing. Read the named customer, exact item and quantity before committing. Carry the writ and the requested items to that customer. Recheck standing after the turn-in instead of assuming it also paid the recipe currency.",
+  "For example, the Grizzly elixir needs 300 Alchemy, Honored and 240 Favor in the recorded offers. If you have 180, you need 60 more. An order paying 15 would take four repeats at that rate. Check the actual reward before comparing it with an order that covers the same gap in fewer trips.");
+
+
+const intro = {
+  alchemy: [97915,"Alchemist Mallory","Elwynn",40,48],
+  blacksmithing: [97916,"Smith Argus","Elwynn",42,66],
+  enchanting: [97917,"Betty Quin","Stormwind",53,74],
+  engineering: [97918,"Sprite Jumpsprocket","Stormwind",62,31],
+  "first-aid": [97919,"Michelle Belle","Elwynn",43,66],
+  fishing: [97920,"Lee Brown","Elwynn",48,62],
+  herbalism: [97921,"Herbalist Pomeroy","Elwynn",40,48],
+  leatherworking: [97922,"Adele Fielder","Elwynn",46,62],
+  mining: [97923,"Gelman Stonehand","Stormwind",59,38],
+  skinning: [97924,"Helene Peltskinner","Elwynn",46,62],
+  tailoring: [97925,"Eldrin","Elwynn",79,69],
+  cooking: [96626,"Tomas","Elwynn",44,66]
+};
+const starter = p => {
+  const [id,teacher,zone,x,y] = intro[p];
+  return section("Camping 101 for " + name(p),
+    "Start with your region’s version of The Great Outdoors. Look for the " + name(p) + " follow-up after training the profession. The regional quests are alternatives. Check the quest log first if an instructor has no offer.",
+    "One Alliance route uses quest #" + id + ". Check " + teacher + " in " + zone + " near " + x + "," + y + " on the map. If you started elsewhere, follow your own objective marker. The instructor can differ even when the skill reward is the same.",
+    "Look in your learned recipes for " + campRows(p)[0][1] + ". Check the ingredient list below and make one kit before buying any higher blueprint. Learning a recipe and placing the object are separate actions.");
+};
+const smith = section("Branch and plan costs to check in person",
+  "On Alliance, talk to Myolor before shopping for the specialization hand-in. The Armorsmith lead calls for four Ornate Mithril Helms, two Ornate Mithril Boots and an Ornate Mithril Breastplate. Compare the Mithril Order path with commissioning the pieces.",
+  "For Weaponsmith, check the alternative basket of four Moonsteel Broadswords, four Massive Iron Axes, two Heavy Mithril Axes and two Big Black Maces. Review your quest objectives before picking a branch. Faction and quest variants exist.",
+  "For Imperial Plate plans check Derotain in Gadgetzan. The reference exchanges cost 20 Thorium Bars apiece for belt, shoulders and bracers, 40 for boots, 50 for helm and 60 each for chest and legs. Those bars buy access. Budget the metal for the finished piece separately.");
+const stationNames = {
+  "alchemy-laboratory":"alchemy", "anarchists-workbench":"engineering", "arcane-forge":"enchanting",
+  "fermenter":"alchemy", "iron-oven":"cooking", "loom":"tailoring", "master-forge":"blacksmithing",
+  "molten-foundry":"mining", "sewing-machine":"leatherworking", "spinning-wheel":"tailoring", "tanning-rack":"leatherworking"
+};
+const stationTasks = {
+  "alchemy-laboratory": "Bring the flask recipe and a separate pile for each brew. Use the Titans example below to count the oil and herbs for the order. The materials for the Laboratory stay in a separate bag.",
+  "anarchists-workbench": "Put two Thorium Widgets aside before filling any gadget order. Verify that your engineer knows the plans and has the rare Essence of Anarchy in hand before using a place at the fire.",
+  "arcane-forge": "Reserve the two shards and four essences for the forge before offering enchants. If an enchant also needs those materials, double-check the trade target and the quantity left over.",
+  "fermenter": "Keep a Swiftthistle aside instead of selling the full stack. Take the Kingsblood and Leaded Vial too, then check which brews in your own pane request this station.",
+  "iron-oven": "Check the oven requirement on the menu, especially Grilled Squid or Mightfish Steak. The oven consumes its own flour, water and spices. Do not count those toward the meal order.",
+  "loom": "Set aside four Runecloth Bolts for the kit. At five cloth per bolt and one bolt per cast, hold back twenty cloth. This budget is separate from the bags or robes you plan to sew.",
+  "master-forge": "Bring five Thorium Bars and two Rugged Leather for the station in addition to the Golem Heart. A normal Anvil is a separate kit and may be another requirement for your plan.",
+  "molten-foundry": "Reserve the five regular Thorium Bars and bring Heavy Thorium Ore for the smelting test. Check the smelt is learned. One Foundry kit does not supply the ore you plan to process.",
+  "sewing-machine": "Mark the Undeath Engine as reserved and keep five Rugged Leather plus a Rune Thread aside for the machine. Confirm which work orders actually require it before calling the group.",
+  "spinning-wheel": "Prepare the Silk Bolts first. Recount the Fine Thread after making other garments. A crafter who has already placed a banner should ask another contributor to provide the wheel.",
+  "tanning-rack": "Use the revised 125 skill requirement. Save the five Medium Leather instead of combining them into Heavy Leather. Bring two Simple Wood beyond whatever is needed to start the fire."
+};
+const pairKits = section("Plan one stop for both trades",
+  "The Tanning Rack and Spinning Wheel together take four Simple Wood, six Fine Thread, five Medium Leather and five Bolts of Silk Cloth. Add one Simple Wood for a Basic Campfire. You need two eligible contributors to place both features.",
+  "The rack moved to Leatherworking 125 in the November 6 hotfix. The wheel is a Tailoring 140 lead. Check the patterns before you travel. Stand by the correct station and inspect the missing requirement on one target recipe before making a batch.");
+const overview = {
+  druid: "For a form-focused character, Skinning and Leatherworking turn beast kills into armor kits and gear. For frequent healing runs, compare Herbalism and Alchemy against the cost of mana supplies.",
+  hunter: "Skinning and Leatherworking let you work toward quivers, ammo pouches and later mail. If your real limit is a supply of parts and scopes, try Mining and Engineering instead.",
+  mage: "Tailoring and Enchanting pair cloth drops with wands and gear turnover. Keep one stack for First Aid, and compare the market value of spare cloth pieces against their disenchant value.",
+  paladin: "Check Mining and Blacksmithing if making your own armor is the goal. If you heal most nights, budget mana potions and elixirs against that occasional plate upgrade before committing.",
+  priest: "Tailoring and Enchanting use cloth, support a leveling wand and give you a route for spare crafted gear. Choose Herbalism and Alchemy if recurring consumable supply is the harder problem.",
+  rogue: "Skinning and Leatherworking suit a steady supply of leather armor. Compare Mining and Engineering if you want gadgets instead. Track poison ingredients separately when estimating the cost of a gathering trip.",
+  shaman: "Skinning and Leatherworking are a route toward mail. Check the use and binding on the desired pieces. Herbalism and Alchemy can make more sense when one stock of herbs supplies both solo play and healing nights.",
+  warlock: "Tailoring and Enchanting turn cloth into equipment and bags. Check specialty bag restrictions before committing Felcloth. If you need elixirs more often than upgrades, compare the cost of buying dyes with gathering your own herbs.",
+  warrior: "Mining and Blacksmithing turn ore and stone into gear and upkeep supplies. If another smith already makes your armor, compare the same ore budget with an Engineering run for repair and utility items."
+};
+const regions = {
+  dwarf: "Try Dun Morogh. Compare copper along the rock faces with a Skinning run on Crag Boars near your route.",
+  gnome: "Try Dun Morogh for copper. Engineering’s Gnome benefit concerns device failures in Forever. It does not supply 15 extra skill points. Plan the same training stops as another race.",
+  human: "Try Elwynn. The herb and alchemy leads are almost together around 40,48, while the Skinning and Leatherworking leads lie near 46,62.",
+  "night-elf": "In Teldrassil, test a short herb loop before relying on ore. A Darnassus stop lets you scout future training with Ainethil and Telonis.",
+  "high-order-skyborne": "On the Alliance side, compare a mainland herb circuit with collecting cloth while questing. If travelling to Elwynn, visit the two instructors near 40,48 on one stop.",
+  orc: "Scout Durotar for copper and compare it with a Peacebloom and Silverleaf loop. Orgrimmar supports either Mining and Engineering or Herbalism and Alchemy.",
+  troll: "Try a Durotar herb circuit first. Check Jandi and Yelmak in Orgrimmar on the same visit before spending the proceeds.",
+  tauren: "Compare copper on the rocky fringe of Mulgore with low-skill herbs nearer your quest route. Visit Thunder Bluff to check training before a long circuit.",
+  undead: "In Tirisfal compare gathering Silverleaf with skinning Duskbats. Keep cloth drops separate until you have trained First Aid.",
+  "windshaper-skyborne": "For a Horde mainland route, compare Durotar herbs and ore before settling on a craft. Jandi and Yelmak are a short walk apart in Orgrimmar."
+};
+const comparisons = [
+  section("Pick a pair by the order you want to fill",
+    "For consumables, combine Herbalism with Alchemy. For gadgets, try Mining and Engineering. For plate, try Mining and Blacksmithing. For leather and later mail, Skinning and Leatherworking share materials. For bags and enchants, Tailoring can supply extra equipment to disenchant.",
+    "If saving gold is the priority, test Skinning plus one map-tracked gathering skill. Kill and skin along a quest route while tracking herbs or minerals. Put your first sale toward training and bags before buying plans. For two map-tracked skills, check whether changing tracking repeatedly slows your circuit.",
+    "Keep Cooking, Fishing and First Aid in the secondary budget. A healer may still want First Aid for the Superior and Major Healing Potion crafts. Fishing and Cooking can turn one outing into food for several nights."),
+  section("Check the cost of changing course",
+    "Inspect the two primary slots first. Removing a profession can erase learned skill and recipes. Price the replacement materials, rare patterns and travel before making that decision. Try buying the finished result from a guildmate for one week first.",
+    "List the items you want and separate those you can buy from those bound to the crafter. A single personal recipe you will use for months can justify training. A tradable piece you replace tomorrow usually cannot.",
+    "After a few sessions compare your own spend per raid and the value of completed sales. A recipe that gives steady skill gains may still have no buyers. Reserve scarce or time-limited inputs for confirmed demand.")
+];
+function pairs(path) {
+  const last = path.split("/").pop();
+  const key = Object.hasOwn(overview,last) || Object.hasOwn(regions,last) ? last : path.endsWith("/druid-professions") ? "druid" : "";
+  const focus = key ? name(key) : "Your first profession pair";
+  const sections = key ? [section(focus + " · first choices", overview[key] || regions[key],
+    "Test the pairing on a short outing. Save enough for one five-cast batch and list the things you still had to buy. A scarce second input can matter more than the amount you gathered.")] : [];
+  sections.push(...comparisons, section("Class options", ...Object.entries(overview).filter(([id])=>id!==key).map(([id,v])=>name(id)+" — "+v)),
+    section("Where to start",rankNotes, ...books.map(p=>name(p)+" — "+(field[p]?.[1] || lessons[p]?.[4]))));
+  if(!key) {
+    sections.push(section("A first trip for each gathering skill", ...Object.keys(field).map(p=>name(p)+" · "+field[p][0])),campRules,packCamp,campProvision,
+      batchSheet("Compare a small order before choosing a trade",firstCrafts,3));
+  }
+  if(!key && path.endsWith("/professions"))sections.push(linkage.pairs);
+  return make(focus + (key ? " profession choices" : ""), sections, [rankBasis,mapBasis]);
+}
+const ledger = section("Decide what belongs on the Auction House",
+  "Sort your bags into committed materials, items to sell today and stock you can wait on. Ask the vendor for a floor price, then look up the same quality and stack size at auction. Divide the whole listing price by its quantity before comparing.",
+  "For a batch, subtract the expected cut, any lost deposits, travel and purchased inputs from the sale. Value gathered inputs at what you could have sold them for. Compare that remainder with selling materials directly. Do not count a deposit returned on sale as income.",
+  "For example, 20 cloth at 3 silver each is a 60 silver alternative. A finished item using all that cloth plus 10 silver of other inputs needs more than 70 silver after fees to beat it. Selling at 80 silver and losing 12 to charges leaves only 68. The cloth wins.",
+  "Post a small sample at the quantity a buyer can actually use. Record the net mail receipt or expiry. If you sell two of five stacks, use two sales in the next forecast. A high asking price on the remaining three is not income.");
+const cloth = section("Choose a cloth run",
+  "Use short Classic scouting loops and inspect the actual drops. For Wool try the lower camps of humanoids in Hillsbrad. For Silk compare the higher camps in Arathi with Scarlet Monastery if you already have a group. Solo players should include all travel and recovery time.",
+  "For Mageweave, scout the pirate camps on the eastern Tanaris coast. Compare Runecloth from higher-level humanoids in the Plaguelands. Change areas if the first few groups drop the wrong cloth. Keep valuable greens apart so one lucky drop does not skew the comparison.",
+  "Count only the cloth left after replacing bandages and meeting orders. For example, ten Silk Bandage casts use ten Silk Cloth, while ten Heavy Silk casts need twenty. Convert cloth to bolts only after setting aside that reserve.");
+const timing = section("Compare two runs fairly",
+  "Empty a working bag and mark a starting landmark. Walk a ten-minute loop, include time spent fighting and return to that landmark. Write down exactly what you gained, what you spent and which stretches were empty.",
+  "Repeat once on a different route. If a 12-minute trip produces 18 useful materials and a 20-minute trip produces 25, the shorter circuit wins at 90 per hour against 75 before travel. Check a second lap to see whether the first was unusually rich.",
+  "Recalculate after deducting the time to reach a vendor, trainer or bank. If one circuit is crowded, reversing direction or changing your start time costs less than crossing a continent for a small difference.");
+
+
+function workshop(p,path) {
+  const list = formulas[p];
+  const body = [];
+  const learn = lessons[p];
+  const topic = name(p);
+  const trainer = path.endsWith("-trainers") && !path.includes("leveling");
+  const specialty = /specialization|gnomish-vs|dragonscale|tribal-|elemental-leatherworking/.test(path);
+  const recipes = /all-.*recipes|patterns|plans/.test(path);
+  const quest = path.includes("/quests/");
+  const prefix = path.split("/").pop().split("-")[0];
+  const focus = specialty ? name(path.split("/").pop()) :
+    quest ? topic + " quest planning" : trainer ? topic + " trainers" : recipes ? topic + " recipe book" :
+    path.endsWith("how-to-fish") ? "Learning to fish" :
+    path.includes("diy-heirloom") ? "Low-level enchants for a second character" :
+    path.includes("disenchanting") ? "Disenchanting and material costs" :
+    path.includes("moonwell") ? "Mooncloth and moonwell planning" :
+    path.includes("whimsy") || path.endsWith("qixiang-qiyu") ? "Whimsyfin and cooking the catch" :
+    path.endsWith("leather-farming") ? name(prefix) + " Leather farming" :
+    path.includes("seeds-work") ? "Herb seeds and the Greenhouse" :
+    path.includes("extravaganza") ? "Fishing the Stranglethorn contest" :
+    path.includes("fishing-and-cooking") ? "Fishing and Cooking together" :
+    path.includes("early-bags") ? "Choosing and making early bags" :
+    path.includes("leveling") ? topic + " from 1 to 300" : topic + " in Forever";
+  const basis = [rankBasis,campBasis,"Forever Atlas AtlasQuestIndex • regional Camping 101 quest IDs."];
+  const train = section(topic + " training leads · Classic reference", learn?.[4] || field[p][1],rankNotes);
+  if (trainer) body.push(train);
+  if (quest) body.push(starter(p));
+  if (specialty && p === "blacksmithing") body.push(smith);
+  if (path.includes("diy-heirloom")) body.push(section("Give a leveling piece a longer life",
+    "Pick a pair of bracers the new character can use right away. Inspect its binding text and check the enchant’s target restrictions. Preview it in the enchanting window. Cancel before spending any dust if the level or slot is rejected. A crafted item with an enchant still follows the normal binding rules.",
+    "For survival, budget two Strange Dust for Minor Stamina. For a caster who wants Spirit, price one Lesser Magic Essence for Minor Spirit. If Agility suits your character, compare the price of one Strange Dust and two Lesser Magic Essence for Minor Agility. Choose one effect. Applying another enchant to that slot can replace the first.",
+    "Check the tooltip after enchanting and again before sending it to the alt. On the receiving character, compare the equipped stats before and after. Write down what you spent and the level when you replace the piece. Repeat on the next character only if the benefit lasted long enough to justify the cost."));
+  if (path.endsWith("how-to-fish")) body.push(section("Land the first catch",
+    "Learn Fishing, equip a pole and place the Fishing spell on an action bar. Face open water with room for the bobber. If the game rejects the cast for depth, move along the shore and face toward deeper water.",
+    "Cast once. Keep your pointer over the bobber. Listen for the splash and watch the bobber dip. Right-click the bobber on the bite and collect your loot. Casting a second time while waiting starts a new attempt.",
+    "If you repeatedly miss the bite, bring the camera closer and move away from other anglers so you can see your own bobber. For frequent escapes, try a lure or move back to easier water. Compare ten casts at each spot before buying another lure."));
+  if (path.includes("disenchanting")) body.push(section("Estimate a disenchant before destroying gear",
+    "Compare the actual vendor offer with the last few sales of this item. If an upgrade, a quest piece or a trade item is in the bag, move it away from the sample. Start with a spare you own and are happy to lose.",
+    "Choose Disenchant in your profession or spell book, select the spare and collect the result. Check that the correct item disappeared. Record material, quantity, item level and quality. Keep weapons and armor in separate samples.",
+    "Suppose four comparable items produce six dust worth 2 silver each and one essence worth 8 silver. That is 20 silver total, or 5 per item before selling costs. For a piece vendoring at 6 silver the guaranteed sale beats this small sample. Recheck with more pieces before buying for resale."));
+  if (path.includes("moonwell")) body.push(section("Plan a Mooncloth stop",
+    "Check pattern #14526 and your Mooncloth cooldown first. If you have four Felcloth, split it into two pairs. Only one pair is needed to test the first cast. Check your spell cooldown after crafting before counting on a second.",
+    "In Alliance territory scout the Temple of the Moon in Darnassus or the moonwell at Auberdine. A neutral-area lead is Nighthaven in Moonglade. These are Classic location leads. Make sure the recipe recognizes the location before asking another tailor to travel there."));
+  if (path.includes("early-bags")) body.push(section("Spend for the slot you need",
+    "Inspect the bag slot first. A reagent-only bag will not hold ordinary quest loot. Compare a vendor bag against the actual cost of making a Linen Bag. Divide by the number of new usable slots after replacing the old bag.",
+    "For a reagent slot, compare the Linen Reagent Bag with the Light Leather Reagent Bag. The latter needs eight Light Leather, one Cured Light Hide and three Coarse Thread. Skip a purchase that would delay the training rank you need for a better bag."));
+  if (path.endsWith("qixiang-qiyu")) {
+    body.push(...fishingCostumes);
+    basis.push("Method Forever • costume outcomes and fishing locations in Redridge and the Barrens.");
+    const formula = formulas.cooking.find(x=>x[0]===1252566);
+    body.push(section("Make one Savory Whimsyfin Delight",bill(formula),
+      "Look for teaching item #251526 and make sure Cooking recognizes it before buying more fish. Bring the uncooked Whimsyfin and Mild Spices to a Cooking Fire. Confirm the output is #251525. Test a single helping in a safe area and check the aura for its duration before eating a second one."));
+  }
+  if (learn) {
+    body.push(section("Your first order",learn[0],learn[1]),section("Move into higher skill bands",learn[2],learn[3]));
+  } else {
+    body.push(section("Pack for the first trip", field[p][0]));
+  }
+  if (!trainer) body.push(train);
+  if (learn) {
+    body.push(usage);
+    const chosen = learn[5].map(id=>list.find(x=>x[0]===id));
+    body.push(section("How to follow the route",
+      "Work down the alternatives in order. At each stop, pick a learned recipe whose gray threshold exceeds your skill. Favor a useful recipe that has not turned yellow. Between two yellow choices, compare the material cost of five casts and which finished products you can use.",
+      "For example, if the next choice opens eight points from now, make five of your present craft and read your new skill. Three gains leave five to go. Buy for a second short run only after rechecking the color. If the next formula is locked, keep your current one until you find a substitute or it goes gray.",
+      "The groups below use the recipe’s yellow point to sort candidates. They are overlapping options, not guaranteed training levels. A listed teaching item can be a costly bottleneck. Check for a trainer alternative first."));
+    for (const [low,high] of [[1,75],[76,150],[151,225],[226,400]]) {
+      const candidates = chosen.filter(x=>x[3]>=low && x[3]<=high);
+      if (candidates.length) body.push(section("Practice options · "+low+"–"+Math.min(high,300)+(high>300?" and final crafts":""),...candidates.map(bill)));
+    }
+    if (recipes || path.includes("early-bags")) {
+      const rows = list.filter(r=>r[7]!=="Camping" && !chosen.includes(r) && (!path.includes("early-bags") || r[7].includes("Bags")));
+      body.push(...appendix(p,rows));
+    } else {
+      const picks = list.filter(r=>r[7]!=="Camping" && !chosen.includes(r) && (
+        r[8] || /Reagents|Armor Kits|Bags|Inert Enchanting Rods|Weapon Stones|Healing Potions|Runed Enchanting Rods|Flasks|Parts|Bandages|Draughts/.test(r[7])));
+      if (picks.length) body.push(...appendix(p,picks));
+    }
+    basis.push(favorBasis);
+  } else {
+    basis.push(mapBasis);
+    const route = field[p].slice(2);
+    if (path.includes("extravaganza")) route.unshift(route.pop());
+    if (path.endsWith("leather-farming") && p==="skinning") {
+      const i = route.findIndex(x=>x.toLowerCase().startsWith(prefix+" leather"));
+      if (i>0) route.unshift(...route.splice(i,1));
+    }
+    body.push(section("Scouting route · Classic leads to verify in Forever",...route), timing);
+    if (p === "mining") body.push(usage,...appendix(p,list.filter(r=>r[7]==="Smelted Bars")));
+    if (p === "fishing") {
+      basis.push("Forever Atlas FishingGearData • 1.60.1.70959 pole and lure bonuses.");
+      body.push(usage,section("Cooking the catch",...formulas.cooking.filter(r=>r[6].includes("Raw ") || r[0]===1252566 && !path.endsWith("qixiang-qiyu")).map(bill)));
+      if (path.includes("fishing-and-cooking")) body.push(section("Keep both skills moving", ...lessons.cooking.slice(0,5)),campList("cooking"));
+    }
+    if (p === "herbalism") body.push(usage, section("Follow a dye order back to its herbs",...formulas.alchemy.filter(r=>r[1].endsWith("Dye")).map(bill)));
+    if (p === "skinning") body.push(usage,...appendix("leatherworking",formulas.leatherworking.filter(r=>["Armor Kits","Reagents"].includes(r[7]))));
+  }
+  if (p === "blacksmithing") {
+    if (!specialty) body.push(smith);
+    basis.push("Forever Atlas SmithQuestBranches • Alliance hand-in leads and plan costs.");
+  }
+  if (!quest) body.push(starter(p));
+  body.push(campList(p),campRules);
+  if (learn && list.some(r=>r[8])) body.push(receive);
+  const gap = quest ? "The regional introduction and milestones are covered. A complete quest chain for every starting area is unconfirmed." :
+    specialty ? "Specialization leads are available. Confirm the current branch objectives in your quest log." :
+    path.includes("seeds-work") ? "The facilities and inputs are recorded. Exact seed combinations still need live testing." :
+    path.includes("extravaganza") ? "Confirm tournament hours and reward conditions on your realm." :
+    path.includes("moonwell") ? "Moonwell leads are from Classic. A complete Forever location list is unconfirmed." : null;
+  if (learn && (path.endsWith("/"+p) || p==="first-aid" || p==="cooking" && path.includes("leveling"))) body.push(trainingSheet(p));
+  if (p==="mining" || p==="herbalism" || p==="skinning") body.push(orders(p));
+  if (p==="fishing") body.push(fishingGear,fishCosts);
+  if (p==="first-aid") body.push(...triage,bandagePack,trainingMap(r=>r[0]===p,"First Aid from Apprentice through Artisan"));
+  if (p==="fishing" && path.includes("leveling")) body.push(trainingMap(r=>r[0]===p,"Where to train while fishing"));
+  return make(focus,body,basis,gap);
+}
+function stations(key) {
+  const both = key==="zhigejia";
+  const ps = both ? ["leatherworking","tailoring"] : [stationNames[key]];
+  const study = both ? "Tanning Rack and Spinning Wheel" : name(key).replace("Anarchists","Anarchist’s");
+  const body = [both ? pairKits : section("Prepare the "+study, stationTasks[key],
+    "Check the blueprint against your current profession before opening it. If the correct profession is short of the required skill, keep the blueprint and finish training first. Carry the kit reagents and check the nearby camp has room before using them.")];
+  body.push(...ps.map(campList),campRules);
+  if (!both && /tanning-rack|spinning-wheel/.test(key)) body.push(pairKits);
+  if (key==="spinning-wheel") body.push(section("Prepare one roll of cloth",
+    "Compare the recipe’s station text with the name of your deployed wheel. Check a single bolt first and count the cloth removed from your bags. Reserve enough raw cloth for the group’s bandages before starting a longer batch. If a later pattern requires a Loom, finish the wheel work first and arrange that facility separately."));
+  for (const p of ps) {
+    body.push(starter(p));
+    const r = lessons[p];
+    body.push(section("Prepare a "+name(p)+" order", ...(r ? r.slice(2,4) : field[p].slice(-2))));
+  }
+  body.push(usage);
+  for (const p of ps) {
+    const materials = formulas[p].filter(r=>r[7]!=="Camping" && /Reagents|Smelted Bars|Flasks|Parts|Bags|Armor Kits|Weapon Stones|Stamina Food|Wizard Oils/.test(r[7]));
+    body.push(section(name(p)+" shopping examples", "Use these as ingredient references. The list cannot establish which recipes require this station.",...materials.slice(0,18).map(bill)));
+  }
+  return make(study,body,[campBasis,rankBasis,favorBasis],"Kit materials and possible blueprint drops are known. Exact recipe-to-station requirements are incomplete.");
+}
+const arrows = [
+  section("A first lap with Pick Lock",
+    "The Olympus Rogue course places Pick Lock at level 16. Train it, put it on a reachable key and make sure you have the tools the tooltip asks for. Keep empty slots for containers and loot. Test a low-difficulty lock before travelling.",
+    "The Alliance lead is Alther’s Mill in Redridge. Horde Rogues can scout the pirate ship south of Ratchet. Check the current quest and try the practice chests. A skill gain can stop before you reach your character’s cap. Change locks if one goes gray.",
+    "Aim for 80 before pursuing the poison chain. On Alliance, speak to Master Mathias Shaw, then Agent Kearnen in Westfall. Check the tower objective and arrange help with Klaven Mortwake if needed. Return to Stormwind and check whether Touch of Zanzil still needs treatment."),
+  section("Find the next useful lock",
+    "For the middle stretch, scout the Zoram Strand and the coastal camps of the Wetlands. Start at the shallow end, surface between dives and check the next lock before leaving a productive stretch. Later Classic leads include the Badlands dig sites and the Scarlet camps of the Eastern Plaguelands.",
+    "If your combat level is holding you back, ask friends to keep unopened lockboxes. Agree on one box at a time and keep each item with its owner through the trade window where supported. Do not buy an expensive stock of boxes until you know the skill color and whether the contents are worth the time.")
+];
+arrows.push(section("Gather a practice kit",
+  "An engineer can check the Practice Lock recipe. For one cast gather one Bronze Bar, two Handfuls of Copper Bolts and one Weak Flux. For a trial order of three casts budget three bars, six handfuls and three flux. Try the first lock before asking for the rest.",
+  "Keep distinct samples of Ornate Bronze Lockbox (#4632), Heavy Bronze Lockbox (#4633), Iron Lockbox (#4634) and Strong Iron Lockbox (#4636). Check each lock’s actual difficulty. Separate locks you cannot yet open from ones that open without a chance of skill gain.",
+  "Agree on ownership before opening another player’s box. Keep one customer’s items in a separate bag and return the opened box to that customer. Record the box type and skill at opening so you know when to seek a harder lock."));
+const scrolls = [
+  section("Decipher a scroll as a Mage",
+    "Find Comprehend Scroll in the General tab of your spellbook. Move a single dropped scroll into an obvious bag slot, take note of your skill and leave room for a result. At a safe stop, use the spell and target the scroll if asked.",
+    "Before trying again, check for a changed item, a new effect on your character and a skill increase. Look at the spellbook as well as the bag. Use the item number to distinguish two scrolls that share an icon.",
+    "Keep an ordinary combat setup for the experiment. A failed decipher was reported to cause a temporary sheep effect in beta. Test out of combat, away from patrols. Treat that behavior and any reported research unlocks as provisional."),
+  section("Build a useful collection",
+    "Sort unused scrolls into known results, untried types and copies. Spend duplicate low-value scrolls first when raising skill. Save an unusual drop until you know whether the attempt can consume it.",
+    "For each success, record the item, skill, effect, target and duration. For travel effects, also note your starting zone and destination. Bring a return option and test it outside an instance. One outcome from one scroll cannot predict the next one.")
+];
+arrows.splice(1,0,
+  section("Tell the quest boxes apart",
+    "Horde · Check Wrenix of Ratchet #2382, then Plundering the Plunderers #2381. Find Wrenix north of Ratchet. Visit the apparatus beside him for Thieves’ Tools #5060 and the E.C.A.C. before walking south to the ship. The strongboxes below deck are for skill practice. Opening the separate treasure by the cannons can bring out a parrot. Use the quest device and check for Southsea Treasure #7968.",
+    "Alliance · Follow Redridge Rendezvous #2281 to Lakeshire, then take Alther’s Mill. Check for tools. On the eastern road follow the lower branch to the mill. Work on practice boxes until you reach 25, try Lucius’ lockbox and check for Token of Thievery #7871. Stay for additional skill points after you have the token.",
+    "Read your current cap before traveling. At five points per level a level 16 character stops at 80. If the number beside your skill already reads 80 of 80, gain a character level before making another circuit."),
+  section("Plan the road to 300",
+    "80–110 · Search the Zoram Strand shore and work outward through waterlogged boxes. If you are close to 105 and have a Scarlet Monastery Library group, check Worn Junkboxes #16883 instead.",
+    "110–150 · Choose Windshear Crag if already in Stonetalon. Start around the mine entrance. For an Eastern Kingdoms route, run the Bluegill Marsh coast between murloc camps. Test a few boxes before committing to an underwater circuit.",
+    "150–200 · Split Angor Fortress in the Badlands into two laps. Try the main floor and stairs, then the lower rooms. Progression can change within the same building. Around 175 bring the Sturdy Junkboxes #16884 collected in Zul’Farrak.",
+    "200–275 · Start low in the Slag Pit in Searing Gorge. Around 220 try the upper ledges. If an entire loop gives no progress, check the box difficulty and your skill cap before finding another location.",
+    "250–300 · Alternate Tyr’s Hand in Eastern Plaguelands with Heavy Junkboxes #16885 from Dark Iron pockets in Blackrock Depths. At 275 your cap requires level 55. For the last point to 300 plan on reaching level 60."));
+scrolls.unshift(section("Two ways to build a scroll supply",
+  "Check the Mage trainer at level 6 for Comprehend Scroll. Keep the action on a spare bar and find the matching Comprehension number in your character skills. Sort unread drops into their own bag row. These are the items to spend when the goal is raising skill.",
+  "Turn in a first library book to unlock Study. Bring a Light Feather #17056 to the Stormwind or Undercity library. Use Study, check the reported hourly cooldown and open Bundle of Scrolls #277651. The contents arrive ready to use, so they do not provide deciphering practice.",
+  "Track skill and level separately. New scroll groups are reported around skill 1, 15, 50 and 175. The resulting item may require level 5, 16, 25 or 46 respectively, with exceptions. If your first success creates something unusable, check the level requirement before trying the same scroll again."));
+scrolls.push(section("Spend or bank the result",
+  "From skill 1 · Rat Familiar #275069 is an early Intellect option. Compare Lesser Flame #274947 for Fire casts and Chillknife #275067 for a dagger setup. A saved Scroll of Comprehension #215257 is useful when a temporary skill gain will put an existing stack in reach.",
+  "From 15 · Frog Familiar #277483 is the next Intellect option. Compare Frost #277485 with Striking #277486 and Baleflame #277487. For a beast encounter check Confuse Beast #277484. Keep the saber scroll apart from ordinary temporary effects.",
+  "From 50 · Cat Familiar #277493, Accuracy #277494 and Quickening #277495 support different casting plans. For an elemental check Rebuke Elemental #277491 and its target level limit. Carry Khadgar’s Unlocking #277492 for an eligible low-difficulty lock. Check the tooltip for its limit before promising to open a box.",
+  "From 175 · Compare Greater Flame #277500 and Greater Frost #277501 according to the school you actually cast. Check Precision #277502 if you alternate schools. The local index also names Spellbreak #277503. Confirm its current effect before reserving the slot."),
+  section("Match the three rare conversions",
+    "Skill 15 · Save Scroll of the Saber #277490 for Blade of Silverlaine #273637 from Baron Silverlaine in Shadowfang Keep. Look for Coldflame Saber #276631 in the result preview.",
+    "Skill 50 · Scroll of the Blade #217496 pairs with Hypnotic Blade #7714. The expected result is Narpas Sword #217497. Confirm you can equip it before committing an item you use for casting.",
+    "Skill 175 · Check Scroll of Wit #277504 against Witchblade #13964 for Wit’s Edge #276632. Decide who will own the result before starting. Inspect the binding rules, keep a spare equipped item and stop if the target or expected output differs."));
+const writs = section("Recognize and fill four different writs",
+  "An Elixir of Wisdom writ starts with item #264012. Check for quest #94212 and the customer recorded as #257296. Each cast needs one Mageroyal, two Briarthorn and one Empty Vial. For five casts take five Mageroyal, ten Briarthorn and five vials. Size your batch from the actual request and the number each cast produces.",
+  "For the Lesser Mana Potion writ, quest #94213, keep the Mageroyal and Empty Vials. Set the Briarthorn aside. Each potion craft takes one Stranglekelp alongside one Mageroyal and one Empty Vial. Check that you made Lesser Mana Potions before leaving town.",
+  "For Golden Rod, quest #94221, reserve one Gold Bar and two Coarse Grinding Stones per cast. Keep the unenchanted rod. Upgrading it to a Runed Golden Rod changes the item.",
+  "For Shadow Goggles, quest #94234, set aside four Medium Leather and two Shadowgem per craft. Check that the objective updates before leaving the workshop and keep the goggles in your bags for delivery.");
+const favors = books.filter(p=>formulas[p].some(r=>r[8])).map(p=>section(name(p)+" offers",
+  ...formulas[p].filter(r=>r[8]).sort((a,b)=>a[8]-b[8] || a[2]-b[2]).map(bill)));
+function money(path) {
+  const bank = /bank-alt/.test(path);
+  const market = /black-market/.test(path);
+  const reals = /tarnished-undermine/.test(path);
+  const mount = /first-mount/.test(path);
+  const opening = bank ? section("A bank character that earns its keep",
+    "Choose a city with mail, a bank and auction access close together. Walk the circuit before sending anything. Test one inexpensive, unbound item and verify the recipient before moving valuable stock.",
+    "Keep combat supplies on the main. Send excess materials only after subtracting the next training batch. Track the postage and the time you spend changing characters. Cancel the arrangement if the trip costs more than it saves.") :
+    market ? section("Set a ceiling for a Black Market purchase",
+      "Confirm the seller, item, currency, binding and exact appearance in the live listing. Inspect whether you already own the appearance on another character. Set aside repair and training money before considering a bid.",
+      "Write down your maximum once. Check each proposed increase against that number and the visible bid rules. If you lose the auction, verify any return through your mail or balance before committing the same funds again.") :
+    reals ? section("Spend Tarnished Undermine Reals deliberately",
+      "Inspect the vendor reward and write down its currency cost. Prioritize pieces you can equip and expect to keep. Record your balance before entering a dungeon and compare it after each eligible kill. Check repeat eligibility before planning another run.",
+      "If you are 18 short and see six eligible awards of one each on a run, you would need three equally productive runs. A repeat with no balance change invalidates that forecast. Spend only after checking the item’s binding and any duplicate restrictions.") :
+    section(mount ? "Fund your first mount" : "Make the first sale",
+      "Start with actual prices at your trainer and vendor. Set aside the cost of "+(mount ? "riding training, the mount itself" : "your next ability rank, a repair")+" and the trip home. Subtract that amount before using your balance to buy stock.",
+      "Pick a repeated expense you already understand. If you use Silk Cloth, look at the price for an order large enough to buy, then compare farming it with selling other drops. Keep enough cash for deposits and avoid borrowing from your training reserve.");
+  const trading = market || reals ? [] : [reserves,batchSheet("Price common first sales before investing",firstCrafts.filter(([,r])=>r[3]<=150),3)];
+  if(path.endsWith("/making-money"))trading.push(linkage.market);
+  return make(opening.title,[opening,ledger,cloth,timing,...trading,section("When to craft instead",...lessons.tailoring.slice(0,3))],[mapBasis],
+    market || reals ? "The currently active vendor inventory, currency limits and eligibility rules need in-game confirmation." : null);
+}
+export function craftGuide(g,detail,db) {
+  const path = new URL(g.url).pathname.toLowerCase().replace(/\/+$/,"");
+  const end = path.split("/").pop();
+  if (/comprehension/.test(path)) return make("Comprehension for Mages",scrolls,["Olympus Mage course, Forever Atlas item references and Method Comprehension research. Discovery reports include beta observations."],"The full scroll outcome table remains unknown.");
+  if (/lockpicking/.test(path)) return make("Training Pick Lock",rogueRoute(db),["Olympus Rogue course, Forever Atlas quest and box IDs, Mobalytics lockpicking routes."],"Verify the current skill ranges at each lock.");
+  if (Object.hasOwn(stationNames,end) || end==="zhigejia") return stations(end);
+  if (/waylaid|merchants?-s?-?favo[u]?r|shangren|commerce-authority|durotar-supply|craftsmans-writs/.test(path)) {
+    return make("Trade camps, writs and Merchant’s Favor",[receive,writs,usage,...favors],[favorBasis,"Forever Atlas AtlasQuestIndex • four Craftsman’s Writ quest IDs and item references."]);
+  }
+  if (/camping|campfire/.test(path)) return make("Camps, upgrades and group buffs",[campRules,pairKits,...campIndex,packCamp,campProvision,trainingMap(r=>r[1]===1,"Learn the profession behind a camp kit")],[campBasis,rankBasis]);
+  if (/bank-alt|auction|first-mount|making-money|gold-farming|tarnished-undermine/.test(path)) return money(path);
+  if (/cloth-farming/.test(path)) return make("Cloth runs and bolt costs",[cloth,timing,ledger,usage,orders("cloth"),...appendix("tailoring",formulas.tailoring.filter(r=>r[7]==="Reagents"))],[mapBasis]);
+  if (/crafting-cost/.test(path)) return make("Work out your crafting costs",[ledger,section("Cost a bag",...lessons.tailoring.slice(1,4)),usage,...appendix("tailoring",formulas.tailoring.filter(r=>r[7]==="Bags"))],[],"Older and current reagent counts are unavailable for a full patch comparison.");
+  if (path.includes("races-professions-and-other") || path.endsWith("wow-forever-release-date")) return null;
+  if (/disenchant|diy-heirloom/.test(path)) return workshop("enchanting",path);
+  if (/leather-farming/.test(path)) return workshop("skinning",path);
+  if (/armorsmith|weaponsmith/.test(path)) return workshop("blacksmithing",path);
+  if (/moonwell|early-bags/.test(path)) return workshop("tailoring",path);
+  if (/how-to-fish|qixiang-qiyu|fishing-and-cooking/.test(path)) return workshop("fishing",path);
+  const profession = books.find(p => path.split(/[/-]/).includes(p) || p==="first-aid" && path.includes("first-aid"));
+  if (profession) return workshop(profession,path);
+  if (path.endsWith("profession-trainers")) return make("Where to train the twelve professions", [section("Training milestones",rankNotes),trainingMap(()=>true,"Trainer, book and quest locations by rank"),
+    ...books.map(p=>section(name(p),lessons[p]?.[4] || field[p][1],lessons[p]?.[0] || field[p][0]))],[rankBasis]);
+  if (/professions?|profession-pairings/.test(path) || /professions/i.test(g.content_type)) return pairs(path);
+  return null;
+}
+
+// A single craft bill, a small repeat order and one layer of conversion costs
+// answer different questions. Only expand a part if one production rule matches.
+const craftRows = Object.entries(formulas).flatMap(([p,rows])=>rows.map(r=>[p,r]));
+const inputs = r=>r[6].split(", ").map(line=>{
+  const [qty,item]=line.split(" × ");
+  return [Number(qty),item];
+});
+const parts = new Map();
+for (const [p,r] of craftRows) {
+  const item = products[r[0]]?.[2];
+  if (!item || !/Smelted Bars|Parts|Reagents|Grinding|Curing/.test(r[7])) continue;
+  parts.set(item,parts.has(item) ? null : [p,r]);
+}
+function estimate(r,casts) {
+  const shop=new Map(), jobs=[];
+  const add=(q,n)=>shop.set(n,(shop.get(n)||0)+q);
+  for(const [q,item] of inputs(r)) {
+    const required=q*casts;
+    const part=parts.get(item);
+    if(!part || part[1]===r) {add(required,item);continue;}
+    const [p,recipe]=part;
+    const yieldCount=products[recipe[0]][1];
+    const count=Math.ceil(required/yieldCount);
+    jobs.push(count+" × "+recipe[1]+(yieldCount*count>required?" ("+(yieldCount*count-required)+" spare)":"")+" · "+name(p));
+    for(const [n,label] of inputs(recipe))add(n*count,label);
+  }
+  return [jobs.join(", "),[...shop].map(([n,q])=>q+" × "+n).join(", ")];
+}
+const grid = (title, intro, columns, rows)=>({title,steps:[intro],columns,rows});
+function skill(r){
+  const [,,min,yellow,gray]=r;
+  const start=min>1?"Skill "+min:"Check trainer";
+  return yellow && gray>=yellow ? start+" · yellow "+yellow+" · gray "+gray : start;
+}
+function access(r) {
+  const [, , , , , book, , , price, rank]=r;
+  return (book?"Teaching item #"+book:"No teaching item indexed")+(price?" · "+price+" Favor"+(rep[rank]?", "+rep[rank]:""):"");
+}
+function batchSheet(title,entries,casts) {
+  return grid(title,
+    "Search by ingredient, result or teaching item. For "+casts+" casts the last column gives the shopping list after making listed parts yourself. It expands one level using the recorded output and rounds part casts up. If the game shows a different yield or an unavailable recipe, buy the finished parts using the one-cast column instead. Quantities exclude tools and station setup.",
+    ["Profession and result","Training and access","One cast","Parts to make","Shopping list for "+casts+" casts"],
+    entries.map(([p,r])=>{
+      const [work,shop]=estimate(r,casts);
+      const product=products[r[0]];
+      const target = product ? " · "+(product[1]*casts)+" expected · item #"+product[0] : " · spell #"+r[0];
+      return [name(p)+" · "+r[1]+target,skill(r)+" · "+access(r),r[6],work||"Buy inputs directly",shop];
+    }));
+}
+const combine = (p, r)=>[p,r];
+function trainingSheet(p) {
+  return batchSheet(name(p)+" from first recipe to final orders",
+    formulas[p].filter(r=>r[7]!=="Camping").map(r=>combine(p,r)),5);
+}
+const packCamp = grid("Pack a complete camp",
+  "Pick one fire and a feature per contributor. The second column is a single kit. Use the last column when preparing for two outings without a restock. Add costs across the rows you choose, then check the bag of the person actually placing each feature.",
+  ["Kit","One cast","Teaching source","Two casts"],
+  books.flatMap(p=>campRows(p).map(r=>[name(p)+" · "+r[1],r[6],access(r)+(drops[r[0]]?" · "+drops[r[0]]:""),inputs(r).map(([q,item])=>2*q+" × "+item).join(", ")])));
+const firstCrafts = books.flatMap(p=>{
+  if (!lessons[p])return [];
+  const ids=lessons[p][5];
+  return [0,.25,.5,.75,1].map(f=>combine(p,formulas[p].find(r=>r[0]===ids[Math.round((ids.length-1)*f)])));
+});
+const herbNames = new Set("Silverleaf|Peacebloom|Earthroot|Mageroyal|Bruiseweed|Frilled Lichen|Wild Steelbloom|Kingsblood|Swiftthistle|Liferoot|Briarthorn|Khadgar's Whisker|Stranglekelp|Rosecap|Wintersbite|Firebloom|Grave Moss|Fadeleaf|Goldthorn|Arthas' Tears|Purple Lotus|Blindweed|Sungrass|Wildvine|Stranglevine|Mountain Silversage|Ghost Mushroom|Golden Sansam|Gromsblood|Dreamfoil|Plaguebloom|Icecap|Black Lotus|Death Lotus|Demonsage|Marefoil".split("|"));
+function orders(p,prefix="") {
+  const group=new Map();
+  for (const [maker,r] of craftRows) {
+    if (r[7]==="Camping" || p===maker)continue;
+    const counts=inputs(r).filter(([,n])=>p==="mining" ? / Bar$| Ore$|^(Rough|Coarse|Heavy|Solid|Dense) Stone$/.test(n) :
+      p==="herbalism" ? herbNames.has(n) :
+      p==="skinning" ? /Leather$|Hide$|Scale$|Scales$/.test(n) :
+      p==="cloth" ? / Cloth$|Mageweave$|Runecloth$|Felcloth$|Mooncloth$/.test(n) : false);
+    for(const [q,n] of counts){
+      if(prefix && !n.toLowerCase().includes(prefix.toLowerCase())) continue;
+      if(!group.has(n))group.set(n,[]);
+      group.get(n).push([maker,r,q]);
+    }
+  }
+  const rows=[];
+  for (const [material,choices] of group) {
+    const sorted=choices.sort((a,b)=>a[1][3]-b[1][3]);
+    const take=sorted.length<=5 ? sorted : [0,.25,.5,.75,1].map(f=>sorted[Math.round((sorted.length-1)*f)]);
+    for(const [maker,r,q] of take){
+      const part=parts.get(material);
+      const count=part ? Math.ceil(5*q/products[part[1][0]][1]) : 0;
+      const buy=part?inputs(part[1]).map(([a,n])=>a*count+" × "+n).join(", "):"Reserve "+5*q+" before selling";
+      rows.push([material,name(maker)+" · "+r[1],skill(r),r[6],5*q+" × "+material+" · "+buy]);
+    }
+  }
+  return grid("What to gather for a five-cast order",
+    "Filter by the material in your bag to find sample uses across skill levels. A row covers one material in the order. The recipe column lists every input for one cast. The last column scales only the selected material to five casts and gives a conversion where a single part recipe is known. Check the actual color and part yield before processing anything.",
+    ["Material","Buyer and recipe","Skill change","Inputs per cast","Five-cast reserve"],rows);
+}
+const fishingGear = grid("Choose a pole, meal and temporary bonus",
+  "Compare bonuses within each type. The requirement columns describe access where the reference supplies one. Check your base skill before relying on a temporary bonus to use a second item. Eat long enough for the food aura to appear. Recheck your effective skill when a lure expires.",
+  ["Item","Type","Bonus","Fishing skill","Player level","Duration"],
+  gear.map(([id,label,kind,bonus,skill,level,sec])=>[label.replaceAll('\\','')+" #"+id,kind,"+"+bonus,skill?"Skill "+skill:"Check tooltip",level?"Level "+level:"Check tooltip",sec?sec/60+" minutes":"Check item"]));
+const fishCosts = batchSheet("Cooking orders from the water",
+  craftRows.filter(([p,r])=>p==="cooking"&&/Raw |Fish|Whimsyfin|Eel|Squid|Clam|Lobster|Crab|Mussel|Salmon|Sagefish/.test(r[6])),5);
+
+
+const reserves = section("Save toward a purchase without draining operating money",
+  "Choose a target date and check the actual price on the buying character. Split your money into the purchase itself, the next training trip and an emergency repair. Keep stock for sale in a separate column. Gold tied up in auctions cannot pay a vendor until someone buys the item and you collect the proceeds.",
+  "For a first riding trip at level 40, suppose the trainer quotes 100 gold and the mount costs 20. With 68 saved, 8 reserved for training and 5 reserved for repairs, only 55 is available toward riding. That leaves 65. Across five sessions you need to bank 13 each time. If a confirmed discount lowers both prices by 10%, the same plan needs 53 more, or 10 gold and 60 silver per session.",
+  "Work backward from the session target. If a measured 30-minute circuit earns four gold after supplies, three circuits are still one gold short of the first example. Combining two circuits with quests worth five gold may be a better use of the evening, especially if you also gain reputation toward the discount.",
+  "On a bank character, record the quantities sent from the field and check them against the mail you collect. List one useful stack of a material first. If buyers purchase five units at a time, a stack of twenty may leave four buyers waiting even when the unit price looks attractive. Account for the extra deposit risk of splitting a listing.",
+  "Check the next mail cycle. A returned item means that stock is still available for a later sale or your own use. Record the lost deposit once. Compare the new likely net sale against the vendor price and your crafting alternative before posting again. Repeatedly relisting at the same untested price can eat the entire margin.",
+  "For a useful comparison, time one outing for raw ingredients and one making finished orders. Include time spent changing characters, arranging a station and traveling back to sell. Count only sales collected, then report the value of unsold stock separately. This keeps a lucky listing or an expensive unsold piece from dominating the next decision.",
+  "When you reach the target, collect your mail before heading to the trainer. Check that the character holding the money can make the purchase and that the intended buyer meets every level and reputation condition. If that character is short, move only the amount needed and wait for delivery before making the trip.");
+const campProvision = section("A three-person camp rehearsal",
+  "Choose the exact kits before leaving town. For a simple crafting visit assign the fire to a cook, the Spinning Wheel to a tailor and the Tanning Rack to a leatherworker. Read the fire’s slot count and the rules on placing a second feature. If you have room for another feature, first identify another eligible contributor.",
+  "Use the shopping table to find each kit. Give each person the ingredients for their own casts and keep finished work-order supplies separate. For a second camp, carry another fire kit and a replacement only for the features actually needed on that leg.",
+  "At the stop, let the cook establish the camp and check the remaining slots. Place the other kits one at a time. The tailor and leatherworker should open their profession windows at the intended station and run one inexpensive craft. If one fails, verify the facility name and the tool requirement before committing any more kits.",
+  "Close the work order with a count of finished goods and materials left. If a party member came only for an aura, have them verify the benefit before leaving. For the next trip, record which feature went unused and replace it with something the party could not obtain this time.");
+const bandagePack = grid("A stock check before your next healing run",
+  "Check the number of bandages produced by one craft first. Use the quantities below to compare three lengths of trip. The columns count casts and scale the recorded inputs directly. Filter by cloth name to compare the standard and heavy options. Reserve the materials you need for the trip before mailing cloth to your tailor.",
+  ["Recipe","Two casts","Ten casts","Twenty casts"],
+  formulas["first-aid"].filter(r=>r[7]!=="Camping").map(r=>[r[1],...[2,10,20].map(c=>inputs(r).map(([q,n])=>q*c+" × "+n).join(", "))]));
+
+
+arrows.push(section("Check the next lock before you change routes",
+  "Pack one box from the next difficulty band. Test it at the start of each short circuit and again when your skill rises. If it is still too difficult, the next camp may have the same problem. If you succeed and the old boxes are gray, take the next route while you still have room in your bags.",
+  "At 170, for example, check the character level cap before hunting a 175 box. A level 34 Rogue has already reached the expected cap. A level 35 Rogue needs five possible gains. The first should return to questing. The second can finish a short practice loop and then try a saved Sturdy Junkbox.",
+  "When practicing with a group, pick a quiet stop between pulls to open boxes. Leave room for their contents and keep the original owner clear for each one. If a character needs a specific quest item, check their objective before moving to the next room."));
+scrolls.push(...seekerRecipes());
+function seekerRecipes(){
+  const scrollRows=[
+    ["1","Imbue Lesser Flame #274947","Staff","Compare Fire spell damage at the same rank before and after application."],
+    ["1","Imbue Chillknife #275067","Dagger","Look for a chill effect in the combat log and distinguish it from a freeze."],
+    ["1","Rat Familiar #275069","Companion","Check the change to Intellect before summoning another familiar."],
+    ["1","Comprehension #215257","Study","Record base skill before activating and recheck after the temporary bonus expires."],
+    ["15","Frog Familiar #277483","Companion","Compare the new Intellect value with the rat active and then dismissed."],
+    ["15","Confuse Beast #277484","Beast","Confirm the target type before spending the scroll."],
+    ["15","Imbue Frost #277485","Staff","Compare a Frost cast against the same enemy family after applying."],
+    ["15","Imbue Striking #277486","Staff","Check for a separate missile when direct spells deal damage."],
+    ["15","Imbue Baleflame #277487","Staff","Compare resisted Fire results across similar enemies."],
+    ["15","Imbue Iceknife #277488","Dagger","Check for an actual freeze before testing a frozen-target bonus."],
+    ["15","Imbue Spark #277489","Sword","Watch Fire Blast’s cooldown after a melee hit."],
+    ["50","Rebuke Elemental #277491","Elemental","Check target level and school before spending a charge."],
+    ["50","Khadgar’s Unlocking #277492","Lock","Confirm the stated difficulty fits the container."],
+    ["50","Cat Familiar #277493","Companion","Check for a replacement aura when changing companions."],
+    ["50","Imbue Accuracy #277494","Staff","Read spell hit separately from critical chance."],
+    ["50","Imbue Quickening #277495","Staff","Check wand intervals while the triggered aura is up."],
+    ["50","Imbue Balefrost #277496","Staff","Review resistance changes on Frost casts."],
+    ["50","Imbue Flame #277497","Staff","Compare with Lesser Flame on an identical spell rank."],
+    ["50","Imbue Manablade #277498","Dagger","Spend Mana before evaluating a restoration effect."],
+    ["175","Greater Cryoblast #277499","Area","Check nearby neutral targets before testing the radius."],
+    ["175","Imbue Greater Flame #277500","Staff","Compare Fire results with a previous rank under the same buffs."],
+    ["175","Imbue Greater Frost #277501","Staff","Test on targets that lack Frost immunity."],
+    ["175","Imbue Precision #277502","Staff","Inspect the character pane before estimating gains from an encounter."]
+  ];
+  return [grid("Scroll field reference","Filter by slot, effect or deciphering band. The first column is a reported Comprehension milestone. Read the item’s own use level and target restrictions separately before spending it.",["Skill","Scroll","Target","Test"],scrollRows)];
+}
+
+
+// Cross-trade records are grouped by finished component, with one example per
+// buyer profession. Ambiguous outputs with different item IDs are excluded.
+function tradeLinks(){
+  const byProduct=new Map();
+  for(const [p,r] of craftRows) {
+    const result=products[r[0]];
+    if(!result)continue;
+    const key=result[2];
+    if(!byProduct.has(key))byProduct.set(key,[]);
+    byProduct.get(key).push([p,r]);
+  }
+  const uses=new Map();
+  for(const [buyer,r] of craftRows){
+    for(const [qty,key] of inputs(r)){
+      const recipes=byProduct.get(key);
+      if(!recipes || new Set(recipes.map(([,m])=>products[m[0]][0])).size!==1)continue;
+      if(!uses.has(key))uses.set(key,new Map());
+      const buyers=uses.get(key);
+      if(!buyers.has(buyer))buyers.set(buyer,[]);
+      buyers.get(buyer).push([qty,r]);
+    }
+  }
+  const pairs=[],market=[];
+  for(const key of [...uses.keys()].sort()){
+    const buyers=uses.get(key);
+    const options=byProduct.get(key);
+    const [p,recipe]=options[0];
+    const [id,yieldCount]=products[recipe[0]];
+    const material=key+" #"+id;
+    const samples=[];
+    for(const [buyer,requests] of buyers){
+      const [qty,order]=requests[0];
+      samples.push(name(buyer)+" · "+qty+" × for "+order[1]);
+      const other=options.find(([maker])=>maker!==buyer);
+      if(!other)continue;
+      const [maker,r]=other;
+      const count=products[r[0]][1];
+      const need=Math.ceil(qty/count);
+      const spare=need*count-qty;
+      pairs.push([name(maker)+" → "+name(buyer),material,
+        r[1]+" · "+skill(r)+" · "+count+" per cast",
+        need+" × "+r[1]+" · "+inputs(r).map(([q,n])=>q*need+" × "+n).join(", "),
+        order[1]+" · "+skill(order)+" · "+qty+" needed"+(spare?" · "+spare+" left over":"")]);
+    }
+    const repeated=inputs(recipe).map(([q,n])=>q*5+" × "+n).join(", ");
+    market.push([material,name(p)+" · "+recipe[1]+" · "+skill(recipe),repeated,
+      "Divide batch cost by "+yieldCount*5+" units",samples.join(" · ")]);
+  }
+  return {
+    pairs:grid("Choose partners by the materials they share",
+      "Search your current skill to see the things you can supply and the trades that supply you. Follow the arrow from producer to buyer. Each example covers enough of one component for a single buyer craft. The supplier’s bill includes whole casts. Confirm other ingredients and any binding restrictions before sending a work order. These are examples from game records. A recipe may be gated or have another source.",
+      ["Trades","Shared component","Producer recipe","Order for the producer","Use by the buyer"],pairs),
+    market:grid("Price an intermediate material before making a finished item",
+      "Use the current price you could actually receive for the ingredients in five casts. Add purchased inputs and travel costs, then divide by the listed output. That is your cost per unit before fees. The last column shows one use per profession and the input units per buyer cast. Test those quantities as small listings. A crafting dependency does not guarantee sales. Verify the result count, access and trade status in game first.",
+      ["Component","Producer and skill","Inputs for five casts","Break-even rule","Example buyer orders"],market)
+  };
+}
+const linkage=tradeLinks();
+scrolls.push(section("Plan one library visit around a skill threshold",
+  "If your base Comprehension is 42, separate the scrolls that require 50 before starting. Reserve those for later. Check whether an easier unread scroll still has a chance to grant a point. Decipher one and inspect your skill. If the difficulty is already gray, stop spending valuable copies on that route.",
+  "A temporary boost can help test the next threshold. Inspect both the skill panel and the scroll itself after using it. Try only one item from the higher group. Check whether the restriction tests base skill or effective skill before deciding what else to open. An expired bonus may close access again.",
+  "Use Study afterward if you need supplies for a dungeon. Choose the consumable by the equipment you actually brought. A staff effect has little value while using a dagger. Set aside the rare conversion scrolls first. If you want to measure an effect, record the spell rank, equipment and enemy type before spending it. Compare several ordinary results with and without the effect under the same conditions."));
+arrows.push(section("Know when to move",
+  "A lock that turns gray is still useful to its owner. Finish opening the boxes you agreed to handle, then switch to a harder source for further training. If you encounter a red lock, save its name and location so you can come back once your skill catches up."));
+
+
+scrolls.push(section("Resting and travel",
+  "Before using Liminal Passage, confirm that you and your intended party member both show the rested-area indicator in a city or inn. Check your destination with the group before spending a scroll. Allow for a return trip if you still have books or quests to hand in at the original library."));
+
+
+function trainingMap(filter,chapter){
+  const rows=rankStops.filter(filter).map(([p,rank,id,label,side,map,x,y,type,item,skill,level])=>[
+    name(p)+" · "+["","Apprentice","Journeyman","Expert","Artisan"][rank],
+    ({A:"Alliance",H:"Horde",AH:"Both factions"})[side]+" · "+map,
+    label+" #"+id+" · "+x+", "+y,
+    type==="book"?"Look for the book "+item:type==="quest"?"Ask about "+item:"Check trainer offers",
+    [skill?"Skill "+skill:"",level?"Character level "+level:""].filter(Boolean).join(" · ")||"Check introductory requirements"
+  ]);
+  return grid(chapter,
+    "Search by profession and rank, then by the town or zone you can reach. These ClassicDB training leads use Forever Atlas TrainingData and WorldData. Each result gives one known position. Inspect the NPC’s own menu for current availability. A listed book or quest requires a separate interaction. Price, eligibility and availability can change by realm and patch.",
+    ["Profession and rank","Faction and map","Contact and coordinates","What to check","Training threshold"],rows);
+}
+function rogueRoute(db){
+  const trainers=Object.entries(db?.roles||{}).filter(([,r])=>r[0]==="Rogue Trainer").map(([id,r])=>[r[1],"NPC #"+id]);
+  const out=[...arrows,section("Combine your next trainer visit with practice",
+    "Visit your Rogue trainer first if Pick Lock is missing from the spellbook. Select the class training option and inspect unavailable skills too. A quest marker on the NPC and an entry in the training window serve different purposes. Check both before making the trip to the practice boxes.",
+    "At a trainer near the practice zone, compare your current level, your skill and the cap. At level 20, a Rogue with skill 80 can still earn twenty points before the cap. Training a different ability will not change that number. Plan a circuit with at least one type of box you can open now.",
+    "Before a long trip, verify that you have Thieves’ Tools #5060 in the bags the character is carrying. A tool in the bank will make it difficult to tell a missing item from insufficient skill. Test a known easy box before travelling to a higher band.",
+    "For a dungeon run, agree on who opens containers and how the group will divide the contents before you enter. Leave quest containers for the character on that step. Try a regular unopened box when the group pauses and wait until your party is ready before opening a door that could expose the next pull.",
+    "For underwater practice, identify a shallow approach and a clear return path before looking for a second container. Surface while you still have air in reserve. If enemy density or swimming time is slowing skill gains, switch to the land alternative and compare successful openings per ten minutes.")];
+  if(trainers.length)out.push(grid("Rogue training stops","Choose a friendly city on the route. These are named Rogue trainers from the local Forever Atlas service index. They can help you find the starting skill or quest, while higher skill points come from practice. Search the NPC number when the same name appears at more than one stop.",["Trainer and location","Game reference"],trainers));
+  return out;
+}
+const triage = [
+  section("Choose a route to the field hospital",
+    "Before committing to the trip, compare the First Aid number on the skills panel with your maximum. If the cap is still 150, investigate the Expert book first. Check the correct merchant’s trade inventory. A merchant can sell the book even when the training window has nothing to offer.",
+    "Alliance · Ask Nissa Firestone in Ironforge near 55.1,58.3 about Alliance Trauma #6625. The local quest chain points to Doctor Gustaf VanHowzen at Theramore in Dustwallow Marsh, around 67.8,49.0. The hospital assignment on this side is Triage #6624.",
+    "Horde · Check Arnok in Orgrimmar near 34.2,84.6 for Horde Trauma #6623. Follow the lead to Doctor Gregory Victor near 73.4,36.9 in Arathi Highlands. At Hammerfall, check for Triage #6622. The two factions use different quest IDs even though the assignment names match.",
+    "The local quest records show a minimum character level of 35 and a quest level of 45. Compare both with what the doctor offers. A higher displayed quest level may simply indicate its expected difficulty. The Artisan training reference also calls for First Aid 225. Check this separately before leaving the city."),
+  section("Prepare the room before taking Triage",
+    "Visit the doctor in a quiet moment. Inspect how the beds are arranged before accepting the timed work. Pick a position from which you can see labels at both ends of the room. Move quest panels away from the middle of the screen. Put the quest item on a temporary action button once you receive it.",
+    "Use the supplied quest bandages on the patients. Your ordinary bandages serve a different purpose. Start with the most urgent patient you can reach. Prioritize critically injured patients, then badly injured ones, then ordinary injured patients. Read the actual labels in the room and check that the cast finishes.",
+    "While a cast completes, choose the next patient visually. Moving too soon can lose the current cast. After each completion check for progress in the quest tracker. If a bed is empty after the treatment, use the tracker to distinguish a completed rescue from a patient who expired.",
+    "When attempts fail, diagnose the lost time. Repeated range errors suggest a different position. A successful cast with no quest progress suggests the wrong item or target. If another player has the room occupied, wait for the current attempt to finish. Ask the doctor how to restart before abandoning any quest."),
+  section("Restock after Artisan",
+    "After the turn-in, confirm that your skill cap has changed. Check the doctor again for additional recipes at later milestones. Before returning to a city, compare your highest known bandage against the alternatives in the training table. Learn or locate the next recipe before committing the remaining cloth.",
+    "Keep your combat reserve separate from leveling stock. For example, with 60 Silk Cloth and 12 pieces set aside for other work, 48 remain for bandages. If your current recipe takes two per cast you can afford 24 casts. Check the actual output and your new skill after five. A gray recipe can still restock the group but will no longer advance the route.",
+    "Consider healing potions and curatives separately from bandages. A bandage needs time to finish and a suitable target. A potion has its own cooldown and can use materials that a tailor never needs. Sort the three supplies by the situations you expect instead of counting every item as interchangeable healing.",
+    "For an upcoming dungeon, ask each party member what they can use before you distribute crafted items. Check the minimum First Aid skill in the finished item tooltip. Bring a lower-tier alternative for anyone still leveling. Reserve enough for your return trip and record which items came home unused.")
+];
+
+
+triage.push(section("Compare the cost of the next point",
+  "At a recipe change, write down the current price of one piece of the old cloth and one piece of the new cloth. Count each recipe’s units per cast. For example, if two pieces of the older cloth cost four silver together and one newer piece costs six silver, crafting the first bandage looks cheaper. That conclusion depends on how often each craft grants a skill point.",
+  "Try a short run while making supplies your group can use. Five of the older recipe at four silver each cost twenty silver. If that earns only two points, the observed cost is ten silver per point. Four gains from five of the newer recipe at six silver each would cost seven silver and fifty copper per point. A more expensive bandage can therefore be a cheaper route through the skill band.",
+  "Repeat this comparison after a color change. A small batch gives a planning estimate rather than a guaranteed rate. If a trainer stop is only one point away, finish with one cast at a time instead of processing your whole stack. Keep an extra slot open when the finished item changes because the next bandage may start a new stack.",
+  "For the trip after Triage, make a short list of the recipes you still lack, the NPC who taught the last one and the cloth you have left. If you travel through another capital, check the local trainer’s unavailable recipes before crossing the continent to see the doctor again. Record the exact skill requirement on any blocked recipe.",
+  "In a party, pick a safe moment between encounters to see how long a bandage actually takes to finish. Observe when the first healing appears and how the target’s temporary restriction is displayed. An interrupted application can leave a player with less healing than expected. Check their health again before moving on.",
+  "If another character is leveling alongside you, compare your remaining deficits at the end of the run. Trade unused cloth in the grade that still awards progress to its recipient. Leave enough to replace your own used supplies. Next time, split the farm by grade instead of dividing each stack equally."));
+arrows.push(section("Confirm the final point",
+  "Once the panel reaches 300, put your practice supplies away. A new box can still need a specific quest, key or interaction. Check its tooltip before assuming another training rank is available. Record the exact container type when an otherwise suitable box refuses to open."));

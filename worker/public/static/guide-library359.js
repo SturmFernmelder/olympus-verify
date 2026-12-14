@@ -4,12 +4,12 @@ export {readWalkthrough};
 const library = "/static/university/library/";
 const home = "#/guides";
 const hosts = new Set(["www.wowhead.com","maxroll.gg","www.icy-veins.com","www.method.gg","mobalytics.gg",
-  "www.warcrafttavern.com","www.wow-professions.com","theforeverera.com","forever.warcraftdb.com","foreverdb.net","wowforever.wclbox.com"]);
+  "www.warcrafttavern.com","www.wow-professions.com","theforeverera.com","forever.warcraftdb.com","foreverdb.net","wowforever.wclbox.com","olympus.roachcouncil.com","wowforever.be","worldofwarcraft.blizzard.com"]);
 const packs = ["guides","extras","languages","articles","database"];
 const atlas = ["warcraft-1","warcraft-2","warcraft-3","warcraft-4"];
 const scopes = [
   ["browse","Guides & courses",["guides","extras"]],
-  ["local","Olympus only",[]],["guides","Publisher guides",["guides"]],
+  ["local","Courses & walkthroughs",[]],["guides","Guide entries · 3,920",["guides"]],
   ["extras","Journal & references",["extras"]],["languages","Other languages",["languages"]],
   ["articles","News & tools",["articles"]],["database","Database pages",["database"]],
   ["all","All indexed pages",packs],["atlas","Warcraft DB · 82,470",atlas]
@@ -28,7 +28,7 @@ const classes = "Druid Hunter Mage Paladin Priest Rogue Shaman Warlock Warrior".
 const split = text => text ? text.split(/\s+[|•]\s+/) : [];
 const langs = {en:"English",de:"Deutsch",es:"Español",fr:"Français",ru:"Русский",ko:"한국어",pt:"Português",
   "pt-br":"Português (Brasil)",zh:"中文","zh-cn":"简体中文","zh-tw":"繁體中文",cn:"中文 (cn)",tw:"中文 (tw)"};
-const kind = g => g.local ? g.category : g.category === "Guide candidate" ? "Publisher guide" : g.category;
+const kind = g => g.local ? g.category : g.category === "Guide candidate" ? "Olympus handbook" : g.category;
 const ref = (file,id) => home+"/source/"+file+"/"+id;
 
 function external(h, url, text = url) {
@@ -42,7 +42,7 @@ function external(h, url, text = url) {
 }
 function load(key) {
   if (!cache.has(key)) {
-    const request = fetch(library+key+".json",{credentials:"same-origin",redirect:"error",cache:"no-store"})
+    const request = fetch(key==="world360"?"/static/university/handbook-world360.json":library+key+".json",{credentials:"same-origin",redirect:"error",cache:"no-store"})
       .then(response => {
         if (!response.ok) throw Error("Guide data unavailable");
         return response.json();
@@ -88,7 +88,7 @@ function artCard(h,g) {
   const course = g.course || (classes.includes(cls) ? "class/"+cls.toLowerCase() : null);
   const image = walk?.image || (cls && course ? "/static/wow/class-"+cls.toLowerCase()+".png" : "");
   const subtitle = g.local ? join([g.content_type,walk && walk.sections.length+" sections"]) :
-    join([g.source, g.language?.toUpperCase(),date(g)]);
+    join([g.file==="guides"?"Read in Olympus":"",g.source, g.language?.toUpperCase(),date(g)]);
   const tags = g.local ? (walk ? walk.tags.slice(0,3).join(" · ") : g.summary) :
     join([g.specialization,g.content_type,links(g).length && links(g).length+" jumps"]);
   return h("article",{class:"libCard"+(course || walk ? " guideArt359" : ""),"data-course":course},
@@ -177,6 +177,7 @@ export function mountLibrary(root,browse,courses,h,user) {
   const toolbar = h("div",{class:"card libBox"},h("div",{class:"libBar"},
     label("Search",search),suggestions,label("Collection",scope),label("Sort by",sort),reset),
     more,h("div",{class:"libDirectory"},
+      h("button",{type:"button",class:"btn small",text:"Browse 3,920 guide entries",onclick:()=>{scope.value="guides"; scope.onchange();}}),
       h("a",{href:home+"/read/sources",text:"Source directory"}),
       h("a",{href:home+"/library",text:"Reviewed publishers"}),
       h("a",{href:"#/talents",text:"Talent calculator"})));
@@ -205,7 +206,7 @@ export function mountLibrary(root,browse,courses,h,user) {
       h("button",{class:"btn",type:"button",text:"Retry",onclick:loadScope}));
     if (loading) count.append("Opening collection… ");
     if (!active) {
-      if (!problem && !loading) count.textContent = "Browse Olympus below or search 3,920 publisher guides alongside our courses and walkthroughs.";
+      if (!problem && !loading) count.textContent = "Read Olympus guides here. Search across 3,920 publisher records, including alternate editions, or browse courses and walkthroughs below.";
       return;
     }
     const sortKey = JSON.stringify([query,choices,state.sort]);
@@ -365,18 +366,37 @@ export async function readReference(main,parts,{h,frame,live}) {
   source.className="btn";
   const jump = links(g).map(([topic,fragment])=>h("li",null,external(h,g.url+"#"+fragment,
     join([topic,fragment.replace(/[-_]+/g," ")]))));
+  const isBook=file==="guides";
+  const reader=h("div",{class:"bkWrap"});
+  const evidence=h("h2",{tabindex:-1,text:isBook?"Publisher reference":"Reference details"});
   main.append(h("div",{class:"libReader"},frame(name(g),null,
-    h("nav",{class:"btn-row","aria-label":"Guide navigation"},back(),source,
+    h("nav",{class:"btn-row","aria-label":"Guide navigation"},back(),isBook?h("button",{class:"btn",type:"button",text:"View sources",onclick:()=>{evidence.focus({preventScroll:true});evidence.scrollIntoView({block:"start"});}}):source,
       related?h("a",{href:home+"/"+related,text:g.character_class+" course"}):null),
+    isBook?reader:null,
+    isBook?evidence:null,
     h("header",{class:"libIntro"+(related?" guideArt359":""),"data-course":related},
-      h("strong",{text:join([g.source,kind(g),g.specialization,langs[g.language] || g.language])}),
+      h("strong",{text:join([g.source,isBook?"Original listing":kind(g),g.specialization,langs[g.language] || g.language])}),
       h("p",{text:g.availability || (g.title_evidence==="Index only" ? "Index entry. Check the original page for details." :
-        "Open the publisher’s page for the full text. Check the edition and patch against your client.")})),
+        isBook?"Several publishers and language editions can cover the same Olympus route. Original publication and testing details appear below.":"Open the publisher’s page for the full text. Check the edition and patch against your client.")}),isBook?source:null),
     matches.length?h("section",null,h("h2",{text:"Related Olympus walkthroughs"}),
       h("div",{class:"libDirectory"},matches.map(w=>h("a",{href:home+"/read/"+w.slug,text:w.title})))):null,
     jump.length?h("section",null,h("h2",{text:"Go to a section on "+g.source}),h("ul",{class:"libJumps"},jump)):null,
-    h("h2",{text:"Reference details"}),recordFields(g,h),
+    isBook?null:evidence,recordFields(g,h),
     h("p",{class:"small muted",text:"A version mention does not establish the author’s test build. Use Olympus channels for guild raid assignments and loot rules."}),
     appendix.length?h("p",{class:"small",text:"Use the source to check the context of values and name matches before choosing gear or a build."}):null,
     appendix,back())));
+  if (!isBook) return;
+  const read = async () => {
+    reader.replaceChildren(h("p",{role:"status",text:"Opening the Olympus handbook…"}));
+    try {
+      const [module,detail,world]=await Promise.all([import("./university/handbook360.js"),
+        (g.game_count || g.fact_count)?details():null,load("world360")]);
+      if(!live() || !reader.isConnected)return;
+      reader.replaceChildren(module.renderBook(g,detail,world,h,external));
+    } catch {
+      if(live() && reader.isConnected)reader.replaceChildren(h("p",{role:"status",text:"The Olympus handbook could not load. The reference is still available."}),
+        h("button",{class:"btn",type:"button",text:"Retry handbook",onclick:read}));
+    }
+  };
+  await read();
 }
