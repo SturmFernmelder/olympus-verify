@@ -90,6 +90,12 @@ async function scenario() {
     const ready = (slug,hash=base+slug)=>location.hash===hash && text(one('h1'))===topics.get(slug).title && page() && menu().length && inside();
     check('Catalog contains unique routes, including Holy Paladin',topics.size===catalog.length&&topics.has(holy));
     check('All topics are linked exactly once',sameLinks(catalog));
+    check('Guide count includes nested specializations',text(one('.volTop [role=status]'))===catalog.length+' guides');
+    const specLink=cards().find(a=>a.hash===base+holy);
+    specLink.scrollIntoView({block:'center'});
+    const rect=specLink.getBoundingClientRect();
+    check('The specialization is reachable above its class card',document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('a')===specLink);
+    scrollTo(0,0);
     singleLibrary();
     layout('All guides');
     for(const [kind,label] of Object.entries({class:'Classes',race:'Races',profession:'Professions',dungeon:'Dungeons',raid:'Raids'})) {
@@ -134,9 +140,11 @@ async function scenario() {
     const multi=menu().find(b=>book.sections.filter(s=>s.group===b.dataset.section).length>1);
     multi.click();
     const pick=jump();
-    const target=pick.options[1];
+    check('The chapter chooser identifies the active position',pick.selectedOptions[0].text.includes('1 of '));
+    const target=pick.options[2];
+    const targetTitle=target.text.replace(/^2\. /,'');
     change(pick,target.value);
-    check('Chapter selector changes the active page',heading()===target.text&&document.activeElement===one('.volPart h2'));
+    check('Chapter selector changes the active page',heading()===targetTitle&&document.activeElement===one('.volPart h2'));
     mark().click();
     const marked=heading();
     check('Mark read updates the reader',mark().checked && one('.volFind').textContent.includes('1 of '));

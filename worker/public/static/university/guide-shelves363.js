@@ -66,7 +66,7 @@ export function hub(catalog,h,icon,user){
     clear.disabled=!state.term&&!state.category&&state.sort==="match";
     const group=!state.term&&state.sort==="match";
     const total=state.term?list.length:list.reduce((n,t)=>n+1+(t.kind==="class"?related(catalog,t).length:0),0);
-    count.textContent=total+" guide"+(total===1?"":"");
+    count.textContent=total+" guide"+(total===1?"":"s");
     out.replaceChildren();
     if(!list.length)out.append(h("p",{class:"card",text:"No guides match. Try a different name or select All guides."}));
     for(const [k,label] of group?Object.entries(kinds):[["","Results"]]){
@@ -125,7 +125,8 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail}
     const {item}=active;
     position.textContent=active.group+" · "+(i+1)+" of "+found.length;
     head.textContent=item.title;
-    select.replaceChildren(...part.map(c=>h("option",{value:String(entries.indexOf(c)),text:c.title,selected:c===active})));
+    select.replaceChildren(h("option",{value:"",text:"Jump to chapter · "+(part.indexOf(active)+1)+" of "+part.length,disabled:true,selected:true}),
+      ...part.map((c,n)=>h("option",{value:String(entries.indexOf(c)),text:(n+1)+". "+c.title})));
     select.hidden=part.length<2;
     previous.disabled=i<=0;
     next.disabled=i===found.length-1;
