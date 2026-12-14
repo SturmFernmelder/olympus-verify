@@ -172,11 +172,11 @@ export function matcher(entries,collect=false){
 import {runs} from "./guide-labels367.js";
 import {attributes,cardRenderer,decorate,usable} from "./guide-cards367.js";
 
-export function tooltips(book,entries,h,signal,intro){
+export function tooltips(book,entries,h,signal,intro,sheets){
   const tips=entries.filter(usable);
   if(!tips.length)throw Error("Guide details unavailable");
   const lookup=matcher([...tips,...entries.filter(e=>e.block&&typeof e.name==="string")]);
-  const cards=new WeakMap(),render=cardRenderer(h,tips);
+  const cards=new WeakMap(),render=cardRenderer(h,tips,sheets);
   const id="olympus-game-tip";
   const tip=h("aside",{class:"volTip",id,role:"tooltip",hidden:true});
   book.append(tip);
@@ -211,7 +211,7 @@ export function tooltips(book,entries,h,signal,intro){
         }
         const e=s.e,first=e.variants?.[0]||e;
         const term=h("span",{...props,class:"volTerm",tabindex:0,...attributes(first),"data-record":e.id});
-        decorate(term,e);
+        decorate(term,e,sheets);
         cards.set(term,e);
         parts.push(term);
         if(changed&&e.id)parts.push(h("span",{class:"volId","data-original":"",text:" #"+e.id}));

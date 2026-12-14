@@ -78,6 +78,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".369", date: "2026-12-14", lines: [
+    "All 88 guides now retry delayed game details and artwork automatically. You can keep reading while they load.",
+    "Your chapter search, table filters and keyboard focus stay in place when the tooltips appear."
+  ]},
   {build: ".368", date: "2026-12-14", lines: [
     "Inspect Taldramir’s staff and 54 pieces of gear with stats read in WoW Forever. Crafted set bonuses are listed separately from permanent stats.",
     "Upgrade tables now distinguish ranged hit from temporary effects. Dungeon guides flag unfinished quests and explain gaps in the Gnomeregan chains."

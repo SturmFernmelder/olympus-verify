@@ -2,6 +2,21 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .369 · Automatic guide recovery · 14 December 2026
+
+The two Fire Mage 503s on .368 were 110 ms apart. Both logged D1 overload
+on the current-user read before asset delivery. The reader limits concurrent
+data and image loads, backs off after temporary errors and cancels old reads
+when a reader navigates away. The Worker still checks each member request.
+No new binding, database change, storage permission or client installation.
+
+Build the standalone reader with `node worker/scripts/build-guide-reader369.mjs --write`
+after editing its source modules. Run the corresponding `--check`, the bounded
+qualification and the guide browser scenarios. Check two consecutive Fire Mage
+failures, image recovery, preserved filters, denied access and route changes.
+Verify signed-in pages and images across all 88 topics, along with signed-out
+refusal. Roll back the Worker and its matching assets to .368 together if needed.
+
 ## Build .368 · Forever client tooltips
 
 Run the bounded release checks and inspect the current guide dictionaries with

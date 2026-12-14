@@ -1,3 +1,9 @@
+import {guideArtwork,spriteSheets} from "./guide-load369.js";
+import {usable} from "./guide-cards367.js";
+export {guideResources} from "./guide-load369.js";
+export const validDetails=cards=>Array.isArray(cards)&&cards.some(usable)&&
+  cards.every(e=>usable(e)||(e?.block&&typeof e.name==="string"));
+
 import {tooltips} from "./guide-tips364.js";
 // Signed-in guide directory. Only Olympus topics are routable. One request for
 // the shelf, one compact volume per guide, no publisher browsing in the client.
@@ -20,8 +26,8 @@ function art(t,h,icon){
   const theme=instance?guideArt359(t.slug==="dungeon/blackrock-spire"?"Upper Blackrock Spire":t.title):null;
   const [kind,id]=t.slug.split("/");
   const image=theme?.icon||(icons[id]?"/static/wow/talents/icon-"+icons[id]+".jpg":null);
-  return [theme?h("img",{class:"guideBackdrop359",src:theme.backdrop,alt:"",loading:"lazy"}):null,
-    image?h("img",{class:"uni-icon",src:image,alt:"",width:40,height:40,loading:"lazy"}):icon({kind,id})];
+  return [theme?h("img",{class:"guideBackdrop359","data-art":theme.backdrop,alt:"",loading:"lazy"}):null,
+    image?h("img",{class:"uni-icon","data-art":image,alt:"",width:40,height:40,loading:"lazy"}):icon({kind,id},true)];
 }
 const synonyms={hpal:"holy paladin",hpala:"holy paladin",pally:"paladin",pala:"paladin",paldin:"paladin",disc:"discipline",ret:"retribution",prot:"protection",resto:"restoration",ele:"elemental",bm:"beast mastery",dps:"damage",spec:"specialization"};
 function query(text){return fold(text).split(" ").map(w=>synonyms[w]||w).join(" ");}
@@ -41,7 +47,8 @@ export function results(catalog,term,category,sort){
 function related(catalog,t){
   return catalog.filter(x=>x.kind==="class"&&course(x)===course(t)&&x.slug!==t.slug);
 }
-export function hub(catalog,h,icon,user){
+export function hub(catalog,h,icon,user,resources,signal){
+  const watchArt=guideArtwork(resources,signal);
   const state=prefs.get(user)||{term:"",category:"",sort:"match"};
   if(user)prefs.set(user,state);
   const input=h("input",{type:"search","aria-label":"Search Forever guides",placeholder:"Holy Paladin, Blacksmithing, Bandalar…",maxlength:90,autocomplete:"off",value:state.term});
@@ -55,7 +62,7 @@ export function hub(catalog,h,icon,user){
   const clear=h("button",{type:"button",class:"btn small",text:"Clear",onclick:reset});
   function card(t){
     const nested=t.kind==="class"&&!spec(t)&&!state.term?related(catalog,t):[];
-    return h("article",{class:"volCard guideArt359","data-course":course(t)},...art(t,h,icon),
+    return h("article",{class:"volCard guideArt359 volIllustrated","data-course":course(t)},...art(t,h,icon),
       h("div",{class:"volText"},h("span",{class:"volKind",text:t.label}),
         h("h3",null,h("a",{href:base+t.slug,text:t.title})),
         nested.length?h("div",{class:"volSpecs"},nested.map(s=>h("a",{href:base+s.slug,"aria-label":s.title,text:s.title.slice(0,-t.title.length-1)}))):null));
@@ -74,6 +81,7 @@ export function hub(catalog,h,icon,user){
       const rows=list.filter(t=>!k||t.kind===k);
       if(rows.length)out.append(h("section",{class:"volGroup"},h("h2",{text:label}),h("div",{class:"volShelf"},rows.map(card))));
     }
+    watchArt(out.querySelectorAll(".volCard"));
   }
   input.oninput=sort.onchange=show;
   input.onkeydown=e=>{if(e.key==="Enter"&&out.querySelectorAll("a").length===1){e.preventDefault();out.querySelector("a").click();}};
@@ -83,7 +91,8 @@ export function hub(catalog,h,icon,user){
     h("nav",{class:"volTabs","aria-label":"Guide categories"},filters),out];
 }
 
-export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,tips=[],loadTips,practiceContext,signal}){
+export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,initialTips,pending,loadTips,resources,practiceContext,signal}){
+  const tips=initialTips.cards||[];
   if(volume.slug!==t.slug||!Array.isArray(volume.sections))throw Error("Invalid topic");
   const groups=new Map();
   const entries=[];
@@ -98,7 +107,7 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   }});
   const toolbar=h("nav",{class:"volMenu","aria-label":"Guide navigation"},
     h("div",{class:"volFind"},query,clear),jump,back);
-  const intro=h("header",{class:"uni-head guideArt359","data-course":course(t)},...art(t,h,icon),
+  const intro=h("header",{class:"uni-head guideArt359 volIllustrated","data-course":course(t)},...art(t,h,icon),
     h("div",null,h("span",{class:"volKind",text:kinds[t.kind]+"  ·  Forever 1.60.1"}),top,h("p",{class:"uni-lead",text:t.summary}),
       t.kind==="class"?h("a",{class:"btn small",href:"#/talents/"+course(t).split("/")[1],text:"Talent calculator"}):null));
   const relatedClasses=related(catalog,t);
@@ -109,8 +118,8 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   const limits=volume.limits.length?h("aside",{class:"volLimits"},h("h3",{text:"What still needs confirmation"}),
     volume.limits.map(text=>h("p",{text}))):null;
   const reference=overview||limits?h("div",{class:"volReference"},overview,limits):null;
-  const retryText=h("span",{role:"status",text:"Game icons and tooltips couldn’t load."});
-  const retry=h("button",{type:"button",class:"btn small",text:"Retry game details"});
+  const retryText=h("span",{role:"status",text:"Loading game details…"});
+  const retry=h("button",{type:"button",class:"btn small",text:"Retry game details",disabled:true,hidden:true});
   const warning=h("div",{class:"volRetry",hidden:!!tips.length},retryText,retry);
   const book=h("div",{class:"volBook"},toolbar,h("div",{class:"volMeta"},status,hints,switcher),warning);
   hints.hidden=switcher.hidden=!tips.length;
@@ -131,13 +140,15 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   signal?.addEventListener("abort",()=>resize.disconnect(),{once:true});
   const empty=h("p",{role:"status",class:"card",hidden:true,text:"No matching sections. Clear the search or try a shorter name."});
   const ordered=[...volume.sections,...practice].sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group));
+  guideArtwork(resources,signal)([intro]);
+  const sheets=spriteSheets(resources,book,intro);
   function bind(cards){
-    const details=tooltips(book,cards,h,signal,intro);
+    const details=tooltips(book,cards,h,signal,intro,sheets);
     details.annotate(intro.querySelector(".uni-lead"));
     for(const entry of entries){
       details.annotate(entry.node);
       entry.sheet?.indexLabels();
-      if(query.value)entry.applied=undefined;
+      if(entry.sheet&&(query.value||entry.applied!==undefined))entry.sheet.filter(query.value,true);
       const labels=[...entry.node.querySelectorAll(".volTerm[data-original]")].map(n=>n.textContent);
       if(labels.length)entry.search+=" "+fold(labels.join(" "));
     }
@@ -149,19 +160,31 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
     hints.hidden=switcher.hidden=false;
     warning.hidden=true;
   }
-  retry.onclick=async()=>{
-    if(retry.disabled)return;
-    retry.disabled=true;
-    retryText.textContent="Loading game details…";
-    try{
-      const cards=await loadTips();
-      if(signal?.aborted||!book.isConnected)return;
+  let waiting=false,done=false;
+  const loading="Loading game details…";
+  function receive({cards,error}){
+    if(signal.aborted||done)return;
+    waiting=false;
+    if(cards){
+      done=true;
       bind(cards);
       filter();
-    }catch{
-      retryText.textContent="Game details are still unavailable. Check your connection or sign in again.";
-    }finally{retry.disabled=false;}
-  };
+      return;
+    }
+    const denied=error?.status===401||error?.status===403;
+    const wake=resources.recover("details",error,resume);
+    retryText.textContent=denied?"Sign in with a current server membership to see game details.":
+      wake?"Game details are delayed. Keep reading while we check again.":"Game details are unavailable. You can keep reading.";
+    retry.disabled=retry.hidden=denied;
+    if(denied)done=true;
+  }
+  function resume(){
+    if(done||waiting||signal.aborted||!book.isConnected)return;
+    retry.disabled=retry.hidden=waiting=true;
+    retryText.textContent=loading;
+    loadTips().then(receive);
+  }
+  retry.onclick=resume;
   for(const item of ordered){
     let group=groups.get(item.group);
     if(!group){
@@ -196,6 +219,11 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   }
   book.append(empty);
   if(tips.length)bind(tips);
+  else{
+    waiting=true;
+    retryText.textContent="Loading game details automatically. You can keep reading.";
+    pending.then(receive);
+  }
   function filter(){
     const q=fold(query.value);
     let total=0,first=null;
