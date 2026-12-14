@@ -1,5 +1,7 @@
 // Offline coverage and document quality checks. No publisher bodies or member data.
 import {bookFor} from "../public/static/university/handbook360.js";
+import {observed} from "../public/static/university/handbook-builds361-data.js";
+import {trees} from "../public/static/university/handbook-classes360-data.js";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -10,6 +12,31 @@ const atlas=read("handbook-world360");
 const byID=new Map(), map=new Map(), sources=new Set(), links=new Set();
 const words=lines=>(lines.join(" ").match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)||[]).length;
 const clean=v=>typeof v==="string" && v.trim().length && !/\b(undefined|NaN)\b|\[object Object\]|[\u0000-\u0008\uFFFD]/.test(v);
+// Simulate the reader spending ranks in displayed order. A legal final
+// split is insufficient if a prerequisite is only learned in a later row.
+let routes=0,alternatives=0;
+function validateOrder(rows,cls,points,reset){
+  let level=10;
+  const skills=new Map(),spent=new Map();
+  for(const [range,tree,label,add,after] of rows){
+    const name=reset?label:label.replace(/ \d+\/\d+$/,"");
+    const list=trees[cls][tree];
+    const [,tier,,cap,requires]=list.find(x=>x[0]===name);
+    const id=tree+"/"+name;
+    const n=reset?add:Number(label.match(/ (\d+)\/\d+$/)[1]);
+    const total=(skills.get(id)||0)+n;
+    assert(Number.isInteger(n)&&n>0&&total<=cap,id);
+    assert.equal(range,n===1?String(level):level+"–"+(level+n-1));
+    assert((spent.get(tree)||0)>=5*(tier-1),id);
+    if(requires)assert.equal(skills.get(tree+"/"+requires),list.find(x=>x[0]===requires)[3],id);
+    if(reset)assert.equal(after,total+"/"+cap,id);
+    skills.set(id,total);
+    spent.set(tree,(spent.get(tree)||0)+n);
+    level+=n;
+  }
+  assert.equal(level-10,points);
+  assert(points>0&&points<=51);
+}
 for(const g of library) {
   const key=g.url;
   assert(!byID.has(g.id),key);
@@ -23,6 +50,38 @@ for(const g of library) {
       for(const row of s.rows)assert(row.length===s.columns.length&&row.every(v=>v!=null&&clean(String(v))),key+" "+s.title+" "+row.join("|").slice(0,115));
     }
   }
+  if(observed[g.id]){
+    const [cls,branches]=observed[g.id];
+    const points=branches.flatMap(x=>x[1]).reduce((n,x)=>n+x[1],0);
+    assert.equal(g.character_class.toLowerCase(),cls);
+    const path=book.sections.find(s=>s.columns?.includes("Before spending"));
+    assert(path,key);
+    validateOrder(path.rows,cls,points,false);
+    routes++;
+    if(g.url.includes("activeVariantId"))assert(book.gap,key);
+    const delta=book.sections.find(s=>s.columns?.includes("Change in ranks"));
+    if(delta){
+      assert.equal(delta.rows.reduce((a,r)=>a+Number(r[3]),0),0,key);
+      const alt=book.sections.find(s=>s.columns?.includes("Rank afterward"));
+      assert(alt,key);
+      validateOrder(alt.rows,cls,points,true);
+      alternatives++;
+    }
+  }
+  if(g.id==="875ca583ac00"||g.id==="a5ab00850b2b"){
+    const smith=g.id==="a5ab00850b2b";
+    const found=book.sections.flatMap(s=>s.rows||[]).find(r=>r[0].includes(smith?"#2752":"#8168"));
+    assert(found,key);
+    if(smith){
+      assert.match(found[2],/Bronze Warhammer × 4/);
+      assert.equal(found[2].split("Bronze Warhammer").length,2);
+      assert.match(found[3],/#7978/);
+    }else{
+      assert.match(found[0],/Maximum level 29/);
+      assert.match(found[2],/blacksmith and farm/);
+      assert.doesNotMatch(found[2],/kill|credit marker/i);
+    }
+  }
   assert(book.basis.every(clean),key);
   for(const url of book.basis.filter(u=>u.startsWith("https://")))links.add(new URL(url).host);
   const prose=book.sections.flatMap(x=>x.steps);
@@ -33,6 +92,7 @@ for(const g of library) {
   byID.set(g.id,entry);
   map.set(hash,entry);
 }
+assert.equal(routes,Object.keys(observed).length);
 const all=[...byID.values()];
 const counts=Object.fromEntries(Object.entries(Object.groupBy(all,x=>x.kind)).map(([k,a])=>[k,a.length]));
 assert.equal(all.length,read("library/manifest").counts?.guides??library.length);
@@ -50,4 +110,4 @@ for(const [slug,test] of cases) {
   assert(test.test(JSON.stringify(bookFor(g,details[g.id],atlas).sections)),slug);
 }
 if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(all));
-console.log(JSON.stringify({entries:all.length,publishers:sources.size,distinctBodies:map.size,limited:all.filter(r=>r.gap).length,sections:all.reduce((a,b)=>a+b.sections,0),counts,credits:[...links]}));
+console.log(JSON.stringify({entries:all.length,routes,alternatives,publishers:sources.size,distinctBodies:map.size,limited:all.filter(r=>r.gap).length,sections:all.reduce((a,b)=>a+b.sections,0),counts,credits:[...links]}));

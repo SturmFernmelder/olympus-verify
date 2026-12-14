@@ -40,7 +40,7 @@ const summit = {
       "Keep one access lane to the water open for players clearing Reeking Miasma. Move the boss along the shoreline as acid collects. Prepare group healing before Boiling Scream, then cover the lingering damage.",
       "When Kathris appears, switch to her immediately. Hold a burst ability for the apparition so she retreats before Gharalis recovers."),
     part("Lake route · Kathris the Haunted",
-      "Give Shriek an interrupt order. Tanks announce each Shadow Bolt and confirm who takes over. If an interrupt is unavailable, call the backup before the next cast.",
+      "Give Shriek an interrupt order. Tanks announce each Shrouding Bolt and confirm who takes over. If an interrupt is unavailable, call the backup before the next cast.",
       "Keep space for Soul Tether. On Soul Rip, mark the shortest path from a copy to the boss. Stun that copy first and focus the rest as they approach. Review any soul that reached her before blaming damage output."),
     part("Snow route · Anara Chillwind",
       "Pick a rotation direction and mark five separate places to take Lunar Mark. Each affected player calls when clear of allies so the dispellers know when to act. Blizzard reduced the mark to five targets on December 11 and delayed the first Starfall by two seconds.",

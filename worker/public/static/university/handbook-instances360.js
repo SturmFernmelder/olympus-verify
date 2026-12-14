@@ -4,6 +4,8 @@
 import {guideInstances358} from "../guide-instances358.js";
 import {expeditionNotes359} from "../guide-expeditions359.js";
 import {chainIds, questLeads, wingData, raidSets} from "./handbook-instances360-facts.js";
+import {chainFacts,mapFacts,realOffers} from "./handbook-instances361-data.js";
+import {chainTables,mapSections,prisonAccess,realShop} from "./handbook-instances361-routes.js";
 
 const section = (title, ...steps) => ({title, steps});
 const byName = new Map(guideInstances358.map(g => [g.title, g]));
@@ -62,12 +64,6 @@ const wingChains = [
 const splitKey = "saving-the-best-for-last";
 const allyKey = "the-journey-has-just-begun";
 const hordeKey = allyKey + "-blackrock-spire";
-const lost = {
-  "final-passage": "The local index lacks quest 1156.",
-  "the-lich-ras-frostwhisper": "The local index lacks quest 5383.",
-  "gnome-improvement": "The local index lacks quest 80131.",
-  [splitKey]: "The local index lacks variants 84185 and 97449."
-};
 const oldChain = /^(atiesh-|glacial-cloak|bang-a-gong|love-song-for-narain|a-heros-reward|rise-thunderfury|ramaladnis-|the-only-song-|kezans-|pristine-enchanted-|the-all-seeing-|the-heros-brand|the-jewel-of-|the-maelstroms-|the-rage-of-|the-unmarred-|zandalarian-)/;
 function questGuide(key, g) {
   const ids = chainIds[key];
@@ -75,7 +71,12 @@ function questGuide(key, g) {
   const wing = wingChains.find(([matches]) => matches.split("|").includes(key));
   const sections = [];
   const basis = [atlas, "ForeverDB · related quest IDs from the linked chain"];
-  const gap = lost[key] || (oldChain.test(key) ? "This chain includes legacy content. A current Forever unlock has not been confirmed." : "");
+  const chain = chainFacts[key];
+  const gap = oldChain.test(key) ? "This chain includes legacy content. A current Forever unlock has not been confirmed." : "";
+  if (chain) {
+    sections.push(...chainTables(key,chain));
+    basis.push("https://foreverdb.net/guides/dungeon-quest-chains/"+key);
+  }
   if (key === splitKey) {
     sections.push(section("Sort your set pieces by turn-in",
       "Start in Ironforge with Deliana or in Orgrimmar with Mokvar. Match An Earnest Proposition to your faction and class, then check for the correct original wrist item. Keep the other pieces in your bank. The class versions below share names, so avoid farming a second set for every row.",
@@ -287,7 +288,7 @@ const extraBasis = [
   "Icy Veins · encounter spell listings · 12 December 2026",
   ...lateNames.map(boss=>"https://www.icy-veins.com/wow-forever/"+slug(boss)+"-boss-guide")
 ];
-const provisional = "The prison tactics are preparation based on spell descriptions. The installed journal and the spell directory disagree on the boss count. Exact sequence, live availability and late loot remain unconfirmed.";
+const provisional = "Blizzard announced eight encounters. The five shard encounters and three expected prison objectives account for those eight. Umbrinoth has a separate spell listing. Its place in the route and late loot remain unconfirmed.";
 function prisonPlan(name) {
   const [label,...steps] = prison[name];
   return section(name + " · " + label, ...steps);
@@ -327,8 +328,12 @@ function raidBook(book, focus, lootFirst, leader) {
   if (leader) sections.push(section("Leader’s first ready check",
     "Ask for the last completed encounter in each player’s saved instance. State the intended endpoint for this session and agree when to stop for a replacement. Give each tank, healer and interrupt team a named backup and an audible handoff.",
     hyjal ? "Name the first branch and confirm two jobs before moving. The lake needs pearl runners. The snow route needs both dispel timing and friendly-target healing. Decay needs a direction of travel and a safe side for mushrooms." :
-      barrow ? "Ask the collector to report the five shard names. If the party has parts on separate characters, check trade restrictions before deciding whether the prison is a realistic goal today." :
+      barrow ? "Ask the collector to report the five shard names. Since the pieces bind on pickup, count one inventory at a time. Agree which remaining shards that character needs before deciding whether to schedule the prison." :
         "Confirm forty bag checks, including substitutes. Show where each whelp team will stand. Have the flight caller practice a lane call from each side of the room."));
+  if (barrow) {
+    sections.push(...prisonAccess());
+    basis.push("https://worldofwarcraft.blizzard.com/en-us/news/24303009","https://www.zockify.com/forever/raids/barrow-deeps/");
+  }
   if (late) {
     sections.push(prisonPlan(focus.boss),section("Evidence for this pull",provisional));
     basis.push(extraBasis[0],extraBasis[lateNames.indexOf(focus.boss)+1]);
@@ -348,6 +353,19 @@ function raidBook(book, focus, lootFirst, leader) {
     if (focus && (hyjal||barrow) && i!==0 && i!==d.sections.length-1) continue;
     const notes = !focus ? entries.filter(([,ix])=>ix===i).map(([,ix,advice])=>advice) : [];
     sections.push(section(s.title, ...s.steps, ...notes));
+  }
+  if(hyjal && (!focus || focus.boss==="Bandalar")){
+    sections.push(section("Bandalar · rehearse the first two waves",
+      "Place the boss facing away from the room with a free approach for the second tank. Start the first pickup call around 15 seconds and plan the next one a minute later. If the wave runs toward a healer, bring it along the flank into cleave range. Keep that path outside Wild Slash.",
+      "Space the starting positions roughly ten yards apart. When the Wrath target is rooted, the nearest players should move before waiting for the dispel. Put one healer on the pickup and another on the boss tank for the overlap. If reflected damage spikes while clearing adds, stop incidental attacks until the healers regain ground."));
+    basis.push("https://www.method.gg/wow-forever/raids/hyjal-summit/bandalar");
+  }
+  if(hyjal && (!focus || focus.boss==="Gharalis the Abyssal")){
+    sections.push(section("Gharalis · hold the shoreline through each return",
+      "Assign one diver to each of the four Pearls of Elune. Use Aquatic Form or arrange breathing support before leaving the platform. Keep clear of Underdusk Frenzy packs and wait for an opening instead of attempting a pull. Count the fourth pickup before watching the center of the platform.",
+      "Leave a clear route to the lake for Reeking Miasma. The other tank takes over on each Viscous Bite or if the current tank must enter the water. Rotate away from Rotting Spit before the puddles cut off that exit.",
+      "Call the moment Gharalis falls. Plan roughly thirty seconds of damage on the apparition, keeping the next pickup close to the corpse. If Kathris remains above 40%, expect another cycle. Rebuild tank coverage before resuming damage on Gharalis."));
+    basis.push("https://www.method.gg/wow-forever/raids/hyjal-summit/gharalis-the-abyssal");
   }
   if (barrow && !focus) sections.push(...lateNames.map(prisonPlan));
   sections.push(...expeditionNotes359[book]);
@@ -382,11 +400,50 @@ function postalRun() {
   ],[mailBasis]);
 }
 
+import {formulas as patterns} from "./handbook-craft360-data.js";
+
+// Vendor relationships from ForeverAtlas 1.36.1 AtlasQuestIndex. Join the
+// teaching item (never a finished piece) against the RecipeLedger snapshot.
+function patternList(title, select, explanation) {
+  const rows=Object.entries(patterns).flatMap(([p,recipes])=>recipes
+    .filter(r=>select(r[5]))
+    .map(([id,name,min,,,item,materials])=>[
+      name+" · #"+item, p[0].toUpperCase()+p.slice(1)+" "+min, "Spell #"+id, materials
+    ]));
+  return {title,steps:[explanation,
+    "The first number identifies the teaching item. Match that number before buying a similarly named plan. The skill belongs to the craft. Check your reputation and actual offer separately. Materials cover one attempt using RecipeLedger 1.60.1.71091 with the December 8 revisions."],
+    columns:["Design and teaching item","Trade and skill","Recipe","Materials"],rows};
+}
+export function nightclawRewards(){
+  return [
+    section("Visit Vayn before leaving Zephras Isle",
+      "At 63.81, 35.93 look for Vayn Moongaze #254151. The local vendor index links him to Shadowgale Squirrel #280347 and Nightclaw Mantle #280363. The mantle lists character level 15. Check both offers for the current standing and price before deciding how many extra turn-ins to do.",
+      "Nightclaw Gloves #263306 come from the reward list for Mercy Falls on Deaf Ears #93165 at Vayn. Check that quest before looking through his shop. Find Al’Aketh Cultist’s Ear #258771 in your bags and check the counter before returning. The next assignment, More Al’Aketh Ears #93459, uses the same item.",
+      "The local reputation records for faction #2758 give 1,000 for the initial delivery and 200 for the follow-up. If the second offer remains available at that rate, four additional deliveries would take an 800-point shortfall to zero. Confirm the first gain before farming for repeats. Child of Nature #94911 and #94912 are separate Druid variants worth 100 each. Count only the one your character receives."),
+    patternList("Cloudy equipment to check before shopping",
+      n=>[276929,276930,276931,276933,276935,276936,276937,276939,276941,276942].includes(n),
+      "These design IDs appear in the Nightclaw reference. Their local records do not establish a seller, cost or standing. Check the teaching item on the vendor before gathering materials. Compare the bracers and belt first at skill 50, then check the glove and footwear requirements at 55.")
+  ];
+}
+
+function hyjalRewards(){
+  return [
+    section("Find the right quartermaster",
+      "For the level 60 Rousing Seed Pod #274379 or the Guardians of Hyjal Tabard #274025, start with Rhylin Stonethorn #255151 near 70.66, 51.25. To buy both at the listed prices, reserve 35 gold. Wait for Exalted before budgeting a single shopping trip for both.",
+      "For the patterns, speak with Aisarra Nightmeadow #264797 at 70.97, 51.18. Look for your leg design first at Friendly. The reported requirements for other slots are incomplete. Do not order all four slots until you have checked the hand, foot and shoulder offers separately.",
+      "The Gods of the Summit is reported at 200. If you have all 650 points from the other named turn-ins and 3,025 from eleven kills, that would leave 5,125 to reach Honored from Neutral before any ordinary enemies or bonuses. Check reputation at 3,000, 9,000, 21,000 and 42,000 cumulative gains for Friendly through Exalted."),
+    patternList("Aisarra’s designs by trade",
+      n=>(n>=273952&&n<=274019)||(n>=276542&&n<=276545),
+      "All 72 teaching items below are linked to Aisarra in the local vendor index. Filter by your profession, an ingredient or a family such as Grovekeeper. Compare the full name against your chosen set, especially for Justice and Spiritcaller variants that share a slot.")
+  ];
+}
+
 function guardians() {
   return complete("Guardians of Hyjal · where to spend your next raid night",[
     section("Start with a purchase",
       "If you plan to wear a second crafted tier piece, check the Rousing Seed Pod first. The December 10 reference puts it at Revered for 10 gold. Decide which two pieces you want together, then compare the set effect and displaced gear before committing to both crafts. If you only want the tabard, the target is Exalted and 25 gold.",
       "At the Summit of Eternity in Mount Hyjal, look near 70.85, 51.22 for Rhylin Stonethorn and Aisarra Nightmeadow. Inspect both inventories. Check your profession, recipe requirement and current faction bar separately. A character who can wear an item might need a different character to craft it."),
+    ...hyjalRewards(),
     section("Combine quest credit with travel",
       "Look for Return to Jereman after The Capricious Corvid. In the Dying God storyline, follow The Staff of the Mountain into Paying Back the Pact, then Ve’han’s Fall. Check for Work Well Done and Challenger of the Gods after the fall. The four larger turn-ins together are reported at 600 base reputation and Challenger adds 50.",
       "After the group kills its first Hyjal Summit boss, check Jereman for The Gods of the Summit. Plan the stop before everyone leaves the area. Track your own credit. A player joining a saved run may be at a different point in the chain."),
@@ -395,7 +452,7 @@ function guardians() {
       "A working estimate for the eleven documented kills through Council of Thorns is 275 each. That yields 3,025 if you receive credit for all eleven at the base rate. Leave Nythus and the Wild King out of the estimate until you record their values. Do not add them as zeroes when calculating an observed average.",
       "If your bar needs 1,100 more, four 275-point kills would reach the next threshold. Compare this with your saved encounters and any unfinished quest credit. If the numbers differ, check bonuses and the combat log before deciding whether another session is needed."),
     section("Use the route your group can finish", ...expeditionNotes359["Hyjal Summit"][0].steps)
-  ],[guardianBasis,plans],"Current vendor inventories and the last two boss awards still need confirmation.");
+  ],[guardianBasis,atlas,plans],"Current vendor inventories and the last two boss awards still need confirmation.");
 }
 
 function realCircuit() {
@@ -408,10 +465,11 @@ function realCircuit() {
       "Many ordinary bosses around level 55 and up award a Real. Exceptions exist in both directions. A daily boss limit means a fresh instance of the same dungeon may yield nothing from a second kill. Track boss names and actual awards, especially after a partial clear.",
       "For a long session, compare Scholomance at an estimated 13 with Lower Blackrock Spire at 10. The living and undead routes through Stratholme offer separate targets, estimated at eight and seven. Check party access and recent kills before choosing a side. When time is short, agree on the last boss before the pull.",
       "One planning example starts at 90. A 13-point Scholomance run and both Stratholme routes at 15 together would put you at 118. Seven more would reach 125. Leave space for a missed boss or a different award in the current build."),
+    ...realShop(realOffers),
     section("Check the route before committing",...expeditionNotes359.Scholomance[0].steps),
     section("Estimate your own hourly return",
       "Time the trip from group formation through the last loot window, including any run back. Divide the observed currency gain by elapsed minutes and multiply by 60. A 40-minute run yielding eight pays 12 per hour. A 75-minute run yielding 13 pays 10.4 per hour. A shorter route may also let the party finish someone’s quest before disbanding.")
-  ],[realBasis,plans],"The per-boss awards and vendor stock are incomplete. Use the figures as estimates.");
+  ],[realBasis,plans,"ForeverAtlas 1.36.1 · AtlasInstanceData · currency #226404"],"Per-boss yields vary. The local relic catalog and the December vendor guide disagree on the final totem.");
 }
 
 function phaseOne() {
@@ -486,6 +544,19 @@ function overview(path) {
       const [,ids] = wingData[keyFor(d)];
       return d.title+" — "+ids.map(i=>questLeads[i][0]+" #"+i).join(" · ");
     }),5));
+    if (quest) for(const d of selected){
+      const [,ids] = wingData[keyFor(d)];
+      if(!ids.length)continue;
+      sections.push({
+        title:d.title+" · pickups, objectives and returns",
+        steps:["Match the quest ID and faction before taking a detour. The level is the recorded pickup minimum. A dash indicates a field absent from the local index. Check the active objective for your character, especially if the same NPC offers several versions."],
+        columns:["Quest","Minimum","Faction or class","Start","Objectives","Return"],
+        rows:ids.map(id=>{
+          const [title,min,limit,start,end,targets]=questLeads[id];
+          return [title+" #"+id,min||"—",limit||"—",start||"—",targets||"—",end||"—"];
+        })
+      });
+    }
   }
   if (wantRaids) {
     sections.push(section("Pick a destination",
@@ -497,8 +568,7 @@ function overview(path) {
       sections.push(section(title + " · calls to rehearse", ...d.sections.slice(1).map(s=>s.title+" — "+s.steps[0])));
     }
   }
-  return complete(entry ? "Your first dungeon" : max ? "Plan a level 60 route" : quest ? "Dungeon quest planner" : wantRaids ? "Raid planning for Forever" : "Choose a dungeon",sections,[journal,atlas,plans],
-    quest ? "The directory shows quest names and IDs by wing. Use that wing’s route for its contacts and objectives." : "");
+  return complete(entry ? "Your first dungeon" : max ? "Plan a level 60 route" : quest ? "Dungeon quest planner" : wantRaids ? "Raid planning for Forever" : "Choose a dungeon",sections,[journal,atlas,plans]);
 }
 
 function legacy(g, id) {
@@ -506,7 +576,7 @@ function legacy(g, id) {
   if (!name) return null;
   const raid = /raid guide/i.test(g.title);
   const plan = overview(raid ? "raids" : "endgame-dungeons");
-  const explanation = "Map " + id + " is indexed as " + name + ". A database entry alone does not establish a playable Forever entrance, boss sequence or loot table. The current Olympus instance notes do not establish those details.";
+  const explanation = "Map " + id + " is indexed as " + name + ". A database entry alone does not establish a playable Forever entrance, boss sequence or loot table. Check the current instance list and your own quest phase before assembling a group.";
   return complete(name+" · availability and alternatives",
     [section("Before you organize a group",explanation,
       "If you are looking for a particular item, compare its exact ID and current source with your client’s journal before travelling. Avoid spending materials or using a saved raid on the strength of a map name alone. The following alternatives are different destinations that have documented routes."),...plan.sections],
@@ -563,5 +633,11 @@ export function instanceGuide(g,detail,db) {
   const nearby=last==="hyjal-postal-satchel"?["Winterspring"]:null;
   if(topic==="Drakefire Amulet")wings.push(byName.get("Upper Blackrock Spire"));
   if(last.startsWith("tarnished-undermine"))wings.push(byName.get("Scholomance"));
+  const mapId=last.match(/^(\d+)-/)?.[1];
+  if(mapId && Object.hasOwn(mapFacts,mapId) && g.url===mapFacts[mapId].url) {
+    const report=mapSections(mapFacts[mapId],mapId,db,book.title.endsWith("availability and alternatives"));
+    book.sections.splice(1,0,...report);
+    book.basis.push(g.url);
+  }
   return supplementInstances(book,g,db,{wings,raids,chain:topic==="Dungeon Set 2"?chainIds[splitKey]:null,first,focus:focus?.boss,nearby,starts:d=>wingData[keyFor(d)][1],connected:{spire:byName.get("Upper Blackrock Spire"),hold:byName.get("Blackmaw Hold")}});
 }

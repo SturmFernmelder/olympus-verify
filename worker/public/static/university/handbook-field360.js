@@ -230,8 +230,8 @@ export function enrich(s,book,db,{routeByLevel,questTable,races,flightList,servi
     addRoute("Earn a larger travel bag",q=>/Mending Communications|Top of the Post/.test(q.name));
   }
   if(!chapters.length)return book;
-  const out={...book,sections:book.sections.concat(chapters),basis,talents:compare};
-  if(compare&&pvp&&!book.gap){
+  const out={...book,sections:book.sections.concat(chapters),basis,talents:compare||book.talents};
+  if(compare&&pvp&&/tier|ranking/.test(s)&&!book.gap){
     out.partial=true;
     out.gap="These matchup exercises cover specialization choices. Ranked match data would be needed for a measured tier order.";
   }

@@ -98,10 +98,119 @@ const pastPatch = s("Compare the October 15 changes with your client",
   "On a tauren, compare sustained movement and a short stop when testing Plainsrunning. On a dwarf, check the current racial page for Earth Fury and read the Find Treasure effect before building around an older weapon specialization. On a Skyborne character, test Skysight while moving and read the current cooldown of Walk on Air.",
   "For a hunter, watch Auto Shot in the combat log while using Aimed Shot. Separate travel time from the actual firing event. For a druid checking a passive talent, record the character sheet before and after logging back in with the same gear and buffs. These repeatable checks tell you more about the present build than a comparison with an old screenshot.");
 
+// Compare by the action a returning player wants to complete. The ranking
+// numbers identify topics in the source. They do not rank priorities for Olympus.
+const returning = {
+  title:"Fifty changes to check on a returning character",
+  steps:["Start with the task you are doing today. The number in the last column cross-references the October 27 countdown. The checklist is organized by activity. Features described during testing may have changed by patch 1.60.1.",
+    "For a first dungeon, start with the group, route and equipment rows. For a new character, check race, travel and Legacy before the first trip. Leave optional interface changes for a quiet area."],
+  columns:["Task","Decision or test","Reference number"],
+  rows:[
+    ["Create · class access","Check both faction lists. Try the class filter before settling on a race. Old Classic restrictions can rule out combinations the new client allows.",20],
+    ["Create · Skyborne","Read the starting allegiance choice and compare the first travel route from Zephras Isle with a friend’s destination.",16],
+    ["Create · faction flavor","Compare spell art, class quests and race-specific equipment for a Horde Paladin or Alliance Shaman before following an older class itinerary.",9],
+    ["Create · racials","Put the current active racial on a spare key. Read passive bonuses again before pricing a weapon around an old racial specialization.",6],
+    ["Create · Legacy","Open the challenge list and check which points are available on the new character. Keep Hardcore progression separate.",2],
+    ["Controls · layout","Save an Edit Mode layout before moving the party frames. Test a full party and a pet before copying the layout.",18],
+    ["Controls · controller","Map target selection, movement and cancel first. Try looting and leaving a dialogue while the keyboard is still available.",43],
+    ["Controls · nameplates","Use a distant patrol to check the enemy nameplate setting. A visible plate is no guarantee that a spell can reach the target.",44],
+    ["Controls · tracker","Track a quest with two objectives. Compare its map pins and counters with the built-in tracker before enabling an overlay.",33],
+    ["Controls · meter","Reset the built-in meter at a known pull. Compare a single encounter with the same segment in a combat log.",32],
+    ["Controls · models","Compare the model setting in the same light with helm and cloak visible. Check the frame rate again in a city.",30],
+    ["Controls · weather","Test spell visibility and ground hazards in bad weather. Adjust environmental effects before reducing raid spell detail.",29],
+    ["Controls · appearance","Separate barber choices from equipment appearances. Preview both with your current race before paying for a change.",28],
+    ["Travel · layers","Confirm the group can see one another at the meeting point. Matching zone names alone cannot establish that everyone is together.",23],
+    ["Travel · ports","Read the destination at the pier before boarding. Follow the ship through its first transfer before marking the route complete.",15],
+    ["Travel · regions","Check starting level, first flight connection and inn before going to Mount Hyjal or another unfamiliar area.",10],
+    ["Travel · quest additions","At an old hub check for new follow-ups after each handoff. Use quest IDs when comparing routes with a Classic character.",11],
+    ["Travel · sleeping bag","Track the Cozy Sleeping Bag quest on the intended character. Compare its cooldown and experience benefit with your next group stop.",38],
+    ["Travel · camping","Compare a camp’s services with the nearest inn. Check kit materials and a legal placement spot before leaving town.",7],
+    ["Travel · food","Wait until eating produces the intended buff, then check its experience and attribute effects before the first kill.",41],
+    ["Bags · organization","Inspect the items marked as junk before using a bulk vendor action. Keep preparing materials separate from items for sale.",42],
+    ["Bags · reagent storage","Check which ingredients move into the reagent bag and which remain in normal slots. Reserve space for quest objects.",34],
+    ["Bags · stacks","Split raid supplies into expected uses per session. Check the current stack limit before buying extra storage.",46],
+    ["Trade · auctions","Compare unit price, quantity and deposit for a test listing. The cheapest visible stack may cost more per unit.",5],
+    ["Trade · currency","Plan expenses from earned gold. Leave token conversion and third-party gold purchases out of the budget.",24],
+    ["Trade · reputation","Read the Merchant’s Favor threshold for the next pattern before consuming a scarce material on a writ.",17],
+    ["Trade · bound crafts","Check whether the item binds on creation or on use. A guild crafter can help with materials even when the final result cannot be traded.",21],
+    ["Trade · Engineering","Check the profession and device requirements individually. A usable device and a learnable schematic have different prerequisites.",19],
+    ["Trade · recovery","Compare First Aid and Alchemy supplies. Check the active cooldown after one use before relying on a second recovery action.",25],
+    ["Trade · enhancements","Compare an armor kit, enchant and temporary bonus on the intended slot. Avoid paying for a replacement before checking whether they coexist.",22],
+    ["Equipment · presets","Save separate quest and raid sets. Test the switch before depositing anything in the bank and check both weapon slots.",50],
+    ["Equipment · upgrades","Check exact item IDs. A familiar name or an old loot list can hide an entirely different stat allocation.",4],
+    ["Equipment · dungeon rewards","Compare quest choices with boss loot before repeating a dungeon. A guaranteed choice can free a later run for another slot.",35],
+    ["Equipment · healing","On a healing piece, read the damage contribution separately before dismissing it as useless for solo play.",45],
+    ["Equipment · caster weapons","Compare the new staff with the combined main-hand and off-hand bonuses. Check a common spell before and after equipping it.",26],
+    ["Equipment · collections","Read collection eligibility and trade restrictions before rolling. An appearance unlock and permission to claim a drop are separate decisions.",14],
+    ["Combat · attack tables","Separate hit, critical strike and haste. Compare missed actions, damage per success and actions completed during the same time window.",40],
+    ["Combat · talents","Use the current tree. Verify the prerequisites and rank of a defining ability before committing points to the rest of a build.",3],
+    ["Combat · second build","After switching specialization, verify bars, weapon enchants and active role. Recheck group buffs before a ready check.",8],
+    ["Combat · druid forms","Enter Cat, spend energy, switch and return. Compare the remaining energy and action bars with the relevant talent selected.",31],
+    ["Combat · air totems","Compare Grace of Air and Windfury on one nearby ally. Check both effects, move the ally farther away and inspect coverage again.",47],
+    ["Combat · raid buffs","Place two testers in different parties. Verify who receives the aura or totem effect before assigning a duplicate provider.",39],
+    ["Group · directory","Use the recent-allies list to identify a previous group member. Confirm the exact character before sending a new invitation.",48],
+    ["Group · inspection","Try inspection at the meeting point, then at range. Reopen the panel after a gear change to avoid relying on an earlier snapshot.",49],
+    ["Group · listings","Check the stated objective, level range and ruleset in the group finder. Confirm the meeting layer after joining.",37],
+    ["Group · pings","Agree on a move signal and a danger marker. Try both in an empty passage so the group knows which one to follow.",27],
+    ["Group · dungeon experience","Record experience before entry and after the turn-ins. Compare the result including travel time with an outdoor quest circuit.",36],
+    ["PvP · season","Check the season, rank bracket and reward requirement before converting an older honor target into a weekly plan.",13],
+    ["PvP · battlegrounds","Read the current queue list and inspect the objective map on arrival. Keep announced maps separate from active queues.",12],
+    ["Endgame · level 60","Plan around current level-60 content. The first three raid openings were December 9, after launch. Check the active calendar before promising a future date.",1]
+  ]
+};
+
+const octoberNotes={
+  title:"October 15 beta · identify the changed behavior",
+  steps:["These are historical comparisons for the October patch rundown. Recheck live tooltips and the combat log before using these numbers in a current build. A change to the tooltip alone can leave damage unchanged.",
+    "Pick one row for your character and record build, rank and form first. Reproduce the same action before changing gear. For a group effect compare two players’ logs so you can distinguish an absent buff from a display issue."],
+  columns:["Topic","October change","Practical check"],
+  rows:[
+    ["Tauren","Endurance affected critical damage and healing by 2%. War Stomp moved to 90 seconds and Cultivation to 15 minutes.","Compare a sustained run with interrupted movement for Plainsrunning. Read the mounted speed line separately."],
+    ["Dwarf","Earth Fury took the old mace passive’s place. Find Treasure gained another loot interaction.","Inspect the racial list before buying a mace solely for a passive."],
+    ["Skyborne","Wind Blessed reached 3% haste and Walk on Air moved to 90 seconds.","Try Skysight and Read Leyline in motion. Compare the start and end of the effect."],
+    ["Human","Ruthless replaced the old sword passive.","Check the critical bonus on a non-sword loadout."],
+    ["Orc","Savage replaced the old axe passive. Blood Fury moved to three minutes.","Check Shatter Curse on an existing curse or bane. A removal is different from immunity."],
+    ["Undead","Touch passives changed trigger behavior and Shadow scaling.","Separate the source’s proc from the target’s damage modifiers."],
+    ["Gnome","Eureka moved to an eight-second duration.","Check multiple casts inside the window before relying on a charge counter."],
+    ["Night Elf","Quickness gained stacking behavior and the Wisp shield display changed.","Compare movement with and without a second speed effect."],
+    ["Troll","Regeneration reached a 20% bonus.","Time a fixed recovery interval instead of comparing characters with different maximum health."],
+    ["Druid","Bear Faerie Fire threat, Rejuvenation coexistence, Moonkin and Leader of the Pack critical bonuses changed.","Compare spell and physical lines separately. Note energy before changing form and after returning with Furor."],
+    ["Hunter","Auto Shot gained a half-second stationary check. Pet Expertise, trap scaling and Trueshot Aura coverage changed.","Test a pet separately from the owner. Watch the first shot after moving and inspect an ally in another raid party."],
+    ["Mage","Frost Blast came at 24. Missile Barrage moved up the Arcane tree. Critical Mass and Fire Power changed rank budgets.","Recount points before following an old build. Compare Ice Lance on a frozen target with an ordinary cast."],
+    ["Paladin","Salvation names changed. Shield Specialization restored 4% mana with a three-second interval.","Inspect old macros and watch consecutive blocks separately. Compare the Retribution Intellect conversion with the current rank."],
+    ["Priest","Renew overlap, queued Inner Focus consumption and Devouring Plague bounces received corrections.","Let two healers cast Renew. Check Divine Aegis after a direct critical heal apart from periodic ticks."],
+    ["Rogue","Poison activation and Cold Blood consumption changed.","Watch a successful Mutilate critical strike and confirm which buff expires."],
+    ["Shaman","Grounding Totem consumption, Elemental Mastery placement, Stormstrike and Mana Tide ranks changed.","Compare a missed spell with a landed spell under Stormstrike. Check the trainer at 38 for Mana Tide."],
+    ["Warlock","Grim Reach replaced Malediction. Soul Link targeting and Incubus cost received attention.","Compare Affliction range with Destruction range. Check the shard count before and after a summon."],
+    ["Warrior","Battle Shout reached the raid. Weaponmaster and Lingering Rage received trigger fixes.","Check the second party’s buff and compare regeneration after combat ends."],
+    ["Quest credit","Raene’s Cleansing, For Love Eternal, Sparring Match, The Attack! and Halaan’s Gift received targeted fixes.","Check event sharing, hand-in state and personal objective credit before abandoning a quest."],
+    ["Supplies","Mystic Mushroom and Insight affected Spirit. Scrolls gained a global cooldown. Draught of Predatory Senses joined combat potions.","Test scroll use outside combat. Allow for the shared potion timer before planning a defensive use."],
+    ["Interface","Gamepad timing and transcription controls, unit frames and minimap treatment changed.","Check the reticle during a swing, then compare chat accessibility bindings with the keyboard layout."],
+    ["Legacy and PvP","Bartering’s unintended trainer and repair discounts changed. The mark stack size rose to 30.","Read the quoted price before budgeting training. Check spare bag space before queuing."]
+  ]
+};
+
 const hardware = s("Check the machine before the download",
   "In Windows, open Task Manager, then Performance. Record CPU model, installed memory, GPU model and dedicated graphics memory. On a laptop with two adapters, identify which one is active during play. Check the free space on the actual installation drive, including room for the launcher to stage an update.",
   "The published graphics compatibility examples include AMD Radeon HD 7850, NVIDIA GTX 750 and Intel HD Graphics 530. Compare the architecture as well as the model. Early reference points include AMD Graphics Core Next, NVIDIA Maxwell and Intel Skylake. A compatible graphics feature set cannot predict performance in a crowded forty-player raid.",
   "An older GPU appearing in a compatibility list only tells you about the feature that particular list tested. Check the current regional product requirements before buying hardware. A desktop model and a portable version with similar names can differ in memory and sustained performance.");
+
+const gpu = s("Identify the architecture before reading a benchmark",
+  "On Windows, open Device Manager and expand Display adapters. Alternatively, use the Display tab in the DirectX Diagnostic Tool to read the model and driver together. Look up the full model, including laptop suffixes, in the manufacturer’s specification.",
+  "Compare AMD Graphics Core Next 1 (2012) to the older Radeon HD 6950, which falls below the floor. NVIDIA Maxwell (2014) includes the GTX 750 Ti and 900 series. GTX 760, 770 and 780 use an earlier design despite the higher numbers. On Intel, the Skylake (2015) HD 530 qualifies but the older HD 6000 does not.",
+  "The architecture check only answers whether the feature set is supported. Compare the current regional Battle.net product listing for your operating system with CPU, RAM, storage and graphics memory individually. If the listing is silent about a platform, avoid borrowing the specifications of another WoW edition.");
+
+const linuxCompatibility = s("Check the runner, driver and edition together",
+  "ForeverDB’s November 15 test paired the Windows 1.60.1.70938 client with GE-Proton 11-12 and Lutris 0.5.22. Those are historical comparison points. Olympus checked the Windows installation only. Record the precise runner version before changing it.",
+  "Confirm the intended GPU exposes Vulkan 1.3 in your distribution’s graphics information or the device list from vulkaninfo --summary. Check the actual device, especially on hybrid graphics. A software renderer can expose Vulkan and still leave play painfully slow. Confirm your distribution supplies the matching driver libraries for the launcher and game.",
+  "A rolling system may receive driver changes quickly. On an older long-term-support release, check the available driver version before blaming the runner. On a Flatpak install check that the selected game library is already visible in the file chooser.",
+  "Find the _forever_ folder inside the installation the launcher actually opens. Addons belong in Interface/AddOns there, with the table of contents file directly in each addon folder. If using the optional ForeverDB Uploader, point it at this same installation. A different prefix can give you a usable game and an uploader watching an older copy. Check the file time after a normal logout before testing a transfer.");
+
+const sharedProgress = s("Decide which challenges to attempt on which character",
+  "No release day is established by the cited announcements. Keep your regular group’s calendar intact until the client offers Hardcore. A character on Normal cannot join a Hardcore dungeon to fill an empty spot.",
+  "Plan the new character with no imported Legacy progress. For example, completing a challenge on an established PvP character cannot fund your Hardcore opening route. A challenge earned in Hardcore can count across the other rulesets. The published plan replaces the twelve unavailable PvP challenges with twelve Hardcore objectives. Check live criteria before choosing one.",
+  "Hardcore permits characters of both factions. A PvP destination has faction limits, so check the character selection and transfer choices on your account after a death. The ruleset announcement does not promise a free transfer, an automatic move, or specific retention of currency, gear or character levels. Read the destination and retention preview before accepting.",
+  "If a member dies, stop at a safe point and decide whether the remaining group will continue on Hardcore, restart together or meet on another ruleset. Confirm each character’s ruleset before travelling. Sharing an achievement across rulesets is separate from being able to join the same party.");
 
 const performance = s("Tell slow frames from slow responses",
   "Turn on the client’s frame and latency indicators, then compare an empty road, a busy city and a group fight. Keep camera direction and graphics preset consistent between runs. If the camera stutters when you turn in place, begin with frame rate. If movement looks smooth but abilities wait for a response, check latency.",
@@ -178,17 +287,17 @@ add("character-creation choosing-your-character-name-and-ruleset-in-wow-forever"
 add("rulesets-and-servers realms rulesets servers",()=>book("Find the right ruleset and group",[rules,language,names,errors],[method,era("servers"),era("beta-errors")]));
 add("rp-guide",()=>roleplay(false));
 add("rp-pvp-guide",()=>roleplay(true));
-add("hardcore",()=>book("Hardcore · plan your group and escape route",[survival,rules,firstHour],[roadmap,era("hardcore"),era("servers")],"A release day and the final transfer conditions still need live confirmation."));
+add("hardcore",()=>book("Hardcore · plan your group and escape route",[survival,sharedProgress,rules,firstHour],[roadmap,era("hardcore"),era("servers"),"https://worldofwarcraft.blizzard.com/en-us/news/24302070"]));
 add("beta wow-forever-beta beta-content-unlock-overview how-to-get-wow-forever-beta-access-and-early-name-reservation",()=>book("From the test builds to live Forever",[beta,reserve,install,calendar],[...betaSources,era("name-reservation")]));
 add("beta-errors",()=>book("When the launcher or login fails",[errors,install,beta,performance],betaSources));
-add("patch-notes patch-notes-september-24",()=>book("October beta updates · checking earlier advice",[pastPatch,beta,evidence,install],[...betaSources,"https://mobalytics.gg/wow-forever/guides/patch-notes",previewPolicy],"Selected historical test changes. Current tooltips and complete live patch history still need a separate comparison."));
+add("patch-notes patch-notes-september-24",()=>book("October beta updates · checking earlier advice",[pastPatch,octoberNotes,beta,evidence,install],[...betaSources,"https://mobalytics.gg/wow-forever/guides/patch-notes",previewPolicy],"These examples cover every class and race in the October rundown. Individual fixes and subsequent live patches are not exhaustively covered."));
 add("no-ptrs-and-new-datamining-restrictions-coming-to-world-of-warcraft-forever",()=>book("What a client record can tell a raid group",[evidence,beta,raids,forecast],[...planSources,previewPolicy,era("beta")]));
 add("roadmap content-release-roadmap wow-forever-roadmap",()=>book("Content roadmap · preparing your next group",[calendar,raids,forecast,territory],planSources));
 add("overview wow-forever-overview wow-forever-explained wow-forever classic-plus gameplay-changes overview-features-zones-raids phase-one-overview-features-rewards",()=>book("Forever phase one · from character creation to a raid",[territory,mechanics,rules,raids,calendar,forecast],[...planSources,era("servers")]));
-add("top-50-wow-forever-changes-ranked",()=>book("Returning from Classic · what to check first",[rules,mechanics,territory,names,raids,forecast],[...planSources,method,era("servers")],"A practical selection of changes. The reference’s full fifty-topic scope has not been verified."));
-add("requirements",()=>book("Check your PC for Forever",[hardware,install,performance],[notes,"https://theforeverera.com/fr/guides/requirements/"],"Only the graphics compatibility examples are documented here. Check the current product specifications for your operating system."));
+add("top-50-wow-forever-changes-ranked",()=>book("Returning from Classic · what to check first",[returning,rules,mechanics,territory,names,raids,forecast],[...planSources,method,era("servers"),"https://mobalytics.gg/wow-forever/profile/stoyven-enbj16/guides/top-50-wow-forever-changes-ranked"]));
+add("requirements",()=>book("Check your PC for Forever",[hardware,gpu,install,performance],[notes,"https://theforeverera.com/fr/guides/requirements/"]));
 add("experiencing-fps-drops-or-high-ping-in-wow-forever-possible-solutions",()=>book("Frame time, network delay and repeated stutters",[performance,hardware,errors],[notes,"https://theforeverera.com/fr/guides/requirements/",era("beta-errors")]));
-add("wow-forever-on-linux",()=>book("Linux · launch Forever through Lutris or Steam",[linux,install,linuxChecks,performance],[notes,"https://foreverdb.net/guide/wow-forever-on-linux"],"Community compatibility route. Olympus inspected a Windows installation and has no Linux playtest for this build."));
+add("wow-forever-on-linux",()=>book("Linux · launch Forever through Lutris or Steam",[linux,linuxCompatibility,install,linuxChecks,performance],[notes,"https://foreverdb.net/guide/wow-forever-on-linux"]));
 add("getting-started new-player-s-starter-guide-for-world-of-warcraft-forever-383632 the-ultimate-wow-forever-beginners-guide-rampagewow",()=>book("Your first character and group",[install,rules,names,first,firstHour,mistakes,territory],[...planSources,method,era("servers")]));
 add("your-first-hour-in-wow-forever-beginner-walkthrough-rapagewow",()=>book("Your first hour · from first pull to first inn",[firstHour,first,mistakes,mechanics],[notes,changes]));
 add("10-beginner-mistakes-to-avoid-in-wow-forever",()=>book("Ten fixes for a stalled first character",[mistakes,firstHour,first,errors],[notes,era("beta-errors")]));
@@ -346,7 +455,7 @@ export function launchGuide(g,detail,db) {
   if(head===linux)add(runner,deck,recover,trace,errors,errorDetail,hardware);
   if(head===price)add(namesPractice,home,territory,rules,reserve,names,firstQuests(db,["Zephras Isle"],16));
   if(head===survival)add(earlySkills(db),home);
-  if(head===rules)add(earlySkills(db),home,namesPractice,reserve,rendezvous(db));
+  if(head===rules||head===returning)add(earlySkills(db),home,namesPractice,reserve,rendezvous(db));
   if(head===names)add(home,namesPractice,shortScenes,inns(db),first,rendezvous(db));
   if(base.title.startsWith("RP-")||base.title.startsWith("Roleplay"))add(shortScenes,language,inns(db),rendezvous(db));
   if(head===calendar)add(home,earlySkills(db),firstHour,rules,names,territory,raids,forecast,price);
@@ -356,7 +465,7 @@ export function launchGuide(g,detail,db) {
   }
   if(head===territory||head===mechanics)add(first,firstHour,home,earlySkills(db),rendezvous(db));
   const basis=new Set(base.basis);
-  if(list.some(x=>x.rows?.length&&x!==support))basis.add(atlas);
+  if(list.some(x=>x.rows?.length&&x!==support&&x!==octoberNotes&&x!==returning))basis.add(atlas);
   if(list.includes(hardware))basis.add("https://theforeverera.com/fr/guides/requirements/");
   if(list.includes(linux))basis.add("https://foreverdb.net/guide/wow-forever-on-linux");
   if(list.includes(territory))basis.add(changes);
