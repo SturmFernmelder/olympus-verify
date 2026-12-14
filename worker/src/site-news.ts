@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".359", date: "2026-12-13", lines: [
+    "Find courses, walkthroughs, dungeon and raid checklists, and publisher references together under Forever guides.",
+    "Search for a specialization, boss, profession, author or patch. Filter the results and jump straight to a section on the publisher’s site.",
+    "Open the Warcraft DB collection to look up game records by name or ID. Your course scores stay in this browser."
+  ]},
   {build: ".358", date: "2026-12-13", lines: [
     "Open Field guides to search 89 guides by role, class, profession, dungeon or raid. Each guide has preparation steps and links to its sources.",
     "After a new Raider or Raid Leader approval, trial start or trial pass, look for an update in #olympus-notices on Asmongold’s server. Choose My next steps or run /verify-status for private instructions.",

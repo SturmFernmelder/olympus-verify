@@ -9278,3 +9278,9 @@ Review [guide coverage](field-guides358.md) and [approval delivery](raid-approva
 Read back the served bundle, probes, first cron and audit, empty-note save and member guide navigation. Compare all raid dates and signups. Keep older approvals for officer review. For the next genuine decision distinguish a held notice from an uncertain send. Inspect the existing message ledger before following up. Never replay a decision to test delivery.
 
 Before rollback record outstanding approval notices and any unanswered sends. An older Worker cannot handle the new button or count reservations for unconfirmed sends. Allow the one-minute window to pass, direct members to staff for pending instructions and preserve every message claim. Prefer a forward repair once buttons are published. Use only an approved prior artifact, keep D1 intact and never republish raid posts or restore old signups.
+
+## 13 December 2026 — Build .359 unified Forever guides
+
+Check the [guide library and preservation procedure](field-guides358.md), run the desktop and mobile guide browser cases, review the exact commit and obtain bounded local qualification and green PR and main checks. Restore-check a fresh private production export before deploying the merged tree with existing settings. No command, schedule, addon, external service or schema changes are required.
+
+Read back the served Worker, asset access gates, public probes, first cron and the attended unchanged empty-note save. In a signed-in browser check the single Guides destination, older bookmarks, artwork, a multi-filter query, a walkthrough, a source record and a course. Test only navigation and session-local controls. If rollback is needed use the prior qualified Worker and matching assets with the current bindings. Do not restore D1 or change raid signups.

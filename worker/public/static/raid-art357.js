@@ -73,3 +73,13 @@ export function raidArt357(title) {
   }
   return best;
 }
+
+// This addition belongs to the guide library only. It must not expand the
+// list of Discord raid thumbnails or change existing event title matching.
+const zfGuide = {
+  key:"ZF", label:"Zul'Farrak", icon:"/static/wow/talents/icon-racial_troll_berserk.jpg",
+  backdrop:"/static/wow/talents/bg-262.jpg"
+};
+export function guideArt359(title) {
+  return /\bzul['’ ]?farrak\b/i.test(title) ? zfGuide : raidArt357(title);
+}

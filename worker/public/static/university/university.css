@@ -1,4 +1,4 @@
-/* Olympus University (Evergreen Stage 2, 12 Nov 2026). Scoped to .uni; colours follow app.css; no remote images or fonts.
+/* Olympus University (Evergreen Stage 2, 12 Nov 2026). Scoped to .uni and .guideArt359; colours follow app.css; no remote images or fonts.
  * Mobile first: every grid collapses to one column, nothing sets a fixed width, touch targets are at least 44 px. */
 .uni{display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
 .uni h1{margin:0 0 4px;font-size:clamp(24px,4vw,34px);line-height:1.15}
@@ -22,6 +22,64 @@
 .uni-card h3{margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .uni-card a,.uni-list a,.uni-toc a,.uni-related a{display:inline-block;min-height:44px;line-height:44px;min-width:44px}
 .uni-card p{margin:0}
+/* Restore the .222 class landscapes and profession emblems. Race emblems and
+   landscapes are themes from the same local game atlas. Instance cards use
+   a decorative image child from the guide art registry. The scrim stays
+   behind all text, including when a long title wraps onto additional lines. */
+.guideArt359[data-course="class/warrior"]{--guide-landscape:url("/static/wow/talents/bg-161.jpg")}
+.guideArt359[data-course="class/paladin"]{--guide-landscape:url("/static/wow/talents/bg-381.jpg")}
+.guideArt359[data-course="class/hunter"]{--guide-landscape:url("/static/wow/talents/bg-361.jpg")}
+.guideArt359[data-course="class/rogue"]{--guide-landscape:url("/static/wow/talents/bg-183.jpg")}
+.guideArt359[data-course="class/priest"]{--guide-landscape:url("/static/wow/talents/bg-203.jpg")}
+.guideArt359[data-course="class/shaman"]{--guide-landscape:url("/static/wow/talents/bg-261.jpg")}
+.guideArt359[data-course="class/mage"]{--guide-landscape:url("/static/wow/talents/bg-81.jpg")}
+.guideArt359[data-course="class/warlock"]{--guide-landscape:url("/static/wow/talents/bg-303.jpg")}
+.guideArt359[data-course="class/druid"]{--guide-landscape:url("/static/wow/talents/bg-283.jpg")}
+.guideArt359[data-course="race/dwarf"]{--guide-landscape:url("/static/wow/talents/bg-61.jpg")}
+.guideArt359[data-course="race/gnome"]{--guide-landscape:url("/static/wow/talents/bg-81.jpg")}
+.guideArt359[data-course="race/human"]{--guide-landscape:url("/static/wow/talents/bg-383.jpg")}
+.guideArt359[data-course="race/night-elf"]{--guide-landscape:url("/static/wow/talents/bg-362.jpg")}
+.guideArt359[data-course="race/skyborne"]{--guide-landscape:url("/static/wow/talents/bg-202.jpg")}
+.guideArt359[data-course="profession/alchemy"]{--guide-landscape:url("/static/wow/prof-alchemy.png")}
+.guideArt359[data-course="profession/blacksmithing"]{--guide-landscape:url("/static/wow/prof-blacksmithing.png")}
+.guideArt359[data-course="profession/cooking"]{--guide-landscape:url("/static/wow/prof-cooking.png")}
+.guideArt359[data-course="profession/enchanting"]{--guide-landscape:url("/static/wow/prof-enchanting.png")}
+.guideArt359[data-course="profession/engineering"]{--guide-landscape:url("/static/wow/prof-engineering.png")}
+.guideArt359[data-course="profession/first-aid"]{--guide-landscape:url("/static/wow/prof-first_aid.png")}
+.guideArt359[data-course="profession/fishing"]{--guide-landscape:url("/static/wow/prof-fishing.png")}
+.guideArt359[data-course="profession/herbalism"]{--guide-landscape:url("/static/wow/prof-herbalism.png")}
+.guideArt359[data-course="profession/leatherworking"]{--guide-landscape:url("/static/wow/prof-leatherworking.png")}
+.guideArt359[data-course="profession/mining"]{--guide-landscape:url("/static/wow/prof-mining.png")}
+.guideArt359[data-course="profession/skinning"]{--guide-landscape:url("/static/wow/prof-skinning.png")}
+.guideArt359[data-course="profession/tailoring"]{--guide-landscape:url("/static/wow/prof-tailoring.png")}
+.guideArt359{position:relative;isolation:isolate;min-width:0;background-color:#12100f;color:var(--text);text-shadow:0 1px 3px #000}
+.guideArt359[data-course]::before,.guideArt359::after,.guideArt359>img.guideBackdrop359{
+  position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2}
+.guideArt359[data-course]::before{content:"";background:var(--guide-landscape,none) center/cover no-repeat}
+.guideArt359[data-course^="profession/"]::before{
+  background:var(--guide-landscape,none) right -24px center/152px auto no-repeat,url("/static/wow/rock.jpg") center/cover}
+.guideArt359>img.guideBackdrop359{width:100%;height:100%;object-fit:cover;border:none;box-shadow:none}
+.guideArt359::after{content:"";z-index:-1;background:linear-gradient(100deg,#080909f2,#0a0a0bce 51%,#08080a8c);box-shadow:inset 0 0 0 1px #d1b37244}
+.uni-head.guideArt359,.fg358 .fgHeading.guideArt359{border-radius:8px;padding:clamp(14px,3vw,28px);border:1px solid #927642}
+.uni-head.guideArt359>div,.fg358 .fgHeading.guideArt359>div{min-width:0;max-width:69ch}
+.uni-head.guideArt359 .muted{color:#e0d4b7}
+.guideArt359 .uni-icon{border:1px solid #ac894a;box-shadow:0 2px 4px #000}
+.uni-card.guideArt359{min-height:132px;display:flex;flex-direction:column;justify-content:flex-end;padding:64px 14px 10px;border-color:#806035}
+#uni-classes .uni-grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+#uni-classes .uni-card.guideArt359{justify-content:flex-start}
+.uni-card.guideArt359::after{background:linear-gradient(180deg,#03030500,#06060729 28px,#070706ce 70px,#070608ec 100%)}
+.uni-card.guideArt359 h3{margin:0;flex-wrap:nowrap}
+.uni-card.guideArt359 a{line-height:1.3;display:inline-flex;align-items:center}
+.uni-card.guideArt359 h3 a{font-size:1.12rem;color:var(--gold-soft)}
+.uni-card.guideArt359 h3 a::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.uni-card.guideArt359 :is(ul,p) a{position:relative;z-index:1}
+.uni-card.guideArt359:is(:hover,:focus-within){border-color:var(--gold);box-shadow:0 0 8px #b584324a}
+.uni-card.guideArt359 a:is(:hover,:focus-visible){color:var(--white)}
+@media (forced-colors:active){
+  .guideArt359{background:Canvas;color:CanvasText;text-shadow:none}
+  .guideArt359::before,.guideArt359::after,.guideArt359>img.guideBackdrop359{display:none}
+  .uni-card.guideArt359{min-height:0;padding-top:10px}
+}
 .uni-complete{color:var(--green-soft)}
 .uni-list{margin:0;padding-left:20px}
 .uni-inline{display:flex;flex-wrap:wrap;gap:0 14px;margin:0;padding:0;list-style:none}
@@ -100,3 +158,51 @@
 .uni-exam-tiers a{display:inline-flex;align-items:center;min-height:44px}
 .uni-exam-meta{font-weight:400}
 @media (max-width:420px){.uni-section{padding-left:12px;padding-right:12px}.uni-head .uni-icon{width:40px;height:40px;flex-basis:40px}}
+
+/* Unified member library. Use the site frame, buttons, type, colors and local game art. */
+.libBrowse,.libSearch,.libReader{min-width:0;overflow-wrap:anywhere}
+.libBrowse:not([hidden]){display:grid;gap:16px}
+.libHeading{display:flex;align-items:center;gap:14px;margin-top:8px}
+.libHeading .uni-icon{width:54px;height:54px;border:1px solid var(--brass);box-shadow:0 2px 6px #000}
+.libHeading p,.libCard p,.libCount,.libIntro p{margin:0}
+.libBox.card{background:linear-gradient(108deg,#130f0af7,#1b150ef0 56%,#170f0ac7),url("/static/wow/molten-core.jpg") center 46%/cover}
+.libBar,.libControls{display:grid;gap:10px;align-items:end;grid-template-columns:minmax(10em,2fr) minmax(10em,1.1fr) minmax(9em,1fr) auto}
+.libControls{grid-template-columns:repeat(auto-fit,minmax(min(12em,100%),1fr))}
+.libSearch label{display:grid;min-width:0;gap:4px;color:var(--gold-soft)}
+.libSearch :is(input,select){max-width:100%;width:100%;min-width:0;min-height:44px;font-size:1rem}
+.libSearch summary,.libAppendix summary,.libBrowse summary{color:var(--gold-soft);cursor:pointer;line-height:1.35;padding:12px 0}
+.libCount{padding:10px 2px 0;color:var(--muted);scroll-margin-top:7rem}
+.libFacets{border-bottom:1px solid var(--line)}
+.libFacets[open]{padding-bottom:12px}
+.libDirectory,.libPages,.libPages form{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;max-width:100%}
+.libDirectory a{display:inline-flex;align-items:center;min-height:44px}
+.libDirectory a:hover,.libJumps a:hover{text-decoration:underline}
+.libPages{justify-content:center;margin-top:12px;gap:10px}
+.libPages:empty{display:none}
+.libPages form{gap:8px;margin:0}
+.libPages input{width:6em}
+.libResults{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+.libResults:not(:empty){margin-top:14px}
+.libCard{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;min-height:139px;position:relative;border:1px solid #77613d;border-radius:7px;min-width:0;padding:14px;background:#140f0d}
+.libCard.guideArt359{padding-top:40px}
+.libCard.guideArt359:after{background:linear-gradient(180deg,#0b080500,#090908cb 42px,#080707eb)}
+.libCard .libMeta{font-size:.84rem;line-height:1.4;color:#e6c794}
+.uni .libCard h3{margin:5px 0;line-height:1.32;display:flex;gap:8px;align-items:center;font-size:1.09rem}
+.libCard h3 a{color:var(--gold-soft)}
+.libCard h3 a:after{content:"";position:absolute;inset:0;border-radius:7px}
+.libCard:is(:hover,:focus-within){border-color:var(--gold);box-shadow:0 0 10px #b5843238}
+.libCard:is(:hover,:focus-within) a{color:var(--white)}
+.libCard .libCaution{color:var(--red-soft)}
+.libShelf+.libShelf{margin-top:20px}
+.libReader h2{font-size:1.3rem;margin:1em 0 .5em}
+.libReader .plaque :is(h1,h2){font-size:clamp(1.1em,3vw,1.55em);line-height:1.3;margin:0}
+.libIntro,.libFacts{margin:1em 0;padding:1em;border:1px solid var(--line);border-radius:7px}
+.libIntro strong,.libFacts dt{color:var(--gold-soft)}
+.libFacts{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(0,4fr);gap:10px;background:#09080a88}
+.libFacts dd{margin:0}
+.libJumps,.libRecords{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19em),1fr));gap:10px 28px;padding-left:1.25em}
+.libJumps a{display:inline-block;min-height:36px}
+.libAppendix{margin-bottom:10px;border-bottom:1px solid var(--line)}
+.libReader :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media(max-width:850px){.libBar{grid-template-columns:repeat(2,minmax(0,1fr))}.libBar label:first-child{grid-column:1/-1}}
+@media(max-width:540px){.libBar,.libFacts{grid-template-columns:minmax(0,1fr)}.libFacts{gap:4px}.libFacts dd{margin-bottom:10px}.libHeading .uni-icon{width:40px;height:40px}}
