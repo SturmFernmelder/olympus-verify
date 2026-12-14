@@ -185,18 +185,39 @@ export const fishingCostumes = [
     "Eat on the character you want changed and check the resulting model before spending a second serving. A second helping can repeat the same look. Keep spare portions until everyone has received one.",
     "Plan for roughly an hour of appearance time. Combat can preserve the effect, while death and changes of form may end it. For a group portrait, finish any necessary shapeshifting first and eat just before the photo.")
 ];
+function mountLedger(db){
+  const rows = db.mounts.map(([mount,item,label])=>{
+    const record=db.items[item];
+    const directions=[["vendor","Seller"],["reward","Quest"],["drop","Loot"],["find","Object"]]
+      .filter(([k])=>record?.[k]?.length)
+      .map(([k,type])=>type+" · "+record[k].join(" / "));
+    return [label+" · item #"+item,"Mount #"+mount,record?.min?"Level "+record.min:"Check tooltip",directions.join(" • ")];
+  });
+  const active=rows.filter(r=>r[3]);
+  const uncertain=rows.filter(r=>!r[3]);
+  return [{
+    title:"Trace a mount to a seller, quest or encounter",
+    steps:["Search by item, mount number, NPC or zone. The same mount number can have several associated items. Count it once when planning a collection. The listed character level is an item requirement. Confirm the riding skill, faction, reputation and currency before traveling.",
+      "For a horse, search Brown Horse Bridle and compare the nearest seller against your next quest stop. If an item has only a raid drop, check your lockout before traveling. For a quest reward, look up the prerequisite chain before leaving the city."],
+    columns:["Summoning item","Mount ID","Minimum","Acquisition leads"],rows:active
+  },{
+    title:"Check availability before farming",
+    steps:["These "+uncertain.length+" additional item links appear in the 1.60.1.70959 mount data without a direct seller, drop, object or quest in this index. Some can be retired, promotional or restricted. Check the corresponding journal entry and its source line first. A matching name in chat is insufficient to establish how to earn it."],
+    columns:["Summoning item","Mount ID","Minimum"],rows:uncertain.map(r=>r.slice(0,3))
+  }];
+}
 export function collectGuide(g,detail,db) {
   const path = new URL(g.url).pathname.toLowerCase().replace(/\/+$/,"");
   const atlas = "Forever Atlas MountData • 1.60.1.70959. Wowhead Forever and Mobalytics riding references. Check current pricing at the trainer.";
   const companion = "Wowhead Forever pet listings and Mobalytics’ slime walkthrough. Availability varies by faction and release.";
   if (/how-to-get-a-mount|mounts-riding-skill|new-mounts|riding-skill|\/riding$|mounts-locations-appearances/.test(path))
-    return collect("Riding training, vendors and mount routes",rides,atlas,/new-mounts|mounts-locations-appearances/.test(path)?"A selection of mount sources is covered. The complete appearance catalog still needs verification.":null);
+    return collect("Riding training, vendors and mount routes",[...rides,...mountLedger(db)],atlas+" Forever Atlas MountData • mount-to-item associations from 1.60.1.70959.",/new-mounts|mounts-locations-appearances/.test(path)?"All 117 Atlas mount-item links are listed. Forty-three lack an acquisition lead. Live availability and appearance previews remain unconfirmed.":null);
   if (path.endsWith("pets-locations-sources")) return collect("Companions by city and travel route",pets,companion,"This covers a selection of obtainable pets. Event rewards and the full companion catalog remain open.");
   if (path.endsWith("/yincang")) return collect("Working with partially revealed equipment",reveals,"WCLBox Forever • beta survey displayed alongside build 1.60.1.71346. Counts are a historical snapshot.","A complete item-by-item register of server discoveries is unavailable.");
   if (path.endsWith("biomes-overview-guide")) return collect("Choose equipment for the terrain",biomes,"Wowhead Forever • biome survey for 1.60.1. Item and encounter leads use Forever Atlas records.","Representative zones and equipment are included. The Volcanic tag and the complete subzone map remain unconfirmed.");
   if (path.includes("biggest-secrets-wow-forever")) return collect("Dungeon equipment with hidden connections",[...secrets,...ogre,...symbols],"Mobalytics • early discoveries. Wowhead • Traveler’s Symbols. Method • Krol’dok effects. Item and quest IDs from Forever Atlas.","The second ring’s source and the interaction of individual talents with the saber require confirmation.");
   if (/lotr-a-collectors-guide|collectible-items/.test(path)) {
-    return collect("A collector’s tour of Azeroth",[...rides,...pets,...symbols,...fishingCostumes,...ogre,...dust],atlas+" "+companion+" Wowhead’s Traveler’s Symbols report and Method’s costume and campaign references.","Selected mount, pet, toy and costume routes. This is not an inventory of every collectible or secret.");
+    return collect("A collector’s tour of Azeroth",[...rides,...mountLedger(db),...pets,...symbols,...fishingCostumes,...ogre,...dust],atlas+" "+companion+" Wowhead’s Traveler’s Symbols report and Method’s costume and campaign references.","Selected mount, pet, toy and costume routes. This is not an inventory of every collectible or secret.");
   }
   if (path.includes("excitable-slime")) return collect("A dancing slime in Undercity",slime,companion);
   if (path.includes("tashkal")) return collect("Tame Ta’shkal in Mount Hyjal",stableLeads(db),"Forever Atlas creature and object spawn records with Warcraft Tavern and Wowhead’s Hunter findings.");
@@ -217,7 +238,7 @@ const secrets = [
   part("The Silverlaine combination",
     "Ask a Mage who is working through Comprehension to check their deciphered scrolls for Scroll of the Saber #277490. Confirm who can use it and whether the materials bind before making a dungeon plan.",
     "Run Shadowfang Keep and check Baron Silverlaine #3887 for Blade of Silverlaine #273637. The same boss has a separate ring, Silverlaine’s Family Seal #6321. Keep the blade in a regular bag and read the scroll’s target instructions before using it.",
-    "Check the resulting Coldflame Saber #276631 and its level 21 requirement. To evaluate the conditional effect, compare ordinary hits with hits against a genuinely frozen creature. Keep target level and your other gear constant. Look for a separate Fire entry in the combat log.",
+    "Check the resulting Coldflame Saber #276631 and its level 21 requirement. Mobalytics reported a 2-second swing and 98 bonus Fire damage on a frozen target. To evaluate the conditional effect, compare ordinary hits with hits against a genuinely frozen creature. Keep target level and your other gear constant. Look for a separate Fire entry in the combat log.",
     "Test a talent that treats an opponent as frozen separately from a physical freeze. A spell receiving its talent bonus does not establish that every equipment effect uses the same condition. Save the log and avoid budgeting that extra damage for immune bosses."),
   part("Keep the Deadmines ring",
     "Mr. Smite #646 can drop First Mate Band #284715. Inspect its set text before selling or disenchanting the ring. It can be worn from level 17, but its counterpart Band of the Better Half #284716 requires 60.",

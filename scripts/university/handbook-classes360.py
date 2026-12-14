@@ -48,7 +48,46 @@ def role_for(class_id, spec):
     return 'bow' if class_id == 'hunter' else 'spell'
 
 
-def equipment(directory):
+def crafting_index():
+    """Consume the checked-in RecipeLedger projection, with its Dec 8 adjustments.
+
+    Run tools/handbook-craft360.py first when the edition or overlay changes.
+    Read only the JSON rows emitted by that generator, never execute JS or
+    duplicate the change list. A recipe name or a spell ID alone cannot bind
+    ingredients to an item.
+    """
+    text = read(UNI / 'handbook-craft360-data.js')
+    notice, sep, _ = text.partition('*/')
+    if not sep or not notice.startswith('/* MIT License'):
+        raise ValueError('Review the RecipeLedger source notice before regenerating')
+    products = text.split('export const products = {')[1].split('\n};')[0]
+    output = {int(i): json.loads(v)[0] for i,v in re.findall(r'^  (\d+): (\[.*\]),$', products, re.M)}
+    formulas = text.split('export const formulas = {')[1].split('\n};')[0]
+    index = {}
+    trade = None
+    for line in formulas.splitlines():
+        if line.startswith('  "'):
+            trade = line.split('"')[1].title()
+        elif line.startswith('    ['):
+            sid, _, minimum, _, _, pattern, bill = json.loads(line.strip().removesuffix(','))[:7]
+            if sid not in output:
+                continue
+            key = sid, output[sid]
+            if key in index or not trade:
+                raise ValueError(f'Ambiguous craft {key}')
+            rows = []
+            for entry in bill.split(', '):
+                count, name = entry.split(' × ', 1)
+                if int(count) < 1 or not name:
+                    raise ValueError(f'Bad ingredient for {key}')
+                rows.append([int(count), name])
+            index[key] = trade, minimum, pattern or None, rows
+    if not index:
+        raise ValueError('RecipeLedger output not found')
+    return index, notice+sep
+
+
+def equipment(directory, ledger):
     data = directory / 'GearQuestForever/_generated'
     missing = set(map(int, re.findall(r'\b\d+\b', read(data / 'Data.Unconfirmed.generated.lua').split('local ids = {')[1].split('}')[0])))
     for name in ['QuestFaction', 'DropFaction']:
@@ -58,7 +97,41 @@ def equipment(directory):
     # random rolls, faction-locked sources, unknown items and trader inventories.
     ok = {i: fields(row)['name'] for i, row in audit.items()
           if i not in missing and row.startswith('status="ok"') and 'name' in fields(row)}
-    stats = extract(read(directory / 'GearQuestForever_ItemStats/Data.ItemStats.generated.lua'))
+    # itemRolls is a SECOND table keyed by the same IDs. It contains potential
+    # random suffixes, not the fixed attributes on the item.
+    stats = extract(read(directory / 'GearQuestForever_ItemStats/Data.ItemStats.generated.lua')
+                    .split('GQ.Data.itemRolls = {')[0])
+    crafts = {}
+    for i, pro, n, spell in re.findall(
+            r'CraftSkills\[(\d+)\] = \{ profession = "([^"]+)", skill = (\d+), spellId = (\d+)',
+            read(data/'CraftSkills.generated.lua')):
+        item, estimate, sid = int(i), int(n), int(spell)
+        if (sid, item) not in ledger:
+            continue
+        trade, minimum, pattern, rows = ledger[sid, item]
+        audit_note = {}
+        if minimum != estimate:
+            audit_note.update(gearQuestSkill=estimate, ledgerSkill=minimum)
+        if pro != trade:
+            audit_note.update(gearQuestTrade=pro)
+        # In the profession guide "1" carries no usable unlock information.
+        # Keep a class estimate only where the ledger has no explicit gate.
+        crafts[item] = [trade, minimum if minimum > 1 else estimate, sid, rows, pattern]
+        if audit_note:
+            crafts[item].append(audit_note)
+    hunts = read(data/'Data.HuntFacts.generated.lua')
+    chains = {int(i): re.findall(r'\{(\d+), "([^"]+)"\}', r)
+              for i,r in re.findall(r'questChain\[(\d+)\] = (.+)', hunts)}
+    shops = {int(i): int(c) for i,c in re.findall(r'vendorCost\[(\d+)\] = \{ copper = (\d+) \}',hunts)}
+    journal = read(directory/'ForeverDungeonJournal/Systems/UndermineReals.lua')
+    assert 'local REAL_CURRENCY = 3469' in journal
+    rewards = {int(i): int(c) for i,c in re.findall(r'\{ (\d+), (\d+) \}',journal.split('local REWARDS = {')[1].split('\n}')[0])}
+    # Project a real cost only if both static sources agree on item, unit and amount.
+    for item, cost in re.findall(r'vendorCost\[(\d+)\] = \{ tokens = \{ \{(\d+), "[^"]+", 3469\} \} \}',hunts):
+        if rewards.get(int(item)) == int(cost):
+            shops[int(item)] = {'reals': int(cost)}
+    restricted = set(map(int, re.findall(r'\[(\d+)\] = "',read(data/'Data.VendorSide.generated.lua'))))
+    menu,eligible = {},{}
     examples, items = {}, {}
     for cls, wanted in BANDS.items():
         folder = directory / ('GearQuestForever_' + cls.upper())
@@ -74,17 +147,28 @@ def equipment(directory):
                 continue
             f = fields(row)
             source = f.get('sourceType')
-            key = {'quest_reward': 'questName', 'boss_drop': 'npc', 'profession': 'profession'}.get(source)
+            # Some boss records represent the pattern drop. Prefer the actual
+            # recipe when we have an explicit join on the product ID.
+            if item in crafts:
+                source = 'profession'
+                f['profession'] = crafts[item][0]
+            key = {'quest_reward': 'questName', 'boss_drop': 'npc', 'profession': 'profession',
+                   'rare_npc':'rare', 'vendor':'vendor', 'world_drop':'world'}.get(source)
+            if key in ('rare','vendor','world'):
+                if key=='vendor' and item in restricted:
+                    continue
+                f[key]=f.get('npc','')
             if (not key or not f.get(key) or f.get('name') != ok[item]
                     or (key != 'profession' and not f.get('zone'))):
                 continue
-            zone = f.get('zone', '')
+            zone = '' if key=='profession' else f.get('zone', '')
             if re.search('Hyjal|Onyxia|Barrow Deeps|Molten Core|Blackwing|Zul.Gurub|Naxxramas|Ahn.Qiraj', zone, re.I):
                 continue
             bonus = numbers(stats[item].split(',effects=')[0])
             # Always compare fixed secondary stats, not an item's total power.
             # Weapon DPS only contributes on roles that attack with that slot.
-            gear[item] = (f['name'], int(numbers(row).get('reqLevel', 0)), key, f[key], zone, bonus)
+            gear[item] = (f['name'], int(numbers(row).get('reqLevel', 0)), key, f[key], zone, bonus,
+                          'proc=' in row)
         extras = [''] + re.findall(r'^        (\{.*?\}),', raw, re.M)
         options = defaultdict(dict)
         for faction in ['Alliance', 'Horde']:
@@ -118,7 +202,20 @@ def equipment(directory):
                     for item, sides in options[spec, lvl, place].items():
                         if len(sides) < 2:
                             continue
-                        name, required, kind, origin, zone, bonus = gear[item]
+                        name, required, kind, origin, zone, bonus, proc = gear[item]
+                        if lvl >= 20:
+                            target = eligible.setdefault(key, {}).setdefault(place, [])
+                            target.append(item)
+                            if item not in menu:
+                                tags = ('hit crit expertise dps spd sta str agi int spi armor defense blockPct blockValue '
+                                        'dodge parry ap rap feralAp mp5 heal damageDone spFire spFrost spArcane '
+                                        'spNature spShadow spHoly spellPen sp').split()
+                                nums = {k:int(bonus[k]) if bonus[k].is_integer() else bonus[k] for k in tags if bonus.get(k)}
+                                info = crafts[item] if item in crafts else (
+                                    chains.get(item) if kind=='questName' else shops.get(item) if kind=='vendor' else None)
+                                menu[item] = [name,required,kind,origin,zone,nums,int(proc),info]
+                        if kind in ('rare','vendor','world'):
+                            continue
                         active = (place in ('MainHand', 'SecondaryHand', 'TwoHand') and role in ('close', 'tank') and cls != 'druid'
                                   or place == 'Ranged' and role == 'bow')
                         keys = (['dps'] if active else []) + preferred
@@ -140,13 +237,18 @@ def equipment(directory):
                         pair.append(next((x for x in candidates[1:] if x[2] != top[2] and x[0] >= .65 * top[0]), candidates[1]))
                     chosen[place] = [p[1] for p in pair]
                     for _, item, _ in pair:
-                        name, required, kind, origin, zone, bonus = gear[item]
+                        name, required, kind, origin, zone, bonus, _ = gear[item]
                         summary = {k: int(v) if v.is_integer() else v for k,v in bonus.items()
                                    if k in ('dps', 'heal', 'mp5', 'spi', 'sta', 'int', 'str', 'agi', 'ap', 'armor', 'damageDone', 'rap', 'defense', 'dodge')}
                         items[item] = [name, required, kind, origin, zone, summary]
                 if not chosen and lvl >= 20:
                     raise ValueError(f'Missing candidates in {key}')
-    return examples, items
+    # Emit only the eligible sets, in ID order. The independent Olympus
+    # comparison is calculated in the reader, never from a guide's ranking.
+    for choices in eligible.values():
+        for ids in choices.values():
+            ids.sort()
+    return examples, items, eligible, menu
 
 
 def order(trees, preset):
@@ -362,7 +464,9 @@ def first_ten():
             if found and label.isnumeric() and int(label) <= 10:
                 sid = int(found[1])
                 quest = re.search(r'quest (\d+)', line)
-                levels[label].append(spell.get(sid, f'spell {sid}') + (f' (quest #{quest[1]})' if quest else ''))
+                # These IDs can describe a different faction or starting area.
+                # They establish a quest gate, not that race's specific hand-in.
+                levels[label].append(spell.get(sid, f'spell {sid}') + (' (local class quest)' if quest else ''))
         assert levels
         result[m[1]] = levels
     return result
@@ -370,12 +474,15 @@ def first_ten():
 
 if __name__ == '__main__':
     courses = training()
-    gear, facts = equipment(Path(sys.argv[1]))
+    ledger, notice = crafting_index()
+    gear, facts, eligible, menu = equipment(Path(sys.argv[1]), ledger)
     sets = tier_one(Path(sys.argv[1]))
     dest = UNI / 'handbook-classes360-data.js'
     with dest.open('w', encoding='utf8', newline='\n') as output:
         output.write('// Generated by scripts/university/handbook-classes360.py. See that file for scope and selection.\n')
         output.write('// Talents Forever (https://talentsforever.com), CC BY 4.0, order adapted from Olympus presets.\n')
+        output.write('// Craft bills from ForeverAtlas RecipeLedger 1.60.1.71091 with the 8 December overlay.\n')
+        output.write(notice+'\n')
         license_text = read(Path(sys.argv[1])/'ForeverAtlas/WorldTrainingLicense.txt')
         output.write('// Training index source notice\n')
         for line in license_text.strip().splitlines():
@@ -383,7 +490,7 @@ if __name__ == '__main__':
         for key, values in [('training', courses), ('bands', gear), ('equipment', facts),
                             ('tier', sets), ('firstTen', first_ten()), ('reference', reference(Path(sys.argv[1]))),
                             ('rankIndex', teach(Path(sys.argv[1]))), ('materials', learn(Path(sys.argv[1]))),
-                            ('trees',talent_map())]:
+                            ('trees',talent_map()), ('candidates',eligible), ('armory',menu)]:
             output.write('export const '+key+' = {\n')
             for k,v in values.items():
                 output.write('  '+json.dumps(str(k))+': '+json.dumps(v, ensure_ascii=False, separators=(',', ':'))+',\n')

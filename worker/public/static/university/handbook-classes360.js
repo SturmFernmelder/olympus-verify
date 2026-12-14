@@ -1,7 +1,10 @@
 // Original Olympus handbook, 13 December 2026. This builds the relevant parts
 // of a class manual from our reviewed courses, practice notes and local facts.
-// It never imports a publisher's talent choices, rotations or guide prose.
-import {training,bands,equipment,tier,firstTen,reference,rankIndex,materials,trees} from "./handbook-classes360-data.js";
+// Visible rank totals are credited separately. Spend orders and prose are Olympus’s own.
+import {training,bands,equipment,tier,firstTen,reference,rankIndex,materials,trees,candidates,armory} from "./handbook-classes360-data.js";
+import {allocation} from "./handbook-builds361.js";
+import {effects} from "./handbook-effects361.js";
+import {updateEquipment} from "./handbook-instances360-equipment-updates.js";
 import {guideClasses358} from "../guide-classes358.js";
 import {specNotes359} from "../guide-specs359.js";
 
@@ -62,10 +65,12 @@ const statLabel = {sta:"Stamina",str:"Strength",int:"Intellect",spi:"Spirit",agi
   dps:"weapon DPS",damageDone:"spell damage",mp5:"mana per 5 sec",heal:"healing",armor:"armor",rap:"ranged attack power",defense:"Defense",dodge:"dodge"};
 function describe(id) {
   const [name,req,source,who,where,stats] = equipment[id];
+  const craft=armory[id]?.[2]==="profession"&&armory[id][7];
   const path = source==="profession" ? "crafted with "+who :
     (source==="questName" ? "reward from "+who : who)+(where ? " in "+where : "");
   const values=Object.entries(stats).filter(([k])=>statLabel[k]).map(([k,v])=>v+" "+statLabel[k]);
-  return name+" (#"+id+(req ? ", req. "+req : "")+") · "+path+" · "+values.join(", ");
+  return name+" (#"+id+(req ? ", req. "+req : "")+") · "+path+(craft?" "+craft[1]+" (spell #"+craft[2]+")"+
+    (craft[3].length?" using "+craft[3].map(([n,label])=>n+" × "+label).join(", "):""):"")+" · "+values.join(", ");
 }
 const phases={
   20:"Prioritize a reliable attack or a resource upgrade. Compare the time to complete one local reward quest with the walk back to an earlier dungeon. A higher required level can make a good find a bank item for several sessions.",
@@ -204,7 +209,7 @@ function early(cls,race) {
       firstPull[cls],racial[race],
       "Set your return point where banking, training and the next quest turn-ins meet. Leave room for a class quest reward. If a spell is missing after a turn-in, check both trainer tabs and the active spell rank before walking back."),
     section("Trainer and quest milestones",
-      "The indexed level marks a training stop. Repeated names can represent later ranks. Quest numbers distinguish unlocks from ordinary purchases. Confirm the exact route with your own trainer.",
+      "The indexed level marks a training stop. Repeated names can represent later ranks. A local class quest label marks an unlock to confirm with your own trainer. Follow the offer for your race and faction.",
       ...Object.entries(levels).map(([level,names])=>"Level "+level+" · "+names.join(", ")+"."),
       "At level 10, check the character’s class quest before spending the first talent point. Practice the new buttons at the edge of the camp before committing to a group role.")
   ];
@@ -289,12 +294,12 @@ export function classGuide(g,detail) {
   const tierOne=path.includes("-tier-1-set");
   const raid=topic==="Raids" || path.includes("/raids/class/");
   const equipmentFocus=/Best in slot|Gear|Stat priority/.test(topic)||/\/bis[/-]/.test(path);
-  const short=/\/level-[23]0-|\/bis\/.+\/[2345]0\//.test(path);
-  const target=numberFrom(g);
+  const short=/\/level-[23]0-|\/bis\/.+\/[2345]0\/|lvl-30$/.test(path);
+  const target=path.endsWith("lvl-30")?30:numberFrom(g);
   const profession=topic.includes("Professions"), enchants=topic.includes("Enchants");
   const pvp=topic.includes("PvP")||path.includes("pvp");
   const macros=topic.includes("Interface")||path.includes("macro");
-  const leveling=topic.includes("Leveling")||topic.startsWith("Level ")||path.includes("leveling");
+  const leveling=topic.includes("Leveling")||topic.startsWith("Level ")||/levell?ing|1-60|lvl-30$/.test(path);
   const classQuest=/Quests|quests|forms|quest-chain|maoxing|shexing/.test(topic+" "+path);
   const tank=path.includes("shaman-tank");
   const hybrid=path.includes("hybrid-guide")||/shockadin/i.test(g.title||"");
@@ -328,10 +333,10 @@ export function classGuide(g,detail) {
     (whole?name:tank?"Shaman tank":specs.map(s=>s.name).join(" / "))+" · "+
     (tierOne?"Tier 1 token route":raceChoice?"race and trade choices":raid?"raid assignments and equipment":
       path.includes("/quest-chain/")?path.split("/").at(-1).replaceAll("-"," "):
-      equipmentFocus?"equipment and stats at "+target:topic.replaceAll(" | "," and ")));
+      path.includes("-pvp-gear")?"Premier PvP purchases and upgrades":equipmentFocus?"equipment and stats at "+target:topic.replaceAll(" | "," and ")));
   if(race){
     sections.push(...early(cls,race));
-    basis.push("ForeverDB · indexed trainer and quest IDs for "+raceNames[race]+" "+name,
+    basis.push("ForeverDB · indexed trainer and class quest milestones for "+raceNames[race]+" "+name,
       "Olympus character calculator · racial identifiers in 1.60.1.70450, check current effects in your spellbook");
     sections.push(section("Choose your first point",...specs.map(s=>{
       const path=plans(s,10,false).steps[1];
@@ -346,7 +351,7 @@ export function classGuide(g,detail) {
       ...options.map(k=>raceNames[k]+" — "+racial[k]+" The opening trainer list includes "+firstTen[k+"-"+cls]["1"].join(", ")+".")
     ));
     sections.push(grid360("Starting spells and class quest differences",[
-      "Compare the level 10 column before planning a shared leveling route. A quest number marks a stop to investigate with that race’s starting trainer. Different quest IDs for the same skill can send party members to different places. Resolve those stops before grouping for a longer trip.",
+      "Compare the level 10 column before planning a shared leveling route. A local class quest label marks a stop to investigate with that race’s starting trainer. Different quest IDs for the same skill can send party members to different places. Resolve those stops before grouping for a longer trip.",
       "If your trainer does not offer a listed spell, compare the exact race on this row, the skill already in your book and the previous quest in your log. The first ten levels include starting abilities, trainer purchases and class rewards. A name repeated across races can hide a different quest requirement."
     ],["Race","Levels 2–5","Levels 6–9","Level 10 and quests"],
       options.map(k=>[raceNames[k],...[ [2,5],[6,9],[10,10] ].map(([lo,hi])=>Object.entries(firstTen[k+"-"+cls])
@@ -361,7 +366,11 @@ export function classGuide(g,detail) {
       basis.push(atlasNote);
       gaps.push("The item references are available. The final appearance or ability unlock still needs a client check.");
     }
-    if(cls==="hunter")gaps.push("This covers pet training and comparison. The local files do not verify every family ability or tame location.");
+    if(cls==="hunter"){
+      sections.push(...pets361());
+      basis.push("https://www.icy-veins.com/wow-forever/hunter-pets-guide");
+      gaps.push("The family and training tables cover nineteen companions. Exact tame locations for each rank still require confirmation.");
+    }
   }
   if(classQuest||race||leveling||specific){
     classLesson(/quest|totem|Your pet|Spells you learn/i);
@@ -378,25 +387,60 @@ export function classGuide(g,detail) {
   if(tierOne||raid) {
     sections.push(...raidSets(cls));
     basis.push(tiersNote,atlasNote);
-    if(tierOne)gaps.push("Two token sources and the current set bonus values need confirmation. Verify the role variant at the exchange before spending a token.");
+    if(tierOne){
+      sections.unshift(...tierRoute361(cls));
+      basis.push("https://www.icy-veins.com/wow-forever/tier-1-sets");
+      basis.push(g.url);
+      gaps.push("The hand and leg quests are known. No confirmed boss drops for those two tokens were found. The bonus table covers the named set variant.");
+    }
   }
   if(whole||raid||hybrid||leveling)classLesson(/What Forever changes|Mana economy/);
   if(!race&&(!whole||(!tierOne&&!classQuest&&!raceChoice&&!profession))){
     sections.push(section(name+" · before you train",firstPull[cls],starts[cls][3],
       "Use only the actions you have learned. The later examples assume access to the named talents and spells. Where a current tooltip differs from this snapshot, follow the current spellbook."));
   }
-  if(loose)gaps.push("This is an Olympus approach to the topic. The exact player build, custom variant or hybrid point allocation is unverified.");
+  const indexed=new Set([...(detail.games||[]).filter(row=>row[0]==="item").map(row=>Number(row[1])),
+    ...(g.matches||[]).filter(row=>row[1]==="item").map(row=>Number(row[2]))]);
+  const pre=/pre[ -]?raid/i.test(path+" "+(g.title||""));
+  const variants=loose?hybrids361(g,cls):[];
+  const observed=allocation(g);
+  if(observed){
+    sections.unshift(...observed,...variants);
+    basis.push(g.url);
+    if(g.url.includes("activeVariantId"))gaps.push("Only the initial panel could be verified. Its talent split may differ from the requested tab.");
+  }else if(loose){
+    sections.unshift(...variants);
+    gaps.push(variants.length?"The alternative point path is checked against the Olympus calculator. The original player’s individual ranks have not been verified.":
+      "Olympus builds below use our own point orders. The exact ranks of the referenced player build are unavailable.");
+  }
   if(equipmentFocus||leveling||enchants||tierOne||tank||(!whole&&!race&& !classQuest)){
     basis.push(gearNote);
     if(equipmentFocus||leveling||tierOne||tank){
       sections.push(section("How to use the equipment choices",
-        "Start with your weakest slot. These examples pair attainable quest, craft and boss sources with selected stats. The local index excludes unconfirmed items, random suffixes and faction-exclusive rewards. It may omit a stronger proc or a newer drop.",
+        "Start with your weakest slot. These examples pair quest, craft and boss sources with selected stats. The local index excludes flagged unconfirmed items, random suffixes and known faction-exclusive rewards. It may omit a stronger proc or a newer drop.",
         "Each slot stands on its own. Compare a two-handed option against both pieces of the one-handed setup together. Confirm armor proficiency, weapon compatibility, quest prerequisites and required level before committing. A listed source can still require a group, a reputation or a lengthy chain.",
         "Check the live tooltip for procs, set bonuses and special restrictions. Take an attainable alternative when the first item would interrupt your leveling route. A raid assignment or loot rule always comes from Olympus channels."));
-      if(equipmentFocus)gaps.push("These are item comparisons using recorded stats. A complete best-in-slot ranking across all drops, procs and phases has not been validated.");
+      if(equipmentFocus){
+        if(path.includes("-pvp-gear")){
+          sections.unshift(...honor361(cls));
+          basis.push(g.url);
+          if(["paladin","shaman","druid","priest"].includes(cls))gaps.push("All eight prices and upgrades are included. The bonus example covers one role variant. Check your role before buying.");
+        }
+        else if(target===60&&(!pre||path.endsWith("/bis-gear-and-stats"))&&
+          (topic.includes("Best in slot")||topic==="Gear"||path.includes("/bis/"))){
+          gaps.push("The level 60 comparison models selected effects and Tier 1 thresholds. A full raid ranking still needs verified uptime and all item interactions for the encounter.");
+        }else if(short||pre){
+          const missed=specs.flatMap(s=>slotChoices361(s,target).filter(x=>!x.left.length&&x.ids.some(id=>!effects[id])).map(x=>place361(s,x.slot)));
+          if(missed.length)gaps.push("The stat index cannot rank every item. Inspect the effect before replacing these slots · "+[...new Set(missed)].join(", ")+".");
+        }
+      }
     }
   }
   const compare=specs.length>1;
+  if(cls==="warlock"&&topic.includes("Stat priority")){
+    sections.unshift(coefficients361());
+    basis.push("https://www.icy-veins.com/wow-forever/affliction-warlock-ranged-dps-pve-stat-priority");
+  }
   const seenTrees=new Set();
   const raidRoles=new Set();
   for(const s of specs){
@@ -405,8 +449,26 @@ export function classGuide(g,detail) {
       continue;
     }
     if(macros) sections.push(interfaceGuide(s));
-    const focus=attention(s,topic);
+    const focus=tank?null:attention(s,topic);
     if(focus)sections.push(focus);
+    if(equipmentFocus||tank||loose&&(pre||short)) {
+      sections.push(...upgrade361(s,target,indexed,pre,basis));
+      if(equipmentFocus&&target===60&&!pvp&&!tierOne){
+        basis.push(tiersNote,"https://www.icy-veins.com/wow-forever/tier-1-sets",
+          "https://mobalytics.gg/wow-forever/classes/"+cls+"-tier-1-set");
+        sections.push(setTrade361(s));
+      }
+      basis.push(gearNote,"Olympus per-slot weights · GearQuest Forever 1.4.8 item audit, quest chains, vendor and recipe records",
+        "DungeonJournal 3.0.8 · UndermineReals.lua vendor and corroborated currency prices",
+        "Profession requirements and ingredients use RecipeLedger 1.60.1.71091 with the December 8 update where matched. When the ledger has no specific skill above one, the skill estimate follows GearQuest.",
+        "https://mobalytics.gg/wow-forever/guides/crafting-cost-changes");
+    }
+    if(!tierOne&&!classQuest&&!raceChoice){
+      if(variants.length){
+        if(!seenTrees.size)sections.push(hybridTraining361(variants[0],cls,tank));
+      }else if(!tank)sections.push(checkpoints361(s,target,pvp));
+      basis.push(trainingBasis);
+    }
     if(raid&&!raidRoles.has(s.role)){
       raidRoles.add(s.role);
       sections.push(raidWork(s));
@@ -661,6 +723,9 @@ function raidReference360(loot){
 
 // Use the same original class material for gear topics without class tags.
 export function equipmentGuide(g,detail){
+  return updateEquipment(legacyEquipment(g,detail),g);
+}
+function legacyEquipment(g,detail){
   const path=g.url.toLowerCase().split(/[?#]/)[0].replace(/\/$/,"").split("/").pop();
   if(path==="enhance-pre-raid-bis")
     return classGuide({...g,character_class:"Shaman",specialization:"Enhancement",content_type:"Best in slot"},detail);
@@ -1010,4 +1075,406 @@ function travel360(name){
     "For polearms the reference lists level 20 and one gold. Check the actual trainer window for prices on other skills. Some proficiencies are irrelevant to the role you chose. Learn the type you will use on the next route before collecting alternatives.",
     "Once you arrive, use the first number for the horizontal map position and the second for the vertical position. Check the district and building if the NPC is missing at the point. Keep the old weapon until you have tested that your ordinary skills work with the new one."
   ],["Faction","City","Trainer","Map position","Proficiency"],rows);
+}
+
+// Olympus scoring is deliberately visible and reproducible. An objective ranks
+// a bounded set of fixed stats, and never estimates an unknown proc or set bonus.
+const labels361={...statLabel,hit:"hit",crit:"crit",expertise:"expertise",blockValue:"block value",
+  blockPct:"block",parry:"parry",feralAp:"feral attack power",spellPen:"spell penetration",sp:"spell power",
+  spFire:"Fire power",spNature:"Nature power",spShadow:"Shadow power",spHoly:"Holy power",
+  spFrost:"Frost power",spArcane:"Arcane power",spd:"swing time"};
+const roles361={
+  healer:[{heal:1,mp5:3,int:1,spi:0.5,crit:5,sta:0.2},"healing","sustain",
+    "Repeat the same healing assignment. If a larger heal only adds overheal while you run out of mana, move toward sustain. Spend the extra mana on a cast that lands before the next damage spike."],
+  shield:[{sta:2,defense:3,dodge:10,parry:10,blockPct:6,blockValue:0.4,armor:0.025,agi:0.6,str:0.4},"survival","pickup",
+    "Keep your shield. Use the pickup column when a fresh add keeps running past you despite an on-time opener. Return to survival if the healer must break their normal cast sequence to keep you up."],
+  bear:[{sta:2,defense:3,dodge:10,agi:1,armor:0.06,str:0.4},"Bear survival","pickup",
+    "Compare armor in Bear Form. When you regularly survive the burst but lose an add, test the pickup set. Form attacks make weapon DPS a poor stand-alone measure."],
+  cat:[{agi:2,str:1.5,ap:1,feralAp:1,hit:12,crit:10,expertise:8,sta:0.25},"Cat offense","hit covered",
+    "Check the form on the character sheet. Recheck your finisher timing after the swap. Lost time away from the back of the target can outweigh small gains in a static comparison."],
+  close:[{str:2,agi:1,ap:1,hit:12,crit:10,expertise:8,sta:0.25},"melee offense","hit covered",
+    "Equip the intended weapon type and verify your main strike is available. Check the swing speed and ability damage before swapping. A faster weapon can change how you handle a proc or resource window."],
+  bow:[{agi:2,ap:1,rap:1,hit:12,crit:10,sta:0.25,int:0.3},"ranged offense","hit covered",
+    "Test Auto Shot with the new weapon before changing other gear. Inspect the interval between shots when moving. Compare the ranged attack values on the character sheet after changing your melee items."],
+  spell:[{damageDone:1,sp:1,int:0.5,hit:10,crit:6,mp5:1.5,spi:0.2,sta:0.2},"spell offense","hit covered",
+    "Use one spell school at a time when a piece boosts only that school. Check which spells actually dealt the most damage before spending gold. A school bonus earns nothing on a cast of a different school."]
+};
+function priorities361(s,slot) {
+  const role=s.gear==="bear"?"bear":s.gear==="feral"?"cat":s.role==="Tank"?"shield":s.role==="Healer"?"healer":
+    s.role==="Melee DPS"?"close":s.classId==="hunter"?"bow":"spell";
+  const [base,left,right,why]=roles361[role], w={...base};
+  if(role==="close"&&(s.classId==="rogue"||s.classId==="hunter"))Object.assign(w,{agi:2,str:1});
+  const magic={fire:"Fire",frost:"Frost",arcane:"Arcane",shadow:"Shadow",affliction:"Shadow",elemental:"Nature"};
+  if(role==="spell"&&magic[s.gear]) w["sp"+magic[s.gear]]=0.7;
+  if(role==="bow"&&slot==="Ranged" || role==="close"&&["MainHand","SecondaryHand","TwoHand"].includes(slot)) w.dps=6;
+  if(role==="shield"&&slot==="MainHand") w.dps=1;
+  const v=role==="healer"?{...w,heal:0.4,mp5:6,int:2,spi:1}:
+    role==="shield"||role==="bear"?{...w,sta:0.6,defense:1,agi:1,str:1,hit:10,expertise:6,ap:0.6,
+      ...(role==="bear"?{feralAp:0.6}:slot==="MainHand"?{dps:4}:{})}:{...w,hit:0};
+  return {role,left,right,why,w,v};
+}
+const round361=x=>Number(x.toFixed(2));
+const place361=(s,key)=>key==="Ranged"&&["druid","shaman","paladin"].includes(s.classId)?"Relic":slotLabel[key]||key;
+const stats361=stats=>Object.entries(stats).filter(([k])=>labels361[k]).map(([k,v])=>v+" "+labels361[k]).join(", ");
+const method361={npc:"Boss",rare:"Rare",world:"Drop lead",profession:"Craft",questName:"Quest",vendor:"Vendor"};
+function obtain361(id){
+  const [name,req,kind,where,zone,,effect,more]=armory[id];
+  let via=method361[kind]+" · "+where+(zone?" in "+zone:"");
+  if(kind==="profession"&&more)via+=" "+more[1]+" · spell #"+more[2]+(more[4]?" · recipe item #"+more[4]:"");
+  if(kind==="profession"&&more?.[5]?.gearQuestSkill)via+=more[5].ledgerSkill>1?
+    " · GearQuest also lists skill "+more[5].gearQuestSkill+". Check your profession window.":
+    " · Skill from GearQuest. The ledger has no specific threshold.";
+  if(kind==="vendor")via+=more?.reals?" · "+more.reals+" Tarnished Undermine Reals · Booty Bay 28.5, 75.8":
+    more?" · "+coin360(more):" · check tokens and reputation";
+  return via;
+}
+function slotChoices361(s,level){
+  const profile=candidates[s.classId+"-"+s.gear+"-"+level];
+  const groups=[];
+  for(const [slot,ids] of Object.entries(profile)){
+    const {w,v}=priorities361(s,slot);
+    const value=(id,weights)=>Object.entries(weights).reduce((n,[stat,weight])=>n+(armory[id][5][stat]||0)*weight,0);
+    const rank=weights=>ids.map(id=>({id,score:round361(value(id,weights))})).filter(x=>x.score>0)
+      .sort((a,b)=>b.score-a.score||a.id-b.id);
+    const left=rank(w), right=rank(v);
+    groups.push({slot,left,right,ids});
+  }
+  return groups;
+}
+function upgrade361(s,level,referenceIds,pre,basis){
+  const groups=slotChoices361(s,level);
+  const {left,right,w,v,why,role}=priorities361(s);
+  const feat={healer:"sustain",shield:"threat",bear:"threat",cat:"hit",close:"hit",bow:"hit",spell:"hit"}[role];
+  const caption=p=>p?armory[p.id][0]+" · "+p.score:"Read the effect";
+  const choices=new Set(), tracks=[],before=[];
+  const scoreRows=Object.entries({...w,...v}).map(([key])=>[labels361[key],w[key]||0,v[key]||0]);
+  for(const k of ["MainHand","Ranged","SecondaryHand","TwoHand"]){
+    const x=priorities361(s,k);
+    if(x.w.dps)scoreRows.push([(slotLabel[k]||k)+" DPS",x.w.dps,x.v.dps]);
+  }
+  for(const {slot,left:a,right:b,ids} of groups){
+    const top=a[0],other=b[0];
+    const spare=a.find(p=>armory[p.id][2]!==armory[top.id][2]&&p.score>=0.65*top.score)||a[1];
+    for(const p of [top,other,spare]) if(p)choices.add(p.id);
+    if(slot==="Finger"||slot==="Trinket")for(const p of [...a.slice(1,3),...b.slice(1,3)])choices.add(p.id);
+    const effectIds=ids.filter(id=>effects[id]);
+    const backup=spare?caption(spare):top?"Only one positive score":armory[ids[0]][0]+" · "+(effects[ids[0]]?.[0]||"inspect");
+    if(!top&&effectIds.length===ids.length&&ids.length){
+      for(const id of ids)choices.add(id);
+      tracks.push([place361(s,slot)+" · "+ids.length,"Choose by effect",effectIds.map(id=>effects[id][0]).join(" / "),"See the conditional choices below"]);
+      continue;
+    }
+    if(!top)for(const id of ids)choices.add(id);
+    tracks.push([place361(s,slot)+" · "+ids.length,caption(top),caption(other),backup]);
+  }
+  const index=new Map(groups.flatMap(x=>x.ids.map(id=>[id,x.slot])));
+  const matching=[...referenceIds].filter(id=>index.has(id));
+  const paths=[...new Set([...choices,...matching])].map(id=>{
+    const [name,req,kind,src,region,stats,proc,info]=armory[id];
+    let infoText="";
+    if(kind==="profession"&&info?.[3].length)infoText=info[3].map(([n,key])=>n+" × "+key).join(", ");
+    if(kind==="questName"&&info?.length)infoText=info.map(([i,name])=>name+" #"+i).join(" → ");
+    const slot=index.get(id);
+    return [place361(s,slot)+" · "+name+" #"+id+(req?" · level "+req:""),obtain361(id),
+      stats361(stats)||effects[id]?.[1]||"Inspect the item effect",infoText||(proc?"Check the full effect on equip or use":"Check binding and access")];
+  });
+  const headline=s.name+" · "+(pre?"pre-raid":"level "+level);
+  const hitLine=feat==="hit"?"Switch to the hit-covered column only when your intended attack against that target already meets its hit goal without this slot. If a swap loses essential hit, fix it elsewhere before accepting the change.":"Compare both columns against the same incoming damage pattern. Keep both pieces when you switch between assignments.";
+  const diff=groups.find(x=>x.left.length&&x.right.length&&x.left[0].id!==x.right[0].id);
+  const pivot=diff?"For "+(slotLabel[diff.slot]||diff.slot)+", the choice changes from "+armory[diff.left[0].id][0]+" to "+armory[diff.right[0].id][0]+" when you prioritize "+right+". Compare the source cost and stats below before committing.":"The same item can lead in both columns. Compare its backup before you repeat a long run.";
+  const tables=[grid360(headline+" picks by slot",[
+    "These are the leading fixed-stat options in "+index.size+" local item records for this build. The number next to a slot counts candidates. Each item score uses the weights below. Ties break by lower item ID for display only. The spare favors a different source within 35% of the lead, then the next score.",
+    why+" "+hitLine,pivot,
+    "Each row is an independent choice. The spare uses the first column’s weights. Compare a two-handed item against the combined score of a compatible main hand and off hand. Check unique limits before pairing rings or trinkets and take only one reward from a quest. Effects, sets, suffix rolls and restricted drops may change the choice. Check the acquisition table before buying or farming."
+  ],["Slot · options",left,right,"Spare"],tracks),
+  grid360(headline+" acquisition list",[
+    "Find the slot winner or spare by name. Check the item number, required level and your faction’s route. A listed vendor or quest is one lead. Some rewards have different start points for each faction.",
+    "Read the ingredient quantities as a single craft. Before buying a pattern, check whether the finished item can be traded. A quest chain is listed in the recorded order. Start at your first unfinished quest and skip any steps already credited.",
+    ...(groups.some(x=>!x.left.length)?["For each unscored slot the table includes every sourced option. Read its effect and count qualifying events in a normal fight. For a bonus per cast, multiply the benefit by successful casts. For a timed effect, track how much of the duration you can actually use. Keep the current piece when the replacement depends on an ability absent from your build."]:[]),
+    ...(matching.length?["The reference also mentions "+matching.length+" item IDs in this candidate pool. The table includes those options alongside the Olympus picks. An item mention can be an alternative or an ingredient."]:[])
+  ],["Piece","Source","Recorded attributes","Materials or quest path"],paths),
+  grid360(headline+" scoring worksheet",[
+    "Multiply each recorded value by its column weight and sum the products for a single item. Enter 1 for a one-percentage-point bonus. Give unlisted stats zero for this comparison. These are Olympus planning weights. The scores do not predict DPS, healing or survival odds.",
+    "Example from the first scored row. "+worked361(groups,s),
+    "If your strongest contribution comes from a proc or a set, inspect the trigger, cooldown and uptime outside this calculation. A blank stat or missing slot means the fixed-stat method cannot decide it. The displayed route excludes known unconfirmed items, faction-exclusive records and random suffixes."
+  ],["Attribute",left,right],scoreRows)];
+  const special=[...index.keys()].filter(id=>effects[id]);
+  if(special.length){
+    for(const id of special)basis.push("https://www.wowhead.com/forever/item="+id);
+    tables.push(grid360(headline+" conditional choices",[
+      "Choose the effect that matches the assignment. A fixed-stat score cannot rank a silence against an extra heal. Compare uses over one whole encounter, then price the source against the easiest acceptable alternative.",
+      "Use the trigger in the second column as your first filter. A tool with no eligible target does nothing for that mechanic. Recheck level, conditions and any shared cooldown in the client before exchanging a currency or rolling on loot."
+    ],["Item and source","Take it for","Effect","How to decide"],special.map(id=>[
+      armory[id][0]+" #"+id+" · "+obtain361(id),...effects[id]
+    ])));
+  }
+  if(level>=30){
+    const prior=slotChoices361(s,level-10);
+    for(const x of groups){
+      const past=prior.find(y=>y.slot===x.slot)?.left[0],now=x.left[0];
+      if(!past||!now||past.id===now.id||now.score<=past.score)continue;
+      before.push([slotLabel[x.slot]||x.slot,caption(past),caption(now),"+"+round361(now.score-past.score),obtain361(now.id)]);
+    }
+    if(before.length)tables.push(grid360(headline+" upgrades from level "+(level-10),[
+      "If you already own the earlier pick, take the largest useful improvement you can reach on your route. The list compares positive score gains in the first column. Old items outside the newer candidate pool can still be equipped.",
+      "Group shared destinations before you travel. Recheck the second column whenever a swap changes your hit needs, mana budget or threat."
+    ],["Slot","Earlier choice","New target","Gain","Next stop"],before));
+  }
+  return tables;
+}
+// Use the role-specific set in TierSets.lua. Compare one threshold at a time
+// with an actual item in the pool. No assumptions about the set item's stats.
+function setTrade361(s){
+  const {role,w,v,left,right}=priorities361(s);
+  const cls=s.classId;
+  const variant=s.gear==="enhancement_tank"?"melee":role==="healer"?"healer":
+    ["shield","bear"].includes(role)?"tank":role==="spell"?"caster":"melee";
+  const [name]=tier[cls].sets.find(([,r])=>!r||r===variant);
+  const [threshold,detail]={
+    "Grovekeeper Eclipse":["Demons","Compare Insect Swarm refreshes on a sustained target. Icy Veins reports three extra seconds at five pieces and Mobalytics reports four. Check the timer before planning your next Starfire."],
+    "Grovekeeper Ferocity":["Demons","Five pieces shorten Shifting Power recovery by one second. If movement already delays every use by two seconds, test the standalone piece first."],
+    "Grovekeeper Rage":["Defense","At three pieces Challenging Roar returns five minutes earlier. Keep it for planned pickup waves. At four, check dodges and parries on your opener separately from damage taken."],
+    "Grovekeeper Raiment":["Healing","Three pieces halve the mana cost of Rebirth. Five shorten Swiftmend recovery by three seconds. Compare emergency casts you could actually land before a second hit."],
+    "Wildstalker Armor":["Beasts","Three pieces shorten trap recovery by three seconds. At five, check whether the one-second reduction for Aimed Shot or Multi-Shot fits another shot before the next movement."],
+    "Manaflare Regalia":["Elementals",s.gear==="frost"?"At five, sample Fingers of Frost triggers across several pulls. Count only charges you could spend.":s.gear==="fire"?"At five, count critical strikes before the target dies. The fourth Combustion critical matters only if the window lasts that long.":"At five, Arcane Power returns a minute earlier. Place the second use against the next vulnerability window and check the mana left to spend."],
+    "Justice Armor":["Healing","At five, Holy Shock returns one second earlier. Compare the timing of the next damaging cast against the original cooldown before taking a weaker fifth item."],
+    "Justice Battleplate":["Defense","Four pieces reduce enemy dodge and parry against your swings. At five, Forbearance ends ten seconds earlier. Check whether another defensive action is available inside those ten seconds."],
+    "Justice Battlegear":["Undead","At five pieces Judgement returns half a second earlier. If four intervals are fully cooldown limited, the fourth repeat could arrive two seconds earlier. Check for competing actions."],
+    "Vestments of Conviction":["Healing","Three pieces shorten Fear Ward recovery by a minute. At five, track whether one second off Penance or Prayer of Mending allows a useful repeat on the next spike."],
+    "Raiments of Conviction":["Undead","At five, Devouring Plague returns one minute earlier. Count completed ticks before a swap. Extra casts on dying adds can overstate the gain."],
+    "Grimstitch Armor":["Humanoids","At five, six Eviscerate or Death Mark uses save 30 Energy. Count only those finishers and subtract Energy wasted at the cap."],
+    "The Spiritcaller":["Healing","Three pieces extend helpful Fire and Water totems by ten yards. Check distant parties before moving your totems. Five pieces shorten Riptide recovery by one second."],
+    "The Spiritcaller's Rage":["Elementals","Three pieces extend helpful Air and Earth totems by ten yards. At five, Stormstrike recovers half a second sooner. Compare actual uses after movement."],
+    "The Spiritcaller's Storm":["Elementals","Three pieces bring Earthbind Totem back two seconds sooner. At five, test the thirty seconds saved on Lightning Mastery against your next burst window."],
+    "Demonheart Raiment":["Demons","At five, a Life Tap normally restoring 500 mana would return 600 at the same health cost. Only count the extra 100 if the mana bar has room."],
+    "Battlegear of Glory":["Humanoids","At five, Bloodrage returns thirty seconds earlier. Check whether it covers the next pull and how much Rage is wasted near the cap."],
+    "Battleplate of Glory":["Defense","Three pieces shorten Challenging Shout recovery by five minutes. At five, Last Stand returns a minute earlier. Mark the two dangerous hits before committing either cooldown."]
+  }[name];
+  const defense=threshold==="Defense", healing=threshold==="Healing", spell=role==="spell";
+  const attr=defense?"defense":healing?"heal":spell?"sp":"ap";
+  const amount=defense?7:healing?26:spell?21:36;
+  const conditional=!defense&&!healing;
+  const points=round361(amount*(w[attr]||0)),other=round361(amount*(v[attr]||0));
+  const item=slotChoices361(s,60).find(g=>g.slot==="Head").left[0];
+  const need=n=>round361(Math.max(0,item.score-n));
+  return section(s.name+" · "+name+" or a standalone helm?",
+    "Compare "+armory[item.id][0]+" (#"+item.id+", "+obtain361(item.id)+") at "+item.score+" points for "+left+" against a helm from "+name+". Keep all other equipment unchanged. Score the set helm’s own stats from its tooltip with the same weights.",
+    "Start with "+(defense?"one matching piece":"three matching pieces")+" outside the head slot. Piece "+(defense?"two":"four")+" adds "+(healing?"up to 26 healing plus 9 spell damage. Count only the healing here":defense?"7 Defense":(spell?"up to 21 spell damage":"36 attack power")+" against "+threshold)+". That gives "+points+" points from the set for "+left+" and "+other+" for "+right+(conditional?" when every eligible attack lands on that creature type":"")+". The helm itself needs "+need(points)+" points to match or beat the standalone choice in the first column.",
+    conditional?"If only half your relevant attacks target "+threshold+", budget "+round361(points/2)+" points instead. The helm then needs "+need(points/2)+". Against other creatures it needs the full "+item.score+". Weight by eligible attacks, excluding time spent waiting or moving.":healing?"The healing bonus feeds a spell coefficient. It does not add a flat 26 health to every cast. Compare effective healing after overheal and mana remaining at the end of the pull.":"Defense and Stamina cover different risks. Check that the trade still leaves enough health for the largest unavoidable hit before spending a token.",
+    (s.gear==="enhancement_tank"?"This is the Enhancement melee set. The survival column gives attack power zero weight. Use the pickup column only after checking survival. ":"")+detail,
+    "If you already have the same bonus without the new helm, add zero for that threshold. Replace a second slot on paper if it would recover a lost set bonus. Recheck the equipped counter before enchanting.");
+}
+function worked361(groups,s){
+  const g=groups.find(x=>x.left.length);
+  const {id,score}=g.left[0], weights=priorities361(s,g.slot).w;
+  const factors=Object.entries(weights).filter(([k])=>armory[id][5][k]).map(([k,v])=>armory[id][5][k]+" "+labels361[k]+" × "+v);
+  return armory[id][0]+" earns "+score+" points after rounding from "+factors.join(" + ")+".";
+}
+
+function hybridTraining361(plan,cls,tank) {
+  const rows=plan.rows.map(([range,tree,name,action,gate])=>{
+    const [lo,hi=lo]=String(range).split("–").map(Number);
+    const offers=rankIndex[cls].filter(([level,,label])=>level>=lo&&level<=hi&&label)
+      .map(([level,id,label,cost,needs])=>level+" · "+label+" #"+id+" ("+coin360(cost)+(needs?", "+needs:"")+")");
+    return [range,tree+" · "+name,action+" · "+gate,offers.join(" / ")||"Check trainer for unindexed ranks"];
+  });
+  return grid360("Trainer visits for "+plan.title,[
+    "Follow the same hybrid order as the opening table. Each row groups trainer offers between the first and last point shown. Purchases can require a spell outside the planned tree. Leave that purchase out and check the trainer again after reaching the necessary rank.",
+    tank?"Equip the shield and verify Rockbiter before gathering a pack. Start with the nearest target, pick up the second before damage spreads, and keep enough mana for Earth Shock. Stop to recover if the next pull would leave you unable to cover an interrupt.":
+    "When a trainer lists a talent-dependent rank, check whether the named ability is actually in this point plan. Use the first tree as your main role. At the first point spent elsewhere, compare how much mana the secondary role needs with the amount you keep available after a normal pull.",
+    "Check active unlocks in the spellbook and key bindings. For a passive, compare the named effect before and after the point. Test a new healing rank on a damaged ally and a defensive rank during a predictable hit before relying on either in a dangerous pull."
+  ],["Level","Hybrid order","Action and gate","Class training offers"],rows);
+}
+function checkpoints361(s,max,pvp){
+  const {id,classId:cls,gear}=s;
+  const available=training[cls].plans.filter(p=>p.spec===id);
+  const selected=available.find(p=>max<=30&&p.level===30)||
+    available.find(p=>pvp&&p.context==="pvp")||available.find(p=>p.level===60&&gear==="bear"&&p.context==="dungeon")||
+    available.find(p=>p.context==="raid");
+  const [lead,signal,follow,fallback]=landmarks[s.name];
+  const rows=[];
+  let spent=0;
+  for(const [tree,name,n,cap] of selected.order){
+    if(spent+10>max)break;
+    const points=Math.min(n,max-9-spent),lo=spent+10,hi=lo+points-1;
+    const record=trees[cls][tree].find(r=>r[0]===name);
+    const buys=rankIndex[cls].filter(([level,sid,label])=>level>=lo&&level<=hi&&label);
+    const summary=buys.map(([level,sid,label,cost,gate])=>level+" · "+label+" #"+sid+" ("+coin360(cost)+(gate?", "+gate:"")+")");
+    rows.push([lo===hi?lo:lo+"–"+hi,tree+" · "+name+" "+points+"/"+cap,
+      record[6]?"Passive":record[7]||"Check the active ability",
+      summary.join(" / ")||"Check trainer for unindexed ranks"]);
+    spent+=points;
+  }
+  return grid360(s.name+" · trainer stops alongside a level "+max+" build",[
+    "Follow this "+selected.context+" path from a clean tree. At each stop, compare the new points against the next trainer visit. The trainer column includes named class ranks in that level interval across specializations. Check the spell ID, gated ranks and prices before buying. Skip any purchase you cannot use.",
+    "Once you have "+lead+" and "+follow+", watch "+signal+" each time you change rank. Practice "+fallback+" separately so you know which ability remains available during movement or a target change. Compare your new resource cost with the next pull before putting every spell on its highest rank.",
+    "When switching from another build, read down the talent column to the first different rank. A later matching rank does not guarantee that the earlier row still unlocks it. If the table shows a passive, test the affected ability rather than looking for a new action button."
+  ],["Level","Point order","Talent type or cost","Class training offers"],rows);
+}
+function hybrids361(g,cls){
+  const selected=[
+    ["moonglow-druid","Moonglow",[31,0,20],
+      "Lead with Balance for a caster leveling route. Switch out of Moonkin when healing demands it. For an urgent Swiftmend, select an ally carrying your own active Rejuvenation or Regrowth. Moonglow reduces damage-spell costs. Do not budget that discount into your healing spells."],
+    ["stormcaller-shaman","Stormcaller",[31,20,0],
+      "Prepare a lightning window at casting range. Commit Lightning Mastery when you can stand still, keeping enough mana for repeated Chain Lightning casts. Against one dangerous target, keep damage focused instead of allowing an uncontrolled bounce. Stormstrike needs melee contact."],
+    ["wavebreaker-shaman","Wavebreaker",[0,20,31],
+      "Give the threatened ally Riptide first. If a second nearby player also needs healing, aim Chain Heal at that same initial target to use the bonus. Save Stormstrike for a stable interval. This split stops below Spirit Weapons in Enhancement."],
+    ["shaman-tank","Shield and Rockbiter",[17,23,11],
+      "Build Enhancement first to reach Spirit Weapons. Check Rockbiter and a shield before taking threat. Water Shield arrives through the eleven Restoration points. The other indexed 0/20/31 split cannot reach Spirit Weapons, which needs twenty points spent before you can buy it. Do not assume the two splits handle threat identically."],
+    ["shockadin","Holy Shock leveling",[33,5,13],
+      "Start in Holy to reach Holy Shock early. Use an enemy target during a safe opening and preserve the next cast for an ally when healing is uncertain. Confirm your target before using Divine Favor. This leveling path takes melee tools later."],
+    ["holy-paladin-guide-talents-rotations-races-and-more","Holy with Retribution support",[33,5,13],
+      "Spend the first healing points before reaching into Retribution. Compare the mana left after each heal with your earlier raid preset. Save your instant Holy Shock until it covers a movement gap."],
+    ["restoration-shaman-guide?","Restoration with Ancestral Knowledge",[0,5,46],
+      "Learn Riptide and practice its direct-target interaction with Chain Heal before switching trees. The remaining points go to Ancestral Knowledge. Keep enough mana to replace a critical totem while healing."]
+  ].find(([path,,split])=>(g.url.toLowerCase().includes(path)||path==="shockadin"&&/shockadin/i.test(g.title||""))&&
+    ((g.point_splits||"").split(" | ").includes(split.join("/"))||path==="shockadin"));
+  if(!selected)return [];
+  const [,title,split,usage]=selected;
+  const intent={
+    "Moonglow":[[5,5,3,2,2,2,0,1,1,5,0,1,1,2,0,1],[],[5,0,5,3,0,0,3,0,0,3,1]],
+    "Stormcaller":[[5,5,0,1,3,0,1,3,0,2,0,1,1,3,5,1],[0,5,5,2,3,0,3,1,0,0,0,1],[]],
+    "Wavebreaker":[[],[0,5,5,2,3,0,3,1,0,0,0,1],[5,5,3,0,0,0,0,3,1,3,0,1,3,1,5,1]],
+    "Shield and Rockbiter":[[5,5,0,3,0,0,1,3],[0,5,5,2,0,0,0,1,3,5,0,1,0,1],[5,5,0,0,0,0,0,0,1]]
+  }[title];
+  const treeNames=Object.keys(trees[cls]),choices=training[cls].plans.filter(p=>p.context==="raid");
+  const order=split.map((n,i)=>i).sort((i,j)=>split[j]-split[i]);
+  let level=10;
+  const rows=[];
+  for(const idx of order){
+    const tree=treeNames[idx],talents=trees[cls][tree];
+    const ranks=new Map();
+    if(intent){for(const [k,n] of intent[idx].entries())if(n)ranks.set(talents[k][0],n);}
+    if(!intent){
+      if(cls==="shaman"){
+        for(const [t,name,rank] of choices.find(p=>p.spec==="restoration").order)if(tree===t)ranks.set(name,rank);
+      }else{
+        // Keep the existing Holy order and add one rank of Divine Strength.
+        for(const [t,name,rank] of choices.find(p=>p.spec==="holy").order)if(tree===t&&idx===0)ranks.set(name,rank);
+        if(idx===0)ranks.set("Divine Strength",1);
+        if(idx===1)ranks.set("Divine Intellect",5);
+        if(idx===2)for(const [key,n]of [["Benediction",5],["Improved Judgement",2],["Conviction",3],["Seal of Command",1],["Pursuit of Justice",2]])ranks.set(key,n);
+      }
+    }
+    let points=0;
+    for(const [key,row,,cap,needs,,passive] of talents){
+      const n=ranks.get(key);
+      if(!n)continue;
+      const lower=talents.filter(x=>x[1]<row).reduce((sum,x)=>sum+(ranks.get(x[0])||0),0);
+      if(n>cap||lower<5*(row-1)||needs&&ranks.get(needs)!==talents.find(x=>x[0]===needs)[3])throw Error("Invalid "+title+" choice "+key);
+      rows.push([n===1?level:level+"–"+(level+n-1),tree,key+" "+n+"/"+cap,passive?"Passive":"Check new action",needs||"Row "+row]);
+      level+=n;
+      points+=n;
+    }
+    if(points!==split[idx])throw Error("Invalid "+title+" budget in "+tree+" "+points);
+  }
+  return [grid360(title+" · Olympus hybrid "+split.join("/"),[
+    "The totals follow "+treeNames.join(", ")+" in that order. This independent 51-point route spends the deepest tree first. It replaces the single-specialization spending paths below. Never add the two budgets together.",usage
+  ],["Level","Tree","Ranks","Action","Gate"],rows)];
+}
+
+function tierRoute361(cls){
+  const [example,two,three,four,five]={
+    druid:["Grovekeeper · caster","1% hit","Nature’s Grasp refreshes 15 seconds earlier","Up to 21 spell damage against demons","Insect Swarm duration · Mobalytics lists +4 seconds, Icy Veins lists +3. Check the live timer."],
+    hunter:["Wildstalker","1% attack and cast speed","Trap recovery shortened by 3 seconds","36 attack power against beasts","Aimed Shot, Multi-Shot and Strider Kick each return 1 second earlier"],
+    mage:["Manaflare","1% hit","Counterspell returns 5 seconds earlier","Up to 21 spell damage against elementals","Arcane Power recovery −60 seconds, Combustion through 4 criticals, Fingers of Frost chance +5%"],
+    paladin:["Justice · healing","10 Spirit","Blessing of Protection returns 30 seconds earlier","Up to 26 healing and 9 spell damage","Holy Shock returns 1 second earlier"],
+    priest:["Conviction · healing","10 Spirit","Fear Ward returns 60 seconds earlier","Up to 26 healing and 9 spell damage","Penance and Prayer of Mending return 1 second earlier"],
+    rogue:["Grimstitch","1% hit","Kidney Shot returns 3 seconds earlier","36 attack power against humanoids","Pay 5 less Energy for Eviscerate or Death Mark"],
+    shaman:["Spiritcaller · melee","1% attack and cast speed","Friendly Air and Earth totem radius +10 yards","36 attack power against elementals","Stormstrike returns 0.5 seconds earlier"],
+    warlock:["Demonheart","1% hit","Banish cast shortened by 1.5 seconds","Up to 21 spell damage against demons","Life Tap restores 20% more mana for the same health"],
+    warrior:["Glory · melee","1% attack and cast speed","Intimidating Shout returns 30 seconds earlier","36 attack power against humanoids","Bloodrage returns 30 seconds earlier"]
+  }[cls];
+  const paths=[["Head","The Eyes of the Spire","Upper Blackrock Spire"],["Shoulders","The Weight of the World","Stratholme · both Live and Undead"],
+    ["Chest","Heart of Flesh, Heart of Stone","Shaper’s Terrace"],["Hands","Blood Pact","Dire Maul West"],
+    ["Legs","A Kingly Tribute","Dire Maul North"],["Feet","The Path of Frost","Scholomance"]];
+  return [
+    grid360("Trade a Corrupted token for your armor",[
+      "After a token drops, go to Mount Hyjal and look beside the tower mailbox for Loren Ravenlock. The inn mailbox is a separate location. Take the slot quest before traveling and check your log for the exact objective.",
+      "A dungeon in the last column is a quest destination. Running it before you have the token does not establish a source for the token. Treat the reported Barrow Deeps connection for hands and legs as speculative.",
+      "Return to Loren with the completed objective. Compare the reward name and role with the table for your class below. Check what happens to your equipped set counter before accepting."
+    ],["Slot","Bring","Quest","Dungeon"],paths.map(([slot,q,zone],i)=>[slot,tier[cls].tokens[i][1],q,zone])),
+    grid360(example+" · bonus thresholds",[
+      "Use the named variant for this calculation. Count matching equipped pieces after the proposed swap. Four pieces supply the first three effects. Replacing one with a stronger standalone item can be sensible when the fourth bonus has no target in the next encounter.",
+      "Compare each cooldown change with the timing of actual mechanics. A shorter cooldown has little value when a different action already covers every occurrence."
+    ],["Pieces","Additional effect"],[[2,two],[3,three],[4,four],[5,five]])
+  ];
+}
+
+// Numeric costs, vendor locations and set breakpoints checked against all nine
+// Mobalytics class PvP pages. The role-specific bonus is the displayed set.
+function honor361(cls){
+  const [variant,power,utility]={
+    druid:["Feral","40 attack power","15% more outdoor movement speed in Bear, Cat or Travel Form"],
+    hunter:["Hunter","20 Agility","Concussive Shot returns 1 second sooner"],
+    mage:["Mage","up to 23 spell damage and healing","Blink returns 2 seconds sooner"],
+    paladin:["Holy","up to 44 healing and 15 spell damage","Hammer of Justice returns 10 seconds sooner"],
+    priest:["Healing","up to 44 healing and 15 spell damage","Psychic Scream gains 1 second of duration"],
+    rogue:["Rogue","40 attack power","Gouge returns 1 second sooner"],
+    shaman:["Enhancement","40 attack power","Shock critical strike chance rises by 2%"],
+    warlock:["Warlock","up to 23 spell damage and healing","Immolate takes 0.2 seconds less to cast"],
+    warrior:["Warrior","40 attack power","Intercept returns 5 seconds sooner"]
+  }[cls];
+  const costs=[
+    ["Shoulders",6350,"Arathi Basin",10,12,2250],["Hands",7500,"Warsong Gulch",10,10,2250],
+    ["Feet",7500,"Darkspear Islands",10,9,1500],["Head",9000,"Alterac Valley",15,13,2650],
+    ["Legs",9000,"Warsong Gulch",15,12,2650],["Chest",9350,"Arathi Basin",15,13,2650],
+    ["Wrist",4500,"Warsong Gulch",10,8,1200],["Waist",6000,"Arathi Basin",10,8,1500]
+  ];
+  return [
+    grid360("Buy a Premier PvP set by breakpoint",[
+      "In Stormwind go to Old Town near 75.8, 67 for Captain Dirgehammer. In Orgrimmar look for Lady Palanseer around 37, 65 in the Valley of Strength. Select the correct role before checking the prices. The comparison below uses the listed rare pieces for both factions.",
+      "If you start with nothing, shoulders and hands activate two pieces for 13,850 Honor and ten marks each from Arathi Basin and Warsong Gulch. Buy feet and head next for 16,500 more. Substitute legs for head at the same Honor cost if you have spare Gulch marks.",
+      "The six bonus slots need 48,700 Honor. Wrist and waist bring that to 59,200 without advancing the set counter. Budget 35 marks each from the Basin and Gulch, 15 from Alterac Valley and 10 from Darkspear Islands for all eight. Spend before reaching 25,000 Honor.",
+      "At level 60 check the rank column for each Premier Emboldened Seal. Match the seal to the rare slot in your bag before using it. The combined seal bill is 16,650 Honor. All eight rare pieces plus their upgrades total 75,850 Honor."
+    ],["Slot","Rare Honor","Marks","Rank for seal","Seal Honor","Combined Honor"],
+      costs.map(([slot,cost,bg,n,rank,seal])=>[slot,cost,n+" · "+bg,rank,seal,cost+seal])),
+    grid360(variant+" · protect the set bonus during upgrades",[
+      "Count rare and epic pieces separately. With six rare slots, converting two leaves four rare and two epic. Converting a third changes both counters to three and moves the utility effect to the epic set. Check each equipped counter before spending a seal.",
+      "Upgrade wrist and waist independently at rank eight if the base stats help. For the first three bonus upgrades, feet, hands and shoulders cost 6,000 Honor in seals and require reaching rank twelve. If buying for a different role, check its specific bonus on the vendor tooltip."
+    ],["Effect","Rare pieces","Epic pieces"],[[utility,4,3],[power,2,6],["20 Stamina",6,2]])
+  ];
+}
+function pets361(){
+  const families=[
+    ["Bear","Swipe","Try a two-enemy pull with no nearby crowd control."],
+    ["Gorilla","Thunderstomp","Wait until the tank has positioned every nearby enemy."],
+    ["Carrion Bird","Demoralizing Screech","Check whether another player already applies the reduction."],
+    ["Turtle","Shell Shield","Keep the defensive button for a predictable burst."],
+    ["Boar","Charge","Delay your opener until the pet reaches the target."],
+    ["Spider","Web","Practice pinning a runner before a second pack."],
+    ["Crab","Pinch","Reserve for the enemy you must keep close."],
+    ["Hyena","Tendon Rip","Check the target for movement immunity before committing."],
+    ["Bat","Sonic Blast","Keep a second answer ready if the target resists."],
+    ["Cat","Prowl","Compare time to first contact with and without stealth."],
+    ["Wolf","Furious Howl","Check which allies are in range before the burst."],
+    ["Wind Serpent","Lightning Breath","Compare a moving opponent against a stationary target."],
+    ["Core Hound","Lava Breath","Confirm tame eligibility and a safe path before traveling."],
+    ["Scorpid","Scorpid Poison","Allow the effect to finish before applying breakable control."],
+    ["Raptor","Savage Rend","Use a durable target to measure the whole effect."],
+    ["Bird of Prey","Mine!","Verify the available target type and range in the spellbook."],
+    ["Crocolisk","Dismember","Inspect the combat log before issuing a second command."],
+    ["Fox","Trickster’s Dance","Practice recall after the ability before taking it into a group."],
+    ["Tallstrider","Dust Cloud","Check the area for controlled enemies first."]
+  ];
+  return [
+    grid360("Compare nineteen companion families",[
+      "Check Beast Lore before investing in food. Keep your primary pet stabled and tame a candidate that already knows the ability rank you want. Let it use that rank in combat until you learn it, then return to the stable. Open Beast Training with your original companion active. Check its level, family and available points before teaching.",
+      "A pet with idle Focus may benefit from a second attack. If the special you need is constantly unavailable, disable automatic spending on a lower priority attack. Watch the happiness icon after combat and feed a compatible meal. Loyalty affects the training budget.",
+      "For an attack-speed comparison, scout Feral Mountain Lion in Hillsbrad and check its 1.2-second interval against your current companion. Record time in contact and interruption attempts on the same kind of caster. A fast animal that cannot reach the target gives little pressure."
+    ],["Family","Ability","Practice"],families)
+  ];
+}
+function coefficients361(){
+  const entries=[
+    ["Bane of Doom",400,1,0],["Shadow Bolt",85.7,1,0],["Shadowburn",42.9,1,0],
+    ["Immolate",20,5,13],["Wrack",0,6,28.6],["Corruption",0,6,20],["Bane of Agony",0,12,13.3],
+    ["Drain Soul",0,5,10],["Drain Life",0,5,10],["Siphon Life",0,10,5],["Hellfire per target",0,15,2.2]
+  ];
+  return grid360("Estimate the gain from 50 more spell power",[
+    "Use the full column for a completed spell on one target. The early column includes the direct component and at most two ticks. A delayed single hit still has to land. If the enemy dies before Doom resolves, that extra spell power contributed nothing through Doom.",
+    "For example, two Wrack ticks use 57.2% together and add 28.6 damage with this swap. Six ticks add 85.8. Separate the direct portion of Immolate from its periodic portion. Agony uses an averaged coefficient for planning because its damage builds over time.",
+    "These are arithmetic estimates before talents, crits and mitigation. Compare only trained spells and include your actual hit chance and cast time when choosing between two spells."
+  ],["Spell","Direct %","Per tick %","Ticks","Gain through tick 2","Full gain"],
+    entries.map(([name,d,n,p])=>[name,d,p,p?n:0,round361((d+Math.min(2,n)*p)/2),round361((d+n*p)/2)]));
 }

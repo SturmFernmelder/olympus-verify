@@ -78,6 +78,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".361", date: "2026-12-13", lines: [
+    "See which enemies and items count for a quest, compare hand-in rewards and follow related dungeon steps.",
+    "Compare equipment by slot, check the prices of consecutive spell ranks and find a plan for an unexpected second pack.",
+    "Look up crafting stations, see how the December material changes affect a recipe and price ingredients for one or five crafts."
+  ]},
   {build: ".360", date: "2026-12-13", lines: [
     "Read Olympus advice, quest routes and equipment tables inside Forever guides. Related sources and language editions share chapters.",
     "Search inside a guide for an item, boss or contact. Jump to the matching chapter and mark your progress for this visit.",

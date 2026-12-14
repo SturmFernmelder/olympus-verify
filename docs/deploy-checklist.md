@@ -9290,3 +9290,9 @@ Read back the served Worker, asset access gates, public probes, first cron and t
 Run the [handbook checks](field-guides358.md) on the frozen candidate together with bounded runtime qualification, review, asset checks and hosted CI. Compare the merge tree and dry-run bundle, verify main CI, export production D1 and check its restoration against the live catalogue. Deploy the exact reviewed tree with unchanged bindings. No schema, raid, provider, addon or role change is required.
 
 Verify the served module, static asset gates, public probes, first cron, unchanged empty-note save and read-only raid fingerprints. In the member site open an existing publisher bookmark, search for a matching table row, clear the search and return to the directory. Confirm the reader retains its credits and the original links. Count shared bodies independently of record URLs. For rollback, deploy the prior approved release with its matching static assets. Keep D1 and the live schedules intact.
+
+## Build .361 guide routes
+
+Follow [field guide qualification](field-guides358.md) for this static library change. Check the exact commit, production bundle and matching main tree under the existing bounded release gates. Rehearse the fresh production backup and compare its catalogue. No migration, binding change, raid write or game installation is required.
+
+Read back the release and first scheduled callback, signed-out asset protection, public probes, raid fingerprints and unchanged empty-note save. Check a multi-material hand-in, a battleground bracket and a talent reset in a signed-in browser. Keep unresolved sources and scope warnings visible in the review. To roll back, deploy the approved .360 commit and its matching assets without restoring D1.

@@ -4,6 +4,8 @@
 import {guideInstances358} from "../guide-instances358.js";
 import {expeditionNotes359} from "../guide-expeditions359.js";
 import {chainIds, questLeads, wingData, raidSets} from "./handbook-instances360-facts.js";
+import {chainFacts,mapFacts,realOffers} from "./handbook-instances361-data.js";
+import {chainTables,mapSections,prisonAccess,realShop} from "./handbook-instances361-routes.js";
 
 const section = (title, ...steps) => ({title, steps});
 const byName = new Map(guideInstances358.map(g => [g.title, g]));
@@ -62,12 +64,6 @@ const wingChains = [
 const splitKey = "saving-the-best-for-last";
 const allyKey = "the-journey-has-just-begun";
 const hordeKey = allyKey + "-blackrock-spire";
-const lost = {
-  "final-passage": "The local index lacks quest 1156.",
-  "the-lich-ras-frostwhisper": "The local index lacks quest 5383.",
-  "gnome-improvement": "The local index lacks quest 80131.",
-  [splitKey]: "The local index lacks variants 84185 and 97449."
-};
 const oldChain = /^(atiesh-|glacial-cloak|bang-a-gong|love-song-for-narain|a-heros-reward|rise-thunderfury|ramaladnis-|the-only-song-|kezans-|pristine-enchanted-|the-all-seeing-|the-heros-brand|the-jewel-of-|the-maelstroms-|the-rage-of-|the-unmarred-|zandalarian-)/;
 function questGuide(key, g) {
   const ids = chainIds[key];
@@ -75,7 +71,12 @@ function questGuide(key, g) {
   const wing = wingChains.find(([matches]) => matches.split("|").includes(key));
   const sections = [];
   const basis = [atlas, "ForeverDB · related quest IDs from the linked chain"];
-  const gap = lost[key] || (oldChain.test(key) ? "This chain includes legacy content. A current Forever unlock has not been confirmed." : "");
+  const chain = chainFacts[key];
+  const gap = oldChain.test(key) ? "This chain includes legacy content. A current Forever unlock has not been confirmed." : "";
+  if (chain) {
+    sections.push(...chainTables(key,chain));
+    basis.push("https://foreverdb.net/guides/dungeon-quest-chains/"+key);
+  }
   if (key === splitKey) {
     sections.push(section("Sort your set pieces by turn-in",
       "Start in Ironforge with Deliana or in Orgrimmar with Mokvar. Match An Earnest Proposition to your faction and class, then check for the correct original wrist item. Keep the other pieces in your bank. The class versions below share names, so avoid farming a second set for every row.",
@@ -287,7 +288,7 @@ const extraBasis = [
   "Icy Veins · encounter spell listings · 12 December 2026",
   ...lateNames.map(boss=>"https://www.icy-veins.com/wow-forever/"+slug(boss)+"-boss-guide")
 ];
-const provisional = "The prison tactics are preparation based on spell descriptions. The installed journal and the spell directory disagree on the boss count. Exact sequence, live availability and late loot remain unconfirmed.";
+const provisional = "Blizzard announced eight encounters. The five shard encounters and three expected prison objectives account for those eight. Umbrinoth has a separate spell listing. Its place in the route and late loot remain unconfirmed.";
 function prisonPlan(name) {
   const [label,...steps] = prison[name];
   return section(name + " · " + label, ...steps);
@@ -327,8 +328,12 @@ function raidBook(book, focus, lootFirst, leader) {
   if (leader) sections.push(section("Leader’s first ready check",
     "Ask for the last completed encounter in each player’s saved instance. State the intended endpoint for this session and agree when to stop for a replacement. Give each tank, healer and interrupt team a named backup and an audible handoff.",
     hyjal ? "Name the first branch and confirm two jobs before moving. The lake needs pearl runners. The snow route needs both dispel timing and friendly-target healing. Decay needs a direction of travel and a safe side for mushrooms." :
-      barrow ? "Ask the collector to report the five shard names. If the party has parts on separate characters, check trade restrictions before deciding whether the prison is a realistic goal today." :
+      barrow ? "Ask the collector to report the five shard names. Since the pieces bind on pickup, count one inventory at a time. Agree which remaining shards that character needs before deciding whether to schedule the prison." :
         "Confirm forty bag checks, including substitutes. Show where each whelp team will stand. Have the flight caller practice a lane call from each side of the room."));
+  if (barrow) {
+    sections.push(...prisonAccess());
+    basis.push("https://worldofwarcraft.blizzard.com/en-us/news/24303009","https://www.zockify.com/forever/raids/barrow-deeps/");
+  }
   if (late) {
     sections.push(prisonPlan(focus.boss),section("Evidence for this pull",provisional));
     basis.push(extraBasis[0],extraBasis[lateNames.indexOf(focus.boss)+1]);
@@ -408,10 +413,11 @@ function realCircuit() {
       "Many ordinary bosses around level 55 and up award a Real. Exceptions exist in both directions. A daily boss limit means a fresh instance of the same dungeon may yield nothing from a second kill. Track boss names and actual awards, especially after a partial clear.",
       "For a long session, compare Scholomance at an estimated 13 with Lower Blackrock Spire at 10. The living and undead routes through Stratholme offer separate targets, estimated at eight and seven. Check party access and recent kills before choosing a side. When time is short, agree on the last boss before the pull.",
       "One planning example starts at 90. A 13-point Scholomance run and both Stratholme routes at 15 together would put you at 118. Seven more would reach 125. Leave space for a missed boss or a different award in the current build."),
+    ...realShop(realOffers),
     section("Check the route before committing",...expeditionNotes359.Scholomance[0].steps),
     section("Estimate your own hourly return",
       "Time the trip from group formation through the last loot window, including any run back. Divide the observed currency gain by elapsed minutes and multiply by 60. A 40-minute run yielding eight pays 12 per hour. A 75-minute run yielding 13 pays 10.4 per hour. A shorter route may also let the party finish someone’s quest before disbanding.")
-  ],[realBasis,plans],"The per-boss awards and vendor stock are incomplete. Use the figures as estimates.");
+  ],[realBasis,plans,"ForeverAtlas 1.36.1 · AtlasInstanceData · currency #226404"],"Per-boss yields vary. The local relic catalog and the December vendor guide disagree on the final totem.");
 }
 
 function phaseOne() {
@@ -486,6 +492,19 @@ function overview(path) {
       const [,ids] = wingData[keyFor(d)];
       return d.title+" — "+ids.map(i=>questLeads[i][0]+" #"+i).join(" · ");
     }),5));
+    if (quest) for(const d of selected){
+      const [,ids] = wingData[keyFor(d)];
+      if(!ids.length)continue;
+      sections.push({
+        title:d.title+" · pickups, objectives and returns",
+        steps:["Match the quest ID and faction before taking a detour. The level is the recorded pickup minimum. A dash indicates a field absent from the local index. Check the active objective for your character, especially if the same NPC offers several versions."],
+        columns:["Quest","Minimum","Faction or class","Start","Objectives","Return"],
+        rows:ids.map(id=>{
+          const [title,min,limit,start,end,targets]=questLeads[id];
+          return [title+" #"+id,min||"—",limit||"—",start||"—",targets||"—",end||"—"];
+        })
+      });
+    }
   }
   if (wantRaids) {
     sections.push(section("Pick a destination",
@@ -497,8 +516,7 @@ function overview(path) {
       sections.push(section(title + " · calls to rehearse", ...d.sections.slice(1).map(s=>s.title+" — "+s.steps[0])));
     }
   }
-  return complete(entry ? "Your first dungeon" : max ? "Plan a level 60 route" : quest ? "Dungeon quest planner" : wantRaids ? "Raid planning for Forever" : "Choose a dungeon",sections,[journal,atlas,plans],
-    quest ? "The directory shows quest names and IDs by wing. Use that wing’s route for its contacts and objectives." : "");
+  return complete(entry ? "Your first dungeon" : max ? "Plan a level 60 route" : quest ? "Dungeon quest planner" : wantRaids ? "Raid planning for Forever" : "Choose a dungeon",sections,[journal,atlas,plans]);
 }
 
 function legacy(g, id) {
@@ -506,7 +524,7 @@ function legacy(g, id) {
   if (!name) return null;
   const raid = /raid guide/i.test(g.title);
   const plan = overview(raid ? "raids" : "endgame-dungeons");
-  const explanation = "Map " + id + " is indexed as " + name + ". A database entry alone does not establish a playable Forever entrance, boss sequence or loot table. The current Olympus instance notes do not establish those details.";
+  const explanation = "Map " + id + " is indexed as " + name + ". A database entry alone does not establish a playable Forever entrance, boss sequence or loot table. Check the current instance list and your own quest phase before assembling a group.";
   return complete(name+" · availability and alternatives",
     [section("Before you organize a group",explanation,
       "If you are looking for a particular item, compare its exact ID and current source with your client’s journal before travelling. Avoid spending materials or using a saved raid on the strength of a map name alone. The following alternatives are different destinations that have documented routes."),...plan.sections],
@@ -563,5 +581,11 @@ export function instanceGuide(g,detail,db) {
   const nearby=last==="hyjal-postal-satchel"?["Winterspring"]:null;
   if(topic==="Drakefire Amulet")wings.push(byName.get("Upper Blackrock Spire"));
   if(last.startsWith("tarnished-undermine"))wings.push(byName.get("Scholomance"));
+  const mapId=last.match(/^(\d+)-/)?.[1];
+  if(mapId && Object.hasOwn(mapFacts,mapId) && g.url===mapFacts[mapId].url) {
+    const report=mapSections(mapFacts[mapId],mapId,db,book.title.endsWith("availability and alternatives"));
+    book.sections.splice(1,0,...report);
+    book.basis.push(g.url);
+  }
   return supplementInstances(book,g,db,{wings,raids,chain:topic==="Dungeon Set 2"?chainIds[splitKey]:null,first,focus:focus?.boss,nearby,starts:d=>wingData[keyFor(d)][1],connected:{spire:byName.get("Upper Blackrock Spire"),hold:byName.get("Blackmaw Hold")}});
 }

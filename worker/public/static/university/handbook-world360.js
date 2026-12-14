@@ -317,7 +317,19 @@ function pvpBook(s,db) {
       "At the vendor, check your faction, current rank and the price on your character. Compare the piece you would replace, the set bonus you would lose and any extra cost to enchant the new item. Buy the piece that addresses a repeated failure first."),
     services(db,/Battlemaster/)
   ];
-  if(/tier|class|duel/.test(s))sections.push(tier);
+  if(/tier|class|duel|which healer|best spec/.test(s))sections.push(
+    table("Pick a specialization for your assignment",[
+      "Test your shortlist at your actual level. Check the spellbook and selected talents before planning around a particular control spell. If an older level-30 build lacks a tool you use at maximum level, repeat the exercise without it.",
+      "Run each matchup twice. On the first attempt, use the escape as soon as you are slowed. On the second, try saving it for the return trip. Compare time on the objective, successful stops and how often your healer had to abandon cover."
+    ],["Job","Try","First move","If the opponent answers"],[
+      ["Carry a flag","Feral Druid","Check the route to midfield for a friendly healer. Move through cover and change forms for mobility or durability.","If the healer falls behind, turn toward them. Call a target for crowd control before crossing open ground."],
+      ["Disrupt an escort","Frost Mage","Slow the escort at a choke point while your group pressures the carrier.","After the first dispel, root the pursuers once they commit. Keep Blink for the gap that opens behind them."],
+      ["Defend a capture point","Beast Mastery Hunter","Keep the point in sight. Place a trap on the likely approach and watch the pet’s target.","Call out a second attacker immediately. Recall the pet if it chases a decoy away from the flag."],
+      ["Contest an isolated point","Subtlety Rogue","Scout the defender count from stealth and report it before opening.","When a defender uses their escape, choose a second control window or retreat. Avoid spending the entire assault chasing one opponent."],
+      ["Keep a moving carrier alive","Restoration Druid","Apply periodic heals before the carrier turns a corner. Call out when the path separates you.","If enemies repeatedly remove your effects, move into range for a direct heal while an escort controls the nearest interrupt."],
+      ["Stabilize a clustered defense","Restoration Shaman","Choose a Chain Heal target near the other injured defenders and stay within reach of cover.","Switch to a direct heal if allies scatter. Ask one defender to protect the casting lane before attempting another long cast."],
+      ["Duel a mobile opponent","Affliction Warlock","Apply persistent damage during the approach and keep a route to cover.","When an opponent breaks control, reposition before channeling. Track which effects were removed before refreshing them."]
+    ]),tier);
   return {title:(first?first[0]:"PvP")+" • objectives, rank and rewards",basis:[citations.pvp],sections:sections.filter(Boolean)};
 }
 function reputation(s,db) {

@@ -137,6 +137,9 @@ for k, (n, s) in db["Quest"].items():
            "restricted":bool(number('requiredClasses',s) or race not in (0,4294967373,8589934770,12884902143)),
            "objectives":targets(s,area), "prior":pre, "group":bool(ids("preQuestGroup",s)),
            "classes":number("requiredClasses",s), "rep":gains, "next":number("nextQuestInChain",s)}
+    skill = ids("requiredSkill", s)
+    if len(skill) == 2 and skill[0] in {164,165,171,182,185,186,197,202,129,333,356,393}:
+        row['trade'] = skill
     quests[k]={key:v for key,v in row.items() if v}
 
 refs = defaultdict(set)
@@ -151,6 +154,19 @@ refs['item'].update([211527,211779,226404,278030,279471,280612])
 for k, (n, s) in db["Item"].items():
     if (number('class',s)==1 and number('subClass',s)==0) or re.search('Library Scrip|Coldflame|Kroldok|Dawn Waker|Eluvi|Ancient Heirloom|Fractured Insignia|Ancient Hilt|Booty Bay Bruiser|Scarlet Banner',n):
         refs['item'].add(k)
+# The mount table associates one or more acquisition items with the same
+# appearance. A DB2 entry alone says nothing about availability on a realm.
+mounts = []
+for mount, body in re.findall(r'\[(\d+)\] = ({.*}),', source("MountData").split("A.MountConditions")[0]):
+    for i, title in re.findall(r'{(\d+),"([^"]+)"', body):
+        if re.search(r"\b(test|unused|placeholder|deprecated)\b", title, re.I):
+            continue
+        refs["item"].add(int(i))
+        mounts.append([int(mount), int(i), title])
+assert len(mounts) > 50 and [6,5656,"Brown Horse Bridle"] in mounts
+# Recipe item source leads, joined only by teaching-item ID.
+recipe_data = (dest / "handbook-craft360-data.js").read_text(encoding="utf8").split("export const products")[0]
+refs['item'].update(int(i) for i in re.findall(r'^    \[\d+,"[^"]+",\d+,\d+,\d+,(\d+),', recipe_data, re.M) if i != '0')
 items = {}
 for k in sorted(refs['item']):
     if k not in db["Item"] or not db["Item"][k][0]:
@@ -171,7 +187,7 @@ for line in source("LegacyData").split("A.LegacyDungeons")[0].splitlines():
         step=re.search(r', "(class|skill)", [^,]+, (\d+)',rest)
         legacy.append([name,group,int(step[2]) if step else None,int(a),int(b)])
 assert len(legacy) == 65 and sum(bool(x[2]) for x in legacy) == 45
-data={'legacy':legacy, 'roles':roles, 'rares':rares, 'flights':flights, 'books':books, 'quests':quests, 'items':items,'npcs':npcs}
+data={'mounts':mounts,'legacy':legacy, 'roles':roles, 'rares':rares, 'flights':flights, 'books':books, 'quests':quests, 'items':items,'npcs':npcs}
 assert len(areas)==50 and len(quests)>3000 and quests[6]['start'].startswith('Deputy Willem')
 assert quests[79976]['end'].startswith('Hastily Rolled-Up Satchel') and 'Garrick' in quests[6]['objectives'][0]
 assert len(books)>10 and items[211527]['reward']==['This Must Be The Place']

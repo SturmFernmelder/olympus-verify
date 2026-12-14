@@ -203,6 +203,19 @@ async function scenario() {
     check("table advances",start!==grid.querySelector("tbody").textContent);
     prev.click();
     check("table returns",start===grid.querySelector("tbody").textContent);
+    for (const [id,label,term,expected] of [
+      ["a5ab00850b2b","Armorsmith","Bronze Warhammer","Bronze Warhammer × 4"],
+      ["875ca583ac00","PvP","#8168","Maximum level 29"],
+      ["6e657927d2c5","Rogue","Master of Deception","Subtlety"]
+    ]) {
+      location.hash="#/guides/source/guides/"+id;
+      await until(()=>all(".bkBook h2").some(n=>n.textContent.includes(label)),label+" guide");
+      const find=all(".bkIndex input")[0];
+      find.value=term;
+      find.dispatchEvent(new Event("input",{bubbles:true}));
+      check(label+" search reveals matching table data",all(".bkGrid tbody tr").some(n=>n.textContent.includes(expected)&&n.textContent.includes(term)));
+      layout(label+" filtered guide");
+    }
     location.hash="#/guides/field/hyjal-summit";
     await until(()=>location.hash==="#/guides/read/hyjal-summit" && all(".fgChapters").length,"saved guide link");
     check('no uncaught browser errors', !errors.length);

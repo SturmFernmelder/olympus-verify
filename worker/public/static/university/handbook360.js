@@ -9,8 +9,12 @@ import * as practice from "./handbook-practice360.js";
 import * as collect from "./handbook-collect360.js";
 import * as launch from "./handbook-launch360.js";
 
+import {fieldSteps} from "./handbook-steps361.js";
 const experts = {...classes,...craft,...instances,...practice,...settings,...collect,...launch};
-export const bookFor = (g,d,db)=>assemble(g,{games:d?.games||[],facts:d?.facts||[]},db,experts);
+export function bookFor(g,d,db) {
+  const book=assemble(g,{games:d?.games||[],facts:d?.facts||[]},db,experts);
+  return book && fieldSteps(g,d,db,book);
+}
 const fold = v=>String(v).normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f'’]/g,"");
 const go = node=>{node.focus({preventScroll:true});node.scrollIntoView({block:"start"});};
 const label = (s,i)=> (i+1)+". "+s.title;
