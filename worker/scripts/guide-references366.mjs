@@ -92,8 +92,17 @@ export function artwork(entry){
   const slot=art.icons[file||134400];
   assert(Number.isSafeInteger(slot),"Missing FileDataID "+file+" for "+entry.name);
   entry.sprite=slot;
-  entry.lines=distinct(entry.lines.map(text=>text.replace(
-    /Teaching item[^#]*#(\d+)\b/g,(label,id)=>db.items[id]?.deprecated?"Retired teaching item #"+id:label)));
+  // Resolve secondary labels before pruning the per-guide dictionary.
+  // A quest in a class guide can reference loot only shown in its dungeon.
+  entry.lines=distinct(entry.lines.map(text=>text
+    .replace(/Teaching item[^#]*#(\d+)\b/g,(line,id)=>{
+      const rec=db.items[id];
+      if(rec?.deprecated)return "Retired teaching item #"+id;
+      if(rec?.name&&line==="Teaching item #"+id)return "Teaching item · "+rec.name+" #"+id;
+      return line;
+    })
+    .replace(/Unknown Reward #(\d+)\b/gi,(raw,id)=>db.items[id]?.name?db.items[id].name+" #"+id:raw)
+    .replace(/\bitem (\d+)(?: #\1)?\b/gi,(raw,id)=>db.items[id]?.name?db.items[id].name+" #"+id:raw)));
   return entry;
 }
 export function walk(volume,visit){
