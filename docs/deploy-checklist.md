@@ -9308,3 +9308,7 @@ Run `node worker/scripts/guide-volumes363.mjs` to compare the 88 generated volum
 ## Build .364 continuous guides
 
 Use the .363 release gates, including the authenticated guide and empty-note checks and raid fingerprints. Run `node worker/scripts/guide-tooltips364.mjs` to verify card generation. Use `--write` only when updating evidence or text. Check one long and one short page, an older exercise link, keyboard and pointer tooltips, exact spell and quest identities, ambiguous names and ordinary browser Find. All guide rows and chapters should be reachable on one page. No new database objects, roles or third-party requests. Restore the .363 Worker and its matching assets together for rollback.
+
+## Build .365 guide navigation
+
+Qualify as for .364. Check the first jump to Combat from Holy Paladin, a later section and an older Warrior practice link after layout settles. Confirm each target stays visible below the toolbar on desktop and mobile. Check the live page and the unchanged guide content. No migrations or configuration changes. Restore the .364 Worker with its matching assets if rollback is required.

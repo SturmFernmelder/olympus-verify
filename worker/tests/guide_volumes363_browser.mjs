@@ -28,6 +28,16 @@ async function scenario() {
   const jump = () => one('.volMenu select[aria-label="Jump to section"]');
   const tooltip = () => [...document.querySelectorAll('[role=tooltip]')].find(n=>n.getClientRects().length);
   const tick = () => new Promise(resolve=>requestAnimationFrame(resolve));
+  async function checkLanding(label){
+    // A focused heading can still be thousands of pixels off screen after
+    // the browser expands a long table just above the destination.
+    await document.fonts.ready;
+    for(let frame=0;frame<6;frame++)await tick();
+    const rect=document.activeElement.getBoundingClientRect();
+    const bottom=one('.volMenu').getBoundingClientRect().bottom;
+    check(label+' ('+Math.round(rect.top)+'px, toolbar ends '+Math.round(bottom)+'px)',
+      rect.top>=bottom-1&&rect.bottom<=innerHeight+1);
+  }
   const progress = name => post('progress',{count:checks.length,name});
   function check(name,pass) {
     if (!pass) throw Error(name+' at '+location.hash+' ('+width+'px)');
@@ -134,9 +144,13 @@ async function scenario() {
     const pick=jump();
     const options=[...pick.options].filter(o=>!o.disabled);
     check('Every section group has a jump target',book.slug===holy&&groups.length>1&&groups.every(g=>options.some(o=>o.text.includes(g))));
+    change(pick,'Combat');
+    check('First jump focuses Combat',text(document.activeElement)==='Combat');
+    await checkLanding('First jump settles below the sticky toolbar');
     const target=options.at(-1);
     change(pick,target.value);
     check('Section jump moves focus to its heading',document.activeElement.matches('h2')&&target.text.includes(text(document.activeElement)));
+    await checkLanding('End of guide jump stays in the viewport');
     button('.volMenu','Back to top').click();
     check('Back to top returns focus to the title',document.activeElement===one('h1'));
     check('All chapters remain visible after jumping',written().length===book.sections.length);
@@ -239,6 +253,7 @@ async function scenario() {
     location.hash=lesson;
     const practice=()=>one('.volPage [data-chapter="warrior-101-race"]')?.closest('.volChapter');
     await until(()=>ready('class/warrior',lesson)&&practice()?.contains(document.activeElement),'available practice bookmark focus');
+    await checkLanding('Deep-linked exercise stays in view');
     check('Bookmark focuses the requested exercise among all chapters',!practice().hidden&&visible().length>1);
     for (const term of ['Brass-fitted chain','Brass–fitted chain']) {
       type(inside(),term);
