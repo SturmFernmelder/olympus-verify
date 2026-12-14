@@ -90,7 +90,8 @@ export function artwork(entry){
   const slot=art.icons[file||134400];
   assert(Number.isSafeInteger(slot),"Missing FileDataID "+file+" for "+entry.name);
   entry.sprite=slot;
-  entry.lines=distinct(entry.lines);
+  entry.lines=distinct(entry.lines.map(text=>text.replace(
+    /Teaching item[^#]*#(\d+)\b/g,(label,id)=>db.items[id]?.deprecated?"Retired teaching item #"+id:label)));
   return entry;
 }
 export function walk(volume,visit){
@@ -210,6 +211,11 @@ export function catalogCards(volumes){
       entry={id,kind:"item",name:name||"Item "+id,lines:[]};
       if(!name)entry.numberOnly=true;
       inventory.set(id,entry);
+    }
+    if(rec.deprecated){
+      entry.lines=["Retired item · this is a historical reference only."];
+      entry.subtitle="";
+      entry.numberOnly=true;
     }
     if(rec.unreleased){
       entry.numberOnly=true;

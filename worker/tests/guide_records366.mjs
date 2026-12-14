@@ -29,6 +29,8 @@ for(const {slug} of checks){
     if(kind==="item"){
       const item=db.items[e.id];
       if(item.name)assert.equal(e.name,item.name,key);
+      if(item.deprecated)assert(e.numberOnly&&e.lines.some(s=>s.includes("Retired item"))&&!e.lines.some(s=>s.includes("Teaches")));
+      if(item.unreleased)assert(e.numberOnly&&e.lines.some(s=>s.includes("not yet implemented")));
       for(const line of [e.subtitle||"",...e.lines]){
         for(const [,min] of line.matchAll(/Requires level (\d+)/g))if(item.min!=null)assert.equal(+min,item.min,key);
         for(const [,level] of line.matchAll(/Item level (\d+)/g))if(item.level>0)assert.equal(+level,item.level,key);

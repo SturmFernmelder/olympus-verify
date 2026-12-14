@@ -203,7 +203,7 @@ export function tooltips(book,entries,h,signal){
       :h("span",{class:"volEmblem","aria-hidden":"true",text:symbols[entry.kind],title:label});
   }
   function title(entry){
-    const type=entry.kind==="recipe"?(entry.entity==="spell"?"Crafting spell":"Teaching item"):kinds[entry.kind];
+    const type=entry.kind==="recipe"&&entry.name.startsWith("Deprecated ")?"Retired recipe":entry.kind==="recipe"?(entry.entity==="spell"?"Crafting spell":"Teaching item"):kinds[entry.kind];
     return h("div",{class:"volTipTop",...attr(entry)},badge(entry),
       h("div",null,h("strong",{text:entry.name}),h("small",{text:type+(entry.id?" · #"+entry.id:"")+(entry.unavailable?" · icon unavailable":"")})));
   }
