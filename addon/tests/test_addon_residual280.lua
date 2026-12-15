@@ -76,13 +76,13 @@ test('history observation cannot settle or recreate an unknown native command',f
   assert(f.e.OlympusVerifyDB.launchPromotionAttempts[id]==original and original.state=='unknown' and original.steps[1]==step and step.state=='unknown' and f.clicks==1 and f.syncs==0)
 end)
 test('completed Knight history after expiry is a factual target observation, never a retry',function()
-  local f=fixture(true);local id=f.e.ROSTER[2].guid
-  for i=1,4 do assert(f.click());f.e.NOW=f.e.NOW+1;f.emit('GUILD_ROSTER_UPDATE');if i<4 then f.e.NOW=f.e.NOW+1;assert(f.q.Select(id));f.publish(i);f.reload() end end
+  local f=fixture(true,false,6);local id=f.e.ROSTER[2].guid
+  assert(f.click());f.e.NOW=f.e.NOW+1;f.emit('GUILD_ROSTER_UPDATE')
   f.e.NOW=f.e.NOW+601;f.reload()
   setfenv(assert(loadfile('../OlympusVerify/OlympusVerifyRosterModel.lua')),f.e)('OlympusVerify')
   local ready,details=f.e.OlympusVerifyRosterModel.Promotions({{name='Candidate',guid=id,rankIndex=5,status='verified'}},f.q,f.e.NOW)
   assert(f.q.PromotionStatus(id,details.current,5)=='settled' and not ready[id] and details.byGuid[id].label=='Target rank observed (history retained)')
-  assert(not f.click() and f.clicks==4 and not f.q.AttemptHeld(id,nil,5))
+  assert(not f.click() and f.clicks==1 and not f.q.AttemptHeld(id,nil,5))
 end)
 test('historical beta profile label does not activate an unqualified production tuple',function()
   local f=fixture(false);f.e.GetBuildInfo=function()return '1.60.1','70338',nil,16001 end

@@ -495,9 +495,12 @@ do
   f.publishKnight({ack=1,control=control,snapshotId=3,context=string.rep("e",32),intentId=intent.id,
     origin={snapshotId=intent.originSnapshotId,snapshotAt=intent.originSnapshotAt,context=intent.originContext,issued=intent.issuedAt,expires=intent.expiresAt}})
   f.rosterEvent();f.tick()
-  check("the newly acknowledged Knight step still reaches Promote before the Member fallback",
-    b.promote:GetText()=="Promote" and b.promote:IsEnabled() and b.promote.mode=="promote"
-    and f.launch.PromotionStatus(id,f.launch.Current(),8)=="continue" and f.promotions==1)
+  f.forceClick(b.promote)
+  check("an acknowledged Knight step at Member cannot use the Guild button to assign Alt",
+    b.promote:GetText()=="Via roster" and not b.promote:IsEnabled() and b.promote.mode==nil
+    and b.promote.detail.reason:find("choose Veteran directly",1,true) and b.promote.detail.reason:find("Alt",1,true)
+    and f.launch.PromotionStatus(id,f.launch.Current(),8)=="continue" and f.promotions==1
+    and e.ROSTER[1].rankIndex==8 and e.OlympusVerifyDB.launchPromotionAttempts[id]==original and #original.steps==1)
   f.launch.promotionBlocked=true;f.tick();f.forceClick(b.promote)
   check("blocked Member8 history is never a Check next or a repeat promotion",b.promote:GetText()=="Member" and not b.promote:IsEnabled()
     and f.launch.promotionBlocked==true and f.syncs==1 and f.promotions==1 and e.OlympusVerifyDB.launchPromotionAttempts[id]==original)

@@ -537,7 +537,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
     res.end(await fs.readFile(new URL('./raid_divisions357_browser.mjs',import.meta.url)));return;
   }
-  if(['/static/raid-art357.js','/static/raid-ui357.js'].includes(req.url)){
+  if(['/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js'].includes(req.url)){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
   }
   if(/^\/static\/wow\/(?:talents\/)?[a-z0-9_-]+\.(?:jpg|png|woff2)$/.test(req.url)){

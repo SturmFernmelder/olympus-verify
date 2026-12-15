@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { apiJson } from "./site-core";
 import { admittedRead, DB_NOW, FENCE_REFUSED, type CommunityContext } from "./community-context";
 import { eventParticipantSql226 } from "./guild-event-owner226";
+import { seatPolicySql335 } from "./raid-seat-policy335";
 import { cutoffSql332 } from "./raid-signup-deadline332";
 import { isoToSeconds, secondsToIso } from "./community-time";
 import { consumeRateLimit280, rateLimitHeaders280 } from "./soft-rate-limit280";
@@ -13,7 +14,7 @@ import { schedulingAuthority370 } from "./community-events";
 const eventId = /^[A-Za-z0-9_-]{22}$/;
 const denied = () => apiJson({ error: "schedule_access", message: "Sign in with your current Discord server account." }, 403);
 const invalid = () => apiJson({ error: "invalid_window", message: "Choose a month or a current raid." }, 400);
-type Raid = { id: string; title: string; starts_at: number; ends_at: number; cutoff: number; capacity: number | null; open_places: number | null };
+type Raid = { open_interest:number; id: string; title: string; starts_at: number; ends_at: number; cutoff: number; capacity: number | null; open_places: number | null };
 
 export async function raidSchedule370(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
   if (!ctx.features.has("events")) return apiJson({ error: "feature_disabled" }, 404);
@@ -72,8 +73,9 @@ export async function raidSchedule370(request: Request, env: Env, ctx: Community
   }
 
   const rows = env.DB.prepare(`SELECT e.id,e.title,e.starts_at,e.ends_at,e.capacity,${cutoffSql332()} AS cutoff,
+    ${seatPolicySql335('e.id')} IS NULL AS open_interest,
     CASE WHEN e.capacity IS NOT NULL THEN MAX(0,e.capacity-(SELECT COUNT(*) FROM community_event_signups s
-      WHERE s.event_id=e.id AND s.status='yes' AND ${eventParticipantSql226(env, "s.discord_id")})) END AS open_places
+      WHERE s.event_id=e.id AND s.decision='accepted' AND ${eventParticipantSql226(env, "s.discord_id")})) END AS open_places
     FROM community_events e WHERE (e.op_id=e.id OR e.op_id GLOB 'series336:*')
     AND e.status='scheduled' AND e.retain_until>${DB_NOW} AND ${where}
     ORDER BY e.starts_at,e.id LIMIT ?${args.length + 1}`).bind(...args, limit === 100 ? limit + 1 : limit);
@@ -83,7 +85,7 @@ export async function raidSchedule370(request: Request, env: Env, ctx: Community
   return apiJson({
     raids: list.slice(0, limit).map(e => ({
       id: e.id, title: e.title, startsAt: secondsToIso(e.starts_at), endsAt: secondsToIso(e.ends_at),
-      signupClosesAt: secondsToIso(e.cutoff), capacity: e.capacity, openPlaces: e.open_places,
+      signupClosesAt: secondsToIso(e.cutoff), capacity: e.capacity, openPlaces: e.open_places, openInterest: e.open_interest===1,
     })),
     next: last && list.length > limit ? last.starts_at + "." + last.id : null,
   });

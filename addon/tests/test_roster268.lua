@@ -191,10 +191,15 @@ do
   for _, row in ipairs(f.w.rows) do if row.member and row.member.name == "Knight" then row:GetScript("OnMouseUp")(row, "LeftButton") end end
   f.w.Refresh(); f.w.RequestSelected()
   f.publish({ control = f.e.OlympusVerifyDB.launchControl, snapshotId = 13, specs = { { guid = "Player-1-0000B007", name = "Knight", start = 7, final = 5 } } })
+  f.w.Refresh();f.choose(f.w.actionFilterButton,16)
+  check("a non-adjacent Veteran recommendation offers instructions and no one-step command",f.names()=="Knight"
+    and not f.w.nextButton:IsEnabled() and not f.w.rows[1].promote:IsShown())
+  f.e.ROSTER[8].rankIndex=6;f.emit("GUILD_ROSTER_UPDATE");f.w.Show()
+  f.publish({snapshotId=14,specs={{guid="Player-1-0000B007",name="Knight",start=6,final=5}}})
   f.w.Refresh(); f.choose(f.w.actionFilterButton, 2)
   check("a separate selected Knight read makes only the Knight ready", f.names() == "Knight" and f.reloads == 1 and #f.promotions == 2)
   f.w.rows[1].promote:Click()
-  check("row click makes exactly one Knight Veteran request", #f.promotions == 3 and f.attempts == 3 and f.promotions[3].guid == "Player-1-0000B007" and f.promotions[3].order==7)
+  check("row click makes exactly one Knight Veteran request", #f.promotions == 3 and f.attempts == 3 and f.promotions[3].guid == "Player-1-0000B007" and f.promotions[3].order==6)
   check("completion disables next rather than starting unattended work", not f.w.nextButton:IsEnabled() and f.names() == "")
 end
 

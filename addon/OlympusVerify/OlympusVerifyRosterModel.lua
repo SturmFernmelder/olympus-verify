@@ -320,7 +320,7 @@ function M.Promotions(list, launchAPI, now)
     elseif seen[id] ~= 1 then info = detail("duplicate_guid", "Duplicate native GUID", "Open the WoW guild roster and wait for one complete list. If the same character still appears twice, ask the Guild Master to review both rows.")
     elseif not whole(row.rankIndex, 0, 9) then info = detail("unavailable", "Native rank unavailable", "Open the WoW guild roster, wait for this character's rank to appear, then select the row again.")
     elseif memberMayCheck and not selected then
-      info=detail("check","Veteran check due","Open the WoW guild roster, let offline members load, then click Sync. The Watcher checks Discord ranks for all Members. Load the results at login or reload, then use Promote to Veteran for ready members.")
+      info=detail("check","Veteran check due","Open the WoW guild roster, let offline members load, then click Sync. The Watcher checks Discord ranks for all Members. Load the results at login or reload, then select the member and follow the Promotion instructions.")
     elseif (attemptStatus=="settled" and not (boundMember and selected) or attemptStatus=="confirmed") then info=detail("wrong_rank","Target rank observed (history retained)","A complete native roster previously confirmed this original target. Its command history is retained; this historical fact never enables a repeat.")
     elseif rankScheme and readable(row.rank)
       and (row.rankIndex==rankScheme.member and row.rank=="Member" or row.rankIndex==rankScheme.veteran and row.rank=="Veteran")
@@ -397,6 +397,11 @@ function M.Promotions(list, launchAPI, now)
       elseif not rankScheme or not readable(row.rank) or row.rank~=rankScheme.names[row.rankIndex+1] then info=detail("unavailable","Native rank label unconfirmed","The native rank label does not match this exact source profile and slot. Recheck the selected GUID; no action is ready.")
       elseif now >= source.scanExpiresAt then info = detail("expired", "Original scan expired", "Select this character and check eligibility again. Load the new result before clicking Promote.")
       elseif now >= source.expiresAt then info = detail("expired", "Recommendation page expired", "Select this character and request a fresh eligibility check. Click Promote once the new result shows Ready.")
+      elseif OlympusVerifyNativeRanks.VeteranViaGuild(rankScheme,row.rankIndex,recommendations[id].targetName) then
+        local why=OlympusVerifyNativeRanks.VeteranViaGuild(rankScheme,row.rankIndex,recommendations[id].targetName)
+        if returning then why="Rank is lower again. Check Guild activity first. "..why end
+        info=detail("guild_veteran","Veteran via Guild",why)
+        info.targetName,info.targetSlot="Veteran",rankScheme.veteran
       else
         candidates[id], diagnostics.ready = true, diagnostics.ready + 1
         if initiate(row) then diagnostics.readyInitiates=diagnostics.readyInitiates+1 end
@@ -409,6 +414,7 @@ function M.Promotions(list, launchAPI, now)
           info.reason=info.reason.." Original selected recommendation: "..tostring(math.max(0,math.min(source.expiresAt,source.scanExpiresAt)-now)).." seconds remaining. Reloading does not renew it."
         end
         info.targetName,info.targetSlot=recommendations[id].targetName,recommendations[id].targetSlot
+        info.nextRank=rankScheme.names[row.rankIndex]
         info.rankProfile,info.rankSchemeDigest=rankScheme.profile,rankScheme.digest
       end
     end
@@ -423,10 +429,13 @@ function M.Promotions(list, launchAPI, now)
     end
   end
   diagnostics.historicalRecommendations=0;for _ in pairs(historicalPages) do diagnostics.historicalRecommendations=diagnostics.historicalRecommendations+1 end
-  diagnostics.held = math.max(0, diagnostics.recommendations - diagnostics.ready)
+  diagnostics.guildVeterans=diagnostics.counts.guild_veteran or 0
+  diagnostics.held = math.max(0, diagnostics.recommendations - diagnostics.ready - diagnostics.guildVeterans)
   diagnostics.notReadyInitiates = math.max(0, diagnostics.nativeInitiates - diagnostics.readyInitiates)
   if not current then diagnostics.state, diagnostics.reason = "unavailable", unavailable
   elseif diagnostics.ready>0 then diagnostics.state,diagnostics.reason="ready",tostring(diagnostics.ready).." fresh supported recommendation(s); each hardware click rechecks the exact native target."
+  elseif diagnostics.guildVeterans>0 then diagnostics.state,diagnostics.reason="guild_veteran",
+    "Veteran eligible. Select a character in the WoW Guild roster and choose Veteran directly from the rank list."
   elseif current.selection and current.selection.completed and (diagnostics.counts.expired or 0)>0 then diagnostics.state,diagnostics.reason="expired","The selected recommendation has expired; its original clocks remain unchanged. Recheck the selected GUID for a new read."
   elseif current.selection then diagnostics.state,diagnostics.reason=current.selection.state=="pending" and "pending" or "held",current.selection.reason
   elseif current.memberChecks and current.memberChecks.pending>0 then diagnostics.state,diagnostics.reason="pending",

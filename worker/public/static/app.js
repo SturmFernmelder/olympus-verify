@@ -3499,7 +3499,7 @@
           raids.replaceChildren(...next.map(r=>h("a",{class:"homeRaid370",href:"#/community/raid-planner/"+encodeURIComponent(r.id)},
             h("time",{dateTime:r.startsAt,text:format.format(new Date(r.startsAt))}),
             h("strong",{text:r.title}),
-            h("span",{text:Date.parse(r.signupClosesAt)<=nowMs() ? "Signups closed" : r.openPlaces==null ? "View signup" : r.openPlaces===0 ? "No open places" : plural(r.openPlaces,"open place")}))));
+            h("span",{text:Date.parse(r.signupClosesAt)<=nowMs() ? "Signups closed" : r.openInterest ? "Signups open · leader selects seats" : r.openPlaces==null ? "View signup" : r.openPlaces===0 ? "No open places" : plural(r.openPlaces,"open place")}))));
         } catch {
           if (live()) raids.replaceChildren(h("span",{text:"Raid times are unavailable right now. "}),h("button",{type:"button",class:"btn small",text:"Check again",onclick:showDates}));
         }
@@ -7928,9 +7928,9 @@
       h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${plural(e.durationMin, "minute")}` }),
       e.signupClosesAt && e.signupClosesAt !== e.startsAt ? [h("dt", { text: "Signup deadline" }), h("dd", { text: fmtDateTime(sec(e.signupClosesAt)) })] : null,
       h("dt", { text: "Organizer" }), h("dd", { text: e.organizer.displayName }),
-      h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
+      h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${!e.openInterest && e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
       e.status === "scheduled" && start > nowSec() ? [h("dt", { text: "Open places" }), h("dd", { text: e.capacity === null ? "No fixed capacity" :
-        `${plural(Math.max(0, e.capacity - e.counts.yes), "signup place")} · ${plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place")}` })] : null,
+        (e.openInterest ? "Leader selects seats" : plural(Math.max(0, e.capacity - e.counts.yes), "signup place")) + " · " + plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place") })] : null,
       seatState374(e) ? [h("dt", { text: "Roster" }), h("dd", { text: seatState374(e) })] : null,
       e.roleTargets ? [h("dt", { text: "Wanted" }), h("dd", { text: `${e.roleTargets.tank} tanks, ${e.roleTargets.healer} healers, ${e.roleTargets.damage} damage` })] : null,
       e.mine && e.mine.changedSinceRsvp ? [h("dt", { text: "Note" }), h("dd", { text: "The start time changed after you answered; answer again if it no longer suits you." })] : null,
@@ -7943,12 +7943,13 @@
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
         h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName+
           (e.signupClosesAt && e.signupClosesAt!==e.startsAt ? " · Signup deadline "+fmtDateTime(sec(e.signupClosesAt)) : "")}),
-        h("div",{class:"rp-stats"},stat("Yes replies",c.yes),stat("Tentative",c.tentative),stat("No replies",c.no),
+        h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",c.yes),stat("Tentative",c.tentative),stat(e.openInterest?"Unavailable":"No replies",c.no),
           stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
         c.waitlisted!=null && h("div",{class:"rp-numbers"},h("span",{text:c.waitlisted+" on officer waitlist"}),
-          h("span",{text:c.provisional+" accepted tentative"}),h("span",{text:c.earlier+" before time change"})),
+          h("span",{text:c.provisional+(e.openInterest?" provisional seats":" accepted tentative")}),h("span",{text:c.earlier+" before time change"})),
         h("div",{class:"rp-role-strip"},c.confirmedByRole?"Confirmed by role":"Yes by role",Object.entries(RAID_ROLE_LABELS).map(([key,label])=>
           h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||c.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
+        open && e.openInterest ? h("p",{class:"rg-interest",text:"Your signup tells the raid leader you’re available. Leaders choose the roster regardless of signup order. Confirm your seat when you receive an offer."}) :
         open && h("p",{text:(e.capacity===null?"No fixed capacity.":
           plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+".")+
           (e.isRaid?" Your RSVP records availability. Confirm an offered seat here before its deadline.":" Your RSVP records availability.")}),
@@ -8077,7 +8078,7 @@
           reply.replaceWith(revised);reply=revised;lastOffer=next.myOffer;
         }
       };
-      const roster = signupsPanel(id, data.signups || [], data.nextCursor || null, e, showEvent);
+      const roster = signupsPanel(id, data.signups || [], data.nextCursor || null, e, showEvent, data.groupSeats);
       roster.id = "event-signups";
       holder.appendChild(roster);
       if (can("confirmedGuildData")) {
@@ -8420,7 +8421,7 @@
     });
     return h("tr", { role: "row" }, cells);
   }
-  function signupsPanel(id, firstPage, firstCursor, e, onEvent) {
+  function signupsPanel(id, firstPage, firstCursor, e, onEvent, groupSeats) {
     const columns = ["Member", "Answer", "Character", "Role", "Roster"];
     const tbody = h("tbody");
     const byRow = new WeakMap();
@@ -8473,9 +8474,49 @@
     // re-reads the counts (recount) rather than leaving the header stale; nothing is ever sent again.
     const orderOf = (ev) => [ev.signupGeneration, ev.revision].every(Number.isSafeInteger) ? [ev.signupGeneration, ev.revision] : null;
     let shownAt = orderOf(e) || [-1, -1], countSeq = 0;
+    // Keep the complete group board independent from the filtered or paginated
+    // signup rows. A stale snapshot can never authorize a second group change.
+    const board=e.isRaid&&e.status==="scheduled"?h("div",{class:"rg-board",tabindex:"-1"}):null;
+    const groupReceipt=h("p",{class:"rg-receipt",role:"status"});
+    board?.addEventListener("change",()=>{groupReceipt.textContent="";});
+    let boardGeneration=0;
+    function holdBoard(text){
+      if(!board)return;
+      boardGeneration++;
+      board.replaceChildren(h("p",{text}),h("button",{type:"button",class:"rp-btn",text:"Refresh roster",onclick:()=>{
+        if(alive())reread("Roster refresh. ","");
+      }}));
+    }
+    async function refreshBoard(event,seats){
+      if(!board)return;
+      const version=++boardGeneration;
+      const live=()=>alive()&&version===boardGeneration;
+      if(!event||event.id!==id||!Array.isArray(seats))return holdBoard("Raid groups could not be loaded.");
+      try{
+        const {renderRaidGroups376}=await import("/static/raid-groups376.js");
+        if(!live())return;
+        renderRaidGroups376(h,board,event,seats,async changes=>{
+          if(!live())return;
+          const payload={eventId:id,revision:event.revision,signupGeneration:event.signupGeneration,groups:changes};
+          let message;
+          try{
+            const result=await api("POST","/api/community/events/decide",payload,{live});
+            message=result?.saved===true?"Groups saved.":"Save unconfirmed. Check the current groups before making another change.";
+          }catch(ex){
+            message=uncertain(ex)?"The reply was lost. Check the current groups before making another change.":
+              ex?.status===409?"The roster changed. Review the current groups and try again.":
+              explain(ex,"Groups could not be saved.");
+          }
+          if(!live())return;
+          groupReceipt.textContent=message;
+          await reread("Raid groups. ",message);
+        });
+      }catch{if(live())holdBoard("Raid groups could not be displayed.");}
+    }
     const showEvent = (ev) => {
       const at = ev && ev.id === id && ev.counts ? orderOf(ev) : null;
       if (!at || !alive() || at[0] < shownAt[0] || at[1] < shownAt[1]) return !!at && alive();
+      if(at[0]!==shownAt[0]||at[1]!==shownAt[1])holdBoard("The roster changed. Refresh to check the groups.");
       shownAt = at; counts.textContent = subtitle(ev);
       if (typeof onEvent === "function") onEvent(ev);
       return true;
@@ -8491,8 +8532,13 @@
       let data = null, failure = null;
       try { data = await fetchPage(null, live); } catch (again) { failure = again; }
       if (!live()) return; // an obsolete readback (a newer one is in flight) or a departed view: nothing is replaced, nothing is said
-      if (data) { generation++; clear(tbody); put(data.signups); cursor = data.nextCursor; finish(); showEvent(data.event); receiptBar(lead, `${text} The list was re-read from the Worker.`); }
-      else { status.textContent = explain(failure, "The list could not be re-read."); receiptBar(lead, `${text} The list could not be re-read; reload the page before deciding again.`); }
+      if (data) {
+        generation++; clear(tbody); put(data.signups); cursor = data.nextCursor; finish(); showEvent(data.event);
+        if(data.event?.signupGeneration===shownAt[0]&&data.event?.revision===shownAt[1])refreshBoard(data.event,data.groupSeats);
+        else holdBoard("The roster changed during the refresh. Check it again.");
+        receiptBar(lead, `${text} The list was re-read from the Worker.`);
+      }
+      else { holdBoard("Current groups could not be checked."); status.textContent = explain(failure, "The list could not be re-read."); receiptBar(lead, `${text} The list could not be re-read; reload the page before deciding again.`); }
     };
     const firmSeat=s=>s.status==="yes"&&s.decision==="accepted"&&!s.changedSinceRsvp&&!s.offer;
     const rosterCell = (s) => {
@@ -8502,12 +8548,12 @@
         state.className="rp-decision"+(s.status==="no"?"":prior||offer?" rp-before":firm?" rp-firm":s.decision==="bench"?" rp-wait":"");
         state.textContent=s.status==="no"?"Unavailable":prior?(s.decision?"Previously "+DECISION_WORDS[s.decision]:"Earlier reply"):
           offer?(offerExpired374(offer)?"Expired · moving to standby":offer.flagged&&e.canManage?"Follow up · awaiting confirmation":"Awaiting confirmation"):
-          firm?"Confirmed":s.decision==="accepted"?"Accepted tentative":s.decision==="bench"?"Waitlisted":s.decision==="declined"?"Declined":"Awaiting decision";
+          firm?(s.groupNumber?"Confirmed · Group "+s.groupNumber:"Confirmed"):s.decision==="accepted"?"Accepted tentative":s.decision==="bench"?"Waitlisted":s.decision==="declined"?"Declined":"Awaiting decision";
         limit.textContent=offer?(offer.deadline>0?"Deadline · ":"")+seatDeadline374(offer):"";
       };
       showState();
       if (!(e.canManage && s.ref)) return h("td", null, state,limit);
-      const pick = selectOf([{ key: "accepted", label:e.isRaid?"Offer seat":"Accepted" }, { key: "bench", label: "Waitlist (bench)" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
+      const pick = selectOf([{ key: "accepted", label:e.isRaid?"Offer seat":"Accepted" }, { key: "bench", label: "Standby" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
       pick.setAttribute("aria-label", "Roster decision");
       const saveBtn = h("button", { class: "btn small", type: "button", text: "Save" });
       const preventReoffer=()=>{saveBtn.disabled=!!e.isRaid&&pick.value==="accepted"&&s.decision==="accepted";};
@@ -8528,12 +8574,13 @@
             const changed = r.decision === sent.decision && r.revision === sent.revision + 1; // exact typed equality: one of the three words, or null
             const noop = sent.decision === null && prior === null && r.decision === null && r.revision === sent.revision; // a clear of an undecided row: the Worker stores nothing and says so at the unchanged revision
             if (!(changed || noop)) throw new ApiError(200, { error: "unreadable_answer" }); // any other receipt does not acknowledge this command
-            if(e.isRaid&&(r.decision==="accepted"||s.offer)){
-              await reread("Decision saved. ",r.decision==="accepted"?"Check the member’s confirmation status and deadline.":"The previous seat offer has ended.");return;
+            if(e.isRaid&&(r.decision==="accepted"||s.offer||prior==="accepted")){
+              await reread("Decision saved. ",r.decision==="accepted"?"Check the member’s confirmation status and deadline.":"The prior seat has been released.");return;
             }
             s.decision = r.decision; s.decisionRevision = r.revision; s.offer=null;
             showState();
             toast(noop ? "No decision to clear." : r.decision ? `Roster: ${DECISION_WORDS[r.decision] || r.decision}.` : "Decision cleared.", "good");
+            if (board) { await reread("Roster. ", "Decision recorded."); return; }
             if (!showEvent(out.event)) recount(); // BROWSER-03: a receipt whose event is missing or unreadable re-reads the counts
             settle(); finish();
             return;
@@ -8617,14 +8664,16 @@
           try {
             const data = await fetchPage(null, still);
             if (!still()) return;
-            generation++; clear(tbody); put(data.signups); cursor = data.nextCursor; finish(); showEvent(data.event); // the rows are replaced only by a read that still owns the table
+            generation++; clear(tbody); put(data.signups); cursor = data.nextCursor; finish(); showEvent(data.event);
+            if(data.event?.signupGeneration===shownAt[0]&&data.event?.revision===shownAt[1])refreshBoard(data.event,data.groupSeats);
           } catch (again2) { if (still()) status.textContent = explain(again2, "The list could not be read."); }
           return;
         }
         status.textContent = explain(ex, "The list could not be read.");
       } finally { if (alive()) more.disabled = false; }
     });
-    const panel=frame("Signups, assignments & waitlist", counts,
+    const panel=frame(e.openInterest?"Signups & seat offers":"Signups, assignments & waitlist", counts,
+      e.openInterest&&e.status==="scheduled"&&sec(e.startsAt)>nowSec()&&h("p",{text:"Eligible raiders can sign up even when interest exceeds the roster size. Leaders choose who receives an offer. Only confirmed raiders appear in groups."}),
       e.isRaid&&e.canManage&&e.status==="scheduled"&&sec(e.startsAt)>nowSec()&&h("p",{class:"muted small",
         text:"Offer a seat to ask the raider to confirm. Check outstanding offers 48 hours before the raid. Unconfirmed offers move to standby 24 hours before the start. Later offers allow two hours to respond, up to the start time."}),
       controls, names, summary, status, table, h("div", { class: "btn-row" }, more));
@@ -8633,7 +8682,10 @@
       paintBuilds=ui.paintRoster357(h,panel,controls,
         ()=>Array.from(tbody.rows,tr=>[tr,byRow.get(tr)]),set=>{selectedClasses=set;},finish);
     }).catch(()=>{ /* Retain all standard filters even if optional art cannot load. */ });
-    return panel;
+    if(!board)return panel;
+    refreshBoard(e,groupSeats);
+    const jump=h("button",{type:"button",class:"btn small",text:"Jump to signups",onclick:()=>find.focus()});
+    return h("div",{class:"stack"},frame("Raid groups",jump,groupReceipt,board),panel);
   }
   // ---------- the own trial ----------
   async function communityTrial(body) {
@@ -8864,7 +8916,7 @@
       freeze: (on) => { start.disabled = on; mode.disabled = on; occurrence.disabled = on; } };
   }
   /** The event form (new or edit). `initial` is the event or null; `onSave(values)` returns a promise of the saved event. */
-  function eventForm(initial, onSave, { cancelEvent = null } = {}) {
+  function eventForm(initial, onSave, { cancelEvent = null, raid = initial?.isRaid } = {}) {
     const title = h("input", { type: "text", maxlength: String(EVENT_LIMITS.titleMax), value: initial ? initial.title : "", required: true });
     const details = h("textarea", { rows: "4", maxlength: String(EVENT_LIMITS.detailsMax) });
     details.value = initial ? initial.details : "";
@@ -8888,7 +8940,7 @@
       fieldBox("ev-details", "Details", details, { hint: `Up to ${EVENT_LIMITS.detailsMax} characters: what to bring, where to meet.` }),
       time.fields,
       fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
-      fieldBox("ev-capacity", "Places", capacity, { hint: "How many yes answers take a place; empty for no limit." }),
+      fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
       h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row" }, targetFields)),
       h("div", { class: "savebar" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
     const fields = new Map([
@@ -9001,7 +9053,7 @@
           } });
         return "pending"; // .109: the form stays marked unsaved while the lost answer waits
       }
-    });
+    }, {raid});
     add(body, frame(title, h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
       h("p", { class: "muted small", text: raid
         ? "All signed-in members can see the raid title, time and available places. Keep private information out of the title. Verified guild members can respond in the calendar."

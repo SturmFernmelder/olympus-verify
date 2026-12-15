@@ -41,7 +41,7 @@ export async function raidCalendarReadback(base, check, rawDB, ctx) {
   check('a held Forever raid destination leaves the source Discord hub and Workshop draft available',
     sourceHub.embeds[0].title.includes('Olympus')&&draft.url.includes('/community/workshop'));
   const events=await readCalendar219(env,actor);
-  check('upcoming raid slots count eligible yes responses, assignments and staff bench separately',events.length===1&&events[0].id===upcoming&&events[0].yes===2&&events[0].accepted===1&&events[0].bench===1&&raidCapacityText(events[0]).includes('1 open signup place · 2 unassigned roster places'));
+  check('upcoming raid slots count eligible yes responses, assignments and staff bench separately',events.length===1&&events[0].id===upcoming&&events[0].yes===2&&events[0].accepted===1&&events[0].bench===1&&raidCapacityText(events[0]).includes('Signups open · 2 unassigned roster places'));
   const roster=await calendarRoster219(env,actor,upcoming);
   const {signup,characters}=await ownSignup330(env,actor,events[0],1),guid=characters[0].guid;
   const changed=await changeOwnSignup330(env,actor,events[0],signup.revision,{guid});

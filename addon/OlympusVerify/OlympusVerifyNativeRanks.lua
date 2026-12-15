@@ -40,6 +40,15 @@ function R.Scheme(value)
     if same then return p end
   end
 end
+-- A positive Knight check identifies the final rank. The secure /gpromote
+-- command can move only one place. A Member must never be put in Alt (or
+-- another intervening rank) to reach Veteran. Use the game's rank picker.
+function R.VeteranViaGuild(scheme,slot,target)
+  if scheme and target=="Veteran" and slot==scheme.member and slot-1~=scheme.veteran then
+    local nextName=scheme.names and scheme.names[slot] or "an intermediate rank"
+    return "Open Guild > Roster, select this Member and choose Veteran directly from the rank list. Promote would assign "..nextName..". If Veteran is unavailable, ask the Guild Master."
+  end
+end
 function R.Qualified(value)
   return R.Scheme(value)~=nil
 end

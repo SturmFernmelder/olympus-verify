@@ -89,7 +89,7 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
  if(isExtraRaid330(i))return extraRaidModal330(i,a);
  const p=parsed(i,a);
  const definitions:Record<string,{title:string;fields:[string,string,number,boolean][]}>={
-  create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Signup cap: 1–100 (blank: no cap)',3,false],['details','Preparation notes (guild-visible)',500,false]]},
+  create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Roster size, 1–100 (optional)',3,false],['details','Preparation notes (guild-visible)',500,false]]},
   find:{title:'Find a guild raid',fields:[['id','Title, date, size, role target or event ID',80,true]]},
   edit:{title:'Edit guild event',fields:[['title','Updated title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['details','Preparation notes',500,false]]},
   deadline:{title:'Set signup deadline',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5,true]]},
@@ -186,7 +186,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  let note='',event:CalendarEvent219|undefined;
  if(i.type===5&&p.action==='save'){
   const f=modalFields(i,['title','starts','minutes','capacity','details']);
-  if(!/^[0-9]{2,3}$/.test(f.minutes!)||(f.capacity&&!/^[0-9]{1,3}$/.test(f.capacity)))throw Error('Use whole numbers for minutes and the signup cap.');
+  if(!/^[0-9]{2,3}$/.test(f.minutes!)||(f.capacity&&!/^[0-9]{1,3}$/.test(f.capacity)))throw Error('Use whole numbers for minutes and roster size.');
   event=await createCalendar219(env,a,{...f,minutes:Number(f.minutes),capacity:f.capacity?Number(f.capacity):undefined});note='Added to the guild calendar. No announcement or reminder was sent.';
  }
  if(!event&&p.id!=='-')event=(await readCalendar219(env,a,p.id,1,false,true))[0];
@@ -329,11 +329,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const choice=selected(i);
    if(!choices.includes(choice))throw Error('Choose a current signup preference.');
    const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);
-   if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. This event may have started, filled or changed.';
+   if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. Check the latest date, signup window and any pending seat offer.';
    else if(choice==='absent'&&a.guild===OLYMPUS_FOREVER_ID){
      const prompted=await import('./raid-notify354').then(m=>m.followup354(env,a,event)).catch(()=>false);
      note=((await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your withdrawal was recorded.')+(prompted?' Please choose a category in Raid operations → My absence. Personal details are optional.':'');
-   }else note=(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your signup for this date was saved. Raider approval lets you sign up. Confirm your seat separately when offered.';
+   }else note=(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,event.id))??'Your signup for this date was saved. Leaders choose the roster regardless of signup order. Confirm your seat separately when offered.';
  }
  if(p.action==='record'&&event){const state=selected(i);if(!p.target||!outcomes339.some(s=>s===state))throw Error('Choose an observed attendance state.');const ok=await attendanceCalendar219(env,a,event.id,'record',p.target,state,event);note=ok?'Attendance recorded as '+attendanceLabel339(event.attendance_labels,state,null)+'.':'Nothing changed. Choose an existing signup in a started, unlocked event.';}
  if(p.action==='decision'&&event){

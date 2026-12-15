@@ -73,6 +73,7 @@ local ACTION_FILTERS = {
   { "missing_guid", "Native GUID unavailable" }, { "wrong_rank", "Other native rank" },
   { "recommended", "Dated or current recommendations" },
   { "checking", "Awaiting eligibility result" }, { "check", "Eligibility check needed" },
+  { "guild_veteran", "Veteran via Guild" },
 }
 local NEXT_STEP = {
   verified="For a rank change, select the character and read Promotion. For current Discord access, the member can use My status in #olympus-verify.",
@@ -84,7 +85,7 @@ local NEXT_STEP = {
   stale="Open the WoW guild roster, let offline rows load, then click Sync once while idle. When the desktop viewer shows the updated list, /reload to open it in WoW.",
   unknown="Open the WoW guild roster and find this exact character. Sync a complete roster, then check Verified members in the desktop viewer. If still missing, check My status in Discord before sending a reminder.",
 }
-local ACTION_ORDER = { ready=1, pending=2, expired=3, no_recommendation=4, held=5,
+local ACTION_ORDER = { ready=1, guild_veteran=1, pending=2, expired=3, no_recommendation=4, held=5,
   unavailable=6, duplicate_guid=7, missing_guid=8, wrong_rank=9 }
 local selected, menu, detailText, queueSummary, snapshotText, sortText, actionFilterBtn, copyBox
 local historyBox, reminderLog
@@ -460,7 +461,7 @@ local function Visible(log)
         if (s[3] and m.statusDetail or m.status)==s[1] then matches=true;break end
       end
     end
-    local promotionRow=Desk.preset~="promotions" or action.historical or action.state=="ready"
+    local promotionRow=Desk.preset~="promotions" or action.historical or action.state=="ready" or action.state=="guild_veteran"
       or action.state=="check" or action.state=="checking" or action.state=="recheck" or action.state=="pending"
       or m.rankIndex==9 and (m.status=="verified" and not m.historicalLinked or action.verificationHold)
     local readyInitiate=Desk.shortcut~="ready" or m.rankIndex==9 and m.status=="verified"
@@ -599,12 +600,15 @@ end
 -- Retain the exact displayed names, ranks and ordering until the officer opens
 -- their review. A changed filter or expired selection cannot silently widen it.
 function Desk.queues(list,candidates,scope,filter)
-  local lanes={Member={},Veteran={},Remove={},checked=0,eligible=false,scope=scope,filter=filter,mode=Desk.mode,preset=Desk.preset}
+  local lanes={Member={},Veteran={},guildVeterans=0,Remove={},checked=0,eligible=false,scope=scope,filter=filter,mode=Desk.mode,preset=Desk.preset}
   local previous=Desk.selectedScope==scope and Desk.picked or {}
   Desk.selectedScope,Desk.picked=scope,{}
   if not scope then return lanes end
   local launch=OlympusLaunch229
   for _,m in ipairs(list) do
+    if Desk.preset~="inactive" and ActionFor(m).state=="guild_veteran" then
+      lanes.guildVeterans=lanes.guildVeterans+1
+    end
     if (Desk.preset=="inactive" or candidates[m.guid]) and Desk.target(m,candidates) then
       lanes.eligible=true
       local picked=previous[m.guid]
@@ -722,6 +726,8 @@ local function ShowDetail(m, visible, log)
     if Desk.preset=="inactive" then
       lines[4]="Removal: "..(visible and "eligible for named review." or "outside this filter.")
       lines[#lines+1]="Tick eligible rows and choose Review removals. Each removal has a separate named button."
+    elseif action.state=="guild_veteran" then
+      lines[#lines+1]=Clean(action.reason)
     elseif not action.verificationHold then
       lines[#lines+1]=NEXT_STEP[m.statusDetail] or NEXT_STEP[m.status] or NEXT_STEP.unknown
     end
@@ -925,9 +931,10 @@ function W.Refresh(scrolling)
     local inactive=Desk.preset=="inactive"
     W.memberQueue:SetShown(not inactive);W.veteranQueue:SetShown(not inactive);W.removalQueue:SetShown(inactive)
     SetButtonText(W.memberQueue,"Promote to Member ("..#lanes.Member..")")
-    SetButtonText(W.veteranQueue,"Promote to Veteran ("..#lanes.Veteran..")")
+    local viaGuild=#lanes.Veteran==0 and lanes.guildVeterans>0
+    SetButtonText(W.veteranQueue,viaGuild and ("Veteran via Guild ("..lanes.guildVeterans..")") or ("Promote to Veteran ("..#lanes.Veteran..")"))
     SetButtonText(W.removalQueue,(Desk.mode=="reminded" and "Review overdue (" or "Remove inactive (")..#lanes.Remove..")")
-    W.memberQueue:SetEnabled(#lanes.Member>0);W.veteranQueue:SetEnabled(#lanes.Veteran>0)
+    W.memberQueue:SetEnabled(#lanes.Member>0);W.veteranQueue:SetEnabled(#lanes.Veteran>0 or viaGuild)
     W.removalQueue:SetEnabled(#lanes.Remove>0)
     W.clearSelection:SetEnabled(Desk.checkedOnly)
     SetButtonText(W.clearSelection,inactive and "Clear selection" or "Use all shown")
@@ -983,7 +990,7 @@ function W.Refresh(scrolling)
       local action=ActionFor(m)
       local check=diagnostics.current and diagnostics.current.identity and diagnostics.current.identity.primeInitiates
         and (action.state=="check" and m.rankIndex==8 and m.rank=="Member" or action.state=="recheck")
-      r.cells.action:SetText((check or Eligible(m,candidates)) and "" or GREY..trunc(action.label or action.state,28).."|r")
+      r.cells.action:SetText((check or Eligible(m,candidates)) and "" or (action.state=="guild_veteran" and GOLD or GREY)..trunc(action.label or action.state,28).."|r")
       if Desk.preset=="inactive" then
         local evidence=Desk.inactiveRows and Desk.inactiveRows[m.guid]
         r.cells.action:SetText(evidence and evidence.deadline and ("Due "..date("%d %b %H:%M",evidence.deadline)) or evidence and evidence.days and evidence.need and
@@ -992,7 +999,7 @@ function W.Refresh(scrolling)
       r.check:SetShown(Desk.preset~="inactive" and check==true)
       if check then SetButtonText(r.check,action.state=="recheck" and "Recheck next step" or "Recheck Veteran") end
       r.promote.member = m
-      SetButtonText(r.promote,action.targetName and ("Promote to "..action.targetName) or "Promote")
+      SetButtonText(r.promote,action.targetName and ("Promote to "..(action.nextRank or action.targetName)) or "Promote")
       r.promote:SetShown(Desk.preset~="inactive" and Eligible(m, candidates))
       r:Show()
     else
@@ -1043,6 +1050,7 @@ function W.Refresh(scrolling)
   local actionTitle=not diagnostics.queueAvailable and "Promote: unavailable"
     or readyCount>0 and string.format("Promote next (%d)",readyCount)
     or (diagnostics.ready or 0)>0 and "Ready outside filters"
+    or diagnostics.state=="guild_veteran" and "Veteran via Guild"
     or diagnostics.state=="pending" and "Promote: awaiting read"
     or diagnostics.state=="held" and "Promote: held"
     or diagnostics.state=="expired" and "Promote: stale"
@@ -1087,8 +1095,9 @@ function W.Refresh(scrolling)
       snapshotText:SetText(GREY.."Discord list: "..(loadedAt and (Age(loadedAt).." ago") or "unavailable")
         .."   ·   Roster observation: "..(snapshotAt and (Age(snapshotAt).." ago") or "unavailable").."|r")
       local waiting=diagnostics.verifiedAwaitingResult or 0
-      queueSummary:SetText(string.format("%s%d ready to promote|r   ·   %d verified Initiates%s   ·   %d shown",
-        readyCount>0 and GREEN or GREY,readyCount,diagnostics.knownVerifiedInitiates or 0,
+      local manual=Desk.paintedQueues and Desk.paintedQueues.guildVeterans or 0
+      queueSummary:SetText(string.format("%s%d ready to promote|r%s   ·   %d verified Initiates%s   ·   %d shown",
+        readyCount>0 and GREEN or GREY,readyCount,manual>0 and ("   ·   "..manual.." Veteran via Guild") or "",diagnostics.knownVerifiedInitiates or 0,
         waiting>0 and string.format("   ·   %d awaiting Watcher results",waiting) or "",shown))
     end
     actionInfo:SetShown(W.showSources==true); W.sourceTip:SetShown(W.showSources==true)
@@ -1379,8 +1388,23 @@ function Layout.AddDeskControls(copy)
   W.memberQueue=Button(tray,"Promote to Member",170,24,function() Desk.review("Member") end,
     "Promote to Member","Review ready names in this filtered list, or tick specific rows first. Click the named promotion button once per person for one rank toward Member.")
   W.memberQueue:SetPoint("LEFT",W.clearSelection,"RIGHT",6,0)
-  W.veteranQueue=Button(tray,"Promote to Veteran",170,24,function() Desk.review("Veteran") end,
-    "Promote to Veteran","Review ready Members and intermediate ranks in this filtered list, or tick specific rows first. Keep clicking the named promotion button for one rank per click.")
+  W.veteranQueue=Button(tray,"Promote to Veteran",170,24,function()
+    local lanes=Desk.paintedQueues
+    if not lanes or InCombatLockdown()~=false then return end
+    if #lanes.Veteran>0 then Desk.review("Veteran");return end
+    if lanes.guildVeterans==0 then return end
+    -- Instructions only. Never fall through to a promotion on a changed row.
+    CloseMenu();Desk.clearPicked();selected=nil;offset=0
+    view.action,view.multi.action,view.columns.action=1,nil,{guild_veteran=true}
+    local review=OlympusLaunch229 and OlympusLaunch229.promotionConfirm
+    if review and review:IsShown() then review:Hide() end
+    Reload();W.Refresh()
+    local first=rows[1] and rows[1].member
+    if first and ActionFor(first).state=="guild_veteran" then
+      selected={guid=first.guid,full=first.full};W.Refresh()
+      Say(first.name..": "..ActionFor(first).reason)
+    else Say("The Veteran check changed. Review the current rows before assigning a rank.") end
+  end,"Veteran","Veteran via Guild shows eligible Members who need the WoW rank list. Choose Veteran directly. The promotion queue only includes characters one rank below Veteran.")
   W.veteranQueue:SetPoint("LEFT",W.memberQueue,"RIGHT",6,0)
   W.removalQueue=Button(tray,"Remove inactive",170,24,function() Desk.review("Remove") end,
     "Review checked members","Check individual names or select all eligible filtered rows. Review them, then click the named Remove button once per person.")

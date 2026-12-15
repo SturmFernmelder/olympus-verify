@@ -652,7 +652,7 @@ function Q.Print()
     #current.promotions, #current.riskBuffer, #current.held, current.partial and "partial discovery" or "discovery complete"))
   Say("Discovery and action freshness are separate. Stale rows are advisory; Scan/Stop/Recheck are explicit local controls.")
   Say("Knight invites require an original remote whisper GUID and changed explicit empty-guild WHO result. Unknown remains held.")
-  for i, row in ipairs(current.promotions) do if i <= 40 then local fresh = current.freshness[row.guid]; Say(string.format("%d. %s -> slot%d (%s; %s). /olv promote %s", i, row.name, row.targetSlot, row.reason,
+  for i, row in ipairs(current.promotions) do if i <= 40 then local fresh = current.freshness[row.guid]; Say(string.format("%d. %s -> slot%d (%s; %s). Adjacent promotion: /olv promote %s. For Member to Veteran use the Guild roster.", i, row.name, row.targetSlot, row.reason,
     ActionFresh(current,fresh) and "fresh" or "STALE/held", row.guid)) end end
   return true
 end
@@ -1240,11 +1240,11 @@ local function PreparePromotion(target,current,roster)
   if native and (not native.name:match("^[a-zA-Z\128-\255]") or native.name:find("[^a-zA-Z0-9 '%-\128-\255]") or native.name:match("%s$")) then
     Say("The native target name is not safe for one literal promotion command; no action taken.");return false
   end
-  local ledger=AttemptLedger(true)
-  if not ledger then Say("Prior native attempt custody is unavailable; no action taken.");return false end
   if not native or H.normalizeCharacter(native.name) ~= H.normalizeCharacter(row.name) or native.guid == current.identity.guid
     or row.targetSlot <= current.identity.rank or Read(CanGuildPromote) ~= true then Say("Current native identity/rank/permission does not admit this promotion."); return false end
   if native.slot <= row.targetSlot then Say("Native target rank already reached; no action taken. Any prior unknown attempt remains retained for review."); return false end
+  local ledger=AttemptLedger(true)
+  if not ledger then Say("Prior native attempt custody is unavailable; no action taken.");return false end
   local status,returning=Q.PromotionStatus(row.guid,current,native.slot,native.name)
   if Q.promotionBlocked or status~="clear" and status~="continue" then
     Say("No fresh rank step is authorized. Check this character's current rank and promotion history. No repeat was sent.");return false
@@ -1253,6 +1253,10 @@ local function PreparePromotion(target,current,roster)
   if status~="continue" and native.slot~=row.currentSlot then Say("The native rank changed since this projection; refresh it."); return false end
   if Read(GuildControlGetRankName, row.targetSlot + 1) ~= row.targetName then
     Say("The client cannot confirm the named target rank. Use the normal guild roster UI; no promotion sent."); return false end
+  -- Apply to every secure entry point, including stale rows, slash commands,
+  -- legacy continuations and the final click after a named review.
+  local manual=OlympusVerifyNativeRanks.VeteranViaGuild(scheme,native.slot,row.targetName)
+  if manual then Say(native.name..": "..manual);return false end
   if Read(GuildControlGetRankName,native.slot)~=scheme.names[native.slot] then
     Say("The immediately next native rank label is unconfirmed; no promotion sent.");return false end
   local cg = type(C_GuildInfo) == "table" and C_GuildInfo or {}
@@ -1534,7 +1538,7 @@ function Q.HardwarePromote(target)
   reviewedPromotions=nil
   Q.promotionConfirmButton:SetText("Promote one rank");Q.promotionConfirmButton:SetEnabled(true)
   Q.confirmGuid=prepared.row.guid
-  Q.promotionConfirmInfo:SetText(prepared.native.name.."\n"..tostring(prepared.native.slot).." > "..tostring(prepared.native.slot-1).." (target "..prepared.row.targetName..")")
+  Q.promotionConfirmInfo:SetText(prepared.native.name.."\n"..prepared.native.rank.." > "..prepared.current.nativeRankScheme.names[prepared.native.slot].." (target "..prepared.row.targetName..")")
   Q.promotionConfirm:Show()
   Say("Click the visible confirmation button for one player promotion command. No rank action has been sent yet.")
   return true
@@ -1542,7 +1546,7 @@ end
 function Q.PromotionLane(currentSlot,targetName,scheme)
   if not scheme or not Number(currentSlot,0,9) or (targetName~="Member" and targetName~="Veteran") then return nil end
   if currentSlot>scheme.member then return "Member" end
-  if targetName=="Veteran" and currentSlot>scheme.veteran then return "Veteran" end
+  if targetName=="Veteran" and currentSlot>scheme.veteran and not OlympusVerifyNativeRanks.VeteranViaGuild(scheme,currentSlot,targetName) then return "Veteran" end
 end
 function Q.ReviewDeskPromotions(targets,expectedTarget)
   local count=ArraySize(targets,1000)
@@ -2105,6 +2109,7 @@ function Q.NextAction()
     local rankReady=native and (status=="clear" and native.slot==row.currentSlot
       or status=="continue" and ledger and ledger[row.guid] and native.name==ledger[row.guid].name)
     if ActionFresh(current,source) and rankReady and native.slot>row.targetSlot
+      and not OlympusVerifyNativeRanks.VeteranViaGuild(action.nativeRankScheme,native.slot,row.targetName)
       and native.guid~=current.identity.guid and H.normalizeCharacter(native.name)==H.normalizeCharacter(row.name)
       and row.targetSlot>current.identity.rank and Read(CanGuildPromote)==true
       and Read(GuildControlGetRankName,row.targetSlot+1)==row.targetName
@@ -2210,7 +2215,14 @@ function Q.Show()
       local fresh=current.freshness[row.guid];local dated=ActionFresh(current,fresh)
       if Q.tab=="buffer" then b:SetText(row.name.." level "..tostring(row.level or "?")..", offline "..tostring(row.lastOnlineDays or "?").."d"..(dated and " (review only)" or " (STALE/held; recheck)"))
       elseif Q.tab=="invites" then b:SetText(row.name.." > native invite"..(dated and " (click: one request)" or " (STALE/held; recheck)"))
-      else b:SetText(row.name.." > "..row.targetName..(dated and " (click: one native request)" or " (STALE/held; recheck)")) end
+      else
+        local page=fresh and fresh.page
+        local scheme=page and OlympusVerifyNativeRanks.Profile(page.rankProfile,page.rankSchemeDigest)
+        local manual=OlympusVerifyNativeRanks.VeteranViaGuild(scheme,row.currentSlot,row.targetName)
+        local nextName=scheme and scheme.names[row.currentSlot] or row.targetName
+        b:SetText(row.name.." > "..(not dated and row.targetName.." (STALE/held; recheck)"
+          or manual and "Veteran via Guild roster (instructions)" or nextName.." (click: one native request)"))
+      end
       b:Show()
       local check=Q.rowRecheckButtons[i]
       if fresh and fresh.kind=="selected" then

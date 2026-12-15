@@ -319,7 +319,10 @@ do
     f.publish(6,8)
     local current=q.Current()
     check("blank-realm Member receives its original Knight entitlement without a native action",current and current.selection and current.selection.completed and current.promotions[1].targetSlot==6 and f.selectedCount()==0)
-    check("blank-realm Member still needs one officer click for one native rank step",f.click()==1 and row.rankIndex==7)
+    desk.Refresh()
+    check("blank-realm Member has a direct Veteran instruction and no native Alt action",
+      deskRow.cells.action:GetText():find("Veteran via Guild",1,true) and not deskRow.promote:IsShown()
+      and not q.HardwarePromote(row.guid) and f.click()==0 and row.rankIndex==8 and not q.pending[row.guid])
   end
   check("automatic and bulk Initiate checks cannot start a Member Knight path",not q.SelectMany({row.guid}))
   local g,ee,qq,alt=selectedFixture()
@@ -346,7 +349,7 @@ do
   check("a completed Member check with unknown Discord entitlement stays held",state()=="held")
   page.held={}
   page.promotions=positive
-  check("a current positive Member read still shows a separate promotion button",state()=="ready")
+  check("a current positive Member read shows Veteran via Guild",state()=="guild_veteran")
   page.expiresAt=e.NOW
   check("a Member can request a new read after the positive recommendation expires",state()=="check")
   page.promotions={}

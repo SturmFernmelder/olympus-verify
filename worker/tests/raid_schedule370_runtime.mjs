@@ -61,8 +61,8 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     const list=result.data.raids;
     check('three nearest shared raids skip private, canceled, general and already-started dates',
       list.map(e=>e.id).join() === [series,form(2).opId,form(3).opId].join() &&
-      list.every(e=>Object.keys(e).sort().join()==='capacity,endsAt,id,openPlaces,signupClosesAt,startsAt,title') &&
-      list[1].openPlaces===10 && !(await read('id='+privateDate)).data.raids.length);
+      list.every(e=>Object.keys(e).sort().join()==='capacity,endsAt,id,openInterest,openPlaces,signupClosesAt,startsAt,title') &&
+      list.every(e=>e.openInterest===true) && list[1].openPlaces===10 && !(await read('id='+privateDate)).data.raids.length);
     const window=new URLSearchParams({from:instant(at),to:instant(at+1190)});
     const month=await read(window);
     check('the basic planner month exposes no private member data or calendar writes',

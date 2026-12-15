@@ -4,6 +4,7 @@ import {assistant373} from '../src/raid-assistants373';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
 import {metadataFields219} from '../src/guild-calendar-metadata219';
 import {ownEventChangeStatements} from '../src/community-events';
+import {checkWebGroups376} from './raid_web_groups376_runtime.mjs';
 import {checkWebOffers374} from './raid_web_offers374_runtime.mjs';
 
 export async function checkWebAssistants373(env,check,api,creator,member,owner,assistant,post){
@@ -91,4 +92,5 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
      .map(t=>db.prepare('DELETE FROM '+t+' WHERE '+(t==='community_events'?'id':'event_id')+' IN (?,?,?)').bind(raid.id,other.id,child??'')));
  }
  await checkWebOffers374(env,check,api,creator,member,owner,assistant,post);
+ await checkWebGroups376(env,check,api,creator,member,owner,assistant,post);
 }

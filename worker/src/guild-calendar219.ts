@@ -28,7 +28,7 @@ export interface CardTotals357 {
   tank:number; healer:number; damage:number;
   my_answer:string|null; my_decision:string|null; my_role:string|null; my_earlier:number|null;
 }
-export interface CalendarEvent219 extends Partial<CardTotals357> { id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
+export interface CalendarEvent219 extends Partial<CardTotals357> { guild_raid?:number;id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false,card=false):Promise<CalendarEvent219[]> {
@@ -52,7 +52,8 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
    s.my_answer,s.my_role,s.my_decision,s.my_earlier`:'';
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
-   SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation
+   SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation,
+     (e.op_id=e.id OR e.op_id GLOB 'series336:*') guild_raid
      ,${pausedAt341()} signup_paused_at,${scheduledCutoff341()} signup_deadline,created_by=?3 AS own
      FROM community_events AS e WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
      ORDER BY starts_at ${order},id ${order} LIMIT 6 OFFSET ?2
@@ -71,7 +72,8 @@ export function raidCapacityText(e:CalendarEvent219):string {
  const open=e.status==='scheduled'&&e.starts_at>now();
  const places=(count:number,label:string)=>`${Math.max(0,count)} ${label} place${count===1?'':'s'}`;
  const capacity=e.capacity===null?'No fixed capacity':open&&e.signup_cutoff>now()
-  ?`${places(e.capacity-e.yes,'open signup')} · ${places(e.capacity-e.accepted,'unassigned roster')}`
+  ?e.guild_raid&&!e.seat_policy?`Signups open · ${places(e.capacity-e.accepted,'unassigned roster')} · Leaders select seats`:
+   `${places(e.capacity-e.yes,'open signup')} · ${places(e.capacity-e.accepted,'unassigned roster')}`
   :`Capacity ${e.capacity}`;
  return `${capacity} · ${e.accepted} accepted · ${e.bench} on the officer waitlist`;
 }
@@ -99,7 +101,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  if(startsAt<=at)throw Error('Schedule a future start time.');
  const durationMin=parseField('durationMin',v.minutes,at) as number,capacity=parseField('capacity',v.capacity??null,at) as number|null;
  const roleTargets=parseField('roleTargets',v.roleTargets??null,at) as {tank:number;healer:number;damage:number}|null;
- if(roleTargets&&capacity!==null&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested role slots must fit within the signup cap.');
+ if(roleTargets&&capacity!==null&&roleTargets.tank+roleTargets.healer+roleTargets.damage>capacity)throw Error('Requested roles must fit within the roster size.');
  if(request){
   const web=originalWebRaidPlanner340(env,a);
   const valid='webOperation' in request?web&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(request.webOperation):

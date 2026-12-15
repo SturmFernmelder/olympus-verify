@@ -60,6 +60,29 @@ local function client(count,blank)
   f.emit("GUILD_ROSTER_UPDATE")
   return f,e,prepare,record,verified
 end
+-- Simulate a character already advanced one step by an older installation.
+-- Loading that saved, confirmed record must still allow a fresh, separately
+-- authorized final step. New commands must never produce this interim rank.
+local function loadOldStep(f,e,target,previous)
+  local row=f.q.Current().promotionByGuid[target.guid]
+  local p=row.intent
+  local attempt=e.NOW
+  e.NOW=e.NOW+1
+  target.rankIndex=p.startSlot-1;target.rank=f.names[target.rankIndex+1]
+  local db=e.OlympusVerifyDB
+  db.launchPromotionAttempts=db.launchPromotionAttempts or {}
+  db.launchPromotionAttempts[target.guid]={
+    version=3,scopeHash=f.scope,actorGuid=f.actor,targetGuid=target.guid,name=target.name.."-Forever",target=p.finalSlot,
+    startSlot=p.startSlot,snapshotId=p.originSnapshotId,contextId=p.originContext,attemptedAt=attempt,previous=previous,
+    intentId=p.id,intentName=p.name,intentToken=row.intentToken,originalIntentToken=row.intentToken,subjectDigest=p.subjectDigest,
+    rankProfile=p.rankProfile,rankSchemeDigest=p.rankSchemeDigest,intentIssuedAt=p.issuedAt,intentExpiresAt=p.expiresAt,
+    admittedSteps=0,selectedSnapshotId=p.originSnapshotId,selectedContextId=p.originContext,
+    steps={{from=p.startSlot,expected=p.startSlot-1,attemptedAt=attempt,state="rank-observed",intentToken=row.intentToken,
+      observedAt=e.NOW,snapshotId=p.originSnapshotId,contextId=p.originContext,admittedSteps=0}},
+    state="confirmed",completed=false,observedAt=e.NOW,observedSlot=p.startSlot-1,observedGeneration=2}
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyLaunch229.lua")),e)("OlympusVerify")
+  f.q=e.OlympusLaunch229;f.emit("GUILD_ROSTER_UPDATE")
+end
 -- Read every current native Member from the complete roster, independent of desk
 -- filters. Only a later individual hardware click may act on a positive result.
 for _,blank in ipairs({false,true}) do
@@ -168,8 +191,10 @@ for _,blank in ipairs({false,true}) do
   output.targetsDigest=digest
   local info
   ready,info=readiness()
-  check(mode.." only the returned Knight-positive Member is ready; a negative, unknown and unread page stay separate",
-    ready[positive] and info.byGuid[positive].state=="ready" and not ready[negative] and not ready[uncertain] and not ready[missing]
+  check(mode.." only the Knight-positive Member gets a direct Guild rank instruction without a one-step promotion",
+    not ready[positive] and info.byGuid[positive].state=="guild_veteran" and info.guildVeterans==1
+    and info.byGuid[positive].reason:find("choose Veteran directly",1,true) and info.byGuid[positive].reason:find(profile.names[member],1,true)
+    and not ready[negative] and not ready[uncertain] and not ready[missing]
     and info.byGuid[uncertain].state=="held" and info.byGuid[missing].state=="checking"
     and info.byGuid[negative].state~=info.byGuid[uncertain].state and info.byGuid[negative].state~=info.byGuid[missing].state and f.promote==0)
   local detail=f.q.Current()
@@ -182,11 +207,15 @@ for _,blank in ipairs({false,true}) do
     assert(body=="/gpromote "..names[positive].."-Forever")
     f.promote=f.promote+1;target.rankIndex=member-1
   end
-  check(mode.." a later officer click executes only one positive promotion step",f.click(positive) and f.promote==1 and not f.click(positive))
-  e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
+  check(mode.." Member to Veteran cannot send the one-step command from any action path",
+    not f.click(positive) and not f.q.HardwarePromote(positive)
+    and not f.q.ReviewDeskPromotions({{guid=positive,name=names[positive].."-Forever"}},"Veteran")
+    and not f.q.NextAction() and f.promote==0 and f.restricted==0 and target.rankIndex==member
+    and not db.launchPromotionAttempts[positive] and not f.q.pending[positive])
+  loadOldStep(f,e,target)
   check(mode.." continuation uses an individual confirmed-step control",f.q.Select(positive)
     and db.launchControl.version==(blank and 6 or 4) and #db.launchControl.targetGuids==1 and db.launchControl.targetGuids[1]==positive
-    and db.launchControl.confirmations~="[]" and db.memberPromotionChecks==sweep and f.syncs==1 and f.promote==1)
+    and db.launchControl.confirmations~="[]" and db.memberPromotionChecks==sweep and f.syncs==1 and f.promote==0)
   local individual=db.launchControl
   for i=2,#sweep.controls do e.OlympusMemberChecks.records[i]=publish(sweep.controls[i]) end
   e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
@@ -203,7 +232,7 @@ for _,blank in ipairs({false,true}) do
     end
   end
   check(mode.." automatic recheck separates the confirmed intermediate rank from new Member checks",nextSweep~=sweep and continuations==1
-    and db.launchControl==individual and f.syncs==1 and f.promote==1)
+    and db.launchControl==individual and f.syncs==1 and f.promote==0)
   check(mode.." the concurrent Initiate sweep renews after its one changed-source import with the same native target",
     db.primeInitiateChecks.id~=initiates.id and #db.primeInitiateChecks.controls==1
       and #db.primeInitiateChecks.controls[1].targetGuids==1 and db.primeInitiateChecks.controls[1].targetGuids[1]==e.ROSTER[46].guid)
@@ -381,14 +410,15 @@ for _,method in ipairs({"Select","SelectMany"}) do
     and db.launchPromotionAttempts[id]==old and f.promote==1 and f.syncs==1)
 end
 do
-  -- Complete a new Veteran promotion from Member (8 -> 7 -> 6), then
+  -- Complete only the safe adjacent step of a saved Veteran promotion, then
   -- observe the same character back at Member weeks later.
   local f,e,prepare,publish,old=returned(true)
   local db,id=f.env.OlympusVerifyDB,f.id
   e.ROSTER[2].rankIndex=8;f.emit("GUILD_ROSTER_UPDATE")
   prepare();publish(db.memberPromotionChecks,742)
   local initial=f.q.Current().promotionByGuid[id].intent
-  assert(f.click(id));e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
+  assert(not f.click(id) and f.promote==1 and db.launchPromotionAttempts[id]==old)
+  loadOldStep(f,e,e.ROSTER[2],old)
   e.NOW=e.NOW+1;prepare()
   local steps=assert(db.memberPromotionChecks)
   local r,p=D.publish(e,{control=steps.controls[1],guild=f.guild,realm=f.realm,scopeHash=f.scope,actor=f.actor,
@@ -401,15 +431,18 @@ do
   e.OlympusLaunchSelected=nil;e.OlympusMemberChecks={version=1,id=steps.id,records={r}}
   assert(f.click(id));e.NOW=e.NOW+1;f.emit("GUILD_ROSTER_UPDATE")
   local prior=db.launchPromotionAttempts[id]
-  assert(prior.completed and prior.target==6 and prior.previous==old and f.promote==3)
+  check("only the separate acknowledged Alt to Veteran click completes the saved intent",
+    prior.completed and prior.target==6 and prior.previous==old and f.promote==2 and e.ROSTER[2].rankIndex==6)
   e.NOW=e.NOW+20*86400;e.ROSTER[2].rankIndex=8
   f.emit("GUILD_ROSTER_UPDATE");prepare()
   local renewal=assert(db.memberPromotionChecks)
   check("a former Veteran at Member joins the next ordinary read without reusing a previous confirmation",
     renewal.controls[1].confirmations=="[]" and renewal.controls[1].targetGuids[1]==id and not f.read() and not f.click(id))
   publish(renewal,788)
-  check("the new Veteran recommendation retains both completed records and still needs an officer click",
-    f.read() and db.launchPromotionAttempts[id]==prior and prior.previous==old and f.promote==3 and not f.syncs)
+  local ready,info=f.read()
+  check("the fresh Veteran result retains both records and cannot move a returned Member into Alt",
+    not ready and info.state=="guild_veteran" and info.reason:find("lower again",1,true) and not f.click(id)
+    and db.launchPromotionAttempts[id]==prior and prior.previous==old and f.promote==2 and not f.syncs)
 end
 local function reviewedPair()
   local f,e,prepare,record=client(43,true)
@@ -443,7 +476,7 @@ do
     and f.q.pending[first.guid] and f.q.pending[second.guid] and not f.q.ReviewDeskPromotions({first},"Member"))
   local scheme={member=8,veteran=6}
   check("a Knight Initiate's next action stays in the Member lane until Member is reached",
-    f.q.PromotionLane(9,"Veteran",scheme)=="Member" and f.q.PromotionLane(8,"Veteran",scheme)=="Veteran"
+    f.q.PromotionLane(9,"Veteran",scheme)=="Member" and not f.q.PromotionLane(8,"Veteran",scheme)
     and f.q.PromotionLane(7,"Veteran",scheme)=="Veteran" and not f.q.PromotionLane(6,"Veteran",scheme)
     and not f.q.PromotionLane(8,"Member",scheme))
 end

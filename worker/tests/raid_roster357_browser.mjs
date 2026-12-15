@@ -116,5 +116,65 @@ export async function checkRoster357(root, check) {
     check('a newer signup revision blocks the original offer',!control('Confirm my seat')&&writes.length===2);
     changed=false;lost=true;draw(pending);await until(()=>control('Confirm my seat'));control('Confirm my seat').click();await until(()=>reloads.length===3);
     check('a lost reply triggers one readback without a second submission',writes.length===3&&reloads[2]?.includes('lost'));
+    const group=async()=>{
+      const raid={...e,signupGeneration:12,isRaid:true,openInterest:true,canEditGroups:true,capacity:20,counts:{...e.counts,yes:29,confirmed:6,accepted:7}};
+      const seats=Array.from({length:6},(_,i)=>({ref:"seat"+i,status:"yes",decision:"accepted",displayName:"Person "+i,character:"Player "+i,
+        ...(i?{}:{signupClass:"mage"}),raidRole:i?"healer":"damage",groupNumber:i===5?null:1}));
+      const unconfirmed={displayName:"Pending offer",ref:"offer",status:"tentative",decision:"accepted",offer};
+      const mount=async(ev,layout=seats)=>{
+        app.replaceChildren(eventCard(ev,false),signupsPanel(e.id,[unconfirmed,seats[0]],"next",ev,null,layout));
+        await until(()=>!!app.querySelector(".rg-party"));
+      };
+      const board=()=>app.querySelector(".rg-board"), parties=()=>[...board().querySelectorAll(".rg-party")];
+      const select=i=>board().querySelector('[data-seat="'+i+'"]');
+      for(const [capacity,total] of [[40,8],[10,2],[12,3]]){
+        await mount({...raid,capacity,canEditGroups:false,canManage:false},seats.map(({ref,signupClass,...row})=>row));
+        check("read-only "+capacity+"-player board has every group including partial groups without management controls",
+          parties().length===total&&board().querySelectorAll(".rg-party li").length===capacity&&!board().querySelector("select,button,[data-raider-class]"));
+      }
+      await mount(raid);
+      check("open interest over capacity keeps the leader decision distinct from presigned seats",
+        app.querySelector(".rp-overview").textContent.includes("regardless of signup order")&&!app.querySelector(".rp-overview").textContent.includes("signup places"));
+      check("full group projection is independent of loaded signups, holds ungrouped players and excludes offers",
+        parties().length===4&&parties()[0].querySelectorAll(".rg-player").length===5&&board().querySelector(".rg-unplaced").textContent.includes("Player 5")&&
+        !board().textContent.includes("Pending offer")&&app.querySelector("tbody").textContent.includes("Pending offer")&&
+        parties()[0].querySelector('[data-raider-class="mage"] img').getAttribute("src")==="/static/wow/class-mage.png");
+      check("groups fit on this viewport with no horizontal scrolling",board().scrollWidth<=board().clientWidth+1&&
+        parties().every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1));
+      const saves=[];let reads=0,mode="save";
+      window.fetch=async(url,init)=>{
+        if(init.method==="GET"&&url==="/api/community/event?id="+raid.id){
+          reads++;
+          return Response.json({event:raid,signups:[unconfirmed],nextCursor:null,groupSeats:seats});
+        }
+        if(init.method!=="POST"||url!=="/api/community/events/decide")throw Error("unexpected request");
+        const sent=JSON.parse(init.body);saves.push(sent);
+        if(mode==="lost")throw Error("no response");
+        if(mode==="stale")return Response.json({error:"group_conflict"},{status:409});
+        for(const change of sent.groups)seats.find(row=>row.ref===change.ref).groupNumber=change.groupNumber;
+        raid.signupGeneration++;
+        return Response.json({saved:true});
+      };
+      type(select(5),"1");
+      check("overfull draft is blocked until both sides of the move are ready",control("Save groups").disabled&&!!board().querySelector(".rg-over"));
+      type(select(0),"2");
+      const saveGroups=control("Save groups");
+      saveGroups.click();saveGroups.click();
+      await until(()=>reads===1&&select(0)&&!select(0).disabled);
+      check("one batch saves just the two group changes at the displayed revision and reads them back",
+        saves.length===1&&saves[0].revision===raid.revision&&saves[0].signupGeneration===12&&saves[0].eventId===e.id&&
+        JSON.stringify(saves[0].groups)===JSON.stringify([{ref:"seat0",groupNumber:2},{ref:"seat5",groupNumber:1}])&&
+        !saves[0].entries&&parties()[1].textContent.includes("Player 0")&&app.querySelector(".rg-receipt").textContent.includes("saved"));
+      for(const next of ["stale","lost"]){
+        mode=next;
+        const prior=reads;
+        type(select(5),"");
+        control("Save groups").click();
+        await until(()=>reads===prior+1&&select(5)&&!select(5).disabled);
+        check(next+" group update refreshes without a second write or changing a signup",saves.length===reads&&
+          saves.at(-1).groups[0].groupNumber===null&&select(5).value==="1"&&app.querySelector(".rg-receipt").textContent.includes(next==="lost"?"lost":"changed"));
+      }
+    };
+    await group();
   }finally{window.fetch=before;}
 }

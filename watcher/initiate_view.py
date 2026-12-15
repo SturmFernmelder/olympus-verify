@@ -406,7 +406,7 @@ def filtered(rows, query, state):
 
 def veteran_guidance(row):
     instructions = {
-        "Reload to review": "After a safe reload or login, open Promotions → Promote to Veteran. Review the name and click to promote.",
+        "Reload to review": "After a safe reload, check Promotions. For Veteran via Guild, select the character in WoW’s Guild roster and choose Veteran directly. Do not promote through Alt.",
         "Sync when idle": "The Member met the Discord requirement. To promote, use Sync in WoW while safely idle to send a fresh signed checklist. When the viewer says Reload to review, open the named promotion in WoW.",
         "Await promotion check": "The Knight requirement was met. Wait for “Reload to review” here. If no current promotion check arrives, use Sync in WoW when safely idle.",
         "Await Discord rejoin": "The Watcher will recheck their Discord membership automatically. Veteran requires a Knight-or-higher Discord role.",

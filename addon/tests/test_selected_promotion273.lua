@@ -167,10 +167,11 @@ do
  -- v273 covered the whole roster in one selected page; a v4 read is the exact
  -- GUID set the officer chose, so only that GUID becomes ready.
  check("fresh selected page makes only its exact GUID ready while history stays dated",f.names()=="Alpha" and f.page.fetchedAt==history.fetchedAt and f.w.diagnostics.ready==1)
+ f.e.ROSTER[8].rankIndex=6;f.emit("GUILD_ROSTER_UPDATE");f.w.Show()
  f.w.clearButton:Click();pick("Knight");f.w.RequestSelected();c=f.e.OlympusVerifyDB.launchControl
- f.publish({control=c,snapshotId=45,specs={{guid="Player-1-0000B007",name="Knight",start=7,final=5}}})
+ f.publish({control=c,snapshotId=45,specs={{guid="Player-1-0000B007",name="Knight",start=6,final=5}}})
  f.w.Refresh();f.choose(f.w.actionFilterButton,2)
- check("Veteran-ready Members do not reduce the separate not-ready Initiate count",f.names()=="Knight" and f.w.diagnostics.ready==1 and f.w.diagnostics.readyInitiates==0 and f.w.diagnostics.nativeInitiates==5 and f.w.diagnostics.notReadyInitiates==5)
+ check("Adjacent Veteran candidates do not reduce the separate not-ready Initiate count",f.names()=="Knight" and f.w.diagnostics.ready==1 and f.w.diagnostics.readyInitiates==0 and f.w.diagnostics.nativeInitiates==5 and f.w.diagnostics.notReadyInitiates==5)
  f.search("Officer")
  check("a ready target outside filters is not mislabelled as stale",f.w.nextButton.label:GetText()=="Ready outside filters" and not f.w.nextButton:IsEnabled())
  f.w.clearButton:Click();f.choose(f.w.actionFilterButton,13)

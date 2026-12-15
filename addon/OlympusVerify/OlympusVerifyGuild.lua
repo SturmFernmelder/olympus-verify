@@ -984,6 +984,7 @@ local function PromotionControl(input,result,ready,detail,bound,current)
   if input.nativeVeteran then return "Veteran",false,nil end
   if ready and bound then return "Promote",true,"promote" end
   if input.nativeMember then
+    if bound and detail and detail.state=="guild_veteran" then return "Via roster",false,nil end
     if bound and detail and detail.state=="check" and result.status=="verified" and current and current.identity
       and current.identity.primeInitiates and type(launch.Select)=="function" and CheckCustodyClear(launch,input.guid,current,input.rankIndex,input.name) then
       return CHECK_VETERAN,true,"check"
@@ -1017,6 +1018,8 @@ local function PromotionTooltip(button)
     GameTooltip:AddLine("Check requests this character's current eligibility and reloads to export the native roster. Wait for the Watcher, then Sync and reload again to load its dated result. Check never promotes; a later Promote click is separate.",0.8,0.8,0.7,true)
   elseif button.mode=="promote" then
     GameTooltip:AddLine("One click requests one native rank step. Another step needs a new click and observed native confirmation; unknown attempts stay held.",0.8,0.8,0.7,true)
+  elseif detail and detail.state=="guild_veteran" then
+    GameTooltip:AddLine("The current Knight check qualifies this character for Veteran. Use the named rank in WoW.",0.8,0.8,0.7,true)
   else
     GameTooltip:AddLine((button:GetText()=="Member" or button:GetText()=="Veteran") and "The current native rank is "..button:GetText()..". This rank observation does not confirm an earlier attempt. Any history or source issue above remains recorded; no repeat is enabled."
       or button:GetText()=="Checking" and "This check is still waiting for the Watcher. The latest available result loads at login or reload. The desktop viewer shows Watcher updates in between."
