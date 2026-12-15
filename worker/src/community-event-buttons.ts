@@ -30,7 +30,7 @@ import {captureCanonicalRankConfig233,hasCanonicalMemberAccess233} from './canon
 
 const BUTTON = /^raid:(rsvp|remind):([A-Za-z0-9_-]{22}):([1-9]\d{0,8})(?::(yes|tentative|no))?$/; // stage 2: raid:remind:<event>:<revision> has no status
 const SNOWFLAKE = /^\d{17,20}$/;
-const SAID: Record<RsvpStatus, string> = { yes: "Signed up for this raid. The organizer confirms the roster.", tentative: "Marked tentative for this raid.", no: "Marked as not coming to this raid." };
+const SAID: Record<RsvpStatus, string> = { yes: "Signed up for this raid. Confirm your seat separately when offered.", tentative: "Marked tentative for this raid.", no: "Marked as not coming to this raid." };
 const ROSTER_SAID: Record<string, string> = { accepted: "The organizer has you on the roster.", bench: "The organizer has you on the bench.", declined: "The organizer has declined your sign-up for this raid." };
 
 /** SQL true when the account at ?id may answer now: the same facts as the site's confirmedGuildData fence, without a session. */
@@ -129,8 +129,9 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   try { results = (await env.DB.batch([probe, ...statements])).slice(1); } catch { return reply(`Your account could not be confirmed for this sign-up. Open the calendar: ${site}`); }
   if ((results[0]?.meta?.changes ?? 0) > 0) {
     // stage 2: the organizer's standing decision for this sign-up, if any (a 'no' just cleared it)
-    const d = status === "no" ? null : await env.DB.prepare(`SELECT s.decision,${automaticSeatSql335('s')} AS automatic FROM community_event_signups s
-      WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND ${fence(2)}`).bind(eventId, user.id).first<{decision:string;automatic:number}>();
+    const d = status === "no" ? null : await env.DB.prepare(`SELECT s.status,s.decision,${automaticSeatSql335('s')} AS automatic FROM community_event_signups s
+      WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND ${fence(2)}`).bind(eventId, user.id).first<{status:string;decision:string;automatic:number}>();
+    if(d?.decision==='accepted'&&d.status!=='yes')return reply("Your seat is unconfirmed. Open this date in /raid hub to check the offer and deadline.");
     if(d?.automatic===1)return reply((d.decision==='accepted'?'Your raid seat is confirmed.':'You are on the waitlist. Check your class and specialization in the event’s signup details.')+' '+site);
     return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer with these buttons. ${site}`);
   }
@@ -139,6 +140,7 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (!state) return reply(`This raid is no longer on the calendar. ${site}`);
   if (state.status === "cancelled") return reply("This raid was cancelled.");
   if (state.started === 1) return reply("This raid has already started; sign-ups are closed.");
+  if (status!=="no" && state.offer_pending===1) return reply("You have a seat offer. Open this date in /raid hub to confirm your seat or withdraw before changing your signup.");
   if (status!=="no" && state.deadline_passed) return reply("The signup deadline has passed. You can still withdraw before the raid starts.");
   if (state.revision !== revision) return reply(`This raid changed since these buttons were posted. Use the newest notice or the calendar: ${site}`);
   if (status === "yes" && state.capacity !== null && state.mine_status !== "yes" && state.yes >= state.capacity) return reply(`This raid is full. You can still answer Tentative, or open the calendar: ${site}`);

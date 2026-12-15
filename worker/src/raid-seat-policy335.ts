@@ -105,7 +105,7 @@ export async function seatOutcome335(env:Env,a:GuildActor219,event:string):Promi
    WHERE e.id=?1 AND s.discord_id=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`).bind(event,a.id)]);
  const row=d?.results[0] as {decision:string|null;status:string;policy:string|null}|undefined;
  if(!row?.policy)return null;
- return row.status==='no'?'You withdrew from this event.':row.decision==='accepted'?'Your raid seat is confirmed.':row.decision==='bench'?
+ return row.status==='no'?'You withdrew from this event.':row.decision==='accepted'?(row.status==='yes'?'Your raid seat is confirmed.':'Your seat is provisional. Open /raid hub to check your offer.'):row.decision==='bench'?
   'You are on the waitlist. Check your class and specialization under Class, spec & organizer note. An organizer can offer an open seat.':
   row.decision==='declined'?'The organizer declined this signup.':'Your tentative RSVP was saved.';
 }

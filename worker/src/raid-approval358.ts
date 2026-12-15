@@ -142,7 +142,7 @@ export async function approvalSteps358(env:Env,i:Interaction):Promise<string>{
       else if(r.position==='raider'&&r.raider_trial!==1)
         lines.push('Ask the officer to confirm your current trial status and Discord role.');
       lines.push('In **Olympus Forever**, open `/raid hub` → **Raid teams** and choose your team. Check the charter for a seat offer and **Team calendar** for private invitations.',
-        'For a guild raid, sign up on its date. To opt in to reminder mentions, select **My signup options** → **Mention me if attending**.');
+        'For a guild raid, sign up on each date you can attend. If a leader offers you a seat, confirm it in /raid hub or on the event page before the deadline. To opt in to reminder mentions, select **My signup options** → **Mention me if attending**.');
     }
     return lines.join('\n');
   }catch{return '';}

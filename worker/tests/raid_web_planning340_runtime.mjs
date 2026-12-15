@@ -1,4 +1,5 @@
 import {readRaidTemplate340} from '../src/raid-extra330';
+import {checkWebAssistants373} from './raid_web_assistants373_runtime.mjs';
 import {readCalendar219} from '../src/guild-calendar219';
 import {eventForm338,ownAnswers338} from '../src/raid-signup-answers338';
 import {seriesView336} from '../src/raid-series336';
@@ -20,6 +21,7 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  const current=await organizer('templates'),regular=await member('templates');
  if(current.status!==200||!current.data.organizer)throw Error('web template authority '+current.status+' '+JSON.stringify(current.data));
  viewers.set(officerCookie,current.data.viewer);viewers.set(regularCookie,regular.data.viewer);
+ await checkWebAssistants373(env,check,api,officerCookie,regularCookie,o,m,post);
  const slot='farm',prior=current.data.slots.find(r=>r.slot===slot),priorRow=await db.prepare('SELECT key,value,updated_at FROM site_settings WHERE key=?').bind('raid-signup-template330:'+o.guild+':'+slot).first();
  const edit={action:'template',slot,revision:prior.revision,minutes:75,capacity:10,tank:1,healer:2,damage:7,rules:'role/healer=2',questions:'Which day do you prefer?',emoji:'healer=💚'};
  const switched=await post(officerCookie,{...edit,viewer:regular.data.viewer});

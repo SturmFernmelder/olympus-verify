@@ -8,10 +8,14 @@ import {attendanceUnlocked219} from './guild-calendar-metadata219';
 import {parseAttendanceLabels339} from './raid-attendance-label-data339';
 import {originalWebRaidPlanner340} from './raid-web-authority340';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {assistant373,assistantSql373} from './raid-assistants373';
 
 export async function saveAttendanceLabels339(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,input:string):Promise<boolean>{
- if(!Number.isSafeInteger(until)||until>a.deadline||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))return false;
- const manager=originalWebRaidPlanner340(env,a)?await retainedRaidOrganizer331(env,a,e,7):{sql:'1',values:[]};
+ if(!Number.isSafeInteger(until)||until>a.deadline||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('attendance'))return false;
+ const staff=await guildStaffNow219(env,a);
+ if(!staff&&!await assistant373(env,a.id,e.id))return false;
+ const manager=!staff?{sql:assistantSql373('e.id','?5'),values:[]}:
+   originalWebRaidPlanner340(env,a)?await retainedRaidOrganizer331(env,a,e,7,true):{sql:'1',values:[]};
  if(!manager)return false;
  const labels=parseAttendanceLabels339(input,e.starts_at,e.attendance_labels),nonce=randomToken();
  const current='EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)';

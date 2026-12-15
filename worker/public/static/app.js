@@ -3229,7 +3229,7 @@
         : "Your Raider application was accepted for a trial. Ask an officer to confirm the current trial status and Discord role. Your seat is confirmed separately. ")
         + ask + " Use /verify-status in Asmongold for private next steps. In Olympus Forever, use /raid hub to choose a date, then My signup options to opt in to reminders.";
     }
-    return "Your application was accepted. The guild's leadership will be in touch in Discord.";
+    return "Your guild application was accepted. The guild's leadership will be in touch in Discord.";
   }
 
   async function applicationReviews(main, parts, raider) {
@@ -3471,6 +3471,7 @@
           h("div", {class:"homeStatus372"}, h("span",{class:"status "+(a?.status || "pending"),text:a ? statusText(a.status) : "Not started"}),
             a?.updatedAt && h("span",{class:"muted small", text:"Updated "+ago(a.updatedAt)})),
           S.reapply && noticeBox("warn","icon-warning",h("p",{text:"Your character was renamed. Apply again with the current name and verify it in Discord."})),
+          a?.status==="accepted" && a.answers?.raidInterest && h("p",{text:"Guild application approved. Sign up for each raid separately and confirm any seat the leader offers."}),
           h("a",{class:"btn",href:"#/apply",text:a ? "View application" : "Apply to PRIME"})),
         contributionCard()),
       h("section",{class:"frame mt","data-addon-promotion":"olympus-guild"},
@@ -3870,6 +3871,10 @@
       launchApplicationCopy218(applicationEditable));
   }
   const raidAlertCopy370 = "Mention me in #olympus-notices when new guild raid signups are published. I can turn this off here at any time.";
+  function raidApplicationSteps374() {
+    return h("p", null, "Application approval covers eligibility only. Choose a date in the ",
+      h("a", {href:"#/community/raid-planner", text:"raid planner"}), " and sign up. If the raid leader offers you a seat, open that date and choose Confirm my seat before the deadline.");
+  }
   function applicationAlerts370(application, proof, live) {
     const control = h("input",{type:"checkbox",checked:application.answers?.raidPings === true});
     const save = h("button",{type:"button",class:"btn small",text:"Save raid alerts"});
@@ -3912,6 +3917,7 @@
     if (locked) {
       add(main, frame("Your application", status,
         h("p", { text: a.status === "accepted" ? nextSteps358(a) : "Your application was not accepted this time. It can no longer be changed." }),
+        a.status === "accepted" && (a.answers?.raidInterest || /^raid/.test(a.position)) && raidApplicationSteps374(),
         applicationSummary(a), applicationBoardPrivacy210(a), a.status === "accepted" ? applicationAlerts370(a, editorProof, liveApplication) : null));
       return;
     }
@@ -3944,7 +3950,7 @@
     const guildCard = choice(guildOnly, "pos-member", "Guild membership only", "Join for the community, leveling, dungeons or professions.");
     const raidCard = choice(raids, "pos-raider", "Guild membership and raiding", "Join raids as a player. Sign up for each date in the raid planner.");
     const leadCard = choice(leading, "pos-raid_leader", "Guild membership and raid leading", "Help organize a team, plan raid times and lead the group through encounters.");
-    const pingBox = h("label",{class:"check field"},raidPings,h("span",{text:raidAlertCopy370}));
+    const pingBox = h("div",null,raidApplicationSteps374(),h("label",{class:"check field"},raidPings,h("span",{text:raidAlertCopy370})));
     function syncInterest() {
       guildCard.classList.toggle("on",guildOnly.checked);
       raidCard.classList.toggle("on",raids.checked);
@@ -7904,6 +7910,14 @@
     return parts.join(" ");
   }
   const eventHref = (id) => `#/community/calendar/${encodeURIComponent(id)}`;
+  const offerExpired374 = offer => offer.expired || (offer.deadline > 0 && offer.deadline <= nowSec());
+  const seatDeadline374 = offer => offer.deadline > 0 ? fmtDateTime(offer.deadline) : "Held until the leader releases it";
+  function seatState374(e) {
+    if (!e.mine || e.mine.changedSinceRsvp || e.mine.status === "no" || e.status !== "scheduled") return "";
+    if (e.myOffer) return offerExpired374(e.myOffer) ? "Offer expired · moving to standby" : "Seat offered · waiting for your confirmation";
+    if (e.mine.decision === "accepted") return e.mine.status === "yes" ? "Seat confirmed" : "Accepted tentative";
+    return DECISION_WORDS[e.mine.decision] || (e.isRaid ? "Waiting for the raid leader" : "");
+  }
   // ---------- the calendar ----------
   function eventCard(e, link) {
     const start = sec(e.startsAt);
@@ -7917,7 +7931,7 @@
       h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
       e.status === "scheduled" && start > nowSec() ? [h("dt", { text: "Open places" }), h("dd", { text: e.capacity === null ? "No fixed capacity" :
         `${plural(Math.max(0, e.capacity - e.counts.yes), "signup place")} · ${plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place")}` })] : null,
-      e.mine && e.mine.decision ? [h("dt", { text: "Roster" }), h("dd", { text: `You are ${DECISION_WORDS[e.mine.decision] || e.mine.decision}.` })] : null,
+      seatState374(e) ? [h("dt", { text: "Roster" }), h("dd", { text: seatState374(e) })] : null,
       e.roleTargets ? [h("dt", { text: "Wanted" }), h("dd", { text: `${e.roleTargets.tank} tanks, ${e.roleTargets.healer} healers, ${e.roleTargets.damage} damage` })] : null,
       e.mine && e.mine.changedSinceRsvp ? [h("dt", { text: "Note" }), h("dd", { text: "The start time changed after you answered; answer again if it no longer suits you." })] : null,
       e.myAttendance ? [h("dt", { text: "Attendance" }), h("dd", { text: `${ATTENDANCE_WORDS[e.myAttendance.state] || e.myAttendance.state}${e.myAttendance.reasonCode ? ` (${REASON_WORDS[e.myAttendance.reasonCode] || e.myAttendance.reasonCode})` : ""}, recorded ${fmtShort(sec(e.myAttendance.recordedAt))}` })] : null);
@@ -7935,9 +7949,10 @@
           h("span",{text:c.provisional+" accepted tentative"}),h("span",{text:c.earlier+" before time change"})),
         h("div",{class:"rp-role-strip"},c.confirmedByRole?"Confirmed by role":"Yes by role",Object.entries(RAID_ROLE_LABELS).map(([key,label])=>
           h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||c.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
-        open && h("p",{text:e.capacity===null?"No fixed capacity. The organizer confirms seats.":
-          plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+". Your RSVP records availability. The organizer confirms your seat."}),
-        mine && h("div",{class:"rp-own"},mine,e.mine.decision?(e.mine.changedSinceRsvp?" Previously ":" ")+(DECISION_WORDS[e.mine.decision]||e.mine.decision):"",
+        open && h("p",{text:(e.capacity===null?"No fixed capacity.":
+          plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+".")+
+          (e.isRaid?" Your RSVP records availability. Confirm an offered seat here before its deadline.":" Your RSVP records availability.")}),
+        mine && h("div",{class:"rp-own"},mine,seatState374(e)?" "+seatState374(e):"",
           e.mine.changedSinceRsvp?" · The start time changed. Check your answer below.":""),
         e.myAttendance && h("p",{class:"rp-response","data-answer":e.myAttendance.state,text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
           (e.myAttendance.reasonCode?" ("+(REASON_WORDS[e.myAttendance.reasonCode]||e.myAttendance.reasonCode)+")":"")+" · "+fmtShort(sec(e.myAttendance.recordedAt))}),
@@ -8045,11 +8060,23 @@
       let card = eventCard(e, false);
       const eventTitle = h("h2",{text:e.title});
       holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(), e.canManage ? [h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }), feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
-      holder.appendChild(can("confirmedGuildData") ? rsvpForm(e, reload) : memberActionNotice());
+      const mayAnswer=can("confirmedGuildData");
+      let reply=mayAnswer?rsvpForm(e,reload):memberActionNotice(), lastOffer=e.myOffer;
+      holder.appendChild(reply);
       // BROWSER-03 (Codex Stage 1, fixed 12 Nov 2026): a roster decision changes the accepted count, so the panel hands every newer
       // authoritative event it reads to the header card too. Only the card (no controls inside) is replaced: the answer form, its draft
       // and the focus stay as they are, and nothing is sent again.
-      const showEvent = (next) => { if (!card.isConnected) return; const fresh = eventCard(next, false); eventTitle.textContent=next.title; card.replaceWith(fresh); card = fresh; };
+      const showEvent = (next) => {
+        if (!card.isConnected) return;
+        const fresh = eventCard(next, false);
+        eventTitle.textContent=next.title; card.replaceWith(fresh); card = fresh;
+        // The organizer can be a raider, too. Only replace their reply form when their own offer changes.
+        if(mayAnswer&&Object.hasOwn(next,"myOffer")&&
+            (lastOffer?.revision!==next.myOffer?.revision||lastOffer?.expired!==next.myOffer?.expired)){
+          const revised=rsvpForm(next,reload);
+          reply.replaceWith(revised);reply=revised;lastOffer=next.myOffer;
+        }
+      };
       const roster = signupsPanel(id, data.signups || [], data.nextCursor || null, e, showEvent);
       roster.id = "event-signups";
       holder.appendChild(roster);
@@ -8058,7 +8085,7 @@
         holder.appendChild(panel);
         const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && panel.isConnected;
         import("/static/raid-planner.js").then(({ plannerSections }) => {
-          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, onSignupWindowChanged: reload,
+          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, canDelegate: e.canDelegate === true, onSignupWindowChanged: reload,
             attendanceEnabled: feat("attendance") && sec(e.startsAt) <= nowSec() });
         }).catch(err => { if (live()) panel.appendChild(readFailureBox(err, "Raid planning tools could not open.", () => render())); });
       }
@@ -8080,7 +8107,7 @@
     // The page asks the Worker whether this viewer manages the event (canManage); the Worker decides every request again.
     let manages = can("organizer");
     if (!manages && can("confirmedGuildData")) { try { const d = await api("GET", `/api/community/event?id=${encodeURIComponent(id)}`); manages = !!(d && d.event && d.event.id === id && d.event.canManage === true); } catch { manages = false; } }
-    if (!manages) { add(body, frame("Discord announcement", null, h("p", { text: "Only the event's organizer, the High Council, the War Heads or a site administrator can manage its announcement." }))); return; }
+    if (!manages) { add(body, frame("Discord announcement", null, h("p", { text: "Only the organizer, assigned raid assistants, High Council, War Heads or a site administrator can manage this announcement." }))); return; }
     const key = "olympus.eventDelivery." + id;
     const opPattern = /^[A-Za-z0-9_-]{22}$/;
     const messagePattern = /^https:\/\/discord\.com\/channels\/[0-9]{17,20}\/[0-9]{17,20}\/([0-9]{17,20})$/;
@@ -8265,8 +8292,79 @@
     choice.addEventListener("change", buttons); arm.addEventListener("click", () => action("arm")); stop.addEventListener("click", () => action("stop")); check.addEventListener("click", () => action("check")); remove.addEventListener("click", () => action("remove")); refresh.addEventListener("click", load);
     buttons(); await load();
   }
+  // .374: a seat offer has a separate decision revision. A new RSVP must
+  // never substitute for confirming the specific offer the member reviewed.
+  function seatOffer374(e, reload) {
+    const offer=e.myOffer, path="/api/community/raid-planning", user=S.user, context=S.community, route=currentRoute();
+    const note=h("p",{role:"status","aria-live":"polite",text:"Checking your signup…"});
+    const actions=h("div",{class:"btn-row"});
+    const box=frame("Your raid seat",null,
+      h("p",null,h("strong",{text:e.title})," · "+fmtDateTime(sec(e.startsAt)),
+        e.mine.character?" · "+e.mine.character:"",e.mine.raidRole?" · "+(RAID_ROLE_LABELS[e.mine.raidRole]||e.mine.raidRole):""),
+      h("p",null,h("strong",{text:offer.deadline>0?(offerExpired374(offer)?"Deadline passed · ":"Confirm by "):""}),seatDeadline374(offer)),
+      note,actions);
+    const live=()=>box.isConnected&&S.signedIn&&S.user===user&&S.community===context&&currentRoute()===route;
+    let busy=false,viewer=null;
+    const refresh=h("button",{class:"btn small",type:"button",text:"Check my seat",onclick:()=>{
+      if(!live()||busy)return;
+      busy=true;refresh.disabled=true;reload();
+    }});
+    function check(text){
+      busy=false;viewer=null;
+      note.textContent=text;actions.replaceChildren(refresh);
+    }
+    const confirm=h("button",{class:"btn",type:"button",text:"Confirm my seat",disabled:true,onclick:()=>save(true)});
+    const withdraw=h("button",{class:"btn small",type:"button",text:"Withdraw signup",onclick:async()=>{
+      if(!live()||busy)return;
+      if(await confirmBox("Withdraw from this raid?",e.title+" · "+fmtDateTime(sec(e.startsAt))+". This releases your place and changes your answer to No.","Confirm withdrawal"))await save(false);
+    }});
+    function expired(){
+      return offerExpired374(offer)||sec(e.startsAt)<=nowSec();
+    }
+    function show(){
+      const late=expired();
+      confirm.disabled=late||!viewer;
+      actions.replaceChildren(...(late?[]:[confirm]),withdraw);
+      note.textContent=late?"The confirmation window closed. Check your standby status or ask the raid leader for a new offer.":
+        offer.deadline>0?"The leader has offered you a seat. If you miss the deadline, you move to standby.":"Confirm to keep your seat, or withdraw to make room for another raider.";
+      if(late)actions.prepend(refresh);
+    }
+    async function save(accept){
+      if(busy||!live())return;
+      if(accept&&(!viewer||expired())){show();return;}
+      busy=true;actions.replaceChildren();
+      note.textContent=accept?"Confirming your seat…":"Withdrawing your signup…";
+      try {
+        const result=accept?await api("POST",path,{action:"confirmSeat374",viewer,event:e.id,revision:e.revision,offerRevision:offer.revision},{live}):
+          await api("PUT","/api/community/events/rsvp",{eventId:e.id,revision:e.mine.revision,status:"no",remindMention:false},{live});
+        if(!live())return;
+        if(accept?result?.confirmed!==true:result?.event?.mine?.status!=="no"||result.event.id!==e.id)throw new ApiError(200,{error:"unreadable_answer"});
+        toast(accept?"Seat confirmed.":"Signup withdrawn.","good");
+        await reload();
+      }catch(err){
+        if(!live())return;
+        if(uncertain(err))await reload("The reply was lost. Check your current seat below before taking any further action.");
+        else check(explain(err,"This offer may have changed. Check your seat again."));
+      }
+    }
+    Promise.resolve().then(async()=>{
+      if(!live())return;
+      if(expired()){show();return;}
+      try{
+        const data=await api("GET",path+"?view=signup&event="+encodeURIComponent(e.id),undefined,{live});
+        if(!live())return;
+        if(!data?.viewer||data.eventId!==e.id||data.revision!==e.revision||data.closed||
+          (data.own&&data.own.signupRevision!==e.mine.revision))return check("The raid or your signup changed. Check your seat again.");
+        viewer=data.viewer;show();
+        const until=Math.min(sec(e.startsAt),offer.deadline||Infinity)-nowSec();
+        if(until>0&&until<2147483)timers.push(setTimeout(()=>{if(live()&&viewer&&!busy)show();},until*1000+30));
+      }catch(err){if(live())check(explainRead(err,"Your seat could not be checked."));}
+    });
+    return box;
+  }
   function rsvpForm(e, reload) {
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
+    if(!closed&&e.myOffer&&e.mine?.status==="tentative"&&e.mine.decision==="accepted"&&!e.mine.changedSinceRsvp)return seatOffer374(e,reload);
     const late = !closed && e.signupClosesAt && sec(e.signupClosesAt) <= nowSec();
     const status = selectOf((late ? ["no"] : Object.keys(RSVP_LABELS)).map((k) => ({ key: k, label: RSVP_LABELS[k] })), late ? "no" : e.mine ? e.mine.status : "", { placeholder: "Choose…" });
     const character = h("input", { type: "text", value: e.mine && e.mine.character ? e.mine.character : "", placeholder: "First Last" });
@@ -8281,7 +8379,8 @@
       fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
       fieldBox("rsvp-role", "Raid role (optional)", raidRole),
       fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
-      h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. A yes takes a place while places are limited; the organizers may record attendance afterwards." }),
+      h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
+        (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
       err, h("div", { class: "btn-row savebar" }, save));
     if (late) { character.disabled = true; raidRole.disabled = true; remind.disabled = true; }
     if (closed) { status.disabled = true; character.disabled = true; raidRole.disabled = true; remind.disabled = true; save.disabled = true; }
@@ -8300,7 +8399,7 @@
       } catch (ex) {
         const code = codeOf(ex);
         if (uncertain(ex)) { await reload("The answer was lost, so the event was re-read: check your answer below before sending it again."); return; } // .104: reconcile, never resend on its own
-        if (ex && ex.data && ex.data.event && ["stale_revision", "event_full", "calendar_full", "event_started", "event_cancelled", "signup_deadline_passed"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
+        if (ex && ex.data && ex.data.event && ["stale_revision", "seat_offer_pending", "event_full", "calendar_full", "event_started", "event_cancelled", "signup_deadline_passed"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
         err.textContent = explain(ex, "Your answer could not be saved.");
         err.hidden = false;
         save.disabled = false;
@@ -8326,7 +8425,9 @@
     const tbody = h("tbody");
     const byRow = new WeakMap();
     const decisionFilter = selectOf([{ key: "all", label: "All signups" }, { key: "undecided", label: "Awaiting assignment" },
-      { key: "accepted", label: "Accepted" }, { key: "bench", label: "Officer waitlist" }, { key: "declined", label: "Declined" }], "all", {placeholder:null});
+      { key: "accepted", label: "All accepted" }, { key:"confirmed",label:"Confirmed seats" },
+      ...(e.isRaid&&e.canManage?[{key:"pending",label:"Awaiting confirmation"},{key:"flagged",label:"Follow up"},{key:"expired",label:"Expired offers"}]:[]),
+      { key: "bench", label: "Officer waitlist" }, { key: "declined", label: "Declined" }], "all", {placeholder:null});
     decisionFilter.setAttribute("aria-label", "Filter roster by officer decision");
     const table = organizerActionTable(columns, tbody, { stacked: true, hidden: true });
     const choices = list => selectOf(list.map(([key,label])=>({key,label})),"all",{placeholder:null});
@@ -8393,25 +8494,30 @@
       if (data) { generation++; clear(tbody); put(data.signups); cursor = data.nextCursor; finish(); showEvent(data.event); receiptBar(lead, `${text} The list was re-read from the Worker.`); }
       else { status.textContent = explain(failure, "The list could not be re-read."); receiptBar(lead, `${text} The list could not be re-read; reload the page before deciding again.`); }
     };
+    const firmSeat=s=>s.status==="yes"&&s.decision==="accepted"&&!s.changedSinceRsvp&&!s.offer;
     const rosterCell = (s) => {
-      const state=h("span");
+      const state=h("span"), limit=h("p",{class:"muted small"});
       const showState=()=>{
-        const prior=s.changedSinceRsvp, firm=s.status==="yes"&&s.decision==="accepted";
-        state.className="rp-decision"+(s.status==="no"?"":prior?" rp-before":firm?" rp-firm":s.decision==="bench"?" rp-wait":"");
+        const prior=s.changedSinceRsvp, firm=firmSeat(s), offer=s.offer;
+        state.className="rp-decision"+(s.status==="no"?"":prior||offer?" rp-before":firm?" rp-firm":s.decision==="bench"?" rp-wait":"");
         state.textContent=s.status==="no"?"Unavailable":prior?(s.decision?"Previously "+DECISION_WORDS[s.decision]:"Earlier reply"):
+          offer?(offerExpired374(offer)?"Expired · moving to standby":offer.flagged&&e.canManage?"Follow up · awaiting confirmation":"Awaiting confirmation"):
           firm?"Confirmed":s.decision==="accepted"?"Accepted tentative":s.decision==="bench"?"Waitlisted":s.decision==="declined"?"Declined":"Awaiting decision";
+        limit.textContent=offer?(offer.deadline>0?"Deadline · ":"")+seatDeadline374(offer):"";
       };
       showState();
-      if (!(e.canManage && s.ref)) return h("td", null, state);
-      const pick = selectOf([{ key: "accepted", label: "Accepted" }, { key: "bench", label: "Waitlist (bench)" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
+      if (!(e.canManage && s.ref)) return h("td", null, state,limit);
+      const pick = selectOf([{ key: "accepted", label:e.isRaid?"Offer seat":"Accepted" }, { key: "bench", label: "Waitlist (bench)" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
       pick.setAttribute("aria-label", "Roster decision");
       const saveBtn = h("button", { class: "btn small", type: "button", text: "Save" });
+      const preventReoffer=()=>{saveBtn.disabled=!!e.isRaid&&pick.value==="accepted"&&s.decision==="accepted";};
+      pick.addEventListener("change",preventReoffer);preventReoffer();
       const born = generation, owned = () => alive() && born === generation; // this row's controls: the view alive and the rows not replaced since they were drawn
       saveBtn.addEventListener("click", async () => {
         const contextRead = readSeq; // A newer authoritative roster read supersedes this command's context refresh immediately.
         const sent = { ref: s.ref, decision: pick.value || null, revision: s.decisionRevision || 0 }, prior = typeof s.decision === "string" ? s.decision : null; // the row as this command sees it
         saveBtn.disabled = true; pick.disabled = true;
-        const settle = () => { if (owned()) { pick.disabled = false; saveBtn.disabled = false; } };
+        const settle = () => { if (owned()) { pick.disabled = false; preventReoffer(); } };
         try {
           const out = await api("POST", "/api/community/events/decide", { eventId: id, entries: [sent] }, { live: owned });
           if (!owned()) { showEvent(out && out.event); return; } // the page moved on, or the rows were replaced, while the Worker answered: the Worker's state stands and the current rows show it; nothing is said here (BROWSER-03: a newer event still updates the counts while this view is alive)
@@ -8422,7 +8528,10 @@
             const changed = r.decision === sent.decision && r.revision === sent.revision + 1; // exact typed equality: one of the three words, or null
             const noop = sent.decision === null && prior === null && r.decision === null && r.revision === sent.revision; // a clear of an undecided row: the Worker stores nothing and says so at the unchanged revision
             if (!(changed || noop)) throw new ApiError(200, { error: "unreadable_answer" }); // any other receipt does not acknowledge this command
-            s.decision = r.decision; s.decisionRevision = r.revision;
+            if(e.isRaid&&(r.decision==="accepted"||s.offer)){
+              await reread("Decision saved. ",r.decision==="accepted"?"Check the member’s confirmation status and deadline.":"The previous seat offer has ended.");return;
+            }
+            s.decision = r.decision; s.decisionRevision = r.revision; s.offer=null;
             showState();
             toast(noop ? "No decision to clear." : r.decision ? `Roster: ${DECISION_WORDS[r.decision] || r.decision}.` : "Decision cleared.", "good");
             if (!showEvent(out.event)) recount(); // BROWSER-03: a receipt whose event is missing or unreadable re-reads the counts
@@ -8437,7 +8546,7 @@
           if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity({ live: () => owned() && contextRead === readSeq }); // A pending newer reread owns the table before its response replaces the rows.
         }
       });
-      return h("td", null, state, h("div",{class:"rp-decide"},pick,saveBtn));
+      return h("td", null, state,limit, h("div",{class:"rp-decide"},pick,saveBtn));
     };
     const put = (rows) => {
       for (const s of rows) {
@@ -8466,7 +8575,12 @@
       for (const tr of ranked) {
         const signup = byRow.get(tr);
         const words=fold([signup.displayName,signup.character,signup.signupClass,signup.signupSpec?.replaceAll("-"," ")].filter(Boolean).join(" "));
-        tr.hidden = (choice!=="all" && (signup.status==="no"||choice!==(signup.decision||"undecided"))) ||
+        const matches=choice==="all"||choice==="confirmed"&&firmSeat(signup)||
+          choice==="pending"&&signup.offer&&!offerExpired374(signup.offer)||
+          choice==="flagged"&&signup.offer?.flagged&&!offerExpired374(signup.offer)||
+          choice==="expired"&&signup.offer&&offerExpired374(signup.offer)||
+          signup.status!=="no"&&choice===(signup.decision||"undecided");
+        tr.hidden = !matches ||
           (selectedClasses.size>0&&!selectedClasses.has(signup.signupClass||"unknown")) ||
           (answer.value!=="all" && (answer.value==="earlier"?!signup.changedSinceRsvp:answer.value!==signup.status)) ||
           (role.value!=="all" && role.value!==(signup.raidRole||"unset")) || !tokens.every(t=>words.includes(t));
@@ -8510,7 +8624,10 @@
         status.textContent = explain(ex, "The list could not be read.");
       } finally { if (alive()) more.disabled = false; }
     });
-    const panel=frame("Signups, assignments & waitlist", counts, controls, names, summary, status, table, h("div", { class: "btn-row" }, more));
+    const panel=frame("Signups, assignments & waitlist", counts,
+      e.isRaid&&e.canManage&&e.status==="scheduled"&&sec(e.startsAt)>nowSec()&&h("p",{class:"muted small",
+        text:"Offer a seat to ask the raider to confirm. Check outstanding offers 48 hours before the raid. Unconfirmed offers move to standby 24 hours before the start. Later offers allow two hours to respond, up to the start time."}),
+      controls, names, summary, status, table, h("div", { class: "btn-row" }, more));
     panel.classList.add("rp-signups");
     import("/static/raid-ui357.js").then(ui=>{
       paintBuilds=ui.paintRoster357(h,panel,controls,
@@ -8636,8 +8753,8 @@
   }
   const ATTENDANCE_STATES = ["present", "absent", "excused", "unknown"];
   const ORGANIZER_ERRORS = {
-    not_organizer: "Events are managed by the officer or organizer who scheduled them, and by the High Council, the War Heads and site administrators.",
-    not_event_organizer: "This event belongs to another organizer. Only that organizer, the High Council, the War Heads or a site administrator can change it.",
+    not_organizer: "Only the event organizer, assigned raid assistants, High Council, War Heads and site administrators can manage this event.",
+    not_event_organizer: "This event belongs to another organizer. Only that organizer, assigned raid assistants, High Council, War Heads or a site administrator can change it.",
     not_creator: "Scheduling events is for officers (the Leader, the High Council, Officers and Raid Leaders), guild organizers and site administrators.",
     capacity_below_signups: "The capacity cannot go below the places already taken. Lower it after the answers change.", capacity_below_accepted: "The capacity cannot go below the members already accepted on the roster. Bench or decline someone first.",
     op_conflict: "A different event was already created from this form. Reload the page to start a new one.",

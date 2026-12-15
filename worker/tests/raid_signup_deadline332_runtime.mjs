@@ -3,6 +3,7 @@ import {checkAttendanceLabels339} from './raid_attendance_labels339_runtime.mjs'
 import {checkPoints339} from './raid_points339_runtime.mjs';
 import {checkWebPlanning340} from './raid_web_planning340_runtime.mjs';
 import {checkSchedule370} from './raid_schedule370_runtime.mjs';
+import {checkDiscordAssistants373} from './raid_discord_assistants373_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
@@ -82,6 +83,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkRosterDetail357(env,check,o,r,api,regularCookie,officerCookie);
    await checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,r);
    await checkSchedule370(env,check,api,officerCookie,regularCookie,r);
+   await checkDiscordAssistants373(env,check,o,r);
    await checkForum342(env,check,api,officerCookie,regularCookie,o,r);
    await checkReserves343(env,check,o,r);
    await checkImport343(env,check,api,officerCookie,regularCookie,o,r);
@@ -186,9 +188,9 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  const pick=components(waiting).find(c=>c.placeholder==='Choose a waitlisted signup');
  const decisionView=await click(o,pick.custom_id,pick.options[0].value);
  const decisionMenu=components(decisionView).find(c=>c.placeholder==='Set this signup’s officer decision');
- await click(o,decisionMenu.custom_id,decisionMenu.options.find(v=>v.label==='Accept on roster').value);
- const waitRow=await db.prepare('SELECT decision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,regular).first();
- check('officer reviews the filtered waitlist and may accept an existing signup after the member deadline',pick.options.length===1&&pick.options[0].value===regular&&waitRow.decision==='accepted');
+ await click(o,decisionMenu.custom_id,decisionMenu.options.find(v=>v.label==='Offer seat for confirmation').value);
+ const waitRow=await db.prepare('SELECT decision,status FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,regular).first();
+ check('officer can offer an existing waitlisted signup a seat after the member deadline, pending confirmation',pick.options.length===1&&pick.options[0].value===regular&&waitRow.decision==='accepted'&&waitRow.status==='tentative');
  const withdraw=await web({revision:1,status:'no'}),declined=await db.prepare('SELECT status,decision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,regular).first();
  check('withdrawals still succeed on the website and atomically free the assigned seat after the cutoff',withdraw.status===200&&declined.status==='no'&&declined.decision===null);
  let expired=false;try{await change(o,menu.custom_id,'0');}catch{expired=true;}

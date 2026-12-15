@@ -83,8 +83,9 @@ function raidRow(h, item, at) {
     : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
   const place = e.mine?.decision, own = e.mine && ({yes:"Yes", tentative:"Tentative", no:"No"})[e.mine.status];
   const previous=e.mine?.changedSinceRsvp;
+  const checkSeat=place==="accepted"&&own==="Tentative"&&!stopped&&!previous&&start>at;
   const decision=own==="No"||previous||stopped?"":place ?
-    ({bench:"Waitlisted",accepted:own==="Tentative"?"Accepted tentative":"Confirmed",declined:"Declined"})[place]:"Awaiting decision";
+    ({bench:"Waitlisted",accepted:checkSeat?"Check seat status":own==="Tentative"?"Accepted tentative":"Confirmed",declined:"Declined"})[place]:"Awaiting decision";
   const link = "#/community/calendar/" + encodeURIComponent(e.id);
   const needs = !stopped && start>at ? Object.keys(roles).filter(r => remaining(e,r)) : [];
   const when = timeText(start) + " – " + timeText(end) + (key(end) === key(start) ? "" : " · " + shortDate(end));
@@ -113,7 +114,7 @@ function raidRow(h, item, at) {
           "data-answer":place==="accepted"&&own==="Tentative"?"tentative":place||"unknown",text:decision})]:null,
         previous?" · Start changed, check your answer":""),
       e.scheduleOnly ? h("div",{class:"rp-bottom"},h("a",{class:"btn small",href:"#/apply",text:"Apply to join Olympus"})) :
-      h("div",{class:"rp-bottom"}, h("a",{class:"btn small",href:link,text:open ? "View raid & RSVP" : "View raid"}),
+      h("div",{class:"rp-bottom"}, h("a",{class:"btn small",href:link,text:checkSeat?"Review my seat":open ? "View raid & RSVP" : "View raid"}),
         h("a",{href:link+"/roster",text:"Roster & waitlist"}))));
   card.querySelector(".rp-date").appendChild(raidSkin357(h,card,item.art));
   return card;
@@ -201,7 +202,7 @@ export async function renderRaidPlanner(body, options) {
   desk.append(
     h("header",{class:"rp-hero"},h("div",null,h("h2",{text:"Olympus Forever raid planner"}),
       h("p",{text:scheduleOnly ? "Browse the raid schedule here. Verify your guild character to see rosters and sign up." :
-        "Keep your original signup for paired raids. The raid lead confirms your place."})),
+        "Sign up for each date. If the raid leader offers a seat, open the raid and confirm before the deadline. Keep existing signups for paired raids."})),
       h("div",{class:"btn-row"},schedule,newEvent),disclose("Raid links","rp-links"),nav),
     h("div",{class:"rp-layout"},calendar,h("section",{class:"rp-agenda"},filters,
       h("div",{class:"rp-summary"},heading,status,allDays),agenda)));
@@ -299,7 +300,8 @@ export async function renderRaidPlanner(body, options) {
       if(role.value!=="all" && (e.status!=="scheduled" || start<=at || !remaining(e,role.value)))return false;
       switch(filter.value){
         case "mine": return !!e.mine && e.mine.status!=="no";
-        case "due": return isOpen(e,at) && (!e.mine || e.mine.changedSinceRsvp);
+        case "due": return isOpen(e,at) && (!e.mine || e.mine.changedSinceRsvp) ||
+          e.status==="scheduled"&&start>at&&!e.mine?.changedSinceRsvp&&e.mine?.decision==="accepted"&&e.mine.status==="tentative";
         case "signup": return isOpen(e,at) && left(e)>0;
         case "upcoming": return e.status==="scheduled" && end>at;
         case "open": return isOpen(e,at) && (e.capacity===null || e.counts.accepted<e.capacity);

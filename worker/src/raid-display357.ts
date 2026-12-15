@@ -35,7 +35,7 @@ const own=(e:CalendarEvent219)=>{
  if(e.my_answer==='no')return 'Absent';
  if(e.my_earlier)return 'Earlier start · '+nameOf(e.my_answer);
  const answer=e.my_role==='bench'?'Bench requested':e.my_role&&e.my_answer==='yes'?roleLabel357(nameOf(e.my_role)):nameOf(e.my_answer);
- return answer+' · '+(e.my_decision==='accepted'?(e.my_answer==='yes'?'Confirmed':'Accepted tentative'):
+ return answer+' · '+(e.my_decision==='accepted'?(e.my_answer==='yes'?'Confirmed':'Seat unconfirmed · open raid'):
   e.my_decision==='bench'?'Waitlisted':e.my_decision==='declined'?'Declined':'Awaiting decision');
 };
 
@@ -49,7 +49,7 @@ export function calendarEmbed357(events:CalendarEvent219[],url:string,page:numbe
  const available=events.slice(0,5);
  const hint=history?'Choose a past date to review your attendance.':list?
    'Buttons apply to the first raid only. Use /raid hub to choose another date.':
-   'Choose a date below or try `/raid hub find` with `Fri Hyjal`.';
+   'Choose a date to sign up or confirm an offered seat. Raider approval alone does not sign you up. Try `/raid hub find` with `Fri Hyjal`.';
  return {
    ...raidTheme357(raidIcon357()),title:(history?'Raid history':'Upcoming raids')+(page>1?' · Page '+page:''),url,color:history?palette357.closed:palette357.gold,
    description:available.length?hint:history?'No past events remain in the calendar history.':'No upcoming Olympus events are currently scheduled.',
@@ -74,7 +74,7 @@ function headline(e:CalendarEvent219){
  const lines=[
   clock(e)+(active(e)?' · <t:'+e.starts_at+':R>':''),
   statusLine(e),
-  '**Roster**  '+rank(e)+(e.provisional?' · '+e.provisional+' accepted tentative':''),
+  '**Roster**  '+rank(e)+(e.provisional?' · '+e.provisional+' unconfirmed':''),
   confirmed?roleLabel357('Tank')+' '+e.tank+'  ·  '+roleLabel357('Healer')+' '+e.healer+'  ·  '+roleLabel357('Damage')+' '+e.damage+(other>0?'  ·  Other '+other:''):'',
   e.earlier?e.earlier+' '+(e.earlier===1?'reply predates':'replies predate')+' the time change.':'',
   own(e)?'**You**  '+own(e)+(e.my_earlier&&e.my_answer!=='no'&&open(e)?' · Update your RSVP below.':''):'',
@@ -92,7 +92,7 @@ export function eventEmbed357(e:CalendarEvent219,url:string,privateHub=false):Gu
    footer:{text:'Bench requests require an organizer decision.'+(privateHub?' '+privateFooter:'')}};
 }
 
-const groups=['Confirmed','Accepted tentative','Officer waitlist','Awaiting decision','Declined','Earlier start','Absent'];
+const groups=['Confirmed','Unconfirmed seats','Officer waitlist','Awaiting decision','Declined','Earlier start','Absent'];
 type Row=Record<string,unknown>;
 function section(r:Row){
  if(r.status==='no')return 6;

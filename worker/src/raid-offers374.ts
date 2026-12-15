@@ -1,0 +1,92 @@
+import type {Env} from './env';
+import {now} from './db';
+import {qualifiesSql} from './community-context';
+import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-command-authority219';
+import type {CalendarEvent219} from './guild-calendar219';
+import {OLYMPUS_FOREVER_ID, validForeverInstall} from './forever-discord';
+import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
+import {raidOrganizerFence307} from './guild-roster-decisions307';
+import {deliveryRoles350} from './raid-resources343-provider';
+
+const regular=(e:string)=>`(${e}.op_id=${e}.id OR ${e}.op_id GLOB 'series336:*')`;
+// Only the exact new leader decision creates an offer. Treat legacy,
+// automatic and tentative signups without this receipt as before.
+export function offerJournal374(env:Env,eventId:string,actorId:string,at:number,member:{ref:string}|{id:string},previous:number){
+ const byRef='ref' in member;
+ return env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields)
+ SELECT e.id,'updated',s.discord_id,?3,json_array('raidOffer374',s.decision_revision,e.starts_at)
+ FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+ WHERE changes()=1 AND e.id=?1 AND ${regular('e')} AND e.status='scheduled'
+   AND s.discord_id=${byRef?'(SELECT discord_id FROM community_refs WHERE ref=?4)':'?4'}
+   AND s.decision_revision=?5+1 AND s.decision='accepted' AND s.status='tentative'
+   AND s.decided_by=?2 AND s.decided_at=?3 AND s.rsvp_starts_at=e.starts_at`)
+   .bind(eventId,actorId,at,byRef?member.ref:member.id,previous);
+}
+export function offerSql374(s:string,start:string){
+ return `(${s}.decision='accepted' AND ${s}.status='tentative'
+ AND ${s}.rsvp_starts_at=${start} AND EXISTS(SELECT 1 FROM community_event_changes receipt374
+ WHERE receipt374.event_id=${s}.event_id AND receipt374.actor=${s}.discord_id
+   AND receipt374.action='updated' AND receipt374.at=${s}.decided_at
+   AND receipt374.fields=json_array('raidOffer374',${s}.decision_revision,${start})))`;
+}
+export function offerFrom374(pending:number|boolean|null,at:number|null,starts:number,revision:number|null){
+ if(!pending||!at||!revision)return null;
+ const deadline=Math.min(starts,Math.max(starts-86400,at+7200)),t=now();
+ return {deadline,flagged:t>=starts-172800,expired:t>=deadline,revision};
+}
+const deadline=`min(e.starts_at,max(e.starts_at-86400,s.decided_at+7200))`;
+const filter=`${regular('e')} AND e.status='scheduled' AND e.retain_until>unixepoch() AND ${offerSql374('s','e.starts_at')}`;
+type Row={decided_at:number;starts_at:number;decision_revision:number;name:string};
+const toOffer=(r:Row)=>offerFrom374(true,r.decided_at,r.starts_at,r.decision_revision)!;
+export async function myOffer374(env:Env,a:GuildActor219,id:string){
+ if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID)return null;
+ const [q]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.decided_at,s.decision_revision,e.starts_at
+ FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+ WHERE e.id=?1 AND s.discord_id=?2 AND ${filter} AND ${qualifiesSql('?2')}`).bind(id,a.id)]);
+ const row=q.results[0] as Row|undefined;
+ return row?toOffer(row):null;
+}
+export async function pendingSeats374(env:Env,a:GuildActor219,event:CalendarEvent219){
+ if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID)return [];
+ const p=await raidOrganizerFence307(env,a,event,6);
+ if(!p)return [];
+ const [q]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.decided_at,s.decision_revision,e.starts_at,${eventParticipantNameSql226(env,'u')} name
+ FROM community_events e JOIN community_event_signups s ON s.event_id=e.id JOIN site_users u ON u.discord_id=s.discord_id
+ WHERE e.id=?1 AND e.revision=?2 AND e.starts_at>?3 AND ${filter} AND ?4>unixepoch()
+ AND (${p.sql}) AND ${qualifiesSql('?5')} AND ${eventParticipantSql226(env,'s.discord_id')}
+ ORDER BY s.decided_at,s.discord_id LIMIT 100`).bind(event.id,event.revision,now(),a.deadline,a.id,...p.values)]);
+ return (q.results as Row[]).map(r=>({name:r.name,...toOffer(r)}));
+}
+export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent219,revision:number,until=a.deadline){
+ if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(revision)||revision<=0||!Number.isSafeInteger(until)||until<=now()||until>a.deadline||
+   !await deliveryRoles350(env,a.id))return false;
+ // This is a held place. No new spot, seat policy, override, or deadline
+ // exemption for ordinary signups is created by confirming it.
+ const [q]=await guildActorBatch219(env,a,[
+   env.DB.prepare(`UPDATE community_event_signups AS s SET status='yes',revision=revision+1,decision_revision=decision_revision+1,
+     updated_at=unixepoch(),write_nonce=lower(hex(randomblob(16)))
+     WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision_revision=?4
+       AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.revision=?3 AND ${filter}
+         AND unixepoch()<?5 AND unixepoch()<${deadline}) AND ${qualifiesSql('?2')} AND ${guildActorFence219(env,a,2)}`)
+     .bind(event.id,a.id,event.revision,revision,until),
+   env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()=1').bind(event.id),
+   env.DB.prepare("INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.raid_seat_confirmed',?2,NULL WHERE changes()=1").bind(a.id,event.id)
+ ]);
+ return q.meta.changes===1;
+}
+// One bounded date per signed sweep. The receipt, start and current state
+// are rechecked in the update, so a confirmed or superseded offer cannot expire.
+const due=`e.starts_at<=unixepoch()+86400 AND ${filter} AND unixepoch()>=${deadline}`;
+export const dueOffers374=`SELECT 1 FROM community_events e JOIN community_event_signups s ON s.event_id=e.id WHERE ${due} LIMIT 1`;
+export async function expireOffers374(env:Env){
+ const first=await env.DB.prepare(`SELECT e.id FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
+   WHERE ${due} ORDER BY e.starts_at,e.id LIMIT 1`).first<{id:string}>();
+ if(!first)return 0;
+ const [q]=await env.DB.batch([
+   env.DB.prepare(`UPDATE community_event_signups AS s SET decision='bench',decision_revision=decision_revision+1,
+     decided_at=unixepoch(),decided_by=NULL,revision=revision+1,updated_at=unixepoch(),write_nonce=lower(hex(randomblob(16)))
+     WHERE s.event_id=?1 AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND ${due})`).bind(first.id),
+   env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()>0').bind(first.id)
+ ]);
+ return q.meta.changes;
+}
