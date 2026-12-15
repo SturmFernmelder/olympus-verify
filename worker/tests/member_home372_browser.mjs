@@ -10,7 +10,10 @@ import {build} from 'esbuild';
 import {browserRun,readBrowserScenario} from './raid_browser_process.mjs';
 
 async function scenario(width,token) {
-  const send=(kind,obj)=>fetch('/fixture/'+token+'/'+kind,{method:'POST',body:JSON.stringify(obj)});
+  const send=async(kind,obj)=>{
+    const res=await fetch('/fixture/'+token+'/'+kind,{method:'POST',body:JSON.stringify(obj)});
+    if(!res.ok)throw Error('Fixture callback rejected '+kind+' for '+innerWidth+'px');
+  };
   const checks=[],find=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
   function check(name,pass){if(!pass)throw Error(name);checks.push(name);}
   async function wait(name,condition){
@@ -25,6 +28,7 @@ async function scenario(width,token) {
   window.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
   await send('ready',{width});
   try {
+    check('Requested viewport is rendered at '+width+'px, observed '+innerWidth,innerWidth===width);
     await import('/static/app.js');
     await wait('Home announcements',()=>find('.homeGuildNews372 summary'));
     await wait('Upcoming raids',()=>all('.homeRaid370').length===3);
@@ -52,7 +56,10 @@ async function scenario(width,token) {
     find('.reviewRow370').click();
     await wait('Officer detail',()=>find('.availability372'));
     const week=find('select[aria-label="Availability week"]'),panel=find('.availability372');
-    check('Original local hours beside viewer time',panel.textContent.includes('Your time')&&panel.textContent.includes('Asia/Kathmandu')&&panel.textContent.includes('06:00–09:00'));
+    // A midnight in the viewer's zone may split the applicant's single morning into two lines.
+    const original=all('.availability-pair372 > div:nth-child(2) b').map(el=>el.textContent);
+    check('Original local hours beside viewer time',panel.textContent.includes('Your time')&&panel.textContent.includes('Asia/Kathmandu')&&
+      original.some(x=>x.startsWith('06:00–'))&&original.some(x=>x.includes('–09:00')));
     const firstWeek=panel.textContent;
     week.value='1';week.dispatchEvent(new Event('change'));
     check('Next week has a different date',panel.textContent!==firstWeek);
@@ -98,6 +105,13 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1'),route=url.pathname;
   if(!active || req.headers.host!=='127.0.0.1:'+server.address().port){res.writeHead(403).end();return;}
   if(route==='/fixture/'+active.token && req.method==='GET'){
+    // Full Chromium can clamp the outer window to a desktop minimum. Give the
+    // actual site the specified viewport, just like the raid-team browser fixture.
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+    res.end('<!doctype html><iframe title="Member site" style="border:0" width="'+active.width+'" height="900" src="'+route+'/page#/"></iframe>');
+    return;
+  }
+  if(route==='/fixture/'+active.token+'/page' && req.method==='GET'){
     const data=JSON.stringify(boot).replaceAll('<','\\u003c');
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"});
     res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><body><div id="app"></div><script type="application/json" id="boot">'+data+'</script><script type="module">('+scenario.toString()+')('+active.width+',"'+active.token+'")</script>');return;
@@ -124,7 +138,7 @@ try{
   for(const width of [1440,390]){
     active=browserRun(width,randomUUID());
     const child=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--hide-scrollbars',
-      '--window-size='+width+',920','--user-data-dir='+path.join(profiles,String(width)),
+      '--window-size='+Math.max(width+32,800)+',980','--user-data-dir='+path.join(profiles,String(width)),
       'http://127.0.0.1:'+server.address().port+'/fixture/'+active.token+'#/'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
     const result=await readBrowserScenario(child,active);
     assert.equal(result.error,undefined,result.error);
