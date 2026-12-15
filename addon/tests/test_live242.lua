@@ -182,7 +182,12 @@ do
   r.mac=h.hmacSha256hex(x.e.OlympusVerifyConfig.secret,table.concat({"verification242",r.guid,h.normalizeCharacter(r.character),r.status,r.discordRole,r.observedAt,r.expiresAt},"|")):sub(1,32)
   x.e.OlympusQueue={verificationResults242={r}}
   check("fresh signed current status replies already verified with role",x.v.VerificationReply(r.character,r.guid):find("already verified. Discord role: Veteran",1,true)~=nil)
+  local retry="Once you appear on the roster, get a fresh code."
+  check("negative native read takes precedence over a cached role",x.v.VerificationReply(r.character,r.guid,retry,false)==retry)
+  check("unavailable native read never claims a cached role",x.v.VerificationReply(r.character,r.guid,retry,nil)==retry)
+  check("positive native read retains current signed status",x.v.VerificationReply(r.character,r.guid,"waiting",true):find("already verified",1,true)~=nil)
   x.e.NOW=x.e.NOW+301
+  check("expired cached status preserves native guidance",x.v.VerificationReply(r.character,r.guid,"waiting",true)=="waiting")
   check("expired server status does not renew from a reply",not x.v.VerificationReply(r.character,r.guid):find("already verified",1,true))
 end
 do

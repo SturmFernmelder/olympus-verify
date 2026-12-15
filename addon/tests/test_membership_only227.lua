@@ -43,6 +43,26 @@ local noted = #WHISPERS
 check("Treasury note sends through safe self transport", OlympusVerifyAPI.TreasuryTransport.Note("synthetic receipt"), true)
 check("Treasury self target preserves full native suffix", WHISPERS[noted + 1].to, "Fern Melder-ActualRealm")
 
+-- Exercise the actual Live242 reply path. A negative native result used to
+-- disappear behind a generic delivery message meant for a different case.
+GetGuildInfo = function() return "OLYMPUS PRIME", "Guild Master", 0 end
+GetRealmName = function() return "ActualRealm" end
+IsInGuild = function() return true end
+C_GuildInfo.MemberExistsByName = function() return false end
+assert(loadfile("../OlympusVerify/OlympusVerifyLive242.lua"))("OlympusVerify")
+local early = OlympusHmac.codeFor(key, "Early Sender", OlympusHmac.utcDay(NOW))
+local sent = #WHISPERS
+handler(frame, "CHAT_MSG_WHISPER", "!verify " .. early, "Early Sender", "", "", "", "", 0, 0, "", 0, 12345, "Player-1-ABCD9876")
+local responses = {}
+for i = sent + 1, #WHISPERS do
+  if WHISPERS[i].to == "Early Sender" then responses[#responses+1]=WHISPERS[i].text end
+end
+check("one response to a pre-join sender",#responses,1)
+local message=responses[1] or ""
+check("the sender knows when and where to get a new code",message:find("roster",1,true)~=nil and message:find("Get my code",1,true)~=nil and message:find("#olympus-verify",1,true)~=nil,true)
+check("message discloses no code and fits the whisper limit",#message<=255 and not message:find(early,1,true),true)
+check("early request grants no invite",#OlympusVerifyDB.queue,0)
+
 -- Legacy invitation behaviour remains available only with the separately configured legacy mode.
 OlympusVerifyConfig.membershipOnly = false
 local legacy = OlympusHmac.codeFor(key, "Legacy Joiner", OlympusHmac.utcDay(NOW))

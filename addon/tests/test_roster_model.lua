@@ -78,6 +78,57 @@ do
 end
 
 do
+  local f=fixture(true)
+  local row=f.rows[1]
+  local id=row.guid
+  for _,case in ipairs({
+    {"local_pending","pending","Sync while idle","click Sync once"},
+    {"awaiting_verification","pending","Wait for the Watcher","/reload"},
+    {"refresh_verification","pending","Refresh with Sync","click Sync once"},
+    {"verification_review","pending","Review original request","My status"},
+    {"pending","pending","Verification in progress","My status"},
+    {"prejoin_request","unverified","Get a fresh code","Get my code"},
+  }) do
+    row.status,row.statusDetail=case[2],case[1]
+    local ready,d=f.read()
+    local info=d.byGuid[id]
+    check(case[1].." explains the request and cannot use an older positive recommendation",
+      not ready[id] and d.ready==0 and info.verificationHold and info.state=="held"
+      and info.label==case[3] and info.reason:find(case[4],1,true))
+  end
+  f.sp.promotions={}
+  f.sp.held={{guid=id,name=row.name,reason="unverified-initiate"}}
+  row.statusDetail=nil
+  local ready,d=f.read()
+  check("a current unverified hold on its own is not called a pre-join whisper",
+    d.byGuid[id].label=="Verification required" and not ready[id] and d.sourceHeld==1)
+  row.verification={status=row.status,statusDetail="prejoin_request"}
+  ready,d=f.read()
+  check("native Guild input links the prior nonmember whisper to the right action without another Sync",
+    d.byGuid[id].label=="Get a fresh code" and d.byGuid[id].reason:find("My status",1,true)
+    and not d.byGuid[id].reason:find("Sync",1,true) and not ready[id])
+  f.sel.completed=false; f.sel.stoppedReason="selection-admission-expired"
+  ready,d=f.read()
+  check("a stopped batch does not conceal the current post-join verification instruction",
+    d.byGuid[id].label=="Get a fresh code" and not ready[id])
+  row.verification=nil
+  ready,d=f.read()
+  check("stopped checks surface their cause without directing an unverified Initiate to an unavailable Check control",
+    d.byGuid[id].label=="Check expired" and d.byGuid[id].state=="held"
+    and d.byGuid[id].reason:find("My status",1,true) and not ready[id])
+  f.sel.stoppedReason="unverified-initiate"
+  ready,d=f.read()
+  check("a stopped check with an explicit unverified row gives verification instructions",
+    d.byGuid[id].label=="Verification required" and d.byGuid[id].reason:find("Get my code",1,true)
+    and not ready[id])
+  f.sel.stoppedReason="PRIVATE_CANARY"
+  ready,d=f.read()
+  check("unknown stop codes never reach the promotion label or reason",
+    d.byGuid[id].label=="Review eligibility" and not d.byGuid[id].reason:find("PRIVATE_CANARY",1,true)
+    and not ready[id] and f.effects==0)
+end
+
+do
   local f = fixture()
   local ready, d = f.m.Promotions(f.rows, nil, f.e.NOW)
   check("missing projection retains potential counts without manufacturing readiness", d.nativeInitiates == 3 and d.knownVerifiedInitiates == 2 and d.ready == 0 and next(ready) == nil and d.state == "unavailable")

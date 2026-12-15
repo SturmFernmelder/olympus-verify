@@ -62,6 +62,81 @@ local rowHolds = {
   ["discord-entitlement-unknown"] = {"Discord role unconfirmed", "Look up the linked account's Knight rank in Discord. Once its role is visible, select this Member and check Veteran eligibility again."},
   ["directive-rank-policy-held"] = {"Promotion policy held", "Compare the guild's current rank names with /olv diagnostics scope. Ask the Guild Master to review the rank setup before checking again."},
 }
+-- A local submission, its delivery receipt and a promotion recommendation
+-- have independent clocks. A pending request can withhold a button, never
+-- supply one. Guild rows carry the classifier in verification, desk rows inline.
+local requestSteps = {
+  local_pending = {"Sync while idle", "Open the full guild roster and click Sync once while idle. Keep the Watcher running. The member does not need to whisper again."},
+  awaiting_verification = {"Wait for the Watcher", "Check the desktop Watcher. When the result appears, /reload while idle to load it here. Keep the original request."},
+  refresh_verification = {"Refresh with Sync", "Open the full guild roster and click Sync once while idle. Load the new Watcher list before deciding whether to request another code."},
+  verification_review = {"Review original request", "Ask the member to check My status in #olympus-verify. Check /olv status and review the original request before sending any reminder."},
+  prejoin_request = {"Get a fresh code", "The earlier whisper did not show guild membership. Ask the member to open My status in #olympus-verify. If still unlinked, use Get my code and whisper a fresh code from this character now that it is on the roster."},
+  pending = {"Verification in progress", "Ask the member to check My status in #olympus-verify. Wait for a verified result before reviewing promotion."},
+}
+local function requestHold(row)
+  if not initiate(row) then return end
+  local key=row.statusDetail or type(row.verification)=="table" and row.verification.statusDetail
+  local step
+  if row.status=="pending" then
+    step=key~="prejoin_request" and requestSteps[key] or requestSteps.pending
+  elseif row.status=="unverified" and key=="prejoin_request" then
+    step=requestSteps.prejoin_request
+  end
+  if step then
+    local info=detail("held",step[1],step[2])
+    info.verificationHold=true
+    return info
+  end
+end
+
+-- Keep the validated reason in the details and make the cause visible in
+-- the narrow Promotion column. Do not render raw Watcher codes or identifiers.
+local checkLabels = {
+  ["native-roster-receipt-required"]="Sync full roster",
+  ["native-roster-changed-or-expired"]="Refresh roster with Sync",
+  ["rate-limit-retries-exhausted"]="Watcher rate limited",
+  ["rate-limit-exceeds-scan"]="Watcher rate limited",
+  ["selection-admission-expired"]="Check expired",
+  ["selected-target-unavailable"]="Check roster identity",
+  ["invalid-selected-page"]="Invalid check result",
+  ["source-unknown"]="Check result unknown",
+  ["source-refused"]="Check refused",
+  ["directive-rank-policy-held"]="Promotion policy held",
+  ["native-rank-scheme-unconfirmed"]="Guild rank table unconfirmed",
+  ["flagship-native-scope-unconfirmed"]="Check guild and realm",
+  ["native-secret-unconfigured"]="Check server settings",
+  ["selection-source-not-current"]="Sync guild roster",
+  ["native-snapshot-unavailable"]="Sync full roster",
+  ["promotion-actor-unconfirmed"]="Check officer rank",
+  ["native-identity-ambiguous"]="Check roster identity",
+  ["entitlement-expired"]="Rank check expired",
+  ["native-snapshot-changed"]="Guild roster changed",
+  ["launch-page-verification-changed"]="Verification changed",
+  ["selection-read-expired"]="Check expired",
+  ["launch-read-window-exhausted"]="Check timed out",
+  ["scan-expired"]="Check expired",
+  ["operator-stopped"]="Officer stopped check",
+  ["superseded"]="Load newer result",
+}
+local function stoppedCheck(selected,row,canCheck)
+  if selected.code=="unverified-initiate" and initiate(row) and row.status=="unverified" then
+    local why=rowHolds["unverified-initiate"]
+    return detail("held",why[1],why[2])
+  end
+  local label=checkLabels[selected.code] or "Review eligibility"
+  local why=selected.reason
+  if selected.refreshable and initiate(row) and not verified(row) and
+    not (selected.code=="native-rank-scheme-unconfirmed" or selected.code=="promotion-actor-unconfirmed") then
+    -- The Check button is unavailable to these Initiates. Do not send the
+    -- officer looking for a control that cannot appear on this row.
+    why="Confirm the character in the guild roster and ask the member to check My status in #olympus-verify. Once verified, click Sync with the full roster loaded."
+  elseif canCheck and (selected.code=="entitlement-expired"
+    or selected.code=="selection-read-expired" or selected.code=="scan-expired" or selected.code=="launch-read-window-exhausted"
+    or selected.code=="launch-page-verification-changed") then
+    why="Open the guild roster, let offline members load and click Sync. When the Watcher shows a new result, /reload while idle."
+  end
+  return detail(canCheck and "check" or "held",label,why)
+end
 -- Held-row reason text is not validated by Current. Count only fixed codes and
 -- use fixed display text; never copy an arbitrary source reason into the UI.
 local function sourceRows(rows, maximum, byGuid, counts, risk)
@@ -237,6 +312,7 @@ function M.Promotions(list, launchAPI, now)
     local boundMember=current and current.identity and current.identity.primeInitiates and row.rankIndex==8
       and row.rank=="Member" and verified(row)
     local memberMayCheck=boundMember and not launchAPI.pending[id] and (attemptStatus=="clear" or attemptStatus=="settled" or attemptStatus=="renew")
+    local request=requestHold(row)
     if initiate(row) and id and seen[id] == 1 and verified(row) then
       diagnostics.knownVerifiedInitiates = diagnostics.knownVerifiedInitiates + 1
     end
@@ -253,7 +329,7 @@ function M.Promotions(list, launchAPI, now)
         and "The native roster currently lists this character as "..row.rank..". The client reported a blocked promotion API; its block and original history remain in place. No addon promotion is ready from this view."
         or "The native roster currently lists this character as "..row.rank..". Earlier promotion history remains held or unconfirmed; it has not been cleared or treated as completed. No addon promotion is ready from this view.")
     elseif rankScheme and not whole(row.rankIndex,rankScheme.veteran+1,rankScheme.initiate) then info = detail("wrong_rank", "Native rank needs no supported promotion", "This source profile only supports promotion from native slots below its Veteran target through Initiate; no supported target is above this current rank.")
-    elseif not current then info = detail("unavailable", "Promotion source unavailable", unavailable)
+    elseif not current then info = request or detail("unavailable", "Promotion source unavailable", unavailable)
     elseif attemptStatus=="blocked" then info=detail("held","Client promotion action blocked","The client reported a blocked promotion API. Original attempt history is retained; this view cannot clear the block or send a fallback.")
     elseif launchAPI.pending[id] ~= nil or attemptStatus=="pending"
       or not attemptStatus and type(launchAPI.AttemptHeld)=="function" and launchAPI.AttemptHeld(id,current,row.rankIndex) then
@@ -263,6 +339,7 @@ function M.Promotions(list, launchAPI, now)
       else
         info=detail("held","Review rank history","Open Guild activity and compare the last promotion with this character's current WoW rank. An officer must review unresolved attempts. The addon will not repeat them.")
       end
+    elseif request then info=request
     elseif attemptStatus=="renew" and (not selected or recommendations[id]) then
       info=detail("check","New rank check needed","This character held a higher rank before. Review Guild activity, then Sync the full roster. Load the new result at login or reload. The previous promotion cannot be repeated.")
     elseif attemptStatus=="recheck" then info=detail("recheck","Next rank check due","The last rank change is confirmed. In PRIME, Sync checks the next Veteran step. You can also recheck this character now. Load the fresh result, then click once for the next rank.")
@@ -271,9 +348,7 @@ function M.Promotions(list, launchAPI, now)
         local label = selected.code=="awaiting-result" and "Awaiting Watcher result"
           or selected.code=="rate-limited-wait" and "Watcher rate limited" or "Watcher check in progress"
         info=detail("checking",label,selected.reason)
-      elseif selected.refreshable==true and (memberMayCheck or initiate(row) and verified(row)) then info=detail("check","Fresh check needed",selected.reason)
-      else info=detail("held",selected.code=="directive-rank-policy-held" and "Promotion policy held"
-        or selected.code=="native-rank-scheme-unconfirmed" and "Guild rank table unconfirmed" or "Selected read held",selected.reason) end
+      else info=stoppedCheck(selected,row,selected.refreshable==true and (memberMayCheck or initiate(row) and verified(row))) end
     elseif current.identity and current.identity.primeInitiates and initiate(row) and verified(row)
       and not selected then
       info=detail("check","Awaiting roster export","On Fern, open the full guild roster and click Sync. The Watcher checks the Initiate automatically. After the result loads in WoW, select the character and click Promote when ready.")
@@ -316,7 +391,7 @@ function M.Promotions(list, launchAPI, now)
         or source.expiresAt ~= page.expiresAt or source.scanExpiresAt ~= page.scan.expiresAt
         or source.offset ~= page.entitlements.offset or source.row~=original.row or source.page~=page then
         info = detail("unavailable", "Original source unavailable", "The recommendation is not bound to its original page and scan expiry; no promotion is ready.")
-      elseif source.actionHeld then info=detail("held","Selected read held","The selected result is pending or held; no historical recommendation can supply its action authority.")
+      elseif source.actionHeld then info=detail("held","Fresh check required","Click Sync with the full guild roster loaded. Check the Watcher for this character's new result before reviewing a promotion.")
       elseif source.kind~="selected" or type(recommendations[id].intent)~="table" then info=detail("no_recommendation","Check selected GUID","Discovery is advisory. A fresh Directive selected plan is required before a promotion click.")
       elseif row.rankIndex~=recommendations[id].currentSlot and attemptStatus~="continue" then info=detail("wrong_rank","Native rank changed","The current native rank differs from this recommendation. Recheck the selected GUID; no action is ready.")
       elseif not rankScheme or not readable(row.rank) or row.rank~=rankScheme.names[row.rankIndex+1] then info=detail("unavailable","Native rank label unconfirmed","The native rank label does not match this exact source profile and slot. Recheck the selected GUID; no action is ready.")

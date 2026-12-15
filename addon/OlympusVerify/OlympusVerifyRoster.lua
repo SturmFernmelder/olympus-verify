@@ -280,6 +280,11 @@ local function EvidenceStamp()
   local verified=type(q)=="table" and q.verified
   return q,why,stale,type(verified)=="table" and verified.fetchedAt,type(verified)=="table" and verified.snapshotAt
 end
+-- A whisper can arrive while the desk is open without any roster event
+-- or new Watcher file. Invalidate the cached rows on a local intake change.
+function Desk.pendingRevision()
+  if type(R.PendingRevision)=="function" then return R.PendingRevision() end
+end
 local function Reload()
   Desk.inactiveRows=nil
   local list, info = R.Members()
@@ -311,6 +316,7 @@ local function Reload()
     if type(m.snapshotAt)=="number" and (not cache.snapshotAt or m.snapshotAt<cache.snapshotAt) then cache.snapshotAt=m.snapshotAt end
   end
   cache.source,cache.error,cache.stale,cache.fetched,cache.snapshot=EvidenceStamp()
+  cache.pendingRevision=Desk.pendingRevision()
 end
 
 local function Say(text)
@@ -411,6 +417,7 @@ local function ReadReminders()
   return reminderLog
 end
 local function Visible(log)
+  if cache.pendingRevision~=Desk.pendingRevision() then Reload() end
   if OnlineInitiates() and view.columns and view.columns.reminder and not log then log=ReadReminders() end
   if Desk.preset=="inactive" and OlympusVerifyWorkspace then
     local inactive=OlympusVerifyInactiveDesk
@@ -455,7 +462,7 @@ local function Visible(log)
     end
     local promotionRow=Desk.preset~="promotions" or action.historical or action.state=="ready"
       or action.state=="check" or action.state=="checking" or action.state=="recheck" or action.state=="pending"
-      or m.rankIndex==9 and m.status=="verified" and not m.historicalLinked
+      or m.rankIndex==9 and (m.status=="verified" and not m.historicalLinked or action.verificationHold)
     local readyInitiate=Desk.shortcut~="ready" or m.rankIndex==9 and m.status=="verified"
       and not m.historicalLinked and Eligible(m,candidates)
     if promotionRow and readyInitiate and (not view.initiates or m.rankIndex == 9) and matches
@@ -492,7 +499,9 @@ function Desk.value(key,m,log)
   if key=="level" then return tostring(m.level or ""),tostring(m.level or "") end
   if key=="action" then
     if Desk.preset=="inactive" then return "removal","Eligible for removal review" end
-    local a=ActionFor(m);return a.state,a.label
+    -- A held group includes many different causes. Do not name the whole
+    -- group after the first visible character's particular instruction.
+    local a=ActionFor(m);return a.state,a.state=="held" and "On hold" or a.label
   end
   if key=="seen" then
     local d=m.days
@@ -670,7 +679,8 @@ local function DetailLines(m)
     "Native GUID: "..Clean(m.guid or "unavailable")..(m.discord and " | Known Discord: @"..Clean(m.discord) or " | No current Discord name supplied"),
     "Promotion readiness: "..Clean(action.label or action.state)..". "..Clean(action.reason or diagnostics.reason),
     action.historical and ("Dated discovery target: "..Clean(action.historicalTargetName)..". This historical row does not renew action freshness.") or "No supported promotion was recorded in the dated discovery for this GUID.",
-    "Next step: "..(NEXT_STEP[m.statusDetail or m.status] or NEXT_STEP.unknown),
+    action.verificationHold and "Promotion needs a separate current eligibility check after verification."
+      or "Next step: "..(NEXT_STEP[m.statusDetail] or NEXT_STEP[m.status] or NEXT_STEP.unknown),
   }
 end
 local function ShowDetail(m, visible, log)
@@ -686,7 +696,9 @@ local function ShowDetail(m, visible, log)
   end
   if W.reminderButton then
     local allowed,reason,prior
-    if visible and m and m.guid and R.ReminderEligibility and R.SendInitiateReminder then
+    if visible and m and m.status=="pending" then
+      reason="Verification unresolved. No reminder will be sent."
+    elseif visible and m and m.guid and R.ReminderEligibility and R.SendInitiateReminder then
       allowed,reason,prior=R.ReminderEligibility(m.full,m.guid)
     end
     W.reminderButton.target=allowed and m or nil
@@ -710,7 +722,7 @@ local function ShowDetail(m, visible, log)
     if Desk.preset=="inactive" then
       lines[4]="Removal: "..(visible and "eligible for named review." or "outside this filter.")
       lines[#lines+1]="Tick eligible rows and choose Review removals. Each removal has a separate named button."
-    else
+    elseif not action.verificationHold then
       lines[#lines+1]=NEXT_STEP[m.statusDetail] or NEXT_STEP[m.status] or NEXT_STEP.unknown
     end
     if m.status=="verified" and not m.discord then lines[#lines+1]="Discord handle unavailable. Sync loads the latest available Watcher file." end
@@ -875,7 +887,8 @@ end
 function W.Refresh(scrolling)
   if not frame or not frame:IsShown() or InCombatLockdown and InCombatLockdown() then return end
   local q,err,stale,fetched,snapshot=EvidenceStamp()
-  if q~=cache.source or err~=cache.error or stale~=cache.stale or fetched~=cache.fetched or snapshot~=cache.snapshot then Reload() end
+  if q~=cache.source or err~=cache.error or stale~=cache.stale or fetched~=cache.fetched or snapshot~=cache.snapshot
+    or cache.pendingRevision~=Desk.pendingRevision() then Reload() end
   local now=time()
   local list,candidates,why,reminders,log
   -- Wheel and slider movement only change the visible slice. Every action and each new
@@ -1167,6 +1180,7 @@ local function preferenceValue(key,value)
   end
   if key=="status" or key=="action" then
     if value=="removal" then return key=="action" end
+    if key=="status" and R.VerificationDetail and R.VerificationDetail(value) then return true end
     for _,v in ipairs(key=="status" and STATUS_FILTERS or ACTION_FILTERS) do if v[1]==value then return true end end
   end
 end
@@ -1569,6 +1583,7 @@ local function Build()
   W.reminderButton=Button(frame,"Whisper reminder",170,24,function(self,button,down)
     if button~="LeftButton" or down or not self.target or not frame:IsShown() or not self:IsEnabled()
       or IsShiftKeyDown and IsShiftKeyDown() or IsAltKeyDown and IsAltKeyDown() or IsControlKeyDown and IsControlKeyDown() then return end
+    if cache.pendingRevision~=Desk.pendingRevision() then W.Refresh();return end
     local m=self.target
     if not selected or selected.guid~=m.guid or selected.full~=m.full then return end
     local _,message=R.SendInitiateReminder(m.full,m.guid)
@@ -1698,6 +1713,7 @@ local function Build()
       local b = CreateFrame("Button", nil, r)
       b:SetSize(156, Layout.ROW_H); b:SetPoint("LEFT", r, "LEFT", 400, 0)
       b:SetScript("OnClick", function(self)
+        if cache.pendingRevision~=Desk.pendingRevision() then W.Refresh();return end
         local m = self.member
         if not m then return end
         local called, ok, why = pcall(R.OpenWhisper, m.full, m.guid)

@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.62" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.63" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -251,6 +251,9 @@ local function Event(e)
   e.ts = e.ts or time()
   table.insert(db.events, e)
   while #db.events > MAX_EVENTS do table.remove(db.events, 1) end
+  if (e.type=="whisper" or e.type=="mail") and e.ok==true and OlympusVerifyGuild and OlympusVerifyGuild.SubmissionChanged then
+    OlympusVerifyGuild.SubmissionChanged(e)
+  end
 end
 
 local function BaseName(full) return (string.match(full or "", "^([^%-]+)")) end
@@ -403,17 +406,21 @@ local function HandleCode(source, sender, text, guid, lineId, mailObservation)
         end
       end
       -- .227: a valid code proves control, not current guild membership. Keep the old invite workflow opt-in.
-      Print(string.format("%s from %s: code confirmed locally. The Watcher checks signed evidence when WoW writes it. To save pending records now, use /olv sync.", source, base))
+      if source == "whisper" and nativeMembership and nativeMembership.member == false then
+        Print(base .. ": outside this roster at whisper time. After joining, ask them to whisper a fresh code from this character.")
+      else
+        Print(string.format("%s from %s: code confirmed locally. The Watcher checks signed evidence when WoW writes it. To save pending records now, use /olv sync.", source, base))
+      end
       if source == "whisper" then
         if (lastReply[key] or 0) + REPLY_RATE <= time() then
           lastReply[key] = time()
-          local reply = "Olympus: code received; a current approved Olympus roster could not be confirmed. No role or invite was granted. Retry once the roster is available or use your sister guild's QR verification."
+          local reply = "Olympus: I couldn't check the current approved Olympus roster. Check /verify-status in Discord. If still unverified, wait for the officer's roster to load and whisper a new code from this character."
           if nativeMembership and nativeMembership.member then
             reply = "Olympus: code and current guild membership observed. The Watcher forwards saved evidence for account checks. Check Discord /verify-status for the result."
           elseif nativeMembership and nativeMembership.member == false then
-            reply = "Olympus: you are not on this officer's current guild roster. No role or invite was granted. A Knight invite needs an officer's explicit fresh unguilded WHO/unit check. Sister guilds use QR verification."
+            reply = "Olympus: I couldn't find you on this guild's roster. Once you appear on it, click Get my code in #olympus-verify and whisper the new code from this character. No role or invite granted. Knight invites require an officer check."
           end
-          if OlympusVerifyLive242 then reply = OlympusVerifyLive242.VerificationReply(sender, guid, reply) end
+          if OlympusVerifyLive242 then reply = OlympusVerifyLive242.VerificationReply(sender, guid, reply, nativeMembership and nativeMembership.member == true) end
           SendChatMessage(reply, "WHISPER", nil, sender)
         end
         if guid then Presence.Safely("noting the whisperer's character", Presence.NoteIdentity, base, guid) end
@@ -1177,17 +1184,18 @@ function Unverified.Candidates(limit, cachedOnly)
   local live, enumerated = {}, 0
   local total = GetNumGuildMembers()
   for i = 1, (total or 0) do
-    local name, rank, rankIndex, level, _, _, note, onote, online, _, classFile = GetGuildRosterInfo(i)
+    local name, rank, rankIndex, level, _, _, note, onote, online, _, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
     if name then
       enumerated = enumerated + 1
       live[L.normalizeCharacter(BaseName(name))] = { i = i, full = name, rank = rank, rankIndex = rankIndex, level = level,
-                                                    note = note, onote = onote, online = online, class = classFile }
+                                                    note = note, onote = onote, online = online, class = classFile, guid = guid }
     end
   end
   if enumerated ~= total or not RosterVisibilityCurrent() then return {}, info, "complete offline roster unavailable — no removal candidates" end
   local me = L.normalizeCharacter(Presence.MyName() or "")
   local now = time()
   local ex = Unverified.Excluded()
+  local waiting = OlympusVerifyGuild and OlympusVerifyGuild.SubmissionHolds and OlympusVerifyGuild.SubmissionHolds(info.listAt)
   local out = {}
   for _, m in ipairs(src.members) do
     info.total = info.total + 1
@@ -1209,7 +1217,7 @@ function Unverified.Candidates(limit, cachedOnly)
       elseif Unverified.session[nk] then why = "verified since login"
       elseif protected then why = "protected rank"
       elseif hold then why = "hold note"
-      elseif m.pending then why = "verifying now"
+      elseif m.pending or waiting and (waiting.invalid or waiting[lv.guid] or waiting.names[nk]) then why = "verifying now"
       elseif not eligibleAt then why = "join date unknown"
       elseif eligibleAt > now then why = "grace period"
       elseif lv.online and not Unverified.includeOnline then why = "online now"
@@ -1267,9 +1275,12 @@ local Roster = {}
 Roster.STATUS_ORDER = { verified = 1, pending = 2, unverified = 3, unknown = 4, stale = 5 }
 -- Display details refine a base status; they never change verification/reminder authority.
 Roster.STATUS_DETAIL_BASE = { verified="verified", pending="pending", unverified="unverified", unknown="unknown",
+  local_pending="pending", awaiting_verification="pending", verification_review="pending", refresh_verification="pending", prejoin_request="unverified",
   prior_record="unknown", link_review="unknown", stale="stale", linked_dated="stale" }
-Roster.STATUS_DETAIL_ORDER = { verified=10, pending=20, unverified=30, unknown=40, prior_record=41, link_review=42, stale=50, linked_dated=51 }
+Roster.STATUS_DETAIL_ORDER = { verified=10, pending=20, local_pending=21, awaiting_verification=22, verification_review=23, refresh_verification=24,
+  unverified=30, prejoin_request=31, unknown=40, prior_record=41, link_review=42, stale=50, linked_dated=51 }
 Roster.STATUS_DETAIL_LABEL = { verified="Verified", pending="Verifying", unverified="Not verified", unknown="Unknown",
+  local_pending="Sync needed", awaiting_verification="Awaiting result", verification_review="Check Discord", refresh_verification="Refresh list", prejoin_request="Verify again",
   prior_record="Linked (prior record)", link_review="Link needs review", stale="Stale list", linked_dated="Linked (dated)" }
 
 -- A strict display snapshot is separate from Unverified.Source(), which feeds
@@ -3535,6 +3546,7 @@ OlympusVerifyAPI = {
   -- The roster window's reads (0.6.4). A table for the same reason as Text and Name: nothing here acts, so /olv
   -- preview has nothing to stand in for.
   Roster = { CurrentScope = function() return Presence.NativeRosterScope() end, IsEnrolledPrimeGM=Presence.IsEnrolledPrimeGM, Members = Roster.Members, Filter = Roster.Filter, Sort = Roster.Sort, DisplaySource = Roster.DisplaySource,
+    VerificationDetail = function(code) return Roster.STATUS_DETAIL_BASE[code],Roster.STATUS_DETAIL_LABEL[code] end,
     DisplayFacts = Roster.DisplayFacts, VisibilityCurrent = RosterVisibilityCurrent },
   UnverifiedList = function(n) return Unverified.Candidates(n) end,
   UnverifiedRanks = function(info) return Unverified.Ranks(info) end,

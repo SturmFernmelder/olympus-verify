@@ -542,6 +542,90 @@ do
   check("closing during a normal drag releases it without mouseup",starts==2 and stops==2)
 end
 do
+  local f=reviewFixture()
+  local e,w=f.e,f.w
+  local target=e.ROSTER[6]
+  target.online=true
+  w.Show(target.name)
+  local row=w.rows[1]
+  check("a current negative starts as an online editable reminder",
+    row.member.guid==target.guid and row.member.status=="unverified" and row.remind:IsShown())
+  local event={type="whisper",ok=true,guid=target.guid,ts=e.NOW}
+  table.insert(e.OlympusVerifyDB.events,event)
+  e.OlympusVerifyGuild.SubmissionChanged(event)
+  w.frame:GetScript("OnUpdate")(w.frame,5)
+  check("a real local intake signal updates both columns with the same Watcher list",
+    row.member.guid==target.guid and row.member.statusDetail=="local_pending"
+    and plain(row.cells.status:GetText())=="Sync needed" and plain(row.cells.action:GetText())=="Sync while idle"
+    and not row.remind:IsShown() and not row.promote:IsShown() and f.reloads==0 and f.attempts==0)
+  check("pending detail filters survive restoring the desk with only known keys",
+    w.grid.preferences({columns={status={local_pending=true}}}).columns.status.local_pending
+    and not w.grid.preferences({columns={status={PRIVATE_CANARY=true}}}).columns.status)
+end
+do
+  local f=fixture();local e=f.e
+  f.w.Hide();e.OlympusVerifyRoster=nil
+  for _,module in ipairs({"OlympusVerifyWorkspace","OlympusVerifyUI","OlympusVerifyInactiveDesk","OlympusVerifyRoster"}) do
+    setfenv(assert(loadfile("../OlympusVerify/"..module..".lua")),e)("OlympusVerify")
+  end
+  local w,r=e.OlympusVerifyRoster,e.OlympusVerifyAPI.Roster
+  local member=e.ROSTER[6]
+  member.online=true
+  local read,revision,reads,calls=r.Members,0,0,0
+  -- Keep the native roster and the Watcher file unchanged. Only a local
+  -- intake revision can invalidate this already painted officer selection.
+  local states={
+    {"pending","local_pending","Sync needed","Saved in WoW."},
+    {"pending","awaiting_verification","Awaiting result","A response is still pending."},
+    {"pending","verification_review","Check Discord","The response is unconfirmed."},
+    {"unverified","prejoin_request","Verify again","Earlier whisper before joining."},
+  }
+  r.PendingRevision=function() return revision end
+  r.Members=function()
+    reads=reads+1
+    local list,info=read()
+    for _,m in ipairs(list) do
+      if m.guid==member.guid and states[revision] then
+        info[m.status]=info[m.status]-1
+        m.status,m.statusDetail,m.statusLabel,m.statusReason=unpack(states[revision])
+        info[m.status]=info[m.status]+1
+      end
+    end
+    return list,info
+  end
+  r.ReminderEligibility=function(_,guid) return guid==member.guid end
+  r.SendInitiateReminder=function() calls=calls+1 end
+  w.Show()
+  w.onlineInitiatesButton:Click()
+  w.search:SetText(member.name);w.search:GetScript("OnTextChanged")(w.search)
+  local row=w.rows[1]
+  row:GetScript("OnMouseUp")(row,"LeftButton")
+  check("unverified online row starts with its reviewed reminder control",w.reminderButton:IsEnabled() and row.member.guid==member.guid)
+  revision=1
+  w.reminderButton:Click()
+  check("a local submission blocks a stale click and immediately replaces the negative row",
+    calls==0 and not w.reminderButton:IsEnabled() and not row.promote:IsShown()
+    and plain(row.cells.status:GetText())=="Sync needed" and plain(row.cells.action:GetText())=="Sync while idle"
+    and plain(w.detailText:GetText()):find("click Sync once",1,true))
+  local count=reads
+  w.Refresh();w.Refresh(true)
+  check("an unchanged intake revision does not force a native roster read",reads==count)
+  revision=2
+  w.frame:GetScript("OnUpdate")(w.frame,5)
+  check("the open desk shows a waiting result without another Guild event",
+    plain(row.cells.status:GetText())=="Awaiting result" and plain(row.cells.action:GetText())=="Wait for the Watcher"
+    and not row.promote:IsShown() and not w.reminderButton:IsEnabled())
+  revision=3;w.Refresh()
+  check("a missing receipt asks for review without rearming a reminder",
+    plain(row.cells.action:GetText())=="Review original request" and not w.reminderButton:IsEnabled())
+  revision=4;w.Refresh()
+  local detail=plain(w.detailText:GetText())
+  check("an earlier nonmember request points to a new code after joining without implying delivery",
+    plain(row.cells.action:GetText())=="Get a fresh code" and detail:find("My status",1,true)
+    and detail:find("Get my code",1,true) and not detail:find("Sync",1,true)
+    and w.reminderButton:IsEnabled() and not row.promote:IsShown() and calls==0 and f.reloads==0 and f.attempts==0)
+end
+do
   local f=fixture(43);local e=f.e
   for _,m in ipairs(e.ROSTER) do m.class="DRUID" end
   e.ROSTER[2].class="WARRIOR";e.ROSTER[3].class="MAGE";e.ROSTER[4].class="PRIEST"

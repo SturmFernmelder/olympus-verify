@@ -12,7 +12,8 @@ local CHECK_VETERAN = "Check Veteran"
 local ACTION_MIN_WIDTH, ACTION_PADDING = 104, 20
 local REMINDER = [[Hi! Olympus shows this character as unverified. To avoid guild removal, join Asmongold's official Discord at discord.gg/Asmongold. Open #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT to acknowledge.]]
 local FOLLOWUP = [[Reminder: Olympus shows you as unverified. Verify within 1 hour or face guild removal. Open Asmongold's official Discord (discord.gg/Asmongold), go to #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT.]]
-local DraftReminder
+local PREJOIN = [[Hi! I couldn't see you on the guild roster when I got your earlier whisper. In #olympus-verify (discord.gg/Asmongold), check My status. If unlinked, click Get my code and whisper me !verify YOURCODE from this character. Reply GOT IT.]]
+local DraftReminder, SubmissionDetail, pendingIndex
 local LABEL = { verified = "Verified", unverified = "Not verified", pending = "Verifying", unknown = "Unknown", stale = "Stale list" }
 local COLOR = { verified = "|cff8ac69a", unverified = "|cffe57572", pending = "|cffe8be65", unknown = "|cff9ea3ad", stale = "|cffe8be65" }
 local nativeNames, nativeGuids, nativeAliases, nativeAt, loadedIdentity, changedGuild = {}, {}, {}, nil, nil, false
@@ -295,6 +296,9 @@ local function Verification(name, guid)
 end
 function G.Verification(name, guid)
   local result = Verification(name, guid)
+  if result.status=="unverified" and type(OlympusVerifyLists)=="table" and OlympusVerifyLists.version==2 then
+    SubmissionDetail(result)
+  end
   result.statusDetail = result.statusDetail or result.status
   return result
 end
@@ -306,8 +310,9 @@ function G.OpenWhisper(name, guid)
   -- Re-read the current native roster and the dated lists at the click, never trust a recycled row.
   local ok = pcall(Scan)
   if not ok then return false, "The current native roster could not be read." end
-  sourceIndex = nil
+  sourceIndex, pendingIndex = nil,nil
   local r = G.Verification(name, guid)
+  if r.status=="pending" then return false,r.reason end
   if r.status ~= "unverified" or not r.online then return false, "Only an online character currently shown as not verified can receive this editable reminder." end
   local body,draft=DraftReminder(r.name,r.guid)
   if not body then return false,draft end
@@ -527,32 +532,138 @@ function G.ReminderHistory(guid,sinceRevision)
   return result,nil,reminderRevision
 end
 
--- Build once per review, including older pending intake which could still
--- validate this character. Never rescan the entire local inbox per candidate.
-local function Submitted(db,snapshotAt,includeIntake,review,realm)
+-- Keep local submissions distinct from both the loaded list and promotion
+-- authority. A new event needs Sync. An entry loaded from disk has already
+-- crossed the save boundary, but the Watcher may still have no answer.
+local pendingRevision, sessionRequests = 0,setmetatable({},{__mode="k"})
+function G.SubmissionChanged(row)
+  if row then sessionRequests[row]=true end
+  pendingIndex=nil
+  pendingRevision=pendingRevision+1
+end
+function API.Roster.PendingRevision()
+  if pendingIndex and (time()<pendingIndex.at or time()>=pendingIndex.untilAt) then G.SubmissionChanged() end
+  return pendingRevision
+end
+local function Submitted(db,snapshotAt,realm,now,blockedNames)
   local held={}
-  local function hold(guid,name,reason)
+  local function target(guid,name)
+    if blockedNames then
+      -- The legacy removal list is keyed by character name. A missing or
+      -- recycled native GUID must not let that list bypass a pending request.
+      local base=Text(name,128)
+      local key=base and WatcherKey(base:match("^[^%-]+"))
+      if key and key~="" then blockedNames[key]=true end
+    end
     if not guid then
       local key=WatcherKey(name)
       local hit=key and nativeAliases[key]
       if hit and SameWhisperRecipient(name,hit.name,realm) then guid=hit.guid end
     end
-    if guid then held[guid]=reason end
+    if not guid then return end
+    held[guid]=held[guid] or {pending={}}
+    return held[guid]
   end
   for _,e in ipairs(db and db.events or {}) do
-    if (e.type=="whisper" or e.type=="mail") and e.ok==true and type(e.ts)=="number" and e.ts>=snapshotAt then
-      hold(e.guid,e.target or e.name,"This Initiate has submitted a verification request since the loaded roster.")
+    if type(e)=="table" and (e.type=="whisper" or e.type=="mail") and e.ok==true and type(e.ts)=="number" and e.ts>=snapshotAt then
+      local group=target(e.guid,e.target or e.name)
+      if group then group.recent=true;group.unsaved=group.unsaved or sessionRequests[e] end
     end
   end
-  if includeIntake and db and db.intake242 then
-    for _,r in pairs(db.intake242.entries) do
-      if type(r)=="table" and r.type=="verify" and r.status=="pending" and (review or type(r.observedAt)=="number" and r.observedAt>=snapshotAt)
-        and (r.locallyValid==true or r.source=="self-addon243" or r.source=="addon-bridge242") then
-        hold(r.guid,r.character,"This Initiate already has a pending local verification request.")
+  local intake=db and db.intake242
+  if intake~=nil then
+    if type(intake)~="table" or type(intake.entries)~="table" then held.invalid=true;return held end
+    for id,r in pairs(intake.entries) do
+      if type(r)=="table" and r.type=="verify" and r.status=="pending"
+        and (r.locallyValid==true or r.nativeMembership~=nil or r.source=="self-addon243" or r.source=="addon-bridge242") then
+        local group=target(r.guid,r.character)
+        if group then
+          group.pending[id]=r
+          group.unsaved=group.unsaved or sessionRequests[r]
+          if OriginalTime(r.observedAt,now) and snapshotAt-r.observedAt<86400 then group.recent=true end
+        end
+      end
+    end
+    -- Never let an older refusal obscure a later accepted or unconfirmed
+    -- request. Only examine terminal history for characters with a hold.
+    local function conflicts(receipt,id,r)
+      return receipt~=nil and (type(receipt)~="table" or receipt.status~="rejected" or receipt.id~=id
+        or receipt.guid~=r.guid or not OriginalTime(receipt.observedAt,snapshotAt-1))
+    end
+    for id,r in pairs(intake.entries) do
+      if type(r)=="table" and r.type=="verify" and r.guid and held[r.guid] and r.status~="pending" then
+        if r.status~="rejected" or not OriginalTime(r.observedAt,now) or r.observedAt>=snapshotAt
+          or conflicts(r.serverReceipt,id,r) or type(intake.acknowledgements)~="table" or conflicts(intake.acknowledgements[id],id,r)
+          or type(r.nativeMembership)~="table" or r.nativeMembership.member~=false then
+          held[r.guid].conflict=true
+        end
       end
     end
   end
   return held
+end
+
+-- A retained request is always a veto on removing someone as unverified,
+-- even when a new, attended reminder can be offered after joining.
+function G.SubmissionHolds(snapshotAt)
+  local q=OlympusVerifyLists
+  local flags={names={}}
+  for key in pairs(Submitted(OlympusVerifyDB,snapshotAt or 0,type(q)=="table" and q.realm,time(),flags.names)) do flags[key]=true end
+  return flags
+end
+
+local function BeforeJoining(group,member,q,now)
+  if group.conflict or now-q.verified.snapshotAt>=600 or not completeForReminder
+    or not member or not nativeRankScheme or member.rankIndex~=nativeRankScheme.initiate
+    or not OlympusVerifyLive242 or not OlympusVerifyLive242.PriorNegativeWhisper then return false end
+  local actor,_,officer=ReminderOfficer()
+  if not actor then return false end
+  local count=0
+  for id,row in pairs(group.pending) do
+    count=count+1
+    if count>16 or not OriginalTime(row.observedAt,q.verified.snapshotAt-86400)
+      or row.serverReceipt~=nil or not OlympusVerifyLive242.PriorNegativeWhisper(id,row,member,officer,q) then return false end
+  end
+  return count>0
+end
+
+-- One bounded index per list/session change. Rebuild independently for
+-- attended actions. A local signal can never turn an unverified row green.
+SubmissionDetail=function(result)
+  local db,q,now=OlympusVerifyDB,OlympusVerifyLists,time()
+  if not db or not sourceIndex or sourceIndex.u~=q.unverified then return end
+  local at=result.snapshotAt
+  API.Roster.PendingRevision()
+  if not pendingIndex or pendingIndex.source~=q or pendingIndex.native~=nativeGuids or pendingIndex.snapshot~=at
+    or pendingIndex.intake~=db.intake242 or pendingIndex.events~=db.events then
+    pendingIndex={source=q,native=nativeGuids,snapshot=at,intake=db.intake242,events=db.events,at=now,untilAt=at+(now-at<600 and 600 or 3601),
+      held=Submitted(db,at,q.realm,now)}
+  end
+  local held=pendingIndex.held
+  local group=held[result.guid]
+  local function mark(code,reason)
+    result.status,result.label=API.Roster.VerificationDetail(code)
+    result.statusDetail,result.reason=code,reason
+  end
+  if held.invalid then return mark("verification_review","The local verification queue could not be read. Check the Watcher before contacting anyone.") end
+  if group and group.unsaved then
+    return mark("local_pending","A new request is on this client. Click Sync when safe, then check the Watcher. Do not ask for another code.")
+  end
+  local notices=db.primeInitiateNotices
+  local recent=type(notices)=="table" and notices.actor==UnitGUID("player") and type(notices.whispers)=="table" and notices.whispers[result.guid]
+  if group and group.recent or OriginalTime(recent,now) and now-recent<=3600 then
+    return mark("awaiting_verification","A request was saved. Check the Watcher and load its updated list at login or /reload. If still missing, check My status in #olympus-verify.")
+  end
+  if not group then return end
+  local negative=sourceIndex.unverifiedGuids[result.guid]
+  if now-at>=600 then
+    return mark("refresh_verification","Open the full guild roster and click Sync. Load the refreshed Watcher list before checking this earlier request.")
+  end
+  if group.prejoin==nil then group.prejoin=BeforeJoining(group,nativeGuids[result.guid],q,now) end
+  if group.prejoin and negative and negative.pending==false and not sourceIndex.reviewNames[WatcherKey(result.name)] then
+    return mark("prejoin_request","The earlier whisper did not confirm guild membership. Check My status in #olympus-verify. If unlinked, use Get my code and whisper the new code from this character now.")
+  end
+  return mark("verification_review","An older request has no confirmed outcome. Check My status in #olympus-verify and ask an officer to review the original request. Do not resend it.")
 end
 
 -- Comparing the two sources on a click prevents a recycled row, a newly
@@ -565,7 +676,7 @@ local function ReminderTarget(name,guid,rescan,expired)
   if not idle or Gamepad() then return nil,"Use the reminder out of combat with mouse and keyboard." end
   local actor,scope,officer,realm=ReminderOfficer()
   if not actor then return nil,"A current enrolled PRIME officer is required." end
-  if rescan then Scan();sourceIndex=nil end
+  if rescan then Scan();sourceIndex=nil;pendingIndex=nil end
   local verified=G.Verification(name,guid)
   local member=Live(name,guid)
   local nativeOfficer=nativeGuids[actor]
@@ -577,6 +688,7 @@ local function ReminderTarget(name,guid,rescan,expired)
   end
   local now=time()
   local q=API.Roster.DisplaySource()
+  if verified.status=="pending" then return nil,verified.reason end
   if verified.status~="unverified" or verified.guid~=guid or q~=OlympusVerifyLists or not q or q.version~=2
     or not OriginalTime(verified.snapshotAt,now) or now-verified.snapshotAt>=600 then
     return nil,"The reminder needs a current unverified Watcher result from the last ten minutes."
@@ -588,11 +700,7 @@ local function ReminderTarget(name,guid,rescan,expired)
     return nil,"An exact, unambiguous unverified Watcher result is required."
   end
   local db=OlympusVerifyDB
-  local notices=db and db.primeInitiateNotices
-  local recent=type(notices)=="table" and notices.actor==actor and type(notices.whispers)=="table" and notices.whispers[guid]
-  if recent and OriginalTime(recent,now) and now-recent<=3600 then return nil,"This Initiate recently submitted a verification whisper." end
-  local held=expired or Submitted(db,verified.snapshotAt,rescan,true,realm)
-  if held[guid] then return nil,held[guid] end
+  if expired and (expired.invalid or expired[guid]) then return end
   local book=ReminderStore(actor,scope,false)
   if not db or db.initiateReminderHistory~=nil and not book then return nil,"The local reminder history is unavailable." end
   if rescan and book and db.guildJournal and db.guildJournal.realm==realm then
@@ -607,7 +715,8 @@ local function ReminderTarget(name,guid,rescan,expired)
     return last.deadline
   end
   if last and not last.failedAt and now-last.at<REMINDER_COOLDOWN then return nil,"A reminder was already attempted for this character in the last 24 hours." end
-  return {member=member,actor=actor,scope=scope,officer=officer,realm=realm,count=SentCount(group),followup=PriorSend(group)},nil
+  return {member=member,actor=actor,scope=scope,officer=officer,realm=realm,count=SentCount(group),followup=PriorSend(group),
+    prejoin=verified.statusDetail=="prejoin_request"},nil
 end
 
 -- A separate, named officer review only. Do not weaken the normal
@@ -631,7 +740,7 @@ function G.ExpiredReminderReview()
   local journal=OlympusVerifyDB.guildJournal
   G.ReminderMembershipEvidence(realm,nativeGuids,now,journal and journal.realm==realm and journal.events or nil)
   RecordVerification(book)
-  local held=Submitted(OlympusVerifyDB,q.verified.snapshotAt,true,true,realm)
+  local held=Submitted(OlympusVerifyDB,q.verified.snapshotAt,realm,now)
   for guid,group in pairs(remindersByGuid) do
     local row=group[#group]
     if row.deadline and now>row.deadline and now-row.sentAt<REMINDER_COOLDOWN
@@ -675,6 +784,10 @@ end
 
 -- A draft isn't an attempt. Only attribute the unchanged message if WoW
 -- confirms its exact recipient and text shortly after an eligible draft.
+local function ReminderText(subject)
+  return subject.followup and FOLLOWUP or subject.prejoin and PREJOIN or REMINDER
+end
+
 DraftReminder=function(name,guid)
   local ok,subject,why=pcall(ReminderTarget,name,guid,true)
   if not ok then return nil,"The native reminder controls are unavailable." end
@@ -686,7 +799,7 @@ DraftReminder=function(name,guid)
     return REMINDER
   end
   local now=time()
-  local body=subject.followup and FOLLOWUP or REMINDER
+  local body=ReminderText(subject)
   return body,function()
     for key,item in pairs(drafts) do if item.at>now or now-item.at>ECHO_WINDOW then drafts[key]=nil end end
     local key=WatcherKey(name)
@@ -705,7 +818,7 @@ function G.SendInitiateReminder(name,guid)
   if not row then return false,book end
   for key,entry in pairs(outgoing) do if entry.row.at>now or now-entry.row.at>ECHO_WINDOW then outgoing[key]=nil end end
   local key=WatcherKey(row.name)
-  local body=subject.followup and FOLLOWUP or REMINDER
+  local body=ReminderText(subject)
   drafts[key]=nil
   outgoing[key]={row=row,book=book,body=body}
   -- Claim before invoking the client. An exception can follow an actual
@@ -724,7 +837,7 @@ local function RecordReminderChat(event,message,name,guid)
   -- A normal reply can contain a WoW item link. Do not display or store its contents.
   if type(issecretvalue)=="function" and issecretvalue(message) then return end
   local msg=type(message)=="string" and #message>0 and #message<=255 and message
-  if not msg or echo and msg~=REMINDER and msg~=FOLLOWUP or not Text(name) then return end
+  if not msg or echo and msg~=REMINDER and msg~=FOLLOWUP and msg~=PREJOIN or not Text(name) then return end
   local actor,scope,_,realm=ReminderOfficer(true)
   if not actor then return end
   local book=ReminderStore(actor,scope,false)
@@ -747,7 +860,7 @@ local function RecordReminderChat(event,message,name,guid)
     if not claim then
       drafts[key]=nil
       local subject=ReminderTarget(row.name,row.guid,true)
-      if not subject or subject.count~=draft.subject.count or subject.followup~=draft.subject.followup then return end
+      if not subject or subject.count~=draft.subject.count or ReminderText(subject)~=msg then return end
       row=BeginAttempt(subject,now)
       if not row then return end
     end

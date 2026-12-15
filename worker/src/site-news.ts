@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".371", date: "2026-12-15", lines: [
+    "Olympus Verify 0.6.63 explains when to whisper a new code after joining the guild. The officer roster distinguishes earlier attempts from checks still in progress.",
+  ]},
   {build: ".370", date: "2026-12-14", lines: [
     "Home brings together your application, the next three raids and the latest Forever headlines. Guild rosters are in Community.",
     "Apply for PRIME membership, tell us if you want to raid and choose whether to receive raid notices. Guild officers can review and vote in one place.",
