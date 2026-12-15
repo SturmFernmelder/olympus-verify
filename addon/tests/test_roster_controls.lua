@@ -579,6 +579,7 @@ do
     {"pending","awaiting_verification","Awaiting result","A response is still pending."},
     {"pending","verification_review","Check Discord","The response is unconfirmed."},
     {"unverified","prejoin_request","Verify again","Earlier whisper before joining."},
+    {"pending","prejoin_held","Verify after joining","Earlier whispers did not confirm guild membership."},
   }
   r.PendingRevision=function() return revision end
   r.Members=function()
@@ -618,6 +619,18 @@ do
   revision=3;w.Refresh()
   check("a missing receipt asks for review without rearming a reminder",
     plain(row.cells.action:GetText())=="Review original request" and not w.reminderButton:IsEnabled())
+  revision=5;w.Refresh()
+  local held=plain(w.detailText:GetText())
+  row:GetScript("OnEnter")(row)
+  local tip=table.concat(e.GameTooltip._lines," ")
+  check("the held row labels fit the fixed columns and the tooltip keeps the member's next steps",
+    row.cells.action:GetStringWidth()<=row.cells.action:GetWidth() and row.cells.status:GetStringWidth()<=row.cells.status:GetWidth()
+    and not row.cells.action._wrap and not row.cells.status._wrap and tip:find("My status",1,true)
+    and tip:find("Get my code",1,true) and not tip:find("Sync",1,true))
+  check("a held pre-join history gives explicit Discord steps without enabling contact",
+    plain(row.cells.action:GetText())=="Check My status" and plain(row.cells.status:GetText())=="Verify after joining"
+    and held:find("My status",1,true) and held:find("Get my code",1,true) and not held:find("Sync",1,true)
+    and not w.reminderButton:IsEnabled() and not row.promote:IsShown() and calls==0)
   revision=4;w.Refresh()
   local detail=plain(w.detailText:GetText())
   check("an earlier nonmember request points to a new code after joining without implying delivery",

@@ -600,6 +600,19 @@ local function Submitted(db,snapshotAt,realm,now,blockedNames)
         local group=held[r.guid]
         if group.latest and OriginalTime(r.observedAt,now) and r.observedAt>=group.latest.observedAt then
           group.laterTerminal=true
+          -- Only a later, matched pair of rejections on the same character
+          -- can explain why a pre-join whisper still needs fresh verification.
+          -- Missing, contradictory and equally timed results remain on hold.
+          local receipt=r.serverReceipt
+          local ack=type(intake.acknowledgements)=="table" and intake.acknowledgements[id]
+          if r.observedAt==group.latest.observedAt or r.id~=id or r.source~="whisper"
+            or r.character~=group.latest.character or r.guild~=group.latest.guild or r.realm~=group.latest.realm
+            or type(receipt)~="table" or type(ack)~="table" or conflicts(receipt,id,r) or conflicts(ack,id,r)
+            or receipt.character~=r.character or ack.character~=r.character
+            or receipt.observedAt~=ack.observedAt or receipt.observedAt<r.observedAt
+            or not Text(receipt.mac,32) or #receipt.mac~=32 or receipt.mac~=ack.mac then
+            group.ambiguousTerminal=true
+          end
         end
         if r.status~="rejected" or not OriginalTime(r.observedAt,now) or r.observedAt>=snapshotAt
           or conflicts(r.serverReceipt,id,r) or type(intake.acknowledgements)~="table" or conflicts(intake.acknowledgements[id],id,r)
@@ -658,6 +671,9 @@ SubmissionDetail=function(result)
   if group and group.unsaved then
     return mark("local_pending","A new request is on this client. Click Sync when safe, then check the Watcher. Do not ask for another code.")
   end
+  local notices=db.primeInitiateNotices
+  local recent=type(notices)=="table" and notices.actor==UnitGUID("player") and type(notices.whispers)=="table" and notices.whispers[result.guid]
+  local recentWhisper=OriginalTime(recent,now) and now-recent<=3600
   -- A server pending flag can coexist with a locally indeterminate write.
   -- Show exactly what the officer can do. An older hold does not describe
   -- a newer whisper, and an uncorrelated flag is never evidence of export.
@@ -666,6 +682,16 @@ SubmissionDetail=function(result)
       group.review=OlympusVerifyLive242.WhisperReview(group.latestId,group.latest,now) or false
     end
     if group.review and group.laterTerminal then
+      local negative=sourceIndex.unverifiedGuids[result.guid]
+      if group.review=="whisper_held" and not group.ambiguousTerminal and not group.recent and not recentWhisper
+        and result.status=="unverified" and negative and negative.pending==false and not sourceIndex.reviewNames[WatcherKey(result.name)] then
+        if group.prejoin==nil then group.prejoin=BeforeJoining(group,nativeGuids[result.guid],q,now) end
+        if group.prejoin then
+          -- Unlike prejoin_request this remains pending. Never reopen a
+          -- reminder, authorize removal or decide a promotion from a hold.
+          return mark("prejoin_held","Earlier whispers did not confirm guild membership. Ask the member to check My status in #olympus-verify. If still unlinked, use Get my code and whisper a new code from this character.")
+        end
+      end
       return mark("refresh_verification","A separate request has a result. Load the latest Watcher list at login or /reload. Check My status in #olympus-verify if the character is still missing.")
     end
     if group.review=="whisper_unknown" then
@@ -678,9 +704,7 @@ SubmissionDetail=function(result)
     if not group then return mark("server_pending","Discord reports a pending verification. No matching local whisper is waiting here. Ask the member to check My status in #olympus-verify.") end
     return
   end
-  local notices=db.primeInitiateNotices
-  local recent=type(notices)=="table" and notices.actor==UnitGUID("player") and type(notices.whispers)=="table" and notices.whispers[result.guid]
-  if group and group.recent or OriginalTime(recent,now) and now-recent<=3600 then
+  if group and group.recent or recentWhisper then
     return mark("awaiting_verification","A request was saved. Check the Watcher and load its updated list at login or /reload. If still missing, check My status in #olympus-verify.")
   end
   if not group then return end
@@ -1092,7 +1116,7 @@ local function NewButton(parent, actionWidth)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(STATUS_WIDTH, 20)
   local text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  text:SetAllPoints(b); text:SetJustifyH("LEFT"); b.text = text
+  text:SetAllPoints(b); text:SetJustifyH("LEFT"); text:SetWordWrap(false); b.text = text
   b:SetScript("OnEnter", function(self) if self.result then Tooltip(self, self.result) end end)
   b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   b:SetScript("OnClick", function(self)
@@ -1245,7 +1269,8 @@ local function Paint()
           b.result, b.nativeRow, b.rowName, b.rowGuid = r, row, Text(m.name), Text(m.guid, 40)
           if not b.rowGuid or r.guid~=b.rowGuid then r.discordUsername,r.discordDisplayName=nil,nil end
           b.memberList,b.nativeHost = list,f
-          b.text:SetText((COLOR[r.status] or COLOR.unknown) .. (r.label or LABEL[r.status]) .. "|r")
+          local label=r.statusDetail=="prejoin_held" and "Pre-join hold" or r.label or LABEL[r.status]
+          b.text:SetText((COLOR[r.status] or COLOR.unknown) .. label .. "|r")
           b.username:SetText(r.discordUsername and (r.discordUsername:sub(1,1)=="@" and r.discordUsername or "@"..r.discordUsername) or "—")
           b.displayName:SetText(r.discordDisplayName or "—")
           b:ClearAllPoints(); b:SetPoint("LEFT", h.column, "LEFT", 8, 0); b:SetPoint("TOP", row, "TOP", 0, 0)
