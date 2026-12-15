@@ -40,7 +40,7 @@ const utcIndex = (local:number,offset:number) => (Math.floor(local-offset/60)%16
 export function scheduleFields(value:string):{avail:string;availTz:string}|string {
   const pieces=value.split('|');
   const zone=pieces.length===2?cleanTimeZone(pieces[0]):null;
-  if (!zone) return 'Start your schedule with a time zone, for example America/Chicago | Mon 18-21; Sat 12-18.';
+  if (!zone) return 'Start your schedule with UTC or an IANA time zone, for example America/Chicago | Mon 18-21; Sat 12-18.';
   let offset:number;
   try { offset=zoneOffset(zone); } catch { return 'Use UTC or an IANA time zone such as America/Chicago.'; }
   const bits=Array<number>(168).fill(0);

@@ -644,10 +644,14 @@ export function raidFit(hex: string | null | undefined): { na: number; eu: numbe
   return bits ? fitFromBits(bits) : null;
 }
 
-/** An IANA time zone name as the browser reports it ("Europe/Stockholm"), or null. Only its shape is checked. */
+/** Keep the submitted IANA label, but only if this runtime can use it to convert the weekly grid. */
 export function cleanTimeZone(raw: unknown): string | null {
   const s = typeof raw === "string" ? raw.trim() : "";
-  return /^(?:[A-Za-z][A-Za-z0-9_+-]{0,30})(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/.test(s) ? s : null;
+  if (!/^(?:[A-Za-z][A-Za-z0-9_+-]{0,30})(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/.test(s)) return null;
+  try {
+    new Intl.DateTimeFormat('en-US', {timeZone:s});
+    return s;
+  } catch { return null; }
 }
 
 // ---------- settings (site_settings rows override these defaults) ----------

@@ -1383,9 +1383,8 @@
   }
 
   // ---------------------------------------------------------------- the weekly grid
-  // When someone can play is 168 hours of a week in UTC (Monday 00:00 UTC = hour 0); the grid shows it in the viewer's
-  // own time zone, as seven days of eight three-hour blocks. Every conversion uses the zone's offset in the week the
-  // server names (after launch, winter time), so an evening means the same hours whenever it was filled in.
+  // The saved 168 UTC hours use a fixed reference week. Recover the applicant's original wall-clock
+  // hours first, then project a dated week for the viewer. Never resave the viewer's projection.
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const myZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
@@ -1399,7 +1398,10 @@
       return 0;
     }
   }
-  const zoneOk = (tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } };
+  const zoneOk = (tz) => {
+    if (typeof tz !== "string" || !/^[a-z][a-z0-9_+-]{0,30}(?:\/[a-z0-9_+-]{1,30}){0,2}$/i.test(tz)) return false;
+    try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+  };
   const mod = (n, m) => ((n % m) + m) % m;
   const utcHour = (localHour, off) => mod(Math.floor((localHour * 60 - off) / 60), 168);
   function bitsFromHex(hex) {
@@ -1413,16 +1415,118 @@
     for (let i = 0; i < 168; i += 4) s += ((bits[i] ? 8 : 0) | (bits[i + 1] ? 4 : 0) | (bits[i + 2] ? 2 : 0) | (bits[i + 3] ? 1 : 0)).toString(16);
     return s;
   }
-  /** Blocks [day][block] on/off in `tz`: a block is on when at least two of its three hours are. */
-  function blocksFromBits(bits, tz) {
+  function localWeek(bits, tz) {
     const off = zoneOffset(tz);
-    return DAYS.map((_, d) => Array.from({ length: 8 }, (_, b) => [0, 1, 2].filter((i) => bits[utcHour(d * 24 + b * 3 + i, off)]).length >= 2));
+    return bits.map((_, i) => !!bits[utcHour(i, off)]);
+  }
+  function blocksFromBits(bits, tz) {
+    const hours = localWeek(bits, tz);
+    // Discord accepts hourly ranges. Editing another answer must not round them to three-hour blocks.
+    const span = hours.every((on, i) => on === hours[i - i % 3]) ? 3 : 1;
+    return DAYS.map((_, d) => Array.from({ length: 24 / span }, (_, b) => hours[d * 24 + b * span]));
   }
   function bitsFromBlocks(blocks, tz) {
-    const off = zoneOffset(tz);
+    const off = zoneOffset(tz), span = 24 / blocks[0].length;
     const bits = new Array(168).fill(0);
-    blocks.forEach((row, d) => row.forEach((on, b) => { if (on) for (let i = 0; i < 3; i++) bits[utcHour(d * 24 + b * 3 + i, off)] = 1; }));
+    blocks.forEach((row, d) => row.forEach((on, b) => { if (on) for (let i = 0; i < span; i++) bits[utcHour(d * 24 + b * span + i, off)] = 1; }));
     return bits;
+  }
+  // .372: the canonical reference week preserves each applicant's *local* hours. Sample real
+  // instants for the chosen viewer week to respect both clocks, skipped hours and repeated hours.
+  // A quarter hour covers the current IANA offsets, including Newfoundland and Kathmandu.
+  function scheduleWeek(a, viewer, compare, week, now = Date.now()) {
+    const day = 1440, monday = 4 * day; // 5 January 1970
+    const clocks = new Map();
+    function clock(zone) {
+      if (!clocks.has(zone)) {
+        const fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric",
+          month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+        clocks.set(zone, minute => {
+          const p = Object.fromEntries(fmt.formatToParts(minute * 60000).map(v => [v.type, v.value]));
+          return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 60000;
+        });
+      }
+      return clocks.get(zone);
+    }
+    function schedule(row) {
+      const zone = zoneOk(row.availTz) ? row.availTz : "UTC";
+      const on = localWeek(bitsFromHex(row.avail), zone);
+      return { at: clock(zone), on: local => on[mod(Math.floor((local - monday) / 60), 168)] };
+    }
+    const here = clock(viewer), source = schedule(a), mine = compare && schedule(compare);
+    const today = here(Math.floor(now / 60000));
+    const start = today - mod(today - monday, day * 7) + week * day * 7;
+    const end = start + day * 7, ranges = [];
+    const localOffsets = new Set(), sourceOffsets = new Set();
+    let sharedMinutes = 0;
+    for (let t = start - 14 * 60; t < end + 14 * 60; t += 15) {
+      const local = here(t);
+      if (local < start || local >= end) continue;
+      const original = source.at(t);
+      localOffsets.add(local - t);
+      sourceOffsets.add(original - t);
+      if (!source.on(original)) continue;
+      const overlap = !!mine && mine.on(mine.at(t));
+      if (overlap) sharedMinutes += 15;
+      const prev = ranges.at(-1);
+      // Break on midnight in either zone, a clock change, a gap or a change in shared hours.
+      if (prev && prev.t + prev.length === t && prev.local + prev.length === local &&
+          prev.original + prev.length === original && local % day && original % day && prev.overlap === overlap)
+        prev.length += 15;
+      else ranges.push({t, local, original, overlap, length:15});
+    }
+    return { start, end, ranges, sharedMinutes, viewerChange: localOffsets.size > 1, sourceChange: sourceOffsets.size > 1 };
+  }
+  function availabilityPanel(a, viewer = myZone, compare = false) {
+    if (!/^[0-9a-f]{42}$/.test(a.avail || "")) return null;
+    const mine = compare && ["submitted","reviewing","accepted"].includes(S.application?.status) &&
+      /^[0-9a-f]{42}$/.test(S.application.avail || "") ? S.application : null;
+    if (!zoneOk(viewer)) viewer = "UTC";
+    const source = zoneOk(a.availTz) ? a.availTz : null;
+    const dayLabel = new Intl.DateTimeFormat("en-US", {timeZone:"UTC", weekday:"short", month:"short", day:"numeric"});
+    const date = minute => dayLabel.format(minute * 60000);
+    const hhmm = minutes => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+    const slot = (minute, row, shifted) => {
+      const start = mod(minute, 1440), offset = minute - row.t;
+      const suffix = shifted ? " UTC" + (offset < 0 ? "−" : "+") + hhmm(Math.abs(offset)) : "";
+      return h("div", null, h("span", {text:date(minute)}), h("b", {text:hhmm(start) + "–" + hhmm(start + row.length) + suffix}));
+    };
+    const weeks = h("select", {"aria-label":"Availability week"},
+      h("option", {value:"0",text:"This week"}), h("option", {value:"1",text:"Next week"}));
+    const view = h("div", {"aria-live":"polite"});
+    function draw() {
+      const data = scheduleWeek(a, viewer, mine, weeks.value === "1" ? 1 : 0);
+      const heading = (name, zone) => h("div", null, h("strong", {text:name}), h("span", {text:zone.replace(/_/g, " ")}));
+      const lines = h("div", {class:"availability-slots372"},
+        h("div", {class:"availability-pair372"}, heading("Your time", viewer), heading(source ? "Entered time" : "Saved time", source || "UTC")));
+      for (const row of data.ranges) {
+        add(lines, h("div", {class:"availability-pair372" + (row.overlap ? " shared" : "")},
+          slot(row.local, row, data.viewerChange), slot(row.original, row, data.sourceChange),
+          row.overlap && h("small", {text:"Also in your schedule"})));
+      }
+      const dates = date(data.start) + " – " + date(data.end - 1);
+      const comparison = mine ? " · " + plural(data.sharedMinutes / 60, "hour") + " in common with your saved application" : "";
+      clear(view);
+      add(view, [h("p", {class:"small", text:dates + comparison}),
+        data.ranges.length ? lines : h("p", {text:"No hours marked for this week."}),
+        !source && h("p", {class:"muted small", text:"This earlier application has no usable time zone. Its saved hours use UTC."}),
+        (data.sourceChange || data.viewerChange) && h("p", {class:"muted small", text:"The clocks change this week. UTC offsets distinguish the time ranges."})]);
+    }
+    // A saved application can be expanded inside the editor. Browsing weeks must not dirty that draft.
+    weeks.addEventListener("input", e => e.stopPropagation());
+    weeks.addEventListener("change", e => { e.stopPropagation(); draw(); });
+    draw();
+    return h("section", {class:"availability372"},
+      h("div", {class:"btn-row"}, icon("icon-clock"), h("h3", {text:"Weekly availability"}), weeks), view);
+  }
+  function reviewAnswers(review) {
+    const panel = availabilityPanel(review, myZone, true);
+    const details = h("dl", {class:"reviewAnswers370"});
+    for (const field of review.fields) {
+      if (panel && field.label === "Weekly availability") continue;
+      add(details, [h("dt", {text:field.label}), h("dd", {text:field.value})]);
+    }
+    return [details, panel];
   }
   /** Raid evenings: the same count the Worker makes (its windows come in meta.avail.prime). */
   function fitOf(bits) {
@@ -1430,7 +1534,6 @@
     const count = (ev) => ev.filter((hours) => hours.filter((x) => bits[x]).length >= p.min).length;
     return { na: count(p.na || []), eu: count(p.eu || []) };
   }
-  const blockLabel = (b) => `${String(b * 3).padStart(2, "0")}\u2013${String(b * 3 + 3).padStart(2, "0")}`;
   function fitView(fit, { compact = false } = {}) {
     if (!fit) return h("span", { class: "fit muted", text: "No times given" });
     if (compact) return h("span", { class: "fit-compact", title: "Raid evenings a week this person can make (at least three of the five evening hours)" }, "NA ", h("b", { text: String(fit.na) }), " · EU ", h("b", { text: String(fit.eu) }));
@@ -1453,7 +1556,9 @@
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       if (onChange) onChange();
     };
-    for (let b = 0; b < 8; b++) {
+    const span = 24 / blocks[0].length;
+    const blockLabel = (b) => `${String(b * span).padStart(2, "0")}\u2013${String((b + 1) * span).padStart(2, "0")}`;
+    for (let b = 0; b < blocks[0].length; b++) {
       const tr = h("tr", null, h("th", { class: "t", scope: "row", text: blockLabel(b) }));
       for (let d = 0; d < 7; d++) {
         const btn = h("button", { type: "button", "aria-pressed": blocks[d][b] ? "true" : "false", "aria-label": `${DAY_NAMES[d]} ${blockLabel(b)}`, title: `${DAY_NAMES[d]} ${blockLabel(b)}`, tabindex: onChange ? "0" : "-1" });
@@ -1751,7 +1856,7 @@
       if (can("applicantWrite")) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
-      const resources = [["#/guides", "Forever guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/updates", "Game updates"], ["#/roles", "Roles"], ["#/governance", "Governance"], ["#/organization", "Organization"], ...treasuryNavLinks218()];
+      const resources = [["#/guides", "Forever guides"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/updates", "Game updates"]];
       if (S.qrVerification && S.qrVerification.enabled === true) resources.push(["/static/qr-phase1.html", "Verify in game"]);
       add(nav, group("Resources", resources));
     }
@@ -2850,7 +2955,7 @@
   // CL2-283 (Evergreen 12 Nov 2026): a revoked grant must not keep the plan open in a tab for 15 minutes; the server still
   // re-checks every file request, and one access read a minute is cheap.
   const TREASURY_ACCESS_TTL218 = 60 * 1000;
-  let treasuryCheck218 = null, treasuryChecked218 = null, treasuryGeneration218 = 0, treasuryView218 = null, treasurySignedOut218 = null;
+  let treasuryCheck218 = null, treasuryGeneration218 = 0, treasuryView218 = null, treasurySignedOut218 = null;
   const bootTreasuryUser218 = S.signedIn && !S.denied ? S.user : null;
   let treasuryAnswer218 = bootTreasuryUser218 && (bootTreasuryUser218.isAdmin === true || bootTreasuryUser218.canReadTreasuryPlan === true)
     ? { user: bootTreasuryUser218, id: bootTreasuryUser218.id, revision: decisionActorRevision, generation: treasuryGeneration218, canRead: true, at: Date.now() }
@@ -2866,9 +2971,7 @@
     treasurySignedOut218 = { user: S.user, id: S.user?.id, revision: decisionActorRevision };
     treasuryAnswer218 = null;
     treasuryCheck218 = null;
-    treasuryChecked218 = null;
     treasuryView218?.();
-    app.querySelector("header.topbar")?.querySelector('a[href="#/treasury-plan"]')?.remove();
   }
   let treasurySignoutChannel218 = null;
   try {
@@ -2893,19 +2996,6 @@
       && (S.user.isAdmin === true || S.user.canReadTreasuryPlan === true) && treasuryCached218()?.canRead);
   }
 
-  function treasuryNavLinks218() {
-    if (treasurySignoutHeld218()) return [];
-    if (treasuryPlanAllowed218()) return [["#/treasury-plan", "Treasury plan"]];
-    const user = S.user, revision = decisionActorRevision;
-    if (S.signedIn && !S.denied && user && (!treasuryChecked218 || treasuryChecked218.user !== user || treasuryChecked218.revision !== revision)) {
-      const queued = { user, revision };
-      treasuryChecked218 = queued;
-      setTimeout(() => {
-        if (treasuryChecked218 === queued && S.signedIn && !S.denied && S.user === user && decisionActorRevision === revision && !treasurySignoutHeld218()) refreshTreasuryAccess218({}).catch(() => {});
-      }, 0);
-    }
-    return [];
-  }
   function treasuryRefusal218(admits) {
     // Round 3 (12 Nov 2026): the badge must not claim officers when the gate's description below names no officer path
     // (treasuryGateDescription writes a roster "rank" clause and a "Discord" role clause only when those paths admit).
@@ -2935,7 +3025,6 @@
     const user = S.user, id = user.id, revision = decisionActorRevision, generation = treasuryGeneration218;
     const current = () => S.signedIn && !S.denied && S.user === user && S.user.id === id
       && decisionActorRevision === revision && treasuryGeneration218 === generation && !treasurySignoutHeld218();
-    treasuryChecked218 = { user, revision };
     const cached = treasuryCached218();
     const fromCache = !fresh && cached && (!cached.canRead || treasuryPlanAllowed218());
     let answer = cached;
@@ -2961,15 +3050,10 @@
     if (!current() || !live()) return false;
     const age = Date.now() - answer.at;
     if (age < 0 || age >= TREASURY_ACCESS_TTL218) throw new ApiError(0, { error: "access_unconfirmed" });
-    const bar = app.querySelector("header.topbar"), visible = !!bar?.querySelector('a[href="#/treasury-plan"]');
     const allowed = answer.canRead;
     treasuryAnswer218 = answer;
     // Keep the identity object captured by unrelated active readers.
     if ((user.canReadTreasuryPlan === true) !== allowed) user.canReadTreasuryPlan = allowed;
-    if (bar && visible !== treasuryPlanAllowed218()) {
-      bar.replaceWith(topbar(currentRoute()));
-      observeFocusInsets();
-    }
     return allowed;
   }
 
@@ -3167,7 +3251,7 @@
       if (previous) previous.remove();
       feedback.textContent = data.items.length || after ? "Choose an application to read it and record a decision." : raider ? "No PRIME raider applications are waiting for review." : "No PRIME membership applications are waiting for review.";
       for (const row of data.items) add(content, h("p", null, h("a", {href:"#/" + routeHead + "/" + row.id, text:name(row)}),
-        row.level ? " · Level " + row.level : "", " · " + statusLabel(row.status)));
+        row.level ? " · Level " + row.level : "", row.raidLeading ? " · Raid leading" : row.raidInterest ? " · Raiding" : "", " · " + statusLabel(row.status)));
       if (data.next) {
         const more = h("button", {class:"btn", type:"button", "data-next":"1", text:"Show more", onclick:async () => {
           more.disabled = true;
@@ -3186,9 +3270,7 @@
       if (!live()) return;
       feedback.textContent = statusLabel(review.status);
       add(content, [h("h3", {text:name(review)}), review.level && h("p", {text:"Level " + review.level})]);
-      const answers = h("dl");
-      for (const field of review.fields) add(answers, [h("dt", {text:field.label}), h("dd", {text:field.value})]);
-      add(content, answers);
+      add(content, reviewAnswers(review));
       if (!["submitted","reviewing"].includes(review.status)) return;
       const actions = h("div", {class:"btn-row"});
       for (const [decision, label] of [["accepted",raider ? "Accept for trial" : "Accept"],["declined","Decline"]]) {
@@ -3352,9 +3434,9 @@
 
   function contributionCard() {
     return h("section", { class: "card" },
-      h("h2", { text: "Contribute to the guild bank" }),
-      h("p", { text: "Gold for the guild bank is a voluntary gift. Choose any amount and send it by in-game mail to Fern Melder. Membership, promotions and raid places are independent of donations." }),
-      S.signedIn && feat("contributions") && can("applicantWrite") ? h("a", {class:"btn small",href:"#/community/dues",text:"View my contribution reference and receipts"}) : null);
+      h("div", { class: "card-head" }, icon("pos-treasurer"), h("h2", { text: "Contribute to the guild bank" })),
+      h("p", null, "Gifts are voluntary. Mail any amount of gold in game to ", h("strong", { text: "Fern Melder" }), ". Contributions have no effect on membership, promotions or raid places."),
+      S.signedIn && feat("contributions") && can("applicantWrite") ? h("a", {class:"btn",href:"#/community/dues",text:"View my reference and receipts"}) : null);
   }
 
   ROUTES[""] = function home(main) {
@@ -3377,28 +3459,33 @@
     }
     const a = S.application;
     const raids = h("div", { class:"homeDates370", role:"status", text:"Checking upcoming raids…" });
+    const guild = communitySection("news").visible() && h("div", { class:"homeGuildNews372" }, h("p", { role:"status", text:"Checking guild announcements…" }));
     const news = h("div", { class:"homeHeadlines370", role:"status", text:"Checking the latest game updates…" });
     const actor = S.user, live = () => main.isConnected && S.user === actor && S.signedIn && !S.denied;
     add(main, [
       h("section", { class: "welcome mt" }, ownAvatar(actor), h("h1", { text: `Welcome, ${discordIdentity(actor)}` })),
       flash,
-      h("section",{class:"frame mt homeApplication370"},
-        h("div", {class:"card-head"}, icon("icon-apply"), h("h2", {text:"Application"})),
-        h("div",null, h("span",{class:"status "+(a?.status || "pending"),text:a ? statusText(a.status) : "Not started"}),
-          a?.updatedAt && h("span",{class:"muted small", text:"Updated "+ago(a.updatedAt)})),
-        h("a",{class:"btn",href:"#/apply",text:a ? "View application" : "Apply to PRIME"})),
-      S.reapply && noticeBox("warn","icon-warning",h("p",{text:"Your character was renamed. Apply again with the current name and verify it in Discord."})),
+      h("div", { class: "grid two mt homePriorities372" },
+        h("section",{class:"card homeApplication370"},
+          h("div", {class:"card-head"}, icon("icon-apply"), h("h2", {text:"Application"})),
+          h("div", {class:"homeStatus372"}, h("span",{class:"status "+(a?.status || "pending"),text:a ? statusText(a.status) : "Not started"}),
+            a?.updatedAt && h("span",{class:"muted small", text:"Updated "+ago(a.updatedAt)})),
+          S.reapply && noticeBox("warn","icon-warning",h("p",{text:"Your character was renamed. Apply again with the current name and verify it in Discord."})),
+          h("a",{class:"btn",href:"#/apply",text:a ? "View application" : "Apply to PRIME"})),
+        contributionCard()),
+      h("section",{class:"frame mt","data-addon-promotion":"olympus-guild"},
+        h("div",{class:"plaque"},h("h2",{text:"Olympus in game"}),h("a",{class:"btn small",href:"#/addons",text:"Browse addons"})),
+        h("p",null,h("a",{href:"https://www.curseforge.com/wow/addons/olympus-guild",target:"_blank",rel:"noopener noreferrer",text:"Get Olympus Guild"})," to explore the community in game.")),
       feat("events") && h("section", {class:"frame mt homePlanner370"},
         h("div",{class:"plaque"},h("h2",{text:"Raid planner"}),h("a",{class:"btn small",href:"#/community/raid-planner",text:"Open raid planner"})),
         h("p",{text:"Find a raid, check open roster places or plan your next run in Olympus Forever."}),
         raids),
+      guild && h("section",{class:"frame mt"},
+        h("div",{class:"plaque"},h("h2",{text:"Guild news"}),h("a",{class:"btn small",href:"#/news",text:"All guild news"})),
+        guild),
       h("section",{class:"frame mt"},
-        h("div",{class:"plaque"},h("h2",{text:"World of Warcraft: Forever"}),h("a",{class:"btn small",href:"#/updates",text:"All game updates"})),
-        news, newsOn() && h("a",{class:"btn small",href:"#/news",text:"Guild news"})),
-      contributionCard(),
-      h("section",{class:"frame mt","data-addon-promotion":"olympus-guild"},
-        h("div",{class:"plaque"},h("h2",{text:"Olympus in game"}),h("a",{class:"btn small",href:"#/addons",text:"Browse addons"})),
-        h("p",null,h("a",{href:"https://www.curseforge.com/wow/addons/olympus-guild",target:"_blank",rel:"noopener noreferrer",text:"Get Olympus Guild"})," to explore the community in game.")),
+        h("div",{class:"plaque"},h("h2",{text:"World of Warcraft news"}),h("a",{class:"btn small",href:"#/updates",text:"All game updates"})),
+        news),
     ]);
     if (feat("events")) {
       const showDates = async () => {
@@ -3418,8 +3505,30 @@
       };
       void showDates();
     }
+    if (guild) void homeAnnouncements372(guild, () => live() && communitySection("news").visible());
     void homeNews370(news,live);
   };
+  async function homeAnnouncements372(box, live) {
+    // Only published announcements belong on Home. Private figures and staff controls stay on their own pages.
+    try {
+      const { notices } = await api("GET", "/api/news?view=announcements", undefined, { live });
+      if (!live()) return;
+      const at = nowSec();
+      const latest = notices.filter(n => Number.isSafeInteger(n.until) && n.until > at && Number.isSafeInteger(n.postedAt) && n.postedAt <= at)
+        .sort((a, b) => b.postedAt - a.postedAt).slice(0, 3);
+      if (!latest.length) { box.textContent = "No current guild announcements."; return; }
+      box.replaceChildren(...latest.map(n => h("details", null,
+        h("summary", null, n.title, h("span", { class:"muted small", text:fmtDateTime(n.postedAt) })),
+        noticeText(n.body))));
+    } catch {
+      if (live()) box.replaceChildren(h("span", { text:"Guild news is unavailable right now. " }),
+        h("button", { class:"btn small", type:"button", text:"Check again", onclick:() => {
+          if (!live()) return;
+          box.textContent = "Checking guild announcements…";
+          void homeAnnouncements372(box, live);
+        } }));
+    }
+  }
   async function homeNews370(box,live) {
     const articles = new Map();
     const insert = (item,publisher,stale=false) => {
@@ -3828,19 +3937,22 @@
     const fullName = () => [first,last].map(el=>el.value.trim().normalize("NFC")).join(" ").trim();
     const characterLevel = h("input", { type:"number", required:true, min:"1", max:"60", step:"1", value:ans.characterLevel == null ? "" : String(ans.characterLevel) });
     const guildOnly = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === false});
-    const raids = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === true});
+    const raids = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === true && ans.raidLeading !== true});
+    const leading = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === true && ans.raidLeading === true});
     const raidPings = h("input", {type:"checkbox", checked:editingOpen219 && ans.raidInterest === true && ans.raidPings === true});
     const choice = (radio,iconKey,title,detail) => h("label", {class:"option"}, icon(iconKey), radio, h("b",{text:title}),h("span",{text:detail}));
     const guildCard = choice(guildOnly, "pos-member", "Guild membership only", "Join for the community, leveling, dungeons or professions.");
-    const raidCard = choice(raids, "pos-raider", "Guild membership and raiding", "I want to join raids too. I’ll sign up for each date in the raid planner.");
+    const raidCard = choice(raids, "pos-raider", "Guild membership and raiding", "Join raids as a player. Sign up for each date in the raid planner.");
+    const leadCard = choice(leading, "pos-raid_leader", "Guild membership and raid leading", "Help organize a team, plan raid times and lead the group through encounters.");
     const pingBox = h("label",{class:"check field"},raidPings,h("span",{text:raidAlertCopy370}));
     function syncInterest() {
       guildCard.classList.toggle("on",guildOnly.checked);
       raidCard.classList.toggle("on",raids.checked);
-      pingBox.hidden = raidPings.disabled = !raids.checked;
-      if (!raids.checked) raidPings.checked = false;
+      leadCard.classList.toggle("on",leading.checked);
+      pingBox.hidden = raidPings.disabled = !raids.checked && !leading.checked;
+      if (raidPings.disabled) raidPings.checked = false;
     }
-    for (const box of [guildOnly, raids]) box.addEventListener("change",syncInterest);
+    for (const box of [guildOnly, raids, leading]) box.addEventListener("change",syncInterest);
     syncInterest();
     const cls = selectOf(displayClasses, a ? a.class : "", { extra: [{ key: "undecided", label: "Undecided" }] });
     const role = selectOf(meta.roles, a ? a.role : "");
@@ -3877,7 +3989,8 @@
       h("span",{class:"err",hidden:true}));
     setTimeout(() => applyTalentAttachment218({ talentRows, cls, box: talentBuildBox, touch }), 0); // .218: a guide's pending "Attach to my application"
 
-    let zone = (a && a.availTz && zoneOk(a.availTz)) ? a.availTz : myZone;
+    // A retained schedule with no usable time zone was recorded in UTC. Don't relabel it with the editor's zone.
+    let zone = zoneOk(a?.availTz) ? a.availTz : (a?.avail || !zoneOk(myZone) ? "UTC" : myZone);
     const region = selectOf(meta.regions, a ? a.region : regionFromZone(zone));
     // The professions they plan to take on their main (.45, optional): the game's icons as toggles, two primary at most.
     const professions = meta.professions || [];
@@ -3930,38 +4043,42 @@
     drawProfs();
 
     // 4. when you can play
-    let bits = bitsFromHex(a && a.avail);
-    let blocks = blocksFromBits(bits, zone);
+    const blocks = blocksFromBits(bitsFromHex(a && a.avail), zone);
+    const span = 24 / blocks[0].length;
     const fitBox = h("div");
-    const onGrid = () => { bits = bitsFromBlocks(blocks, zone); clear(fitBox).appendChild(fitView(fitOf(bits))); touch(); };
+    const showFit = () => clear(fitBox).appendChild(fitView(fitOf(bitsFromBlocks(blocks, zone))));
+    const onGrid = () => { showFit(); touch(); };
     const gridBox = h("div");
-    const drawGrid = () => { clear(gridBox).appendChild(availGrid(blocks, { onChange: onGrid })); clear(fitBox).appendChild(fitView(fitOf(bitsFromBlocks(blocks, zone)))); };
+    const drawGrid = () => { clear(gridBox).appendChild(availGrid(blocks, { onChange: onGrid })); showFit(); };
     let zones = [];
-    try { zones = Intl.supportedValuesOf("timeZone"); } catch { zones = []; }
-    if (!zones.includes(zone)) zones = [zone, ...zones];
-    const zoneSel = h("select", { "aria-label": "Your time zone" }, zones.map((z) => h("option", { value: z, text: z.replace(/_/g, " "), selected: z === zone })));
-    const zoneText = h("span", { class: "hint", text: `Shown in your time zone: ${zoneName(zone)}.` });
+    try { zones = Intl.supportedValuesOf("timeZone"); } catch {
+      zones = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Phoenix",
+        "America/Toronto", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Asia/Kolkata",
+        "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"].filter(zoneOk);
+    }
+    zones = [...new Set([zone, ...(zoneOk(myZone) ? [myZone] : []), "UTC", ...zones])];
+    const zoneSel = h("select", { required:true }, zones.map((z) => h("option", { value: z, text: z.replace(/_/g, " "), selected: z === zone })));
+    const gridZone = () => `Your schedule follows ${zone.replace(/_/g, " ")}. If you change time zone, the selected local hours stay the same.`;
+    const zoneText = h("span", { class: "hint", text: gridZone() });
     zoneSel.addEventListener("change", () => {
       // The blocks stay where they are on the grid (the same local evenings), now meaning that zone's hours.
       zone = zoneSel.value;
-      zoneText.textContent = `Shown in your time zone: ${zoneName(zone)}.`;
-      bits = bitsFromBlocks(blocks, zone);
-      clear(fitBox).appendChild(fitView(fitOf(bits)));
+      zoneText.textContent = gridZone();
+      showFit();
       if (!region.value) region.value = regionFromZone(zone);
     });
-    const quick = (text, fn) => h("button", { class: "btn small", type: "button", text, onclick: () => { fn(); onGrid(); drawGrid(); } });
-    const setAll = (pred) => { for (let d = 0; d < 7; d++) for (let b = 0; b < 8; b++) if (pred(d, b)) blocks[d][b] = true; };
+    const quick = (text, fn) => h("button", { class: "btn small", type: "button", text, onclick: () => { fn(); drawGrid(); touch(); } });
+    const setAll = (pred) => blocks.forEach((day, d) => day.forEach((_, b) => { if (pred(d, b * span)) day[b] = true; }));
     const availField = h("div", { class: "field", "data-field": "avail" },
       h("span", { class: "lab" }, "When can you usually play?", h("span", { class: "req", "aria-hidden": "true", text: "*" })),
-      h("span", { class: "hint", text: "Tap the blocks you are usually online, or drag across them. Rough is fine." }),
+      h("span", { class: "hint", text: `Tap or drag across the ${span === 1 ? "one-hour" : "three-hour"} blocks when you usually play. Choose at least three hours in total.` }),
       zoneText,
       gridBox,
       h("div", { class: "avail-tools" },
-        quick("Every evening", () => setAll((d, b) => b === 6 || b === 7)),
-        quick("Weekend days", () => setAll((d, b) => d >= 5 && b >= 3)),
-        quick("Clear", () => { blocks = DAYS.map(() => new Array(8).fill(false)); })),
-      h("div", { class: "avail-tools" }, h("span", { class: "muted small", text: "Raid evenings you can make:" }), fitBox),
-      h("details", { class: "zone small" }, h("summary", { class: "muted", text: "Not your time zone?" }), zoneSel),
+        quick("Every evening", () => setAll((d, hour) => hour >= 18)),
+        quick("Weekend days", () => setAll((d, hour) => d >= 5 && hour >= 9)),
+        quick("Clear", () => blocks.forEach(day => day.fill(false)))),
+      h("div", { class: "avail-tools" }, h("span", { class: "muted small", text: "Estimated raid evenings per week" }), fitBox),
       h("span", { class: "hint", text: "NA raid evenings: about 7 pm to midnight Eastern (4 to 9 pm Pacific). EU raid evenings: about 7 pm to midnight Central European (6 to 11 pm UK)." }),
       h("span", { class: "err", hidden: true }));
     drawGrid();
@@ -4081,7 +4198,7 @@
         h("label",{class:"check"},replaceLegacy,h("span",{text:"Replace my previous role choices and any board listing with a regular membership application when I save."})),h("span",{class:"err",hidden:true})) : null,
       h("fieldset",{class:"field",id:"application-choices","data-field":"raidInterest"},
         h("legend", { class:"lab", text:"How would you like to participate? *" }),
-        h("div",{class:"options"},guildCard,raidCard),pingBox,h("span",{class:"err",hidden:true})),
+        h("div",{class:"options"},guildCard,raidCard,leadCard),pingBox,h("span",{class:"err",hidden:true})),
       h("div", { class: "section-title", id: "application-about" }, icon("icon-heal"), h("h2", { text: "Your character" })),
       h("p",{class:"hint",text:"Use the name shown in game. Each part must contain 2 to 12 letters. Accents are welcome."}),
       h("div", { class: "grid two" },
@@ -4091,7 +4208,9 @@
         fieldBox("class", "Class", cls, { required: true }),
         fieldBox("specialization", "Specialization (self-reported, optional)", specialization),
         fieldBox("role", "Role", role, { required: true }),
-        fieldBox("region", "Where you play from", region, { required: true })),
+        fieldBox("region", "Where you play from", region, { required: true }),
+        fieldBox("availTz", "Time zone", zoneSel, { required: true, hintBelow: true,
+          hint: "Choose a city that follows your clock. Reviewers see your hours in their own time zone." })),
       profField,
       h("div", { class: "rule" }),
       h("div", { class: "section-title", id: "application-availability" }, icon("icon-clock"), h("h2", { text: "When you play" })),
@@ -4128,7 +4247,8 @@
       if (!liveEditor() || submit.disabled) return;
       showFieldError(form, null, "");
       if (legacy && !replaceLegacy.checked) return showFieldError(form,"replaceLegacy","Confirm you want to replace your previous application choices.");
-      if (!guildOnly.checked && !raids.checked) return showFieldError(form,"raidInterest","Choose membership only or membership and raiding.");
+      if (!guildOnly.checked && !raids.checked && !leading.checked) return showFieldError(form,"raidInterest","Choose membership only, raiding or raid leading.");
+      if (!zoneSel.value || zoneSel.value !== zone || !zoneOk(zone)) return showFieldError(form,"availTz","Select the time zone for your weekly schedule.");
       for (const [key, input] of [["firstName",first],["lastName",last]]) {
         if (!/^\p{L}{2,12}$/u.test(input.value.trim().normalize("NFC"))) return showFieldError(form,key,"Enter 2 to 12 letters in this part of the name.");
       }
@@ -4148,8 +4268,9 @@
         const el = box && box.querySelector("input, textarea");
         if (el && !box.closest("[hidden]")) answers[def.key] = el.value;
       }
-      answers.raidInterest = raids.checked;
-      answers.raidPings = raids.checked && raidPings.checked;
+      answers.raidInterest = raids.checked || leading.checked;
+      answers.raidLeading = leading.checked;
+      answers.raidPings = answers.raidInterest && raidPings.checked;
       answers.characterLevel = characterLevel.value === "" ? null : Number(characterLevel.value);
       answers.voice = voice.value;
       const filledTalentRows = talentRows.filter(row => row.at30.value.trim() || row.at60.value.trim() || !row.primary && row.name.value.trim());
@@ -4194,7 +4315,7 @@
       } catch (err) { if (liveApplication()) toast(err.message, "bad"); }
     }
     add(main, frame("Apply to OLYMPUS PRIME", status,
-      h("p", {text:"This is a regular guild membership application. Raiding is optional. You can change your answers until officers decide."}),
+      h("p", {text:"Apply for regular guild membership and tell us how you’d like to play. Raid seats and leadership roles need separate approval."}),
       h("p", {class:"muted small",text:"Required fields are marked *. When a reviewer changes your status, Olympus will mention you in Discord. Sign in here for the result."}),
       editingOpen219 && !s.applicationsOpen ? h("p",{text:"New applications are paused. You can still edit your current application."}) : null,
       legacy ? applicationBoardPrivacy210(a) : null,
@@ -4203,7 +4324,7 @@
   /** Professions with their icons, as a line: "Alchemy, Herbalism, Cooking". */
   const profList = (list) => h("span", { class: "prof-list" }, list.map((p, i) => [i ? ", " : null, h("span", { class: "prof-tag" }, h("img", { src: art(p.icon), alt: "", width: "20", height: "20" }), p.label)]));
   /** The application as a reader sees it: the admin page, and your own once it is decided. */
-  function applicationSummary(a, { zone = myZone } = {}) {
+  function applicationSummary(a, { zone = myZone, compare = false } = {}) {
     const meta = M();
     const ans = a.answers || {};
     const dl = h("dl", { class: "kv" });
@@ -4213,7 +4334,7 @@
     row("Otherwise", a.fallback ? "Still wants a place as a member" : "");
     row("Main character", a.character);
     row("Character level", ans.characterLevel ? String(ans.characterLevel) : "");
-    row("Raiding", ans.raidInterest === true ? "Interested" : ans.raidInterest === false ? "Guild membership only" : "");
+    row("Raiding", ans.raidInterest === true ? (ans.raidLeading === true ? "Interested in leading raids" : "Interested in raiding") : ans.raidInterest === false ? "Guild membership only" : "");
     if (typeof ans.raidPings === "boolean") row("New raid alerts", ans.raidPings === true ? "On" : "Off");
     row("Class", clsLabel(a.class));
     row("Specialization", meta.applicationSpecs219?.[a.class]?.find(spec => spec.key === ans.specialization)?.label || "");
@@ -4226,9 +4347,7 @@
     const out = h("div", null, applicationBadges199(ans), dl);
     if (a.avail) {
       add(out, [
-        h("h3", { class: "mt", text: "When they play" }),
-        h("p", { class: "muted small", text: `Shown in ${zone === myZone ? "your" : "this"} time zone, ${zoneName(zone)}${a.availTz && a.availTz !== zone ? `; they filled it in as ${a.availTz.replace(/_/g, " ")}` : ""}.` }),
-        availGrid(blocksFromBits(bitsFromHex(a.avail), zone), { label: "When they play" }),
+        availabilityPanel(a, zone, compare),
         h("p", null, fitView(a.fit || fitOf(bitsFromHex(a.avail)))),
       ]);
     }
@@ -4286,17 +4405,17 @@
     const label=r=>r.character || "Character name unavailable";
     if(!item) {
       const rows=h("div",{class:"inbox370"}), list=[];
-      const filter=h("select",{"aria-label":"Application type"},["All applications","Guild only","Interested in raids","Earlier Raider applications"].map((v,i)=>h("option",{value:String(i),text:v})));
+      const filter=h("select",{"aria-label":"Application type"},["All applications","Guild only","Interested in raids","Earlier Raider applications","Interested in raid leading"].map((v,i)=>h("option",{value:String(i),text:v})));
       const query=h("input",{type:"search","aria-label":"Filter loaded applications",placeholder:"Character or class"});
       const more=h("button",{type:"button",class:"btn small",text:"Show more",hidden:true});
       function draw() {
         const term=query.value.trim().toLowerCase();
-        const visible=list.filter(x=>[true,!x.raiding,!!x.raiding,x.lane==="raider"][Number(filter.value)] &&
+        const visible=list.filter(x=>[true,!x.raiding,!!x.raiding,x.lane==="raider",x.raidLeading===true][Number(filter.value)] &&
           [x.character,x.class].some(v=>!term||String(v||"").toLowerCase().includes(term)));
         feedback.textContent=list.length ? `${visible.length} of ${list.length} loaded · Vote or record a final decision. Keep applications private.` : "No applications awaiting your review.";
         rows.replaceChildren(...visible.map(r=>h("a",{class:"reviewRow370",href:"#/vote/"+r.lane+"/"+r.id},
           h("strong",{text:label(r)}),h("span",{text:[r.level?"Level "+r.level:"",labelOf(M().classes||[],r.class)].filter(Boolean).join(" · ")}),
-          h("span",{class:"badge",text:r.lane==="raider"?"Raider trial":r.raiding?"Guild + raids":"Membership"}),
+          h("span",{class:"badge",text:r.lane==="raider"?"Raider trial":r.raidLeading?"Guild + raid leading":r.raiding?"Guild + raids":"Membership"}),
           h("span",{text:r.status==="reviewing"?"Under review":"Submitted"}))));
       }
       async function load(after) {
@@ -4320,8 +4439,7 @@
       const r=await api("GET",path,undefined,{live});
       if(!live())return;
       feedback.textContent=lane==="raider"?"Raider trial application":"PRIME membership application";
-      const details=h("dl",{class:"reviewAnswers370"});
-      for(const field of r.fields)add(details,[h("dt",{text:field.label}),h("dd",{text:field.value})]);
+      const details=reviewAnswers(r);
       const tally=h("p",{role:"status"}), ballots=h("div",{class:"btn-row"}), action=h("div",{class:"btn-row"});
       let pending=false;
       const lock=busy=>{pending=busy;for(const b of content.querySelectorAll("button"))b.disabled=busy;};
@@ -6299,7 +6417,7 @@
             h("dt", { text: "Reviewed" }), h("dd", { text: Number.isFinite(a.reviewedAt) ? fmtDateTime(a.reviewedAt) : "Not reviewed yet" })] : null,
           acct.member && acct.member.banned ? h("dt", { text: "Bot" }) : null, acct.member && acct.member.banned ? h("dd", { text: `banned from verifying${acct.member.banReason ? ": " + acct.member.banReason : ""}` }) : null),
         h("div", { class: "rule" }),
-        a ? applicationSummary(a) : h("p", { class: "muted", text: "Signed in, no application." }),
+        a ? applicationSummary(a, {compare:id !== S.user?.id}) : h("p", { class: "muted", text: "Signed in, no application." }),
         h("div", { class: "rule" }),
         h("label", { class: "field" }, h("span", { class: "lab", text: "Admin note (private)" }), note),
         h("div", { class: "btn-row" },
@@ -6809,13 +6927,13 @@
       description: "Your trial period as the officers recorded it: the review date and the outcome." },
     { key: "dues", label: "My contributions", href: "#/community/dues", visible: () => feat("contributions") && can("applicantWrite"), icon: "pos-treasurer",
       description: "Your voluntary in-game contributions, receipts and mail reference." },
-    { key: "directory", label: "Discord member list", href: "#/community/directory", visible: () => feat("directory") && communityReader(), icon: "icon-friends",
+    { key: "directory", label: "Discord member list", href: "#/community/directory", visible: () => feat("directory") && communityReader(), icon: "pos-community",
       description: "Current holders of an Olympus membership or rank role in Discord. Shows names, portraits and permitted public roles, plus verified characters for eligible website accounts." },
     { key: "workshop", label: "Crafters & Artisans", href: "#/community/workshop", visible: () => feat("crafting") && communityReader(), icon: "pos-professions",
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
     { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && can("armyRead"), icon: "icon-clock",
       description: "Browse Olympus Forever raid dates and open places. Verified guild members can sign up." },
-    { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "icon-friends",
+    { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "pos-raider",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",
       description: () => `Guild events, your answers${feat("attendance") ? " and what the organizers recorded afterwards" : ""}. For guild members and site administrators.` },

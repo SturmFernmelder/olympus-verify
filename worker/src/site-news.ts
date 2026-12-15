@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".372", date: "2026-12-15", lines: [
+    "Home puts your application and voluntary guild bank contributions first. Find addons, upcoming raids, guild announcements and game updates below.",
+    "Tell us whether you want to join the guild, raid or lead raids. Choose your time zone beside your region so reviewers can compare play times in their local time.",
+    "Community gives guild rosters, the Discord directory and raid teams distinct icons. Resources has a shorter menu.",
+  ]},
   {build: ".371", date: "2026-12-15", lines: [
     "Olympus Verify 0.6.63 explains when to whisper a new code after joining the guild. The officer roster distinguishes earlier attempts from checks still in progress.",
   ]},

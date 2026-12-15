@@ -1,5 +1,4 @@
 import { portalAuthority370 } from './portal-authority370';
-import { loadSettings } from './site-data';
 import type { Env } from './env';
 import { postApproval358 } from './raid-approval358';
 import { DiscordError, rest } from './discord';
@@ -8,8 +7,9 @@ import { guildReaderUnavailableSql, rosterReaderProbe } from './guild-roster-dir
 import { APPLICATION_EDIT_FIELDS_219, ORDINARY_DECLINE_ANSWER_KEY } from './application-edit219';
 import { sha256 } from './account-generation-contracts';
 import { apiJson, forgetBoardCounts, isSiteAdmin, PAGE_VERSION, parseAnswers, readJson, type AppRow } from './site-core';
-import { availBits, CLASSES, QUESTIONS, REGIONS, ROLES, VOICE, professionOf } from './site-data';
+import { availBits, cleanTimeZone, loadSettings, CLASSES, QUESTIONS, REGIONS, ROLES, VOICE, professionOf } from './site-data';
 import { consumeRateLimit280 } from './soft-rate-limit280';
+import { scheduleText } from './prime-discord-intake-fields';
 
 const snowflake = (id: unknown): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id);
 const terminal = (status: unknown): status is 'accepted'|'declined' => status === 'accepted' || status === 'declined';
@@ -84,29 +84,12 @@ export async function listPrimeReviews(env:Env,actor:string,after='',lane:Review
   await requireReviewer(env,actor,lane);
   if(after && !snowflake(after)) throw new PrimeReviewError(400,'Invalid application queue page.');
   const rows=await env.DB.prepare(`SELECT a.discord_id AS id,a.character,a.status,json_extract(a.answers,'$.characterLevel') AS level,
-       json_type(a.answers,'$.raidInterest') AS interest
+       json_type(a.answers,'$.raidInterest') AS interest, json_type(a.answers,'$.raidLeading') AS leading
      ${joined} WHERE a.discord_id>?1 AND a.status IN ('submitted','reviewing') AND ${scopeFor(lane)} AND ${actorFence('?2',lane)}
-     ORDER BY a.discord_id LIMIT 11`).bind(after,actor).all<{id:string;character:string|null;status:string;level:number|null;interest:string|null}>();
-  const items=rows.results.slice(0,10).map(({interest,...row})=>({...row,level:levelOf(row.level),raidInterest:interest==='true'?true:interest==='false'?false:null}));
+     ORDER BY a.discord_id LIMIT 11`).bind(after,actor).all<{id:string;character:string|null;status:string;level:number|null;interest:string|null;leading:string|null}>();
+  const items=rows.results.slice(0,10).map(({interest,leading,...row})=>({...row,level:levelOf(row.level),
+    raidInterest:interest==='true'?true:interest==='false'?false:null,raidLeading:interest==='true'&&leading==='true'}));
   return {items,next:rows.results.length>10 ? items.at(-1)!.id : null};
-}
-
-function availability(hex:string|null|undefined):string|null {
-  const bits=availBits(hex);
-  if(!bits) return null;
-  const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],lines:string[]=[];
-  const hour=(n:number)=>String(n).padStart(2,'0')+':00';
-  for(let day=0;day<7;day++) {
-    const ranges:string[]=[];
-    for(let h=0;h<24;) {
-      if(!bits[day*24+h]) { h++;continue; }
-      const start=h++;
-      while(h<24&&bits[day*24+h]) h++;
-      ranges.push(hour(start)+'–'+hour(h));
-    }
-    if(ranges.length) lines.push(days[day]+' '+ranges.join(', '));
-  }
-  return lines.length ? lines.join('\n')+' (UTC)' : 'No hours selected';
 }
 
 const ballotRevision370=(row:Row)=>revisionOf({...row,status:'submitted'});
@@ -117,20 +100,24 @@ export async function readPrimeReview(env:Env,actor:string,id:string,lane:Review
   const row=await snapshot(env,actor,id,lane,board);
   if(!row) return null;
   const a=parseAnswers(row.answers);
+  const avail=availBits(row.avail)?row.avail:null,availTz=cleanTimeZone(row.avail_tz);
   const fields:{label:string;value:string}[]=[];
   const add=(label:string,value:unknown)=>{ if(typeof value==='string' && value.trim()) fields.push({label,value}); };
   add('Class',CLASSES.find(c=>c.key===row.class)?.label??row.class);
-  if(typeof a.raidInterest==='boolean')add('Raiding',a.raidInterest?'Interested':'Guild membership only');
+  if(typeof a.raidInterest==='boolean')add('Raiding',!a.raidInterest?'Guild membership only':a.raidLeading===true?'Interested in leading raids':'Interested in raiding');
   add('Play role',ROLES.find(r=>r.key===row.role)?.label??row.role);
   add('Region',REGIONS.find(r=>r.key===row.region)?.label??row.region);
   add('Specialization',a.specialization);
   add('Voice',VOICE.find(v=>v.key===a.voice)?.label);
-  add('Weekly availability',availability(row.avail));
+  add('Time zone',availTz);
+  // The storage week encodes local whole hours. Show the original clock in Discord,
+  // including zones where UTC conversion would otherwise round away a partial hour.
+  if(avail) add('Weekly availability',/^0+$/.test(avail)?'No hours selected':scheduleText(avail,availTz));
   if (Array.isArray(a.professions)) add('Professions',a.professions.map(x=>typeof x==='string'?professionOf(x)?.label:null).filter(Boolean).join(', '));
   // Project only the applicant's ordinary recruitment answers. Leadership-only attachments and
   // third-party account references retain the audience specified by the original website form.
   for(const q of QUESTIONS) if(!q.leadership && q.key!=='talentBuild') add(q.label,a[q.key]);
-  return {id:row.discord_id,character:row.character,level:levelOf(a.characterLevel),status:row.status,revision:await revisionOf(row),...(board?{ballot:await ballotRevision370(row)}:{}),fields};
+  return {id:row.discord_id,character:row.character,level:levelOf(a.characterLevel),status:row.status,revision:await revisionOf(row),...(board?{ballot:await ballotRevision370(row)}:{}),avail,availTz,fields};
 }
 
 export async function decidePrimeReview(env:Env,actor:string,id:string,revision:string,status:'accepted'|'declined',source:'discord'|'website',lane:ReviewLane='member',board=false) {
@@ -208,11 +195,12 @@ async function officerBoard370(request:Request,env:Env,actor:string,q:URLSearchP
     if(after&&!snowflake(after)) throw new PrimeReviewError(400,'Invalid page.');
     const rows=await env.DB.prepare(`SELECT a.discord_id AS id,a.character,a.class,a.status,a.position AS lane,
       json_extract(a.answers,'$.characterLevel') AS level,
-      CASE WHEN a.position='raider' OR json_extract(a.answers,'$.raidInterest')=1 THEN 1 ELSE 0 END AS raiding
+      CASE WHEN a.position='raider' OR json_extract(a.answers,'$.raidInterest')=1 THEN 1 ELSE 0 END AS raiding,
+      json_type(a.answers,'$.raidInterest')='true' AND json_type(a.answers,'$.raidLeading')='true' AS leading
       ${joined} WHERE a.discord_id>?1 AND a.status IN ('submitted','reviewing')
       AND ((${scoped}) OR (${raiderScope})) AND ${actorFence('?2','raider')}
-      ORDER BY a.discord_id LIMIT 26`).bind(after,actor).all<{id:string;level:number|null}>();
-    const items=rows.results.slice(0,25).map(x=>({...x,level:levelOf(x.level)}));
+      ORDER BY a.discord_id LIMIT 26`).bind(after,actor).all<{id:string;level:number|null;leading:number|null}>();
+    const items=rows.results.slice(0,25).map(({leading,...x})=>({...x,level:levelOf(x.level),raidLeading:leading===1}));
     return apiJson({items,next:rows.results.length>25?items.at(-1)!.id:null});
   }
   if (!snowflake(id) || (lane!=='member'&&lane!=='raider') || actor===id) throw new PrimeReviewError(400,'Choose another member from the queue.');

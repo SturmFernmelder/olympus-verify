@@ -20,7 +20,16 @@ const button=(label:string,id:string,style=2)=>({type:2,label,custom_id:id,style
 const row=(buttons:unknown[])=>({type:1,components:buttons});
 const modal=(id:string,title:string,components:unknown[])=>json({type:9,data:{custom_id:id,title,components}});
 type Page='character'|'details'|'profile'|'builds';
-const stages=['character','save-character','plans','save-plans','details','raid','alerts','submit','submit-raid','submit-alerts','profile','save-profile','builds','save-builds','withdraw','confirm-withdraw'] as const;
+// Bind each choice to its signed stage. Keep pre-.372 forms valid until their normal expiry.
+const plans=[
+  {key:'details',submit:'submit',label:'Guild membership only',raidInterest:false,raidLeading:false,raidPings:false},
+  {key:'raid',submit:'submit-raid',label:'Membership and raiding, no pings',raidInterest:true,raidLeading:false,raidPings:false},
+  {key:'alerts',submit:'submit-alerts',label:'Membership and raiding, ping me for new raids',raidInterest:true,raidLeading:false,raidPings:true},
+  {key:'lead',submit:'submit-lead',label:'Membership and raid leading, no pings',raidInterest:true,raidLeading:true,raidPings:false},
+  {key:'lead-alerts',submit:'submit-lead-alerts',label:'Membership and raid leading, ping me for new raids',raidInterest:true,raidLeading:true,raidPings:true},
+] as const;
+const stages=['character','save-character','plans','save-plans',...plans.flatMap(p=>[p.key,p.submit]),'profile','save-profile','builds','save-builds','withdraw','confirm-withdraw'] as const;
+export const isPrimeSubmitAction=(action:string)=>plans.some(p=>action.startsWith('form:'+p.submit+':'));
 type Stage=typeof stages[number];
 type Reference={kind:string;key:string;label:string};
 const str=(v:unknown)=>typeof v==='string'?v:'';
@@ -83,7 +92,7 @@ async function status(env:Env,i:Interaction,a:PrimeApplicant,prefix=''){
   if(!available(a))return reply(lines.join('\n')+'\n[Open your application on the Olympus website]('+applyURL(env)+').');
   if(app&&app.status!=='withdrawn'){
     const answers=appOut(app).answers;
-    lines.push(answers.raidInterest===true?'Raiding · alerts '+(answers.raidPings===true?'on':'off'):answers.raidInterest===false?'Guild membership only':'Choose your raid preference when you next edit your character.');
+    lines.push(answers.raidInterest===true?(answers.raidLeading===true?'Raid leading':'Raiding')+' · alerts '+(answers.raidPings===true?'on':'off'):answers.raidInterest===false?'Guild membership only':'Choose your raid preference when you next edit your character.');
   }
   const buttons=[button(app?.status==='withdrawn'?'Apply again':app?'Edit character & answers':'Start application',await token(env,i,a,'character'),1)];
   if(app&&['submitted','reviewing'].includes(app.status)){
@@ -100,17 +109,14 @@ function characterModal(key:string,a:PrimeApplicant){
     select('class','Class',[...CLASSES,{key:'undecided',label:'Undecided'}],app?.class),
     select('role','Preferred role',ROLES,app?.role)]);
 }
-const plans=[
-  {key:'details',label:'Guild membership only'},
-  {key:'raid',label:'Membership and raiding, no pings'},
-  {key:'alerts',label:'Membership and raiding, ping me for new raids'},
-] as const;
 function plansModal(key:string,a:PrimeApplicant,summary:string){
   const app=a.application?appOut(a.application):null;
+  const answers=a.application?.status==='withdrawn'?undefined:app?.answers;
+  const current=plans.find(p=>p.raidInterest===answers?.raidInterest && p.raidLeading===(answers?.raidLeading===true) && p.raidPings===(answers?.raidPings===true));
   return modal(key,'OLYMPUS PRIME · Membership',[
     input('summary','Character, level, class and role',135,summary,'Keep the four fields separated by |.'),
     select('region','Where do you play from?',REGIONS,app?.region),
-    select('plans','Guild membership and raid alerts',plans)]);
+    select('plans','Guild membership and raid alerts',plans,current?.key)]);
 }
 function overview(i:Interaction) {
   const message=i.message as {flags?:number;embeds?:{title?:string;description?:string}[]}|undefined;
@@ -187,11 +193,11 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
       if(!summary||typeof characterFields([...summary.split('|'),REGIONS[0]!.key])==='string')return reply(restart);
       return plansModal(await token(env,i,a,'save-plans'),a,summary);
     }
-    if(stage==='details'||stage==='raid'||stage==='alerts'){
+    const chosen=plans.find(p=>p.key===stage);
+    if(chosen){
       const summary=overview(i);
       if(!summary||typeof characterFields(summary.split('|'))==='string')return reply(restart);
-      const next=stage==='details'?'submit':stage==='raid'?'submit-raid':'submit-alerts';
-      return detailsModal(await token(env,i,a,next),a,summary);
+      return detailsModal(await token(env,i,a,chosen.submit),a,summary);
     }
     if(!editOpen)return reply(restart);
     if(stage==='profile'||stage==='builds')return optionalModal(await token(env,i,a,stage==='profile'?'save-profile':'save-builds'),stage,a);
@@ -203,13 +209,13 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     if(!parts.every(p=>/^\p{L}{2,12}$/u.test(p)))return reply('Enter your first and last character names separately, 2 to 12 letters each.');
     const c=characterFields([parts.join(' '),...['level','class','role'].map(key=>field(i,key)),REGIONS[0]!.key]);
     if(typeof c==='string')return reply(c,{components:[row([button('Edit character',await token(env,i,a,'character'))])]});
-    return reply('Choose guild membership alone or include raiding. Only the ping option enables public mentions in #olympus-notices for new guild raid signups. You can change it on your application.',
+    return reply('Choose membership alone, raiding or raid leading. These choices express interest and grant no roles or raid seats. Only “ping me” options enable public mentions in #olympus-notices for new guild raid signups. You can change this on your application.',
       {embeds:[{title:summaryTitle,description:[c.character,c.level,c.class,c.role].join(' | ')}],
        components:[row([button('Choose membership',await token(env,i,a,'plans'),1),button('Edit character',await token(env,i,a,'character'))])]});
   }
   if(i.type===5&&stage==='save-plans'){
     const choice=plans.find(item=>item.key===field(i,'plans'));
-    if(!choice)return reply('Choose guild membership only or guild membership and raiding.');
+    if(!choice)return reply('Choose membership only, membership and raiding, or membership and raid leading.');
     const c=characterFields([...field(i,'summary').split('|'),field(i,'region')]);
     if(typeof c==='string')return reply(c,{components:[row([button('Edit character',await token(env,i,a,'character'))])]});
     const specNotice=a.application&&a.application.class!==c.class&&appOut(a.application).answers.specialization
@@ -217,7 +223,7 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     return reply('**'+choice.label+'**\n\n'+ack+'\n\n'+terms+' Optional references, professions and talent builds can be added after submitting.'+specNotice,
       {embeds:[{title:summaryTitle,description:characterSummary(c)}],components:[row([button('I understand · Continue',await token(env,i,a,choice.key),1),button('Edit character',await token(env,i,a,'character'))])]});
   }
-  const submitting=stage==='submit'||stage==='submit-raid'||stage==='submit-alerts';
+  const submitting=plans.find(p=>p.submit===stage);
   if (consumeRateLimit280('primeapp:write:'+a.id,30,60).limited)return reply('Please wait a minute before saving again.');
   const user={discord_id:a.id},receipt=primeApplicationReceipt(env,i,a);
   let saved:Response;
@@ -234,7 +240,8 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     if(buildIssue)return reply(buildIssue,{components:[row([button('My application','primeapp:status')])]});
     if(resetsSpec)classNotice=' Choose a specialization for your new class under My application → Profile & references.';
     saved=await saveApplication(env,user,{...body,character:c.character,class:c.class,role:c.role,region:c.region,...schedule,
-      answers:{...body.answers,raidInterest:stage!=='submit',raidPings:stage==='submit-alerts',characterLevel:c.level,voice:field(i,'voice'),experience:field(i,'experience'),why:field(i,'why')}},receipt);
+      answers:{...body.answers,raidInterest:submitting.raidInterest,raidLeading:submitting.raidLeading,raidPings:submitting.raidPings,
+        characterLevel:c.level,voice:field(i,'voice'),experience:field(i,'experience'),why:field(i,'why')}},receipt);
   }else if(i.type===5&&editOpen&&(stage==='save-profile'||stage==='save-builds')){
     const optional=readOptional(i,stage==='save-profile'?'profile':'builds',a);
     if(typeof optional==='string')return reply(optional);

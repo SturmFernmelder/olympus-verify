@@ -3,7 +3,7 @@ import { discordCommandOwner225 } from "./discord-command-owner225";
 import type { Env } from "./env";
 import { errorRef } from "./log";
 import { PrimeChannelSetupError, primeReviewRoles, readPrimeDiscordChannels, setupPrimeDiscordChannels } from "./prime-discord-channels";
-import { handlePrimeDiscordIntake } from "./prime-discord-intake";
+import { handlePrimeDiscordIntake, isPrimeSubmitAction } from "./prime-discord-intake";
 import { approvalSteps358, nextStepsButton358 } from "./raid-approval358";
 import { decidePrimeReview, listPrimeReviews, readPrimeReview, PrimeReviewError } from "./prime-application-review";
 
@@ -46,7 +46,8 @@ async function review(env: Env, actor: string, action: string): Promise<Response
     if (!items.length) return reply("There are no open PRIME Member applications on this page.", {components: [row(button("Refresh queue", "queue"))]});
     const options = items.map(item => ({
       label: label(item.character || "Unnamed character", 80),
-      description: label([item.level ? "Level " + item.level : "", item.status].filter(Boolean).join(" · "), 90),
+      description: label([item.level ? "Level " + item.level : "", item.status,
+        item.raidLeading ? "Raid leading" : item.raidInterest ? "Raiding" : item.raidInterest === false ? "Membership only" : ""].filter(Boolean).join(" · "), 90),
       value: item.id
     }));
     const controls: unknown[] = [{type: 1, components: [{type: 3, custom_id: "primeapp:select", placeholder: "Choose an application to review", options}]}];
@@ -140,7 +141,7 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
     if (i.channel_id !== channels.applicant) return reply("Use the buttons in <#" + channels.applicant + ">.");
     // Discord requires a modal to be the initial response. Only defer stages
     // that finish with a private message, including the shared website write.
-    const privateResult = i.type === 5 && /^form:(submit|submit-raid|submit-alerts|save-profile|save-builds):/.test(action)
+    const privateResult = i.type === 5 && (isPrimeSubmitAction(action) || /^form:(save-profile|save-builds):/.test(action))
       || i.type === 3 && (action === "status" || action.startsWith("form:confirm-withdraw:"));
     if (privateResult && defer) return deferred(env, i, defer, () => handlePrimeDiscordIntake(env, i));
     return handlePrimeDiscordIntake(env, i);
