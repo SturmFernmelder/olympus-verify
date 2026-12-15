@@ -16,7 +16,8 @@ import {parseTargets333} from './raid-signup-details333';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
 import {alertDue370,advanceAlerts370} from './raid-alerts370';
-import {forumDue342,advanceForum342} from './raid-forum342';
+import {advanceRaidAnnouncement375,announcementDue375} from './raid-announcement-refresh375';
+import {forumDue342,advanceForum342,advanceForumRefresh375,forumRefreshDue375} from './raid-forum342';
 import {opsDue343,advanceOps343} from './raid-background343';
 import {cancelQueued343,prepareSeriesPost343,type Publication343} from './raid-recurring343';
 import {errorRef} from './log';
@@ -33,7 +34,7 @@ type Origin={actor:string;signature:string;profile:string;birth:string;version:n
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') UNION ALL '+dueOffers374).first();
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') UNION ALL SELECT 1 WHERE '+forumRefreshDue375+' OR '+announcementDue375+' UNION ALL '+dueOffers374).first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};
@@ -157,6 +158,9 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
  try{await expireOffers374(env);}catch(error){console.error('raid_offers_held',errorRef(error));}
+ // Reconcile edits before using the existing, single-publication timer.
+ try{await advanceForumRefresh375(env);}catch(error){console.error('raid_forum_refresh_held',errorRef(error));}
+ try{await advanceRaidAnnouncement375(env);}catch(error){console.error('raid_announcement_refresh_held',errorRef(error));}
  // One opt-in forum post per signed tick. Never starve recurrence or repeat an uncertain POST.
  try{await advanceForum342(env);}catch(error){console.error('raid_forum_schedule_held',errorRef(error));}
  // Persist date generation ahead of potentially slow role and voice checks.

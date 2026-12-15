@@ -41,7 +41,7 @@ export async function checkMirror355(env,check,o,r){
  try{
    await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until,capacity)
     VALUES(?1,?1,?2,'Secret loot notes',?3,60,?3+3600,?4,?5,?5,?6,20)`).bind(id,title,starts,o.id,at,retain).run();
-   const [e]=await readCalendar219(env,o,id);
+   let [e]=await readCalendar219(env,o,id);
    const view=(value='view',fields={})=>operations343(env,o,e,'mirror',value,fields);
    const first=v=>v.actions[0].value;
    const form=(color='#4102ab',sort='name',order='RSCD',message='')=>view('form',{color,sort,order,message});
@@ -121,12 +121,68 @@ export async function checkMirror355(env,check,o,r){
    await provider('drift');
    check('outside edits hold a publisher without overwriting or duplicating the date',await denied(()=>view(firstValue))&&(await provider()).edits===2);
    await provider('ok');
-   await db.prepare("UPDATE community_events SET status='cancelled',revision=2 WHERE id=?").bind(id).run();
+   const allSignups=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? ORDER BY discord_id').bind(id).all()).results);
+   const captured=await allSignups();
+   const change=async(revision,duration_min,starts_at=starts)=>{
+     Object.assign(event,{revision,duration_min,starts_at,title:'Mount Hyjal return'});
+     await db.prepare('UPDATE community_events SET title=?,revision=?,duration_min=?,starts_at=?,ends_at=? WHERE id=?')
+       .bind(event.title,revision,duration_min,starts_at,starts_at+duration_min*60,id).run();
+     [e]=await readCalendar219(env,o,id);
+   };
+   const syncStarter=async(approved=true,closed=false)=>{
+     const {revision,starts_at}=event,{name,content}=forumPreview342(event);
+     const q={...post,revision,starts:starts_at,token:await forumPayload342(env,event)};
+     if(closed)q.display375='closed';
+     if(approved)q.proof=await sign(env.COOKIE_SECRET,'raid-forum342',
+       JSON.stringify([id,o.id,o.birth,o.generation,o.version,revision,starts_at,q.due,q.nonce,q.token,...(closed?['closed',thread]:[])]));
+     await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(q),'raid-forum342:'+id).run();
+     await provider('refresh-starter',{thread:{...starter.thread,name},message:{...starter.message,
+       content:closed?'**Signups closed** · <t:'+starts_at+':F>\nOpen /raid hub for the current calendar.':content,
+       components:closed?[]:componentsOf(id,revision,'',false,true)}});
+   };
+   await change(2,240);
+   check('a mirror waits for its signed forum revision and keeps the existing card available for refresh',
+     await nextTick()==='waiting'&&JSON.parse(await state()).r.state==='live'&&(await provider()).edits===2);
+   await syncStarter(false);
+   check('old authority on a corrected source cannot refresh the card',await nextTick()==='waiting'&&(await provider()).edits===2);
+   await syncStarter();
+   check('the original mirror follows a four-hour raid edit and rotates its buttons only once',
+     await nextTick()==='live'&&await nextTick()==='unchanged');
+   const moved=await provider();
+   check('the existing message and signup thread are retained alongside current controls, approved style and untouched RSVPs',
+     moved.posts===1&&moved.edits===3&&moved.message.id===msg.id&&moved.message.embeds[0].color===0xabcdef&&
+     moved.message.embeds[0].title===event.title&&moved.message.components[1].components[0].url.endsWith('/'+thread+'/'+thread)&&
+     JSON.stringify(moved.message.components[0])===JSON.stringify(componentsOf(id,2,'',false,true)[0])&&await allSignups()===captured);
+   await change(3,240,starts+600);
+   await syncStarter();
+   await provider('lost-no-edit');
+   check('a lost mirror update does not authorize any second attempt',await nextTick()==='unknown'&&await advanceMirror355(env)==='idle'&&
+     (await provider()).edits===4);
+   await provider('ok');await form('','','',msg.id);
+   await view(first(await form()));
+   const recovered=await provider();
+   check('an attended readback can recover the exact previous controls and approve the moved time in place',
+     recovered.posts===1&&recovered.edits===5&&recovered.message.id===msg.id&&
+     recovered.message.embeds[0].description.includes('<t:'+(starts+600)+':F> – <t:'+(starts+15000)+':t>')&&
+     JSON.stringify(recovered.message.components[0])===JSON.stringify(componentsOf(id,3,'',false,true)[0])&&await allSignups()===captured);
+   await db.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',NULL,unixepoch(),json_array('signupPause341'))").bind(id).run();
+   await change(4,240,starts+600);
+   await syncStarter(true,true);
+   check('a signed paused starter disables mirror buttons and shows closure even in layouts without a deadline',
+     await nextTick()==='live'&&!(await provider()).message.components.length&&
+     (await provider()).message.embeds[0].description.includes('Signups closed')&&await nextTick()==='unchanged');
+   await db.prepare("DELETE FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[0]')='signupPause341'").bind(id).run();
+   await change(5,240,starts+600);
+   await syncStarter();
+   check('reopening restores the current signup controls in place with all responses intact',
+     await nextTick()==='live'&&JSON.stringify((await provider()).message.components[0])===JSON.stringify(componentsOf(id,5,'',false,true)[0])&&
+     await allSignups()===captured);
+   await db.prepare("UPDATE community_events SET status='cancelled',revision=6 WHERE id=?").bind(id).run();
    const done=await nextTick(),paused=await provider();
    check('a cancelled date retires its controls on the original message and stops the continuation',
      done==='paused'&&!paused.message.components.length&&paused.message.embeds[0].description.startsWith('This raid card is inactive')&&
      !paused.message.embeds[0].thumbnail&&!paused.message.embeds[0].author&&
-     paused.posts===1&&paused.edits===3&&!paused.unexpected&&await advanceMirror355(env)==='idle');
+     paused.posts===1&&paused.edits===8&&!paused.unexpected&&await advanceMirror355(env)==='idle');
    const prior=await debt(db,'card',id);
    await db.prepare('DELETE FROM community_events WHERE id=?').bind(id).run();
    const off={...env,EVENT_DISCORD_DELIVERY:'off'};

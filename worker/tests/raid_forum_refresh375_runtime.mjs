@@ -1,0 +1,167 @@
+import {advanceForum342,advanceForumRefresh375,forumButton342,reactionPost348} from '../src/raid-forum342';
+import {seriesDue336,advanceSeries336} from '../src/raid-series336';
+import {handleRaidComponent} from '../src/community-event-buttons';
+import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
+import {sign} from '../src/site-core';
+
+export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixture,read,queue,makeDue,id,thread,start}){
+  const db=env.DB,key='raid-forum342:'+id;
+  const edit=async(eventId,revision,changes)=>{
+    const result=await api(officerCookie,'/events/update',{eventId,revision,...changes},'POST',env);
+    if(result.status!==200||result.data.event.revision!==revision+1)
+      throw Error('Calendar edit failed: '+result.status+' '+result.data.error);
+  };
+  const registrations=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? ORDER BY discord_id').bind(id).all()).results);
+  const click=async custom_id=>{
+    const reply=await handleRaidComponent(env,{type:3,application_id:VERIFY_APP_ID,guild_id:OLYMPUS_FOREVER_ID,
+      channel_id:thread,member:{user:{id:r.id}},message:{id:thread,channel_id:thread},data:{component_type:2,custom_id}});
+    const data=(await reply.json()).data;
+    if(!(data.flags&64))throw Error('Forum RSVP must remain private');
+    return JSON.parse(await registrations())[0];
+  };
+  const cardIsCurrent=async revision=>{
+    const q=await read(id),reaction=await reactionPost348(env,id,revision);
+    return q.state==='posted'&&q.revision===revision&&q.threadId===thread&&q.messageId===thread&&
+      reaction?.thread===thread&&await forumButton342(env,id,revision,thread,thread);
+  };
+  // Signed pre-release receipt, older than the one-shot POST delivery window.
+  // Only move fixture timestamps. Real database and Worker clocks remain unchanged.
+  const save=q=>db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(q),key).run();
+  const retry=()=>db.prepare("UPDATE site_settings SET value=json_remove(value,'$.refreshAfter') WHERE key=?").bind(key).run();
+  const receipt=await read(id);
+  receipt.due-=7200;
+  receipt.proof=await sign(env.COOKIE_SECRET,'raid-forum342',
+    JSON.stringify([id,o.id,o.birth,o.generation,o.version,receipt.revision,receipt.starts,receipt.due,receipt.nonce,receipt.token]));
+  await save(receipt);
+  const before=await fixture('manualTitle'),original=await registrations();
+  check('previous three-hour raid retains a valid posted receipt and active signup before editing',
+    before.message.content.includes('180 minutes')&&await cardIsCurrent(1)&&JSON.parse(original)[0]?.status==='yes');
+  await edit(id,1,{durationMin:240});
+  check('editing the raid invalidates its original posted buttons',!await forumButton342(env,id,1,thread,thread));
+  check('changing the duration wakes the recurring worker while retaining the same signup',await seriesDue336(env)&&await registrations()===original);
+  await save({...receipt,proof:'invalid'});
+  await advanceForumRefresh375(env);
+  const refused=await fixture();
+  check('a damaged original signature cannot authorize a replacement or a rename',
+    refused.edits===before.edits&&refused.renames===before.renames&&!await cardIsCurrent(2));
+  await save({...receipt,nonce:undefined});
+  await advanceForumRefresh375(env);
+  const damaged=await fixture();
+  check('an incomplete starter receipt is isolated without modifying Discord or blocking the next pass',
+    damaged.edits===before.edits&&damaged.renames===before.renames&&await advanceForumRefresh375(env)==='idle');
+  await save(receipt);
+  await advanceForumRefresh375({...env,SITE_ADMINS:''});
+  const former=await fixture();
+  check('a revoked organizer cannot silently renew the previous posting grant',
+    former.edits===before.edits&&former.renames===before.renames&&!await cardIsCurrent(2));
+  await retry();
+  for(const mode of ['wrongOwner','wrongParent','wrongAuthor','wrongButton','locked','unknown','quarantine']){
+    await fixture(mode);
+    await advanceForumRefresh375(env);
+    const denied=await fixture('ok');
+    check('holds an edited forum starter on '+mode+' without touching its signup or thread',
+      denied.edits===before.edits&&denied.renames===before.renames&&denied.posts===before.posts&&
+      !await forumButton342(env,id,2,thread,thread)&&await registrations()===original);
+    await retry();
+  }
+  await Promise.all([advanceSeries336(env),advanceSeries336(env)]);
+  const live=await fixture(),buttons=live.message.components.flatMap(row=>row.components);
+  check('simultaneous ticks update the same three-hour starter and manually corrected heading once, without another post',
+    live.edits===before.edits+1&&live.posts===before.posts&&live.renames===before.renames+1&&live.unexpected===0&&
+    live.thread.id===thread&&live.message.id===thread&&live.message.channel_id===thread&&live.thread.name.includes('Hyjal Summit return')&&
+    live.message.content===before.message.content.replace('180 minutes','4 hours (240 minutes)')&&await cardIsCurrent(2)&&
+    await registrations()===original,{edits:live.edits,posts:live.posts,renames:live.renames});
+  const buttonIds=buttons.map(b=>b.custom_id);
+  check('refreshed starter has all four enabled controls for the current revision and no mentions or private notes',
+    JSON.stringify(buttonIds)===JSON.stringify(['yes','tentative','no'].map(s=>'raid:rsvp:'+id+':2:'+s).concat('raid:remind:'+id+':2'))&&
+    buttons.every(b=>!b.disabled)&&JSON.stringify(live.message.allowed_mentions)==='{"parse":[]}'&&!live.message.content.includes('Private instructions'));
+  await click('raid:rsvp:'+id+':1:no');
+  check('a click from a stale card preserves the original RSVP after repair',await registrations()===original);
+  check('the new buttons reach the real RSVP and reminder writers',
+    (await click(buttonIds[3])).remind_mention===1&&(await click(buttonIds[1])).status==='tentative'&&
+    (await click(buttonIds[2])).status==='no'&&(await click(buttonIds[0])).status==='yes');
+  await advanceForumRefresh375(env);
+  const current=await fixture();
+  check('a current post is left alone after attendee changes',current.edits===live.edits&&current.renames===live.renames);
+  const unchanged=await registrations();
+  // The test double applies the PATCH and loses its reply. A subsequent tick
+  // must adopt the matching observed card instead of writing it again.
+  await edit(id,2,{title:'Return | Hyjal Summit (20)',durationMin:210});
+  await fixture('loseResponse');
+  await advanceForumRefresh375(env);
+  const lost=await fixture('ok');
+  check('a lost edit response and failed readback cannot authorize new buttons',
+    lost.edits===live.edits+1&&!await forumButton342(env,id,3,thread,thread));
+  await retry();
+  await advanceForumRefresh375(env);
+  const settled=await fixture();
+  check('recovery reads the updated Discord card and settles the correct revision without resending',
+    settled.edits===lost.edits&&settled.thread.name.endsWith('Return | Hyjal Summit (20)')&&await cardIsCurrent(3));
+  await edit(id,3,{durationMin:150});
+  await fixture('pauseEdit');
+  const inFlight=advanceForumRefresh375(env);
+  try{
+    await fixture('observeEdit');
+    await edit(id,4,{durationMin:240});
+  }finally{
+    await fixture('finishEdit');
+    await inFlight;
+  }
+  check('a change during the provider write cannot make the intermediate buttons active',
+    !await forumButton342(env,id,4,thread,thread)&&!await forumButton342(env,id,5,thread,thread));
+  await retry();
+  await advanceForumRefresh375(env);
+  const resolved=await fixture();
+  check('the latest raid wins after a mid-write edit and every prior signup field survives',
+    await cardIsCurrent(5)&&resolved.message.content.includes('4 hours (240 minutes)')&&resolved.posts===before.posts&&
+    resolved.edits===settled.edits+2&&resolved.unexpected===0&&await registrations()===unchanged);
+  const path='/raid-planning';
+  const {data:{viewer}}=await api(officerCookie,path+'?view=signup&event='+id,null,'GET',env);
+  const toggle=(action,revision)=>api(officerCookie,path,{action,revision,viewer,event:id},'POST',env);
+  const close=await toggle('closeSignup',5);
+  await advanceForumRefresh375(env);
+  const closed=await fixture();
+  check('closing signup removes controls from the same starter and retains the original signup',
+    close.status===200&&closed.message.content.includes('**Signups closed**')&&closed.message.components.length===0&&
+    closed.message.id===thread&&!await forumButton342(env,id,6,thread,thread)&&await registrations()===unchanged);
+  const reopen=await toggle('reopenSignup',6);
+  await advanceForumRefresh375(env);
+  const reopened=await fixture();
+  check('reopening restores only the current revision and its four-hour duration',
+    reopen.status===200&&reopened.message.content.includes('4 hours (240 minutes)')&&
+    reopened.message.components[0]?.components.length===4&&await cardIsCurrent(7)&&await registrations()===unchanged);
+  const cancel=await api(officerCookie,'/events/cancel',{eventId:id,revision:7},'POST',env);
+  await advanceForumRefresh375(env);
+  const cancelled=await fixture();
+  check('cancellation replaces the existing message with a cancellation and leaves all responses intact',
+    cancel.status===200&&cancelled.message.id===thread&&cancelled.message.content.includes('**Raid cancelled**')&&
+    cancelled.message.components.length===0&&cancelled.posts===before.posts&&cancelled.unexpected===0&&
+    !await forumButton342(env,id,8,thread,thread)&&await registrations()===unchanged);
+  // Exercise the same edit before first publication. No new approval time,
+  // early post or second thread is permitted.
+  const queued=await queue('future',{title:'Future Sunday',minutes:180}),initial=await read(queued);
+  const due=await queue('today',{title:'Scheduled Sunday',minutes:180});
+  await edit(queued,1,{durationMin:240});
+  await edit(due,1,{durationMin:240});
+  await makeDue(due);
+  // Keep the future date first if ordered by age. Neither record can make
+  // the other lose its original publication grant while its revision is stale.
+  await db.prepare('UPDATE site_settings SET updated_at=1 WHERE key=?').bind('raid-forum342:'+queued).run();
+  await advanceSeries336(env);
+  await advanceSeries336(env);
+  const updated=await read(queued);
+  const now=await fixture();
+  check('one due and one future edit converge without sending a stale or duplicate post',
+    now.posts===before.posts+1&&now.message.content.includes('Scheduled Sunday')&&now.message.content.includes('240 minutes')&&
+    await forumButton342(env,due,2,now.thread.id,now.message.id)&&!await forumButton342(env,due,1,now.thread.id,now.message.id));
+  check('a future queue refresh retains its approved time and cannot publish early',
+    updated.state==='queued'&&updated.due===initial.due&&updated.revision===2);
+  await makeDue(queued);
+  await advanceForum342(env);
+  await advanceForum342(env);
+  const next=await fixture(),t=next.thread.id;
+  check('the edited queued date publishes once with a current working starter',
+    next.posts===before.posts+2&&next.message.content.includes('Future Sunday')&&next.message.content.includes('240 minutes')&&
+    next.message.content.includes('<t:'+start+':F>')&&t!==thread&&t!==now.thread.id&&
+    await forumButton342(env,queued,2,t,t)&&!await forumButton342(env,queued,1,t,t));
+}

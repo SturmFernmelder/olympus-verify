@@ -39,6 +39,17 @@ async function checkDelayedCreation(env,check,o,at,before){
     check('One later read confirms the new listing and never repeats the POST',
       await advanceNative349(env)==='live'&&await advanceNative349(env)==='idle'&&
       (await provider()).trace.join()==='detail'&&(await receipt()).mode==='live');
+    await db.prepare("UPDATE community_events SET revision=revision+1,title='Hyjal return',details='Private notes' WHERE id=?").bind(id).run();
+    check('A safe title edit on a confirmed listing appears in the organizer’s pending changes',
+      (await call('view')).lines.some(l=>l.includes('Title change pending')));
+    await provider('single-read');
+    const renamed=await advanceNative349(env),renamedEvent=await provider();
+    check('A title-only calendar edit updates the original Discord listing once, preserving creator, location and time',
+      renamed==='live'&&renamedEvent.trace.join()==='detail,inventory,patch,detail'&&renamedEvent.last.id===created.last.id&&
+      renamedEvent.last.name==='Hyjal return'&&renamedEvent.last.scheduled_start_time===created.last.scheduled_start_time&&
+      renamedEvent.last.scheduled_end_time===created.last.scheduled_end_time&&renamedEvent.last.creator_id===created.last.creator_id&&
+      renamedEvent.last.entity_metadata.location===created.last.entity_metadata.location&&renamedEvent.last.description===created.last.description&&
+      !JSON.stringify(renamedEvent.last).includes('Private')&&await advanceNative349(env)==='idle');
     await db.prepare("UPDATE community_events SET revision=revision+1,status='cancelled' WHERE id=?").bind(id).run();
     await provider('limited-readback');
     const closing=await advanceNative349(env),cancel=await receipt();
@@ -54,8 +65,8 @@ async function checkDelayedCreation(env,check,o,at,before){
     check('Only an exact delayed terminal read closes the original listing',
       await advanceNative349(env)==='closed'&&await advanceNative349(env)==='idle');
     const after=await provider(),done=await receipt();
-    check('One POST and one PATCH cover both delayed confirmations',
-      after.trace.join()==='detail'&&after.posts===before.posts+1&&after.writes===before.writes+2&&
+    check('One POST and two PATCHes cover the rename and the delayed creation and cancellation confirmations',
+      after.trace.join()==='detail'&&after.posts===before.posts+1&&after.writes===before.writes+3&&
       !after.unexpected&&done.id===created.last.id&&done.mode==='closed'&&!done.pendingStatus);
   }finally{
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
@@ -167,9 +178,14 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('Automatic move edits one existing native event',moved.posts===1&&moved.writes===2&&moved.last.id===native.id&&
       Date.parse(moved.last.scheduled_start_time)===(at+15300)*1000&&await advanceNative349(env)==='idle');
     await provider('ok');
+    await db.prepare("UPDATE community_events SET revision=revision+1,title='Hyjal @everyone' WHERE id=?").bind(id).run();
+    check('A title containing a mention gives the creator correction instructions', (await call()).lines.some(l=>l.includes('without links or mentions')));
+    check('An unsafe title cannot replace the approved listing',await advanceNative349(env)==='held'&&(await provider()).writes===2);
+    await db.prepare("UPDATE community_events SET revision=revision+1,title='Hyjal example.org' WHERE id=?").bind(id).run();
+    check('A bare domain cannot be approved as a title',await refused(()=>action('update'))&&(await provider()).writes===2);
     await db.prepare("UPDATE community_events SET revision=revision+1,title='New title' WHERE id=?").bind(id).run();
-    check('A title edit needs separate approval', (await call()).lines.some(l=>l.includes('Title change requires')));
-    check('New free text never publishes on an automatic tick',await advanceNative349(env)==='held'&&(await provider()).writes===2);
+    check('Fixing a title on a held receipt cannot reactivate publication without review',
+      await advanceNative349(env)==='idle'&&(await provider()).writes===2);
     for(const [op,change] of [['update','missing'],['update','foreign'],['update','edited'],['update','started'],
       ['stop','replaced'],['stop','started']]){
       await provider('ok');

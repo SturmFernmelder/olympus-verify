@@ -252,7 +252,12 @@ export function componentsOf(eventId: string, revision: number, host: string, le
 export interface Payload { content: string; components: ActionRow[]; allowed_mentions: { parse: [] } }
 export const payloadOf = (e: EventRow, d: Destination): Payload => ({ content: contentOf(e, d), components: componentsOf(e.id, e.revision, d.host, false, d.guild===OLYMPUS_FOREVER_ID), allowed_mentions: { parse: [] } });
 /** The hash binds the text, the buttons and the (constant) allowed_mentions; the frozen row stores the text, the buttons are recomputed from its revision. */
-const hashOf = async (p: Payload) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ content: p.content, components: p.components, allowed_mentions: p.allowed_mentions }))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const hashOf = async (p: Payload) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ content: p.content, components: p.components, allowed_mentions: p.allowed_mentions }))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+// The updater keeps the last acknowledged receipt until Discord proves the
+// replacement. Prevent an interactive publisher from racing that one PATCH.
+export function refreshIdle375(prefix:''|'d.'|'community_event_deliveries.') {
+  return `(${prefix}result_code IS NULL OR ${prefix}result_code NOT GLOB 'refresh375:*' OR ${prefix}updated_at<=unixepoch()-90)`;
+}
 function summary(row: Delivery | null, e: EventRow) {
   return row ? { state: row.state, revision: row.event_revision, stale: row.event_revision !== e.revision, removalPending: row.cleanup_requested === 1, operationId: ID.test(row.op_id) ? row.op_id : null,
     messageUrl: row.message_id ? `https://discord.com/channels/${row.guild_id}/${row.channel_id}/${row.message_id}` : null,
@@ -512,6 +517,7 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
         message_id=excluded.message_id,frozen_content=excluded.frozen_content,payload_hash=excluded.payload_hash,op_id=excluded.op_id,claim_nonce=excluded.claim_nonce,state='claimed',
         actor=excluded.actor,actor_account_incarnation=excluded.actor_account_incarnation,session_version=excluded.session_version,session_expires=excluded.session_expires,updated_at=excluded.updated_at,retain_until=MIN(community_event_deliveries.retain_until,excluded.retain_until),result_code=NULL
       WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0
+        AND ${refreshIdle375('community_event_deliveries.')}
         AND ((community_event_deliveries.guild_id=excluded.guild_id AND community_event_deliveries.channel_id=excluded.channel_id)
           OR (community_event_deliveries.message_id IS NULL AND (community_event_deliveries.state='removed' OR (community_event_deliveries.state='refused'
               AND community_event_deliveries.result_code IN('admission_changed','discord_refused')))))`)
@@ -607,6 +613,7 @@ export async function eventDeliveryRemove(request: Request, env: Env, ctx: RaidT
       nonce, guild: row.guild_id, channel: row.channel_id, pointer: row.message_id, retainUntil: row.retain_until };
     const claim = await admitted(env, ctx, [env.DB.prepare(`UPDATE community_event_deliveries SET state='claimed',cleanup_requested=1,claim_nonce=?5,op_id=?6,actor=?2,actor_account_incarnation='${s.accountIncarnation}',session_version=?3,session_expires=?4,updated_at=${DB_NOW}
       WHERE event_id=?1 AND purpose='publication' AND claim_nonce=?7 AND message_id=?8 AND state IN('posted','refused','unknown') AND retain_until>${DB_NOW}
+      AND ${refreshIdle375('')}
       AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND (created_by=?2 OR ${senior.sql}) AND retain_until>${DB_NOW}) AND ${fenceSql("confirmedGuildData", 2, 3, 4,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`)
       .bind(eventId, s.discordId, s.sessionVersion, s.expiresAt, nonce, op, row.claim_nonce, row.message_id, senior.flag, ...senior.values)]);
     if (claim === FENCE_REFUSED) return answer(request, env, ctx, eventId, { error: "delivery_not_claimed" }, 409);
@@ -630,6 +637,7 @@ export function eventDeliveryChanged(env: Env, eventId: string, eventNonce: stri
 /** Erasure removes the only copied event text and actor evidence, preserving only finite known/unknown deletion custody. */
 export function eventDeliveryOwnerErase(env: Env, owner: string): D1PreparedStatement {
   return env.DB.prepare(`UPDATE community_event_deliveries SET frozen_content=NULL,payload_hash=NULL,actor=NULL,actor_account_incarnation=NULL,session_version=NULL,session_expires=NULL,
+    result_code=CASE WHEN result_code GLOB 'refresh375:*' THEN NULL ELSE result_code END,
     cleanup_requested=1,state=CASE WHEN state='claimed' THEN 'unknown' ELSE state END,updated_at=${DB_NOW}
     WHERE event_id IN(SELECT id FROM community_events WHERE created_by=?1)`).bind(owner);
 }
@@ -646,6 +654,7 @@ export function eventDeliveryExpiry(env: Env, at: number, limit: number): D1Prep
 }
 
 registerCommunityData("event_delivery", (env, who) => [env.DB.prepare(`UPDATE community_event_deliveries SET actor=NULL,actor_account_incarnation=NULL,session_version=NULL,session_expires=NULL,frozen_content=NULL,payload_hash=NULL,
+  result_code=CASE WHEN result_code GLOB 'refresh375:*' THEN NULL ELSE result_code END,
   cleanup_requested=1,state=CASE WHEN state='claimed' THEN 'unknown' ELSE state END,updated_at=${DB_NOW} WHERE actor=?1`).bind(who)],
   (env, who) => ({ statements: [env.DB.prepare("SELECT CASE WHEN instr(event_id,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE event_id END AS event_id,CASE WHEN instr(purpose,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE purpose END AS purpose,event_revision,starts_at,CASE WHEN instr(state,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE state END AS state,cleanup_requested,created_at,updated_at,retain_until,CASE WHEN instr(result_code,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE result_code END AS result_code FROM community_event_deliveries WHERE actor=?1 ORDER BY event_id").bind(who)],
     shape: ([rows]) => ({ publications: (rows!.results as Record<string,unknown>[]).map(projectOwnPublicationCopy) }) }));

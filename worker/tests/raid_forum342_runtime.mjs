@@ -4,6 +4,8 @@ import {advanceSeries336,seriesDue336} from '../src/raid-series336';
 import {handleRaidComponent} from '../src/community-event-buttons';
 import {OLYMPUS_FOREVER_ID,ASMONGOLD_ID,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
 import {checkForumUi342} from './raid_forum_ui342_runtime.mjs';
+import {checkForumRefresh375} from './raid_forum_refresh375_runtime.mjs';
+import {EVENT_RETENTION_S} from '../src/community-events';
 
 // Only the Miniflare outbound service handles this endpoint. All application
 // code, incoming sessions, D1 writes and signed queue entries are real.
@@ -28,8 +30,10 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
  };
  const clear=id=>db.prepare('DELETE FROM site_settings WHERE key=?').bind(key(id)).run();
  const dispatch=(id,body)=>forumOperation342(env,o,id,1,body);
- const queue=async label=>{
+ const queue=async(label,raid)=>{
    const id=await create(label);
+   if(raid)await db.prepare('UPDATE community_events SET title=?1,duration_min=?2,ends_at=starts_at+?2*60,retain_until=starts_at+?2*60+?3 WHERE id=?4')
+     .bind(raid.title,raid.minutes,EVENT_RETENTION_S,id).run();
    const {token}=await dispatch(id,{action:'forumPreview',due});
    const saved=await dispatch(id,{action:'forumSchedule',due,token});
    if(saved?.state!=='queued')throw Error('Forum queue setup failed '+label);
@@ -121,8 +125,9 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
      if(mode==='venue')env.FOREVER_RAID_CHANNEL_ID=undefined;
      const result=await advanceForum342(env),after=await read(id);
      Object.assign(env,prev);
-     check('a due job fails closed before sending for '+mode,
-       (mode==='venue'?result==='disabled'&&after.state==='queued':after.state==='stale')&&
+     const held=mode==='venue'?result==='disabled'&&after.state==='queued':
+       mode==='edited'?result==='idle'&&after.state==='queued':after.state==='stale';
+     check('a due job fails closed before sending for '+mode,held&&
        (await fixture()).posts===initial.posts);
      await clear(id);
    }
@@ -139,7 +144,8 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
        !await forumButton342(env,id,1,stats.thread?.id??o.id,stats.thread?.id??o.id));
      await clear(id);
    }
-   const published=await queue('posted'),expected=await dispatch(published,{action:'forumPreview'});
+   const published=await queue('posted',{title:'The Workman’s Raids | Sun · Hyjal Summit return (20) · PRIME B',minutes:180});
+   const expected=await dispatch(published,{action:'forumPreview'});
    await makeDue(published);
    await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES('raid-defaults348:forever',?,unixepoch())").bind(JSON.stringify({idle:'4320'})).run();
    const before=await fixture();
@@ -171,8 +177,7 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
    const none=await signup(),reply=await click(t,t);
    check('only the verified Forever starter reaches the ordinary RSVP writer and returns a private confirmation',
      !none&&(reply.flags&64)!==0&&await signup()==='yes');
-   await db.prepare('UPDATE community_events SET revision=2 WHERE id=?').bind(published).run();
-   check('editing the raid invalidates its original posted buttons',!await forumButton342(env,published,1,t,t));
+   await checkForumRefresh375({env,check,api,officerCookie,o,r,fixture,read,queue,makeDue,id:published,thread:t,start});
    await checkForumUi342(env,check,o,r);
  }finally{
    Object.assign(env,prev);

@@ -34,6 +34,7 @@ export const mirrorForm355:OpsForm343={title:'Preview or check a live card',fiel
  ['message','Recovery only · original message ID',20,false]
 ]};
 type Receipt={format?:357;art?:string;state:'live'|'paused'|'held'|'sending'|'unknown';message:string|null;thread:string;digest:string;target:string;
+  before?:{revision:number;starts:number};
   revision:number;starts:number;design:string;issuer:string;grant:string;mark:string;nonce:string;at:number;next:number};
 type Source={id:string;actor:string;birth:string;generation:string|null;version:number;title:string;starts_at:number;duration_min:number;
   revision:number;ends:number;reminderClosed:number;cutoff:number;status:string;closed:number;capacity:number|null;retain:number;pool:string;prior:string|null;paired:number};
@@ -101,11 +102,14 @@ function body(s:Source,r:Receipt,stop:boolean){
    K:s.cutoff>now()?'Sign up before <t:'+s.cutoff+':f>':'Signup deadline passed'
  };
  const label=s.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim()||'Guild raid';
- const description=(stop?inert:[...order].map(k=>rows[k]).join('\n'))+'\nOlympus Forever · Card '+r.mark;
+ const closed=s.cutoff<=now();
+ const lines=[...order].map(k=>rows[k]);
+ if(closed&&!order.includes('K'))lines.push(rows.K);
+ const description=(stop?inert:lines.join('\n'))+'\nOlympus Forever · Card '+r.mark;
  // A pause removes the event identity and its controls. Cards reviewed before
  // the WoW theme keep their prior byte representation through automatic edits.
  return {content:'',embeds:[{title:stop?'Raid card paused':label,description,color,...(!stop&&r.art?raidTheme357(r.art):{})}],
-   components:stop?[]:buttons(s.id,r.revision,r.thread),flags:0,allowed_mentions:{parse:[]}};
+   components:stop||closed?[]:buttons(s.id,r.revision,r.thread),flags:0,allowed_mentions:{parse:[]}};
 }
 type Payload=ReturnType<typeof body>;
 const digest=async(b:Payload)=>b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',
@@ -179,7 +183,7 @@ async function ready(env:Env,s:Source,a?:GuildActor219){
    forumEnabled342(env)&&await boardPermit355(env,actor(env,s,a));
 }
 async function proposal(env:Env,s:Source,prior:Receipt|null,design:string){
- if(!signup(s)||!forumEnabled342(env)||prior&&(prior.revision!==s.revision||prior.starts!==s.starts_at))return null;
+ if(!signup(s)||!forumEnabled342(env)||prior&&(prior.revision>s.revision||prior.revision===s.revision&&prior.starts!==s.starts_at))return null;
  const post=await reactionPost348(env,s.id,s.revision).catch(()=>null);
  if(!post||prior&&post.thread!==prior.thread)return null;
  const mark=prior?.mark??(await sign(env.COOKIE_SECRET,'mirror-mark355',s.id)).slice(0,12);
@@ -191,42 +195,56 @@ async function proposal(env:Env,s:Source,prior:Receipt|null,design:string){
 
 // Only the attended confirmation can create. A crash after the claim
 // requires an exact read of the original message, never a second POST.
-async function publish(env:Env,s:Source,r:Receipt,stop:boolean,a?:GuildActor219,until=0):Promise<string>{
+async function publish(env:Env,s:Source,r:Receipt,stop:boolean,prior:Receipt|null,a?:GuildActor219,until=0):Promise<string>{
  const payload=body(s,r,stop),target=await digest(payload),old=r.message;
  if(!a&&!old||stop&&!old||!stop&&!signup(s)||!await ready(env,s,a)||r.grant!==await grant(env,s,r))throw held();
- if(!await boardRoom355(env,s.actor,true)||old&&await message(env,s.id,r,old)!==r.digest||
+ // Before an edit Discord still has the previously signed button IDs. Keep
+ // those distinct from the replacement IDs, including after a lost PATCH.
+ if(old&&(!prior||prior.message!==old||prior.thread!==r.thread||prior.digest!==r.digest))throw held();
+ if(!await boardRoom355(env,s.actor,true)||old&&await message(env,s.id,prior!,old)!==r.digest||
     !stop&&!await verifyOriginal(env,s,r))throw held();
  const base:Receipt={...r,state:stop?'paused':'live',target:'',nonce:randomToken(),at:now(),next:now()+240};
  if(a&&until<=now())throw held();
  if(old&&target===r.digest){
    await save(env,s,base,a);return base.state;
  }
- const next={...base,state:'sending' as const,target};
+ const before=prior&&r.revision!==prior.revision?{revision:prior.revision,starts:prior.starts}:undefined;
+ const next={...base,state:'sending' as const,target,before};
  const claim=await save(env,s,next,a);
+ let settle:Source=claim;
  const same=async()=>{
    const fresh=await read(env,s.id);
-   return !!fresh&&fresh.prior===claim.prior&&fresh.revision===s.revision&&fresh.actor===s.actor&&fresh.birth===s.birth&&
-    fresh.generation===s.generation&&fresh.version===s.version&&fresh.starts_at===s.starts_at&&
-    (stop||signup(fresh)&&await digest(body(fresh,r,false))===target&&
-       (await reactionPost348(env,s.id,s.revision))?.thread===r.thread);
+   if(!fresh||fresh.prior!==claim.prior||fresh.actor!==s.actor||fresh.birth!==s.birth||
+     fresh.generation!==s.generation||fresh.version!==s.version)return 'held';
+   // If the organizer saves another edit during a refresh, remember only
+   // what was actually verified. The next sweep can catch up from that ID.
+   if(!a&&old&&!stop&&fresh.revision>s.revision){settle=fresh;return 'newer';}
+   if(fresh.revision!==s.revision||fresh.starts_at!==s.starts_at)return 'held';
+   if(stop)return 'same';
+   if(!signup(fresh)||(await reactionPost348(env,s.id,s.revision))?.thread!==r.thread)return 'held';
+   if(await digest(body(fresh,r,false))===target)return 'same';
+   return !a&&old?'newer':'held';
  };
- let final:Receipt={...next,state:'held',target:''},pointer:string|null=null;
+ const refused:Receipt={...(prior??base),state:'held',target:''};
+ let final:Receipt=refused,pointer:string|null=null;
  try{
-   if(await ready(env,s,a)&&(!old||await message(env,s.id,r,old)===r.digest)&&await same()&&(!a||until>now())){
+   const check=await ready(env,s,a)&&(!old||await message(env,s.id,prior!,old)===r.digest)?await same():'held';
+   if(check==='newer'&&prior)final={...prior,next:now()+240};
+   if(check==='same'&&(!a||until>now())){
      final={...next,state:'unknown'};
      const result=old?await discord(env,'PATCH',room+'/'+old,payload):
        await discord(env,'POST',room,{...payload,nonce:next.nonce,enforce_nonce:true});
-     if(knownRefusal(result.status))final={...next,state:'held',target:''};
+     if(knownRefusal(result.status))final=refused;
      else if(result.status===200&&ownMessage(result.value,{guild,channel,host:''},bot)&&(!old||old===result.value.id)&&
          await verifyMessage(result.value,s.id,r,result.value.id)===target){
        pointer=result.value.id;
-       if(await message(env,s.id,r,pointer)===target&&await ready(env,s,a)&&await same())
+       if(await message(env,s.id,r,pointer)===target&&await ready(env,s,a)&&await same()!=='held')
          final={...base,digest:target,message:pointer};
      }
    }
  }catch{/* Ambiguous success stays unknown. */}
  if(!old)await settlePublic355(env,s.id,'card',cardRef(next),pointer?'known':final.state==='held'?'refused':'unknown',pointer);
- await save(env,claim,final);
+ await save(env,settle,final);
  return final.state;
 }
 const expiry=publicExpiry355(prefix,'card');
@@ -254,13 +272,27 @@ export async function advanceMirror355(env:Env):Promise<string>{
  if(!r||r.state!=='live'||!r.message)return block();
  try{
    if(r.grant!==await grant(env,s,r))throw held();
-   const close=!signup(s)||s.revision!==r.revision||s.starts_at!==r.starts;
+   const close=!signup(s);
+   if(!close&&s.revision>r.revision){
+     // A different date's forum may have consumed this tick. Wait for
+     // the same signed starter before publishing any updated title or time.
+     const current=await reactionPost348(env,s.id,s.revision);
+     if(!current){
+       await save(env,s,{...r,next:now()+240});
+       return 'waiting';
+     }
+     if(current.thread!==r.thread)throw held();
+     const renewed={...r,revision:s.revision,starts:s.starts_at};
+     renewed.grant=await grant(env,s,renewed);
+     return await publish(env,s,renewed,false,r);
+   }
+   if(!close&&(s.revision!==r.revision||s.starts_at!==r.starts))throw held();
    if(!close&&await digest(body(s,r,false))===r.digest){
      if((await reactionPost348(env,s.id,s.revision))?.thread!==r.thread)throw held();
      await save(env,s,{...r,next:now()+240});
      return 'unchanged';
    }
-   return await publish(env,s,r,close);
+   return await publish(env,s,r,close,r);
  }catch{
    // A fresh or uncertain claim will not match the old raw row.
    const next={...r,state:'held' as const};
@@ -284,7 +316,16 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
      'Card '+old.mark+(old.message?' · '+old.message:'')],actions:[home],form:can};
    if(value!=='form'||!can||!snow(f.message)||f.order||f.color||f.sort||old.message&&old.message!==f.message||
       !await ready(env,s,a)||!await boardRoom355(env,a.id,true))throw held();
-   const got=await message(env,s.id,old,f.message);
+   const readback=await discord(env,'GET',room+'/'+f.message);
+   if(readback.status!==200)throw held();
+   let got=await verifyMessage(readback.value,s.id,old,f.message);
+   if(!got&&old.before){
+     // Read-only recovery of a failed edit where Discord kept the old buttons.
+     got=await verifyMessage(readback.value,s.id,{...old,...old.before},f.message);
+     if(got!==old.digest)throw held();
+     Object.assign(old,old.before);
+   }
+   delete old.before;
    if(!got||got!==old.target&&got!==old.digest)throw held();
    if(!old.message)await settlePublic355(env,s.id,'card',cardRef(old),'known',f.message);
    await save(env,s,{...old,state:'held',message:f.message,digest:got,target:'',nonce:randomToken()},a);
@@ -309,7 +350,7 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
    const stop=request[1]==='stop',r=stop?old:draft;
    if(!r||until<=now()||until>Math.min(a.deadline,now()+180)||value!==await issue(r,stop))throw held();
    if(stop)r.grant=await grant(env,s,r);
-   const outcome=await publish(env,s,r,stop,a,until);
+   const outcome=await publish(env,s,r,stop,old,a,until);
    return notice(outcome==='live'?'Live in #raid-announcements. The card follows this signup and updates in place.':
      outcome==='paused'?'Paused. The original announcement now shows the inactive notice.':
      'Publication is on hold. Refresh to check the original. Do not post another card.');
@@ -322,12 +363,12 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
    lines.push('Pause replaces the original with “'+inert+'” and removes all buttons.');
    actions.push({label:'Pause and replace this card',value:await issue(old,true)});
  }
- if(!draft)return {title,lines:[...lines,'First publish the original signup for this upcoming guild date. Paired and rescheduled dates stay separate.'],actions:[...actions,home]};
+ if(!draft)return {title,lines:[...lines,'This card needs the current signup in the original thread. After an edit, wait for the signup to refresh. Paired dates stay separate.'],actions:[...actions,home]};
  const preview=body(s,draft,false).embeds[0]!;
  lines.push('Edit the line order · D date, C replies, S seats, R roles, B bench, K deadline. Include any once. Sort accepted roles by role, name, most or least.',
   'Preview · '+style.order+' · #'+design.split('-')[1]+' · '+style.sort,
-  'Sign up · Tentative · Can’t make it · Remind me · Original signup',
-  'Confirm to refresh aggregate counts on scheduled checks. At start, cancellation or revision change, Olympus replaces the card with the inactive notice.');
+  s.cutoff<=now()?'Signups closed. Buttons return when signups reopen.':'Sign up · Tentative · Can’t make it · Remind me · Original signup',
+   'The card follows the original signup as raid details and counts change. At the start or on cancellation, Olympus removes the buttons and marks the card inactive.');
  actions.unshift({label:old?.message?'Apply preview to this card':'Publish card and enable updates',value:await issue(draft,false)});
  return {title,lines,actions:[...actions,home],form:true,card:{title:preview.title,color:preview.color,lines:preview.description.split('\n'),
    author:preview.author,thumbnail:preview.thumbnail}};
