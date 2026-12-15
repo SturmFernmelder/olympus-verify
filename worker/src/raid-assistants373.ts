@@ -35,8 +35,11 @@ export async function assistant373(env:Env,actor:string,event:string):Promise<bo
  }catch{return false;}
 }
 
+// Erasure anonymizes a grant in place. Its id must still invalidate all
+// earlier forms. Anonymous empty journal rows survive until event retention.
 const state = `SELECT COALESCE(MAX(h373.id),0) FROM community_event_changes h373
- WHERE h373.event_id=?1 AND ${decision('h373')}`;
+ WHERE h373.event_id=?1 AND (${decision('h373')} OR
+   (h373.action='updated' AND h373.actor IS NULL AND h373.fields='[]'))`;
 const ids = `SELECT gr373.actor FROM community_event_changes gr373 WHERE gr373.event_id=?1 AND ${active}`;
 const name=(ref:string)=>`COALESCE(NULLIF(m373.username,''),NULLIF(m373.discord_name,''),${ref})`;
 type Person={id:string;name:string};

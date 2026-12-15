@@ -71,11 +71,15 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
      roster.status===200&&attendance.data.results?.[0]?.result==='ok'&&
      !!await db.prepare('SELECT 1 FROM community_event_attendance WHERE event_id=? AND recorded_by=?').bind(raid.id,assistant.id).first());
    const erased='800000000000373299';
+   const beforeErase=(await requests('list')).data.version;
    const journal=await db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',unixepoch(),?) RETURNING id")
       .bind(raid.id,erased,JSON.stringify(['raidAssistant373',1])).first();
    const marker=await db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',unixepoch(),?) RETURNING id")
       .bind(raid.id,erased,JSON.stringify(['raidOffer374',1,raid.starts_at])).first();
    await db.batch(communityScopedEraseStatements(env,erased,['events']));
+   const afterErase=(await requests('list')).data.version;
+   check('erasure preserves the delegation high-water mark and rejects a previously valid form',
+     afterErase>=journal.id&&afterErase>beforeErase&&(await requests('revoke',beforeErase)).status===409);
    check('the registered event eraser removes the assistant account and delegation markers without affecting the other lead',
      !!await db.prepare("SELECT 1 FROM community_event_changes WHERE id=? AND actor IS NULL AND fields='[]'").bind(journal.id).first()&&
      await assistant373(env,assistant.id,raid.id));
