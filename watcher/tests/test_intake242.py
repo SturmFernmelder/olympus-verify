@@ -117,6 +117,32 @@ class DurableIntake242Tests(unittest.TestCase):
         self.assertEqual(intake242._isolate_whispers([first,other,later],now+600),[first,later])
         self.assertEqual(intake242._isolate_whispers([original("role","role"),other],now)[0]["body"]["type"],"role")
 
+    def test_same_ticket_on_either_side_of_wire_limit_stays_together(self):
+        now = int(time.time())
+        rows = {("a"*32):self._native("a"*32,"ABCDEFG",now-10,False)}
+        for i in range(24):
+            eid = f"{i:024x}"
+            rows[eid] = original(eid,"donation")
+        rows["b"*32] = self._native("b"*32,"ABCDEFG",now-2)
+        w = self.watcher(rows, [])
+        intake242.drain(w,False)
+        self.assertEqual([r["id"] for r in w.worker.calls[0][2]["entries"]],["b"*32,"a"*32])
+        self.assertEqual(sum(r["attempted"] for r in rows.values()),2)
+        intake242.drain(w,False)
+        self.assertEqual(len(w.worker.calls[1][2]["entries"]),24)
+
+    def test_oversized_ticket_stays_intact_and_does_not_starve_other_tickets(self):
+        now = int(time.time())
+        rows = {f"{i:032x}":self._native(f"{i:032x}","ABCDEFG",now) for i in range(26)}
+        rows["c"*32] = self._native("c"*32,"BCDEFGH",now)
+        w = self.watcher(rows, [])
+        intake242.drain(w,False)
+        self.assertFalse(w.worker.calls)
+        self.assertFalse(any(r["attempted"] for r in rows.values()))
+        self.assertEqual(sum(bool(r.get("custodyHold280")) for r in rows.values()),26)
+        intake242.drain(w,False)
+        self.assertEqual([r["id"] for r in w.worker.calls[0][2]["entries"]],["c"*32])
+
     def test_only_opaque_whisper_review_markers_reach_the_queue(self):
         for member, reason in ((True, "unknown"), (False, "held")):
             with self.subTest(reason=reason):

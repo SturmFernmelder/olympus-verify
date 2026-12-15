@@ -377,10 +377,10 @@ def _isolate_whispers(batch, now):
     native = {key(row) for row in batch if row["body"].get("source") == "whisper"
               and type(row["body"].get("nativeMembership")) is dict and key(row)}
     if not native:
-        return batch
+        return batch[:25]
     selected = key(batch[0])
     if selected not in native:
-        return [row for row in batch if key(row) not in native]
+        return [row for row in batch if key(row) not in native][:25]
     group = [row for row in batch if key(row) == selected]
     # A fresh post-join observation can supersede a pre-join observation
     # from the very same character. Send both, newest first. Never prefer a
@@ -410,7 +410,7 @@ def drain(watcher, collect_inputs=True):
     items = list(state.values())
     offset = getattr(watcher, "_intake_cursor280", 0) % max(1, len(items))
     ordered = items[offset:] + items[:offset]
-    for position, original in enumerate(ordered):
+    for original in ordered:
         if type(original) is not dict:
             watcher._custody_halted = True
             raise ValueError("intake custody row held")
@@ -463,23 +463,22 @@ def drain(watcher, collect_inputs=True):
                 continue
             if witness["metadata"]["nextAt"] > at:
                 continue
-        if not batch:
-            first_position = position
         batch.append(original)
-        watcher._intake_cursor280 = (offset + position + 1) % max(1, len(items))
-        if len(batch) == 25:
-            break
     if not batch:
         if changed:
             _save_state(watcher)
         return
-    if len(batch) > 1:
-        selected_rows = _isolate_whispers(batch, at)
-        if len(selected_rows) < len(batch):
-            # Visit the skipped originals on the next ordinary poll, even
-            # with unchanged SavedVariables. They have never been sent.
-            watcher._intake_cursor280 = (offset + first_position + 1) % len(items)
-        batch = selected_rows
+    # Apply the wire limit after grouping. Related sender evidence may
+    # otherwise straddle row 25. Keep oversized groups intact for review.
+    batch = _isolate_whispers(batch, at)
+    sent = {id(row) for row in batch}
+    last = max(i for i, row in enumerate(ordered) if id(row) in sent)
+    watcher._intake_cursor280 = (offset + last + 1) % len(items)
+    if len(batch) > 25:
+        for original in batch:
+            original["custodyHold280"] = "whisper_group_exceeds_transport_limit"
+        _save_state(watcher)
+        return
     for original in batch:
         original["attempted"] = True
         witness = _financial_retry_witness(watcher, original)

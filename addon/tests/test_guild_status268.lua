@@ -1073,6 +1073,12 @@ for _,serverPending in ipairs({false,true}) do
   local members,summary=f.e.OlympusVerifyAPI.Roster.Members()
   check("the officer desk exposes the same actual review state with server pending="..tostring(serverPending),
     summary.pending==1 and members[1].statusDetail=="whisper_unknown")
+  local laterId=string.rep("d",32)
+  f.e.OlympusVerifyDB.intake242.entries[laterId]={id=laterId,type="verify",status="done",
+    guid=f.member.guid,observedAt=f.original.observedAt+5}
+  f.reload()
+  check("a completed later request suppresses the older marker without granting access",
+    f.status().statusDetail=="refresh_verification" and not f.eligible() and not f.send())
   f.q.unverified.members={}
   f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member"}
   f.reload()

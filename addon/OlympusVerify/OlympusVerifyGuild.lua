@@ -597,6 +597,10 @@ local function Submitted(db,snapshotAt,realm,now,blockedNames)
     end
     for id,r in pairs(intake.entries) do
       if type(r)=="table" and r.type=="verify" and r.guid and held[r.guid] and r.status~="pending" then
+        local group=held[r.guid]
+        if group.latest and OriginalTime(r.observedAt,now) and r.observedAt>=group.latest.observedAt then
+          group.laterTerminal=true
+        end
         if r.status~="rejected" or not OriginalTime(r.observedAt,now) or r.observedAt>=snapshotAt
           or conflicts(r.serverReceipt,id,r) or type(intake.acknowledgements)~="table" or conflicts(intake.acknowledgements[id],id,r)
           or type(r.nativeMembership)~="table" or r.nativeMembership.member~=false then
@@ -660,6 +664,9 @@ SubmissionDetail=function(result)
   if group and group.latest and not group.tied and OlympusVerifyLive242 and OlympusVerifyLive242.WhisperReview then
     if group.review==nil then
       group.review=OlympusVerifyLive242.WhisperReview(group.latestId,group.latest,now) or false
+    end
+    if group.review and group.laterTerminal then
+      return mark("refresh_verification","A separate request has a result. Load the latest Watcher list at login or /reload. Check My status in #olympus-verify if the character is still missing.")
     end
     if group.review=="whisper_unknown" then
       return mark(group.review,"The Watcher has no confirmed result for this whisper. Check My status in #olympus-verify and review the original in Officer Recovery. Do not resend.")
