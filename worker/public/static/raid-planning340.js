@@ -613,7 +613,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
       (review&&v.state==="none"&&(v.due!==request.due||!v.name||!v.content))){
      status.textContent="Could not confirm the result. Check the saved status before taking another action.";retry();return;
    }
-   status.textContent=messages[v.state];
+   status.textContent=v.refreshing?"Update pending. Olympus checks the original signup post every five minutes. Use /raid hub while it catches up. Your signup stays on the calendar.":messages[v.state];
    heading(body,"Forever · #raid-signups");
    body.append(node("p","Raid starts "+stamp(starts)));
    const due=review&&v.state==="none"?request.due:v.due;

@@ -10,7 +10,10 @@ module.exports=()=>{
   if(u.origin==='https://discord.com'&&p==='/__fixture/raid-board343'){
     const data=await request.json();
     if(data.mode)mode=data.mode;
-    if(data.original){original=data.original;message=null;posts=edits=reads=unexpected=0;}
+    if(data.original){
+      original=data.original;
+      if(mode!=='refresh-starter'){message=null;posts=edits=reads=unexpected=0;}
+    }
     if(mode==='off')original=null;
     return Response.json({posts,edits,reads,unexpected,message});
   }
@@ -59,6 +62,7 @@ module.exports=()=>{
   if(b.embeds?.length){assert.equal(b.embeds.length,1);assert(!JSON.stringify(b.embeds).includes('Secret'));}
   assert(b.content.length<=2000&&!b.content.includes('@')&&!b.content.includes('Secret'));
   if(post){assert.equal(b.enforce_nonce,true);assert.equal(b.nonce.length,22);posts++;}else edits++;
+  if(!post&&mode==='lost-no-edit')return Response.json({});
   message={id:original?'800000000000035503':'800000000000034302',flags:b.flags,content:b.content,channel_id:channel,guild_id:guild,
     type:0,author:{id:bot,bot:true},embeds:b.embeds??[],attachments:[],components:b.components??[],mentions:[],mention_roles:[],mention_everyone:false};
   return Response.json(mode==='lost'?{}:message);

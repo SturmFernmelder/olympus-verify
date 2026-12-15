@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".375", date: "2026-12-15", lines: [
+    "When a raid changes, Olympus updates its original Discord signup card and buttons. Your existing response stays with the raid.",
+    "Check /raid hub for the latest time while a change reaches Discord. If your availability changes, update your RSVP there.",
+  ]},
   {build: ".374", date: "2026-12-15", lines: [
     "Application approval lets you apply for raids. Sign up for each date and confirm a leader’s new seat offer in the raid planner or /raid hub.",
     "Leaders can see offers awaiting confirmation. Unconfirmed offers move to standby a day before the raid. Late offers allow two hours, up to the start time.",

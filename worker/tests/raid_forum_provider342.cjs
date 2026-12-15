@@ -4,16 +4,34 @@ const assert=require('node:assert/strict');
 // Isolated Miniflare outbound fixture. No provider write ever leaves the test runner.
 module.exports=()=>{
   const g='1578862258392408185',bot='1550176895671341076',role='800000000000034201',forum='1578862259348832438';
-  let mode='off',posts=0,reads=0,unexpected=0,thread=null,message=null;
+  let mode='off',posts=0,reads=0,unexpected=0,thread=null,message=null,edits=0,renames=0;
+  let pending;
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/raid-forum342'){
       assert.equal(request.method,'POST');
       const input=await request.json();
-      if(input.mode!==undefined){
-        assert(['off','ok','wrong','denied','tags','quarantine','unknown','refused','malformed'].includes(input.mode));
+      if(input.mode==='manualTitle'){
+        thread.name='Updated time, please see the pinned link';
+        mode='ok';
+      }else if(input.mode==='pauseEdit'){
+        pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};
+      }else if(input.mode==='observeEdit'){
+        // Release the Worker only when its real outbound write is in flight.
+        let timer;
+        try{
+          await Promise.race([pending.started.promise,new Promise((_,reject)=>{
+            timer=setTimeout(()=>reject(Error('Expected a forum edit')),5000);
+          })]);
+        }finally{clearTimeout(timer);}
+      }else if(input.mode==='finishEdit'){
+        pending.resume.resolve();
+        pending=undefined;
+      }else if(input.mode!==undefined){
+        assert(['off','ok','wrong','denied','tags','quarantine','unknown','refused','malformed',
+          'wrongParent','wrongOwner','wrongAuthor','wrongButton','locked','loseResponse'].includes(input.mode));
         mode=input.mode;
       }
-      return Response.json({posts,reads,unexpected,thread,message});
+      return Response.json({posts,reads,unexpected,thread,message,edits,renames});
     }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
@@ -23,11 +41,44 @@ module.exports=()=>{
       if(p==='/guilds/'+g+'/members/'+bot)return Response.json({user:{id:bot,bot:true},pending:false,roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
       if(p==='/channels/'+forum)return Response.json({id:forum,guild_id:g,type:mode==='wrong'?0:15,
         flags:mode==='tags'?16:0,available_tags:[],permission_overwrites:mode==='denied'?[{type:0,id:role,allow:'0',deny:'2048'}]:[]});
-      if(thread&&p==='/channels/'+thread.id){reads++;return Response.json(thread);}
+      if(thread&&p==='/channels/'+thread.id){
+        reads++;
+        if(mode==='wrongParent')return Response.json({...thread,parent_id:role});
+        if(mode==='wrongOwner')return Response.json({...thread,owner_id:role});
+        if(mode==='locked')return Response.json({...thread,thread_metadata:{...thread.thread_metadata,locked:true}});
+        return Response.json(thread);
+      }
       if(thread&&p==='/channels/'+thread.id+'/messages/'+thread.id){
-        reads++;return Response.json(mode==='unknown'?{...message,content:'Unexpected readback'}:message);
+        reads++;
+        if(mode==='wrongAuthor')return Response.json({...message,author:{id:role,bot:true}});
+        if(mode==='wrongButton')return Response.json({...message,components:[]});
+        return Response.json(mode==='unknown'?{...message,content:'Unexpected readback'}:message);
       }
       return null; // Existing current-member and bot identity fixtures.
+    }
+    if(thread&&request.method==='PATCH'&&p==='/channels/'+thread.id){
+      renames++;
+      const body=await request.json();
+      assert.deepEqual(Object.keys(body),['name']);
+      assert.equal(typeof body.name,'string');
+      thread.name=body.name;
+      return Response.json(thread);
+    }
+    if(thread&&request.method==='PATCH'&&p==='/channels/'+thread.id+'/messages/'+thread.id){
+      edits++;
+      const body=await request.json();
+      assert.deepEqual(Object.keys(body).sort(),['allowed_mentions','components','content']);
+      assert.deepEqual(body.allowed_mentions,{parse:[]});
+      if(pending){
+        pending.started.resolve();
+        await pending.resume.promise;
+      }
+      message={...message,...body};
+      if(mode==='loseResponse'){
+        mode='unknown'; // Discord committed the PATCH, but its next read also fails validation.
+        return Response.json({},{status:503});
+      }
+      return Response.json(message);
     }
     if(request.method!=='POST'||p!=='/channels/'+forum+'/threads'){
       unexpected++;return Response.json({}, {status:400});

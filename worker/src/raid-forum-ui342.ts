@@ -39,7 +39,7 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   ]});
   const choosing=v.state==='none'&&input.action==='forumPreview'&&input.due!==undefined;
   const due=choosing?input.due:v.due;
-  const status={
+  const status=v.refreshing?'Update pending. Olympus checks the original post every five minutes. Use /raid hub while it catches up. Your signup stays on the calendar.':{
     none:v.paired?'There is a Raid-Helper connection on file. Open Bring my Raid-Helper RSVP to check the source or disconnect a moved date.':choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
     queued:'Scheduled for this raid only. Check back here for the result.',
     stale:'This schedule is no longer valid. Cancel it and review this raid again before scheduling.',

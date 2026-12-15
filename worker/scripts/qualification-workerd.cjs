@@ -17,6 +17,7 @@ const departureMessages=[],departureDeletes=[];
 const directoryViewer='800000000000000781',directoryTarget='800000000000000782',directoryReplay='800000000000000783',directoryOfficer='800000000000000789';
 const raidOrganizer='800000000000000761',raidAttendee='800000000000000762';
 const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
+const announcement375=require('../tests/raid_announcement_provider375.cjs')();
 const forum342=require('../tests/raid_forum_provider342.cjs')();
 const import343=require('../tests/raid_import343_provider.cjs')();
 const archive349=require('../tests/raid_archive349_provider.cjs')();
@@ -47,6 +48,7 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        const announcementReply=await announcement375(request,u,p);if(announcementReply)return announcementReply;
         const nativeReply=await native349(request,u,p);if(nativeReply)return nativeReply;
         const archiveReply=await archive349(request,u,p);if(archiveReply)return archiveReply;
         const brandReply=await brand348(request,u,p);if(brandReply)return brandReply;

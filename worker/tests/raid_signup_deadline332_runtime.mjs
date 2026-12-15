@@ -6,6 +6,7 @@ import {checkSchedule370} from './raid_schedule370_runtime.mjs';
 import {checkDiscordAssistants373} from './raid_discord_assistants373_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
+import {raidAnnouncementRefresh375} from './raid_announcement_refresh375_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
 import {checkClients350} from './raid_clients350_runtime.mjs';
 import {checkReserves343} from './raid_reserves343_runtime.mjs';
@@ -85,6 +86,8 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkSchedule370(env,check,api,officerCookie,regularCookie,r);
    await checkDiscordAssistants373(env,check,o,r);
    await checkForum342(env,check,api,officerCookie,regularCookie,o,r);
+   await raidAnnouncementRefresh375({env,ok:check,api,officerCookie,regularCookie,o,r});
+   ({o,r}=await actor());
    await checkReserves343(env,check,o,r);
    await checkImport343(env,check,api,officerCookie,regularCookie,o,r);
    await checkLockouts343(env,check,o,r);
@@ -123,7 +126,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkBoard343(env,check,o,r);
    await checkRaidResources343(env,check,o,r);
    await checkReadiness344(env,check,o,r,api,officerCookie,regularCookie);
-   await checkRecurring343(env,check,o,r);
+   await checkRecurring343(env,check,o,r,api,officerCookie);
    await checkSignupPause341(env,check,api,officerCookie,regularCookie,o,r);
    await checkTeamSeats335(env,check,api,officerCookie,regularCookie,o,r,team,teamForm,true);
    await checkRaidDivisions341(env,check,api,officerCookie,regularCookie,o,r,team,teamForm);

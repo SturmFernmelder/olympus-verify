@@ -57,10 +57,11 @@ const source=(env:Env,id:string,marker:string|null=null)=>env.DB.prepare(`SELECT
   AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=e.created_by AND j.state<>'complete')
   AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers m WHERE m.subject_key=?3 AND m.retain_until>unixepoch())`)
   .bind(id,prefix+id,marker);
+const plainName=(name:string)=>name.trim()===name&&name.length>0&&name.length<=80&&
+  !/[@<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|https?:|discord\.gg|:\/\/|(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iu.test(name);
 const canPublish=(s:Source)=>s.status==='scheduled'&&!s.closed&&!s.paired&&
   s.starts>now()&&s.starts<=now()+366*86400&&[s.starts,s.ends].every(Number.isSafeInteger)&&
-  s.ends-s.starts>=900&&s.ends-s.starts<=43200&&s.name.trim()===s.name&&s.name.length>0&&s.name.length<=80&&
-  !/[@<>\p{Cc}\p{Cf}\p{Cs}]|https?:|discord\.gg/iu.test(s.name);
+  s.ends-s.starts>=900&&s.ends-s.starts<=43200&&plainName(s.name);
 const identity=(s:Source)=>[guild,bot,s.id,s.actor,s.birth,s.generation];
 const issuer=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'raid-native-organizer349',JSON.stringify(identity(s)));
 const authority=(env:Env,s:Source)=>sign(env.COOKIE_SECRET,'raid-native-consent349',JSON.stringify([...identity(s),s.version]));
@@ -177,7 +178,7 @@ async function recover(env:Env,s:Source,q:Receipt,a:GuildActor219){
 }
 
 const messages={
-  live:'Confirmed in Discord. Approved time changes and cancellations will follow the calendar.',
+  live:'Confirmed in Discord. This listing follows the raid title, time, duration and cancellation in Olympus.',
   closed:'The Discord event ended or was cancelled. Its receipt is retained. The Olympus signup is separate.',
   held:'Automatic updates paused. Compare the original event with this date and review the change to resume.',
   sending:'A request is still pending. Check the original Discord event. Readback becomes available after three minutes.',
@@ -224,9 +225,10 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
     lines.push('The original event has ended. It cannot be reopened.');
   }else{
     if(event)lines.push((event.status===2?'In progress. ':'Scheduled. ')+(watching?
-      (event.name!==s.name?'Title change requires organizer review.':
+      (!plainName(s.name)?'Use a plain raid title without links or mentions. Review the corrected event to resume updates.':
+       event.name!==s.name?'Title change pending. Check after the next scheduler run.':
        event.digest!==await nativeDigest349(env,s)?'Time change pending. Check after the next scheduler run.':
-      'Automatic time changes and cancellations are enabled.'):messages.held));
+      'Automatic title, time, duration and cancellation updates are on.'):messages.held));
     if(s.paired)lines.push('This date is paired with Raid-Helper. Use an unpaired guild date for native publication.');
     else if(canPublish(s)&&(!event||event.status===1)){
       lines.push('Olympus · '+s.name+' · '+when(s));
@@ -249,7 +251,7 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
     const details=stop?['End only the Discord listing. The Olympus raid, signups and seats will stay in place. This listing cannot be reopened.']:[
       'Visible to the Forever server. Discord may notify interested users. Interested does not grant an RSVP, seat or role.',
       'Location · World of Warcraft · Olympus Forever',nativePayload349(s,s.id,mark).description,
-      'This date only. Its time, duration and cancellation will follow Olympus. A title change pauses updates for review.'
+      'This date only. Its title, time, duration and cancellation will follow Olympus. Keep the title public and free of links and mentions.'
     ];
     const sig=await sign(env.COOKIE_SECRET,'raid-native-intent349',intent);
     return {title,lines:[...lines,...details],links:links(q?.id??null),actions:[
@@ -298,8 +300,8 @@ async function confirm352(env:Env,id:string,raw:string,q:Receipt){
   }catch{return 'unknown';}
 }
 
-// One changed date per existing signed continuation. Only the approved name
-// can move automatically. No edited free text is ever published by the timer.
+// Only a newer calendar revision may rename a live, opted-in occurrence.
+// The prior listing still has to match the signed digest and fresh inventory.
 export async function advanceNative349(env:Env){
   if(!enabled(env))return 'disabled';
   const db=env.DB;
@@ -334,8 +336,8 @@ export async function advanceNative349(env:Env){
       return 'closed';
     }
     if(!stop){
-      if(before.name!==s.name||s.paired)return hold();
-      if(before.starts===s.starts&&before.ends===s.ends){
+      if(s.paired||s.revision<q.revision||before.name!==s.name&&s.revision===q.revision)return hold();
+      if(before.name===s.name&&before.starts===s.starts&&before.ends===s.ends){
         if(s.ends<=now())return hold();
         await save(env,id,raw,{...q,revision:s.revision});
         return 'unchanged';

@@ -8180,7 +8180,7 @@
         pending || (d && ["claimed", "unknown"].includes(d.state)) ? "The outcome is unresolved. Refresh status or check the existing Discord message; do not post another announcement." :
         d && d.removalPending ? "Removal is pending. Check the existing message before completing removal." :
         !data.enabled ? "Discord announcements are switched off. A known existing announcement can still be removed." :
-        d && d.state === "posted" ? (d.stale ? "The event changed. Preview and update its existing announcement." : "The announcement is published and matches this event revision.") :
+        d && d.state === "posted" ? (d.stale ? "Olympus checks for changes to published Forever announcements every five minutes. Check status here or preview an update now." : "The announcement is published and matches this event revision.") :
         d && d.state === "removed" ? "The announcement was removed." : d && d.state === "refused" ? "Discord refused the previous attempt. Review the preview before trying again." :
         data.canPublish ? "Ready to publish the preview." : "This event is not currently eligible for publication.";
       buttons();

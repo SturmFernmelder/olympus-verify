@@ -1,6 +1,6 @@
 import {recurring343,publicationTime343} from '../src/raid-recurring343';
 import {advanceSeries336,configureSeries336,seriesView336} from '../src/raid-series336';
-import {forumOperation342,advanceForum342} from '../src/raid-forum342';
+import {forumOperation342,advanceForum342,forumButton342} from '../src/raid-forum342';
 import {sign} from '../src/site-core';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
@@ -11,7 +11,7 @@ const fixture=async mode=>(await fetch('https://discord.com/__fixture/raid-forum
   method:'POST',body:JSON.stringify({mode})
 })).json();
 
-export async function checkRecurring343(env,check,o,r){
+export async function checkRecurring343(env,check,o,r,api,officerCookie){
   const db=env.DB,now=Math.floor(Date.now()/1000),day=86400;
   const utc=t=>Date.parse(t+'Z')/1000;
   const sunday={days:0,time:'12:00'};
@@ -108,6 +108,21 @@ export async function checkRecurring343(env,check,o,r){
     const sent=await Promise.all([advanceForum342(env),advanceForum342(env)]);
     check('automatic jobs use the same terminal claim and readback as manual jobs',
       sent.filter(s=>s==='posted').length===1&&(await read(second.id)).state==='posted'&&(await fixture()).posts===first.posts+1);
+    const posted=await fixture(),thread=posted.thread.id;
+    const update=eventId=>api(officerCookie,'/events/update',{eventId,revision:1,durationMin:240},'POST',env);
+    const edit=await update(second.id);
+    await advanceSeries336(env);
+    const refreshed=await fixture(),current=await read(second.id);
+    check('a rolling series updates its existing starter without changing the publication rule or other dates',
+      edit.status===200&&refreshed.thread.id===thread&&refreshed.posts===posted.posts&&refreshed.edits===posted.edits+1&&
+      refreshed.message.content.includes('4 hours (240 minutes)')&&await forumButton342(env,second.id,2,thread,thread)&&
+      current.series===secondQ.series&&current.seal===secondQ.seal&&(await read(third.id)).revision===1);
+    const future=await update(third.id);
+    await advanceSeries336(env);
+    const revision=await read(third.id);
+    check('an edited future occurrence retains the approved automatic publication time and grant',
+      future.status===200&&revision.state==='queued'&&revision.revision===2&&revision.due===thirdQ.due&&
+      revision.series===thirdQ.series&&revision.seal===thirdQ.seal&&(await fixture()).posts===posted.posts);
     await a.stop();
     const audit=await db.prepare(`SELECT fields FROM community_event_changes
       WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='seriesPublication343'`).bind(seed,o.id).all();

@@ -6,7 +6,9 @@ Use this for a guild raid you created. On Discord, open **/raid hub**, choose th
 2. Choose **Confirm publishing in Forever** within three minutes. Check **Open Discord event** after the bot confirms the same listing in Discord. This single occurrence uses the existing Olympus calendar. The operation leaves both weekly schedules, forum posts and notices alone.
 3. Raiders open **/raid hub → Open event by ID** using the ID in the event description to submit an RSVP. Discord’s **Interested** is a reminder choice only. It never grants a seat or role. Discord may notify interested users. Olympus sends no DMs.
 
-The signed scheduler checks one changed listing per pass. A time or duration change updates that same upcoming listing. A new title requires the creator’s **Review update and resume** approval. Changes to the creator’s account or access can pause automatic edits. A cancelled Olympus occurrence closes the linked listing while authority remains current. To end only the Discord listing choose **Review cancellation in Discord** or **Review ending the active event**, then **Confirm ending in Discord**. This is final for the listing. The Olympus date and its responses remain unchanged.
+The scheduler checks one changed listing per pass. Edits to the public raid title, time or duration update that same upcoming listing. Keep links, mentions and private information out of the title. Olympus leaves private notes and signup details out of the listing. Changes to the creator’s account or access, conflicting listings, or an unsafe title can pause automatic edits. Resolve the issue and choose **Review update and resume** to continue.
+
+A cancelled Olympus occurrence closes the linked listing while authority remains current. To end only the Discord listing choose **Review cancellation in Discord** or **Review ending the active event**, then **Confirm ending in Discord**. This is final for the listing. The Olympus date and its responses remain unchanged.
 
 ## When Discord accepts a change
 
