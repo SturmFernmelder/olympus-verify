@@ -141,6 +141,9 @@ function V.Queue(row, key,remoteSenderKey)
   end
   row.guild=row.guild or call(GetGuildInfo,"player");row.realm=row.realm or call(GetRealmName)
   d.entries[row.id]=row;if key then d.dedup[key]=row.id end
+  if row.type=="verify" and OlympusVerifyGuild and OlympusVerifyGuild.SubmissionChanged then
+    OlympusVerifyGuild.SubmissionChanged(row)
+  end
   state.creationSerial243=(state.creationSerial243 or 0)+1
   state.lastCreated243={row=row,serial=state.creationSerial243}
   state.dirty=true
@@ -389,6 +392,28 @@ local function receiptMAC(r)
   local payload=table.concat({"intake242",r.id,r.status,r.guid or "",norm(r.character),r.discordRole or "",tostring(r.observedAt),tostring(r.expiresAt)},"|")
   return H.hmacSha256hex(cfg.secret,payload):sub(1,32)==r.mac
 end
+-- A signed negative from an earlier whisper cannot supply a positive membership
+-- proof. Check the original bytes, never sign a replacement or renew a receipt.
+function V.PriorNegativeWhisper(id,row,member,officer,q)
+  local d=OlympusVerifyDB and OlympusVerifyDB.intake242
+  local proof=row.nativeMembership
+  local target,realm=nativeKey243(row.character,q.realm)
+  local collector=nativeKey243(row.requestedBy,q.realm)
+  if not existingSecret() or type(d)~="table" or type(d.entries)~="table" or d.entries[id]~=row or localOnly280(row,id)
+    or type(d.acknowledgements)~="table" or d.acknowledgements[id]~=nil
+    or not text(id,32) or #id~=32 or not id:match("^%x+$") or row.id~=id
+    or row.source~="whisper" or row.locallyValid~=true or row.guidSource~="native-whisper-event"
+    or row.bridgeSender or row.bridgeUntrusted or d.bridgeMetadata and (type(d.bridgeMetadata)~="table" or d.bridgeMetadata[id])
+    or not text(row.observationId,32) or #row.observationId~=32 or not row.observationId:match("^%x+$")
+    or row.guild~=q.guild or row.realm~=q.realm or row.guid~=member.guid
+    or not target or realm~=realmKey243(q.realm) or target~=nativeKey243(member.name,q.realm)
+    or not collector or collector~=nativeKey243(officer,q.realm)
+    or not row.code or H.strictCode(row.code)~=row.code or type(proof)~="table" or proof.version~=1 or proof.member~=false
+    or proof.observedAt~=row.observedAt or row.requestedAt~=row.observedAt
+    or proof.scopeHash~=H.sha256hex("native-scope|1|"..q.guild.."|"..q.realm):sub(1,16) then return false end
+  local payload=table.concat({"membership","1",norm(row.character),row.guid,row.code,"0",tostring(row.observedAt),proof.scopeHash},"|")
+  return proof.mac==H.hmacSha256hex(cfg.secret,payload):sub(1,32)
+end
 nativeCollector=function(sender)
   if norm(sender)~=norm(configuredCollector()) or call(IsInGuild)~=true then return nil end
   if not state.guildRosterAt or time()-state.guildRosterAt>60 or state.guildRosterAt>time() then return nil,"stale" end
@@ -479,6 +504,7 @@ applyBridgeACK=function(message,sender)
   sent.collectorGuid=collector
   d.deliveryReceipts242[row.id]={status=terminal,observedAt=at,expiresAt=untilAt,collector=sender,collectorGuid=collector,observationSHA256=observation,collectorReportedDeliveryOnly=true,existingSecretMACVerified=existingSecret() and true or false}
   row.status=terminal;callback.status=terminal
+  if row.type=="verify" and OlympusVerifyGuild and OlympusVerifyGuild.SubmissionChanged then OlympusVerifyGuild.SubmissionChanged() end
   if state.pendingACKs then state.pendingACKs[row.id]=nil end
 end
 local function receipts()
@@ -491,6 +517,9 @@ local function receipts()
       if r.mac==H.hmacSha256hex(cfg.secret,payload):sub(1,32) then
         local row=d.entries[r.id]
         if row and not (d.bridgeMetadata and d.bridgeMetadata[r.id]) and norm(row.character)==norm(r.character) and (not row.guid or row.guid=="" or row.guid==r.guid) then
+          if row.type=="verify" and row.status~=r.status and OlympusVerifyGuild and OlympusVerifyGuild.SubmissionChanged then
+            OlympusVerifyGuild.SubmissionChanged()
+          end
           row.status=r.status;row.serverReceipt=clone(r);d.acknowledgements[r.id]=clone(r)
           returnBridgeACK(row,r)
         end
@@ -498,8 +527,12 @@ local function receipts()
     end
   end
 end
-function V.VerificationReply(sender, senderGuid, fallback)
+function V.VerificationReply(sender, senderGuid, fallback, confirmedHere)
   receipts()
+  -- Preserve this whisper's native result. A cached Discord observation
+  -- cannot establish membership when this character was absent or unreadable.
+  state.replies[norm(sender)]=time()
+  if confirmedHere~=true and type(fallback)=="string" then return fallback end
   -- A durable intake ACK means delivery, not current Discord role authority.
   local newest
   for _,r in ipairs(type(OlympusQueue)=="table" and OlympusQueue.verificationResults242 or {}) do
@@ -510,9 +543,8 @@ function V.VerificationReply(sender, senderGuid, fallback)
       if r.mac==H.hmacSha256hex(cfg.secret,payload):sub(1,32) and (not newest or r.observedAt>newest.observedAt) then newest=r end
     end
   end
-  state.replies[norm(sender)]=time()
   if newest then return ("Olympus: already verified. Discord role: "..(text(newest.discordRole,70) or "confirmed; refresh Discord")..". Check Discord /verify-status for current access."):sub(1,255) end
-  return "Olympus: code received. The Watcher checks saved verification records. Check Discord /verify-status for the result."
+  return fallback or "Olympus: code received. The Watcher checks saved verification records. Check Discord /verify-status for the result."
 end
 local function verificationText(s) return text(s,4096) and s:lower():find("^%s*!verify%s+%w+") end
 local function filter(_, event, message, sender)

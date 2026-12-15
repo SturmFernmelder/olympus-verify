@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .371 · Initiate verification · 15 December 2026
+
+Use the bounded release checks and compare the served 0.6.63 ZIP and version manifest to the qualified sources. No schema or Watcher change. Preserve officer configuration, Watcher lists, signed receipts and SavedVariables. Restore .370 with its matching assets and the previous addon files for rollback.
+
+Test a pre-join whisper, an unresolved positive and a fresh post-join attempt. An older signed negative may permit a manual reminder only on a matching fresh roster. No retry, verification, invitation, removal or promotion follows from the old attempt. Check the live release without contacting a member. A fresh member interaction remains deferred by the owner.
+
 ## Build .370 · Guild hall · 14 December 2026
 
 Verify the three nearest shared raids and recent publisher headlines on Home,

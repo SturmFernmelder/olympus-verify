@@ -907,4 +907,146 @@ do
   f.now=sent+86401;f.fresh()
   check("a request waiting for confirmation also holds a new warning",not f.send() and #f.history()==2)
 end
+-- The same local request must explain the row, preview, editable whisper
+-- and final send. A negative whisper before joining is never promoted into
+-- positive evidence, no matter how often the Watcher list is refreshed.
+local function pendingClient(blank,positive)
+  local f=reminderClient(blank)
+  local e,m=f.e,f.member
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyLive242.lua")),e)("OlympusVerify",{})
+  local h,v=e.OlympusHmac,e.OlympusVerifyLive242
+  f.capture=function(isMember)
+    local code="TESTABC"
+    local scope=h.sha256hex("native-scope|1|"..f.guild.."|"..f.q.realm):sub(1,16)
+    local proof={member=isMember,observedAt=f.now,scopeHash=scope,version=1}
+    local payload=table.concat({"membership","1",h.normalizeCharacter(m.name),m.guid,code,isMember and "1" or "0",f.now,scope},"|")
+    proof.mac=h.hmacSha256hex(e.OlympusVerifyConfig.secret,payload):sub(1,32)
+    return assert(v.CaptureVerification("whisper",m.name,code,m.guid,proof,true))
+  end
+  f.status=function() return f.g.Verification(m.name,m.guid) end
+  f.eligible=function() return f.g.ReminderEligibility(m.name,m.guid) end
+  f.initialRev=e.OlympusVerifyAPI.Roster.PendingRevision()
+  f.original=f.capture(positive)
+  f.advance=function(seconds)
+    f.now=f.now+seconds
+    f.fresh();f.reload()
+  end
+  return f
+end
+do
+  local f=pendingClient(true,false)
+  local e=f.e
+  local row=f.status()
+  check("a newly queued request immediately replaces the earlier red row",row.status=="pending" and row.statusDetail=="local_pending"
+    and row.reason:find("Sync") and e.OlympusVerifyAPI.Roster.PendingRevision()>f.initialRev and not f.eligible() and not f.send())
+  local members,info=e.OlympusVerifyAPI.Roster.Members()
+  check("the roster model retains the local state and hides contact",info.pending==1 and info.unverified==0
+    and members[1].statusDetail=="local_pending" and not members[1].discord and not f.g.OpenWhisper(f.member.name,f.member.guid))
+  f.advance(36)
+  check("a new loaded roster does not pretend to acknowledge a recent save",f.status().statusDetail=="awaiting_verification" and not f.eligible() and not f.send())
+  f.advance(86400-37)
+  check("an original in its first day is held even after another export",f.status().status=="pending" and not f.send())
+  f.advance(1)
+  local original=f.original
+  local intake=e.OlympusVerifyDB.intake242
+  check("a signed day-old negative with a new current roster can request a fresh code",
+    f.status().statusDetail=="prejoin_request" and f.status().status=="unverified" and f.eligible() and #f.calls==0)
+  check("every removal hold survives and the raw request remains unchanged",f.g.SubmissionHolds(f.now)[f.member.guid]
+    and intake.entries[original.id]==original and original.status=="pending" and not original.serverReceipt and not intake.acknowledgements[original.id])
+  check("only one officer click sends a reminder, never a verification replay",
+    f.send() and not f.send() and #f.calls==1 and #f.history()==1 and intake.nextId==1 and original.status=="pending")
+  local message=f.calls[1].body
+  check("first manual reminder explains a pre-join whisper without disclosing its code",#message<=255 and
+    message:find("earlier whisper",1,true) and message:find("Get my code",1,true) and not message:find(original.code,1,true))
+  f.echo();f.ack()
+  local sent=f.history()[1]
+  check("the pre-join reminder records the outgoing echo and acknowledgement",sent.sentCount==1 and sent.acknowledgedAt==f.now and not sent.deadline)
+end
+do
+  local f=pendingClient(false,false)
+  f.advance(90000)
+  local list=f.q.unverified
+  list.members[1].eligibleAt=f.now-10
+  list.members[1].guid=nil
+  f.e.OlympusQueue={unverified=list}
+  f.member.online=false
+  local function protected()
+    local rows,info=f.e.OlympusVerifyAPI.UnverifiedList()
+    return #rows==0 and info.held["verifying now"]==1
+  end
+  check("unverified cleanup holds matching pending GUID",protected())
+  f.member.guid=nil
+  check("name-only removal list holds even with no native GUID",protected())
+  f.member.guid="Player-1-AABB1234"
+  check("name-only removal list holds when a new GUID uses the same name",protected())
+end
+do
+  local f=pendingClient(false,false)
+  f.advance(90000)
+  local index=f.e.OlympusVerifyAPI.Roster
+  local revision=index.PendingRevision()
+  check("an earlier negative can be considered on a populated explicit realm",f.eligible())
+  f.now=f.now+600
+  check("expiry invalidates the row and asks for a full Sync",index.PendingRevision()>revision and f.status().statusDetail=="refresh_verification" and not f.send())
+  f.fresh()
+  local captures=0
+  local live=f.e.OlympusVerifyLive242
+  local verify=live.PriorNegativeWhisper
+  live.PriorNegativeWhisper=function(...) captures=captures+1;return verify(...) end
+  for _=1,100 do assert(f.status().statusDetail=="prejoin_request") end
+  check("one cached check across paints",captures==1)
+  local officer=f.actor.guid
+  f.actor.guid=nil;f.event("GUILD_ROSTER_UPDATE")
+  check("an incomplete native roster immediately holds the pre-join preview",f.status().statusDetail=="verification_review" and not f.eligible())
+  f.actor.guid=officer;f.event("GUILD_ROSTER_UPDATE")
+  check("a restored native roster releases the preview without a second Sync",f.status().statusDetail=="prejoin_request" and f.eligible())
+  local newer=f.capture(true)
+  check("a new positive invalidates the old preview before a click",f.status().statusDetail=="local_pending" and not f.send() and #f.calls==0)
+  f.advance(90000)
+  check("an old unresolved positive stays held despite other negative requests",f.status().statusDetail=="verification_review" and not f.eligible() and not f.send())
+  f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member",username="sample"}
+  f.q.unverified.members={};f.event("GUILD_ROSTER_UPDATE")
+  check("the server's current member result wins without changing intake",f.status().status=="verified" and f.status().discordUsername=="sample"
+    and f.original.status=="pending" and newer.status=="pending" and not f.send())
+end
+do
+  local f=pendingClient(false,false)
+  local current=f.e.OlympusVerifyDB.intake242
+  f.now=f.now+1620
+  local second=f.capture(false)
+  second.status="rejected"
+  f.now=f.now+880
+  local third=f.capture(false)
+  third.status="rejected"
+  third.serverReceipt={id=third.id,guid=third.guid,observedAt=f.now,status="rejected"}
+  current.acknowledgements[third.id]=third.serverReceipt
+  f.advance(90000)
+  check("an early pending nonmember and two later rejected nonmembers no longer strand the new Initiate",
+    f.eligible() and f.status().statusDetail=="prejoin_request" and #f.calls==0)
+  current.acknowledgements[third.id]={id=third.id,guid=third.guid,observedAt=third.observedAt,status="done"}
+  check("a later contradictory terminal acknowledgement holds an earlier preview",not f.send() and #f.calls==0)
+  current.acknowledgements[third.id]=third.serverReceipt
+  third.status="done"
+  check("a newer accepted result after preview holds the send and retains all entries",not f.send()
+    and #f.calls==0 and current.nextId==3 and f.status().statusDetail=="verification_review")
+end
+for label,change in pairs({
+  mac=function(r) r.nativeMembership.mac=string.rep("0",32) end,
+  flag=function(r) r.nativeMembership.member=true end,
+  code=function(r) r.code="DIFFABC" end,
+  clock=function(r) r.requestedAt=r.requestedAt-1 end,
+  scope=function(r) r.realm="Different" end,
+  name=function(r) r.character="Other Player" end,
+  collector=function(r) r.requestedBy="Other Officer" end,
+  bridge=function(r) r.bridgeUntrusted=true end,
+  ambiguous=function(r,f) f.e.OlympusVerifyDB.intake242.acknowledgements[r.id]={status="done"} end,
+  pending=function(r,f) f.q.unverified.members[1].pending=true end,
+  restarted=function(r,f) f.e.OlympusVerifyDB.events={{type="whisper",ok=true,guid=r.guid,ts=f.now}} end,
+}) do
+  local f=pendingClient(false,false)
+  f.advance(90000)
+  assert(f.eligible())
+  change(f.original,f)
+  check("changed or ambiguous evidence vetoes the attended action "..label,not f.send() and #f.calls==0)
+end
 print("guild_status268: "..passed.." passed, 0 failed")
