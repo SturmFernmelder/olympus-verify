@@ -9,7 +9,7 @@ import {boardFeatures354,boardBody354,readBoardDigest354,boardStyle354,plain354,
 import {eventParticipantSql226} from './guild-event-owner226';
 import {sign} from './site-core';
 import {randomToken} from './community-context';
-import {contentOf,discord,knownRefusal,ownMessage} from './community-event-delivery';
+import {closedAnnouncement375,hashOf,contentOf,discord,knownRefusal,ownMessage} from './community-event-delivery';
 import {guildActorFence219,guildOrganizerMemberNow219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {discordMemberFenceSql} from './discord-member-fence219';
@@ -36,7 +36,7 @@ type State='live'|'paused'|'held'|'sending'|'unknown';
 type Board={style?:string;state:State;mark:string;id:string|null;digest:string;target:string;nonce:string;authority:string;at:number};
 type Saved={raw:string|null;owner:string|null;board:Board|null};
 type Identity=Pick<GuildActor219,'id'|'version'|'birth'|'generation'>;
-type PublicEvent=ForumEvent342&{capacity:number|null;seated:number;cutoff:number;retain:number;message:string|null;frozen:string|null;thread:string|null;proof:string|null};
+type PublicEvent=ForumEvent342&{capacity:number|null;seated:number;cutoff:number;retain:number;message:string|null;frozen:string|null;result:string|null;hash:string|null;thread:string|null;proof:string|null};
 
 async function settings(env:Env):Promise<Saved>{
   const row=await env.DB.prepare('SELECT value AS raw,updated_by AS owner FROM site_settings WHERE key=?').bind(key).first<{raw:string;owner:string|null}>();
@@ -61,7 +61,7 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
        WHERE s.event_id=e.id AND s.rsvp_starts_at=e.starts_at AND s.status='yes' AND s.decision='accepted'
        AND ${eventParticipantSql226(env,'s.discord_id')}
        AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=s.discord_id AND j.state<>'complete')) ELSE 0 END seated,${cutoffSql332()} AS cutoff,
-      d.message_id AS message,d.frozen_content AS frozen,
+      d.message_id AS message,d.frozen_content AS frozen,d.result_code AS result,d.payload_hash AS hash,
       CASE WHEN json_valid(f.value) THEN json_extract(f.value,'$.threadId') END AS thread,
       CASE WHEN json_valid(f.value) THEN json_extract(f.value,'$.token') END AS proof
     FROM community_events e LEFT JOIN community_event_deliveries d ON d.event_id=e.id AND d.purpose='publication'
@@ -81,7 +81,12 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
   const items:string[]=[];
   for(const e of rows.results){
     let link='';
-    if(snow(e.message)&&e.frozen===contentOf(e,venue))link=venue.channel+'/'+e.message;
+    let posted=e.frozen===contentOf(e,venue);
+    if(!posted&&snow(e.message)&&e.cutoff<=now()&&e.result==='closed375'){
+      const closed=closedAnnouncement375(e);
+      posted=e.frozen===closed.content&&e.hash===await hashOf(closed);
+    }
+    if(snow(e.message)&&posted)link=venue.channel+'/'+e.message;
     else if(snow(e.thread)){
       let proof;
       try{proof=await forumPayload342(env,e);}catch{continue;}
@@ -95,6 +100,7 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
   return ['**Olympus Forever · Upcoming guild raids**',...(items.length?items:['No published raids are coming up.']),
     'Open /raid hub for the full calendar. · Board '+mark].join('\n');
 }
+export {render as renderBoard343};
 const paused=(mark:string)=>'**Olympus Forever · Guild raid board paused**\nOpen /raid hub for the current calendar. · Board '+mark;
 
 async function permissions(env:Env,actor:string,rich=false){

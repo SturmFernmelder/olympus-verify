@@ -250,6 +250,13 @@ export function componentsOf(eventId: string, revision: number, host: string, le
   ] }];
 }
 export interface Payload { content: string; components: ActionRow[]; allowed_mentions: { parse: [] } }
+/** A closed receipt must still prove which title the public board can display. */
+export function closedAnnouncement375(e: Pick<EventRow, "title" | "starts_at" | "duration_min">): Payload {
+  return {
+    content: `**${escapeTitle(e.title)}**\n**Signups closed** · <t:${e.starts_at}:F> · ${e.duration_min} minutes\nOpen /raid hub for the current calendar.`,
+    components: [], allowed_mentions: { parse: [] },
+  };
+}
 export const payloadOf = (e: EventRow, d: Destination): Payload => ({ content: contentOf(e, d), components: componentsOf(e.id, e.revision, d.host, false, d.guild===OLYMPUS_FOREVER_ID), allowed_mentions: { parse: [] } });
 /** The hash binds the text, the buttons and the (constant) allowed_mentions; the frozen row stores the text, the buttons are recomputed from its revision. */
 export const hashOf = async (p: Payload) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ content: p.content, components: p.components, allowed_mentions: p.allowed_mentions }))))].map((b) => b.toString(16).padStart(2, "0")).join("");

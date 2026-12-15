@@ -3,7 +3,7 @@
  * The original publication's nonce, operation, sender and message stay put. */
 import {officerRoles,type Env} from './env';
 import {organizerIds,qualifiesSql,randomToken} from './community-context';
-import {componentsOf,discord,exactPayload,hashOf,ownMessage,refreshIdle375,type Payload} from './community-event-delivery';
+import {closedAnnouncement375,componentsOf,discord,exactPayload,hashOf,ownMessage,refreshIdle375,type Payload} from './community-event-delivery';
 import {FOREVER_RAID_CHANNEL as channel,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discord';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {discordMemberFenceSql} from './discord-member-fence219';
@@ -40,12 +40,13 @@ const due=`${eligible} AND ${refreshIdle375('d.')} AND (e.revision>d.event_revis
 export const announcementDue375=`EXISTS(SELECT 1 ${source} WHERE ${due})`;
 
 function payload(e:Notice):Payload {
-  const cancelled=e.status==='cancelled';
-  if(cancelled||e.closed) return {
-    content:`**${cancelled?'Raid cancelled':'Signups closed'}** · <t:${e.starts_at}:F>\nOpen /raid hub for the current calendar.`,
+  if(e.status==='cancelled') return {
+    content:`**Raid cancelled** · <t:${e.starts_at}:F>\nOpen /raid hub for the current calendar.`,
     components:[],allowed_mentions:{parse:[]}
   };
-  return {content:forumPreview342(e).content,components:componentsOf(e.id,e.revision,'',false,true),allowed_mentions:{parse:[]}};
+  const {content}=forumPreview342(e);
+  if(e.closed)return closedAnnouncement375(e);
+  return {content,components:componentsOf(e.id,e.revision,'',false,true),allowed_mentions:{parse:[]}};
 }
 
 const empty=(v:unknown)=>Array.isArray(v)&&!v.length;

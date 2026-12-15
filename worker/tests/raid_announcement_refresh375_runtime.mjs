@@ -1,4 +1,6 @@
 import {advanceRaidAnnouncement375,announcementDue375} from '../src/raid-announcement-refresh375';
+import {renderBoard343} from '../src/raid-board343';
+import {plain354} from '../src/raid-board-style354';
 import {handleRaidComponent} from '../src/community-event-buttons';
 import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 
@@ -71,8 +73,19 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     const paused=await window('closeSignup',5),closed=await tick();
     ok('manual close removes signup controls without dropping the saved announcement',
       paused.status===200&&closed.current.content.includes('Signups closed')&&!closed.current.components.length);
+    const board=()=>renderBoard343(env,'test',plain354);
+    const link='[Second change](https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+FOREVER_RAID_CHANNEL+'/'+old.message_id+')';
+    const closedReceipt=await read();
+    ok('closed announcement-only raids keep their original link and Closed label on the board',
+      (await board()).includes(link+' · Closed')&&closed.current.content.includes('Second change')&&await replies()===kept);
+    const proof=hash=>db.prepare('UPDATE community_event_deliveries SET payload_hash=? WHERE event_id=?').bind(hash,id).run();
+    await proof('a'.repeat(64));
+    ok('a closed announcement with the wrong payload digest cannot supply a public board link',!(await board()).includes(link));
+    await proof(closedReceipt.payload_hash);
     const opened=await window('reopenSignup',6),open=await tick();
     ok('reopening restores the revisioned buttons',opened.status===200&&open.current.components[0]?.components.length===4&&(await read()).event_revision===7);
+    const again=await board();
+    ok('reopening keeps the same board link and removes the Closed label',again.includes(link)&&!again.includes(link+' · Closed'));
     const cancelled=await post('/events/cancel',{eventId:id,revision:7}),stopped=await tick(),receipt=await read();
     ok('cancelled announcements retain removal custody and drop buttons without deleting or posting again',
       cancelled.status===200&&stopped.current.content.includes('Raid cancelled')&&!stopped.current.components.length&&
