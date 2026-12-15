@@ -68,7 +68,7 @@ export async function organizerAnswers338(env:Env,a:GuildActor219,e:AnswerEvent3
      AND ${teamGate(raidTeamManagerSql316('x.team_id','?4'))}`).bind(e.id,e.revision,until,a.id)]);
    if(!admitted[0]?.results.length)return null;
    manager={sql:privateGate,values:[]};
- }else manager=await retainedRaidOrganizer331(env,a,e,6);
+ }else manager=await retainedRaidOrganizer331(env,a,e,6,true);
  if(!manager)return null;
  const result=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT COALESCE(s.character_name,${eventParticipantNameSql226(env,'u')}) name,d.answers_json
   FROM raid_signup_answers338 d JOIN community_events e ON e.id=d.event_id JOIN community_event_signups s ON s.event_id=e.id AND s.discord_id=d.discord_id

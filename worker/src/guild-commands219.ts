@@ -6,6 +6,7 @@ import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
 import {calendarEmbed357,eventEmbed357,rosterEmbed357} from './raid-display357';
+import {offerControl374} from './raid-confirmation374';
 import {readTheme357,roleLabel357} from './raid-theme357';
 import {presetQuestionModal338} from './raid-extra330';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
@@ -63,10 +64,12 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(component){
   const ok=await rsvpCalendar219(env,a,component[1]!,Number(component[2]),component[3]!);
   if(!ok&&component[3]!=='absent'){
-    const current=(await readCalendar219(env,a,component[1]!))[0];
+    const [current]=await readCalendar219(env,a,component[1]!,1,false,true);
+    const offer=current&&await offerControl374(env,a,current);
+    if(offer)return {content:offer.text,components:offer.control?[{type:1,components:[offer.control]}]:[]};
     if(current&&current.status==='scheduled'&&current.starts_at>now()&&current.signup_cutoff<=now())return {content:'Signups have closed. Choose Absent to withdraw before the start.'};
   }
-  return {content:ok?`${component[3]==='bench'?'Bench requested; the organizer’s separate roster decision is unchanged.':'Your '+component[3]+' preference was saved.'} Change it on the newest event notice or calendar.`:'Nothing changed. The event, roster capacity, account or button revision is no longer current. Open the calendar and check your signup.'};
+  return {content:ok?`${component[3]==='bench'?'Bench requested.':'Your '+component[3]+' preference was saved.'} Open /raid hub to check this date and confirm an offered seat.`:'Nothing changed. The event, roster capacity, account or button revision is no longer current. Open the calendar and check your signup.'};
  }
  if(name==='guide'||name==='forever'){
   const aliases:Readonly<Record<string,string>>={guide:'class',talents:'talent',consumables:'consumes',buffs:'buffs',attunement:'attunement'};
@@ -91,11 +94,18 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
   const rosterUrl=siteMemberLink(host,'community/calendar/'+id+'/roster');
   const components=event.status==='scheduled'&&event.starts_at>now()?rsvpComponents219(event,host,a):[];
   components.push({type:1,components:[{type:2,style:2,label:'Roster assignments & waitlist',custom_id:['r222',a.id,a.deadline,'assign',id,event.revision,1].join(':')}]});
-  return {embeds:[rosterEmbed357(event,rosterUrl,rows,page219(v.page))],components};
+  const offer=await offerControl374(env,a,event);
+  if(offer?.control)components.unshift({type:1,components:[offer.control]});
+  return {content:offer?.text,embeds:[rosterEmbed357(event,rosterUrl,rows,page219(v.page))],components};
  }
  if(sub==='rsvp'){
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));
-  return {content:ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,id))??'Your signup preference was saved. Requested Bench does not grant or change an organizer roster decision.':(v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
+  if(!ok&&v.choice!=='absent'){
+    const [e]=await readCalendar219(env,a,id,1,false,true);
+    const offer=e&&await offerControl374(env,a,e);
+    if(offer)return {content:offer.text,components:offer.control?[{type:1,components:[offer.control]}]:[]};
+  }
+  return {content:ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,id))??(v.choice==='absent'?'Your withdrawal was recorded.':'Your signup preference was saved. Open this date in /raid hub to confirm an offered seat.'): (v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
  }
  if(sub==='remind'){
   const op=await consentCalendarReminder219(env,a,id,String(v.mode));

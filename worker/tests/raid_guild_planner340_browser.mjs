@@ -4,6 +4,8 @@ export async function checkGuildPlanner340(root,check){
  let organizer=false,paused=false,revision=1,expired=false;
  let recurring={wall:'2033-05-22T19:30',zone:'America/Chicago',weeks:2,revision:27,status:'active'};
  let forumOwner=false,posting=null,uncertain=false;
+ const assistant={id:'810000000000003731',name:'Assistant <img src=x>'};
+ let delegates=[],version=0,creator=false,loseGrant=true;
  let transferred=false,linked=false,operations=[];
  const transfer='Bring my Raid-Helper RSVP',forumField='Event ID in the Forever signup forum';
  const testForum='800000000000000343',preset='OLY1 90 10 2 2 6\nauto\nlimit priest/holy=1';
@@ -23,12 +25,23 @@ export async function checkGuildPlanner340(root,check){
       copy:organizer?{title:'Original raid',minutes:120,capacity:20}:null,
       signupPaused:paused,signupDeadline:1999998200,signupOpen:!paused&&!expired,canChangeWindow:organizer&&!expired,
       classes:{priest:[{key:'holy',label:'Holy'}]},targets:[],assigned:[],policy:null,questions:[],labels:null,
-      own:{signupRevision:4,detailRevision:1,answerRevision:0,cls:'priest',spec:'holy',note:declared,answers:[]}};
+      own:creator?null:{signupRevision:4,detailRevision:1,answerRevision:0,cls:'priest',spec:'holy',note:declared,answers:[]}};
     throw Error('unrecognized browser read');
   }
   postCount++;last=data;
   if(stalePage)throw Object.assign(Error('updated'),{status:409,data:{error:'reload'}});
   if(data.viewer!==viewer)throw Object.assign(Error('changed'),{status:403});
+  if(data.action==='assistants373'&&creator&&data.event===id&&data.revision===revision){
+   if(data.operation==='list')return {assistants:delegates,version};
+   if(data.target!==assistant.id||data.version!==version)throw Error('wrong person or stale assistant version');
+   if(data.operation==='review')return {candidate:assistant,assistants:delegates,version};
+   if(data.operation==='grant')delegates=[assistant];
+   else if(data.operation==='revoke')delegates=[];
+   else throw Error('unknown delegation operation');
+   version++;
+   if(loseGrant){loseGrant=false;throw Error('access saved but response interrupted');}
+   return {assistants:delegates,version};
+  }
   if(data.action==='stopSeries'&&data.seriesRevision===recurring?.revision){recurring=null;return {saved:true};}
   if(data.action==='operation343'&&data.event===id&&data.revision===revision&&operations.some(t=>t.key===data.tool)){
    const {value,tool,fields}=data;
@@ -118,8 +131,8 @@ export async function checkGuildPlanner340(root,check){
   }
   throw Error('unrecognized browser form');
  };
- async function mount(eventId){root.replaceChildren();const d=mountGuildPlanning340(root,{api,eventId,live:()=>true});d.open=true;
-  await until(()=>eventId?!!input('Private note for this raid’s organizers'):!!input('Raid title'));return d;}
+ async function mount(eventId){root.replaceChildren();const d=mountGuildPlanning340(root,{api,eventId,canDelegate:creator,live:()=>true});d.open=true;
+  await until(()=>creator?!!read('Raid assistants'):eventId?!!input('Private note for this raid’s organizers'):!!input('Raid title'));return d;}
  await mount(null);
  const named=name=>[...root.querySelectorAll('details')].find(d=>d.querySelector(':scope > summary')?.textContent===name);
  let originalSlot=named('Farm');originalSlot.open=true;
@@ -179,6 +192,35 @@ export async function checkGuildPlanner340(root,check){
    read('My new run').getAttribute('href')==='#/community/calendar/'+saved.id&&saved.id!==id&&!last.details);
  read('Back to source raid').click();await until(()=>!!named('Copy raid setup'));
  check('a manager without original ownership cannot see the signup post tool',!read('Signup post'));
+ check('ordinary managers cannot delegate raid access',!read('Raid assistants'));
+ creator=true;await mount(id);
+ read('Raid assistants').click();await until(()=>input('Discord user ID'));
+ check('a creator with no signup can inspect assistants even after signups close',
+   last.operation==='list'&&!delegates.length&&root.textContent.includes('future repeats'));
+ const who=input('Discord user ID'),beforeReview=postCount;
+ who.value='wrong';read('Review assistant').click();
+ check('invalid IDs never reach the planner',postCount===beforeReview);
+ who.value=assistant.id;read('Review assistant').click();await until(()=>read('Grant access'));
+ check('the server-resolved account and full Discord ID are reviewed literally without granting access',
+   !delegates.length&&last.operation==='review'&&root.querySelector('dialog').textContent.includes(assistant.name+' ('+assistant.id+')')&&!root.querySelector('img'));
+ read('Go back').click();await until(()=>!root.querySelector('dialog'));
+ check('cancelling the assistant review does not change permissions',postCount===beforeReview+1&&!delegates.length);
+ read('Review assistant').click();await until(()=>read('Grant access'));
+ const grant=read('Grant access');grant.click();grant.click();await until(()=>read('Check current assistants'));
+ check('a lost delegation answer holds and checks instead of granting twice',version===1&&postCount===beforeReview+3&&!read('Grant access'));
+ read('Check current assistants').click();await until(()=>read('Remove access'));
+ check('the lost answer is recovered by reading the current list',last.operation==='list'&&version===1&&
+   read('Remove access').getAttribute('aria-label').includes(assistant.id)&&!root.querySelector('img'));
+ read('Remove access').click();
+ check('revocation has its own named confirmation',root.querySelector('dialog').textContent.includes(assistant.id)&&delegates.length===1);
+ read('Confirm removal').click();await until(()=>root.textContent.includes('Assistant removed.'));
+ check('only the reviewed assistant is removed using the newly read list version',
+   last.operation==='revoke'&&last.version===1&&version===2&&!delegates.length&&!read('Remove access'));
+ input('Discord user ID').value=assistant.id;read('Review assistant').click();await until(()=>read('Grant access'));
+ read('Grant access').click();await until(()=>root.textContent.includes('Assistant added.'));
+ check('an acknowledged grant shows the returned account and its own removal control',
+   last.version===2&&version===3&&root.textContent.includes(assistant.name)&&!!read('Remove access'));
+ creator=false;
  forumOwner=true;expired=false;paused=false;await mount(id);
  read('Signup post').click();await until(()=>read('Use previous Sunday at noon'));
  const local=root.querySelector('input[type=datetime-local]'),beforePreview=postCount;

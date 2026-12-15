@@ -59,6 +59,15 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  };
  const granted=await decision(organizer,waiting,'accepted');
  const read=await row(waiting);
+ const offeredCard=await roster(waiting),firstOffer=find(offeredCard,'Confirm my seat').custom_id;
+ const assignments=await click(organizer,await roster(organizer),'Assignments & waitlist');
+ const pending=await click(organizer,assignments,'Pending offers (1)');
+ check('manual offers need a private confirmation. Organizers see flagged names and deadlines',
+    granted.content.includes('Seat offered')&&read.status==='tentative'&&read.decided_by===organizer.id&&
+    offeredCard.content.includes('Confirm by <t:')&&firstOffer.length<=100&&pending.embeds[0].description.includes('Follow up ·'));
+ check('a different account and an altered signature cannot confirm the offer',
+   await held(()=>component(winner,firstOffer))&&await held(()=>component(waiting,firstOffer.slice(0,-3)+(firstOffer.at(-3)==='a'?'b':'a')+firstOffer.slice(-2)))&&
+   (await row(waiting)).status==='tentative');
  const originalRevision=(await row(winner)).decision_revision;
  const repeated=await rsvp(winner,'healer');
  await component(winner,await specPicker(winner),'holy');
@@ -66,9 +75,20 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  check('an organizer exception for someone else cannot displace an original signup who repeats their unchanged role and specialization',
    repeated.content.includes('confirmed')&&persisted.decision==='accepted'&&persisted.decision_revision===originalRevision);
  await decision(organizer,waiting,'bench');
+ await decision(organizer,waiting,'accepted');
+ const stale=await component(waiting,firstOffer);
+ check('a previous seat button cannot confirm a replacement offer on the same event',
+   stale.content.includes('No confirmation')&&(await row(waiting)).status==='tentative'&&find(stale,'Confirm my seat').custom_id!==firstOffer);
+ const signed=find(stale,'Confirm my seat').custom_id;
+ const confirmed=await component(waiting,signed);
+ const replay=await component(waiting,signed);
+ check('only the live signed offer confirms the seat, and replay makes no second change',
+   confirmed.content.includes('seat is confirmed')&&!find(confirmed,'Confirm my seat')&&replay.content.includes('No confirmation')&&
+   (await row(waiting)).status==='yes');
+ await decision(organizer,waiting,'bench');
  const retried=await rsvp(waiting,'healer'),heldSeat=await row(waiting);
  check('officers can override a hard spec limit on a remaining seat; repeat member RSVP preserves a human waitlist decision',
-   granted.content==='Signup accepted.'&&read.status==='yes'&&read.decided_by===organizer.id&&
+   granted.content.includes('Seat offered')&&read.status==='tentative'&&read.decided_by===organizer.id&&
    heldSeat.decision==='bench'&&heldSeat.status==='tentative'&&heldSeat.decided_by===organizer.id&&retried.content.includes('waitlist'));
  const withdrawn=await rsvp(winner,'absent'),left=await row(winner);
  check('withdrawal releases the awarded seat, clears spec, and reports the actual outcome',withdrawn.content.includes('withdrew')&&left.status==='no'&&left.decision===null&&
@@ -87,8 +107,8 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  await answer(actors.find(a=>a.id===full.discord_id),'absent');
  const offered=await manage(standby);
  check('the organizer cannot override total capacity; a withdrawing participant frees the seat for the same unchanged waitlisted signup',
-   refused.content.includes('No new decision')&&offered.content==='Signup accepted.'&&
-   (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='yes' AND decision='accepted'").bind(last).first()).n===1);
+   refused.content.includes('No new decision')&&offered.content.includes('Seat offered')&&
+   (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='tentative' AND decision='accepted'").bind(last).first()).n===1);
  const webAnswer=async(status)=>{
    const {revision}=await db.prepare('SELECT revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
    return website.api(website.regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'tank'}:{})},'PUT',env);
@@ -99,6 +119,7 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
    entries:[{ref,revision:(await row(member)).decision_revision,decision:choice}]},'POST',env);
  await webAnswer('yes');
  await decision(organizer,member,'accepted');
+ await click(member,await roster(member),'Confirm my seat');
  const confirmedCount=(await readCalendar219(env,organizer,id))[0].yes;
  await decision(organizer,member,'bench');
  const opt=await component(member,['r222',member.id,member.deadline,'options',id,1,1].join(':'));
@@ -106,7 +127,10 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  await component(member,mention.custom_id,mention.options.find(v=>v.value.endsWith(':on')).value);
  const benchedCount=(await readCalendar219(env,organizer,id))[0].yes,benchedMention=await mentioned();
  await webDecide('accepted');
- check('website acceptance restores an attending member after an officer bench and later Discord reminder opt-in, including the real confirmed count and reminder selector',
+ check('a website offer keeps the seat tentative and leaves it outside reminders until explicitly confirmed',
+   (await row(member)).status==='tentative'&&!await mentioned());
+ await click(member,await roster(member),'Confirm my seat');
+ check('personal confirmation restores an attending member after an officer bench and later Discord reminder opt-in, including the real confirmed count and reminder selector',
    (await row(member)).status==='yes'&&confirmedCount===benchedCount+1&&(await readCalendar219(env,organizer,id))[0].yes===confirmedCount&&!benchedMention&&await mentioned());
  await webDecide('bench');
  await rsvp(member,'tentative');

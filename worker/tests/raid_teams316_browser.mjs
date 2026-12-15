@@ -547,7 +547,7 @@ const server=http.createServer(async(req,res)=>{
     // Exercise the real IIFE's private views without booting the site or signing a member in.
     const source=await fs.readFile(new URL('app.js',assets),'utf8');
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
-    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'return {signupsPanel,eventCard};})();'));return;
+    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'S.signedIn=true;S.user={id:"fixture"};return {signupsPanel,eventCard,rsvpForm,raidApplicationSteps374};})();'));return;
   }
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}

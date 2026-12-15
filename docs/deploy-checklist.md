@@ -2,6 +2,18 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .374 · Confirm a raid seat · 15 December 2026
+
+This includes the assistant changes below. Verify in the local D1 runtime that a new manual seat offer holds capacity, only its recipient can confirm, an old button cannot confirm a new offer, and an expired offer moves to standby with signup details intact. Review begins 48 hours before start. The deadline is the later of 24 hours before start and two hours after the offer, capped at start. Confirm an application alone creates no seat, prior decisions are unchanged and weekly dates inherit assistants independently of signups.
+
+Check a real date without submitting a signup. Check the private organizer view, public schedule and the first signed sweep. No schema change. For rollback to .372, first inventory outstanding offers and have leaders track them manually. Older code cannot expire those places or display their deadlines. Keep the journal and current signups intact.
+
+### Included .373 changes · Raid assistants
+
+Check organizer review, grant and revoke on the selected Forever raid. Verify a current assistant can decide a seat and record attendance, and that another raid, a revoked link, lost membership and further delegation are refused. Confirm weekly generation copies only active assignments. Existing dates remain independent. No new bindings, schema or Discord command registration. Keep external deliveries, role administration and the weekly rule with their existing owners.
+
+Roll back by redeploying the reviewed .372 commit. It ignores assistant journal entries. Before returning to a later release review the retained assignments with the creator. Never restore old signup data over newer responses.
+
 ## Build .372 · Member home and availability · 15 December 2026
 
 Check member Home in desktop and mobile layouts. Keep the contribution card behind sign-in. Verify the two news sections independently, the three Community images and the shorter Resources menu. Preserve direct links and their existing access checks.

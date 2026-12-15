@@ -58,7 +58,7 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    const provisional=await run(r,'roster','id');
    await web({yes:1,confirmed:0,accepted:2,earlier:1,waitlisted:0,provisional:1});
    check('accepted tentative retains a separate group and cannot be reported as confirmed',
-    description(provisional).includes('0 / 10 confirmed')&&fields(provisional).some(x=>x.name.startsWith('Accepted tentative')));
+    description(provisional).includes('0 / 10 confirmed')&&fields(provisional).some(x=>x.name.startsWith('Unconfirmed seats')));
    const [e]=await readCalendar219(env,o,id,1,false,true);
    const imageCase=title=>eventEmbed357({...e,title},'https://example.org/').thumbnail.url;
    const hyjal=imageCase('Mount Hyjal (20) · B'),onyxia=imageCase("Onyxia's Lair"),unknown=imageCase('Raid https://example.org/custom?user=private');

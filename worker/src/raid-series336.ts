@@ -1,3 +1,5 @@
+import {dueOffers374,expireOffers374} from './raid-offers374';
+import {inheritAssistants373} from './raid-assistants373';
 import type {Env} from './env';
 import {now} from './db';
 import {communityFeatures,randomToken} from './community-context';
@@ -31,7 +33,7 @@ type Origin={actor:string;signature:string;profile:string;birth:string;version:n
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') LIMIT 1').first();
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') UNION ALL '+dueOffers374).first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};
@@ -154,6 +156,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  * Creating a series does not enroll it in publication. */
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
+ try{await expireOffers374(env);}catch(error){console.error('raid_offers_held',errorRef(error));}
  // One opt-in forum post per signed tick. Never starve recurrence or repeat an uncertain POST.
  try{await advanceForum342(env);}catch(error){console.error('raid_forum_schedule_held',errorRef(error));}
  // Persist date generation ahead of potentially slow role and voice checks.
@@ -228,6 +231,7 @@ async function advanceNextDate343(env:Env){
      .bind(newId,nonce,profile.composition,seats));
  }
  rows.push(env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.event_created',?2,NULL FROM community_events WHERE id=?2 AND nonce=?3`).bind(parent.actor,newId,nonce));
+ rows.push(inheritAssistants373(env,s.anchor,newId,nonce));
  if(s.publication){
    const post=await prepareSeriesPost343(env,id,s,parent,profile,{
      id:newId,nonce,starts:occurrence.at,retain:end+EVENT_RETENTION_S

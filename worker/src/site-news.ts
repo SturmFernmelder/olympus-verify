@@ -81,6 +81,14 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".374", date: "2026-12-15", lines: [
+    "Application approval lets you apply for raids. Sign up for each date and confirm a leader’s new seat offer in the raid planner or /raid hub.",
+    "Leaders can see offers awaiting confirmation. Unconfirmed offers move to standby a day before the raid. Late offers allow two hours, up to the start time.",
+  ]},
+  {build: ".373", date: "2026-12-15", lines: [
+    "Raid organizers can review a verified member by Discord ID and appoint them as an assistant for one raid. Assistants can update the date, decide seats and record attendance.",
+    "New weekly dates carry forward the current assistants. Manage previously scheduled dates separately. The organizer keeps control of delegation and recurring posts.",
+  ]},
   {build: ".372", date: "2026-12-15", lines: [
     "Home puts your application and voluntary guild bank contributions first. Find addons, upcoming raids, guild announcements and game updates below.",
     "Tell us whether you want to join the guild, raid or lead raids. Choose your time zone beside your region so reviewers can compare play times in their local time.",

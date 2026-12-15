@@ -1,7 +1,7 @@
 export async function checkRoster357(root, check) {
   const app=document.createElement('div');
   app.id='app';root.replaceChildren(app);
-  const {default:{signupsPanel,eventCard}}=await import('/fixture-event-ui.js');
+  const {default:{signupsPanel,eventCard,rsvpForm,raidApplicationSteps374}}=await import('/fixture-event-ui.js');
   const e={id:'R'.repeat(22),title:'Raid test',canManage:true,organizer:{displayName:'Fixture lead'},revision:2,signupGeneration:1,
     status:'scheduled',startsAt:new Date(Date.now()+86400000).toISOString(),signupClosesAt:new Date(Date.now()+7200000).toISOString(),
     capacity:10,durationMin:180,counts:{yes:7,no:1,tentative:2,accepted:4,confirmed:2,waitlisted:1,provisional:1,earlier:1,byRole:{tank:1,healer:2,damage:3}},
@@ -58,4 +58,63 @@ export async function checkRoster357(root, check) {
     [...reader.querySelectorAll('.rp-decision')].map(el=>el.textContent).join()==='Earlier reply,Waitlisted,Unavailable');
   type(reader.querySelector('[aria-label="Filter roster by officer decision"]'),'undecided');
   check('a withdrawal never looks like an outstanding assignment',reader.querySelectorAll('tbody tr:not([hidden])').length===1);
+  const offer={revision:8,deadline:Math.floor(Date.now()/1000)+3600,flagged:true,expired:false};
+  const mine={character:'Fixture Healer',status:'tentative',decision:'accepted',revision:4,raidRole:'healer'};
+  const pending={...e,isRaid:true,mine,myOffer:offer};
+  const approval=raidApplicationSteps374();
+  check('application approval points to per-date signup and separate seat confirmation',
+    approval.querySelector('a')?.hash==='#/community/raid-planner'&&approval.textContent.includes('Confirm my seat'));
+  const roster=signupsPanel(e.id,[
+    {...mine,ref:'p',displayName:'Awaiting',offer},
+    {...mine,ref:'c',displayName:'Firm',status:'yes'},
+    {...mine,ref:'ex',displayName:'Past',offer:{...offer,expired:true}}
+  ],null,pending);
+  app.replaceChildren(roster);
+  const filter=roster.querySelector('[aria-label="Filter roster by officer decision"]');
+  const single=key=>{type(filter,key);const rows=roster.querySelectorAll('tbody tr:not([hidden])');return rows.length===1&&rows[0];};
+  const waiting=single('flagged');
+  check('leaders see the deadline and cannot inadvertently reissue the same offer',waiting&&waiting.textContent.includes('Follow up')&&
+    waiting.textContent.includes('Deadline')&&waiting.querySelector('button').disabled&&single('pending')===waiting);
+  check('expired offers and confirmed seats have distinct filters',single('expired').textContent.includes('standby')&&single('confirmed').textContent.includes('Firm'));
+  const before=window.fetch,requests=[],writes=[],reloads=[];
+  const until=async f=>{for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('Seat confirmation fixture timeout');};
+  const control=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
+  const draw=ev=>app.replaceChildren(eventCard(ev,false),rsvpForm(ev,msg=>reloads.push(msg)));
+  let lost=false,changed=false;
+  try{
+    window.fetch=async(url,init)=>{
+      if(!String(url).startsWith('/api/'))return before(url,init);
+      requests.push(url);
+      if(init.method==='GET'&&url==='/api/community/raid-planning?view=signup&event='+e.id)
+        return Response.json({eventId:e.id,revision:e.revision,own:{signupRevision:changed?9:mine.revision},viewer:'private-viewer',closed:false});
+      const data=JSON.parse(init.body);writes.push({url,method:init.method,data});
+      if(lost)throw Error('response interrupted');
+      return Response.json(init.method==='PUT'?{event:{id:e.id,mine:{status:'no'}}}:{confirmed:true});
+    };
+    draw(pending);await until(()=>control('Confirm my seat'));
+    check('one seat offer shows a local deadline and requires an explicit click',!writes.length&&app.textContent.includes('Confirm by'));
+    check('an offered seat cannot be confirmed by the generic RSVP form',!app.querySelector('form'));
+    const seatBox=control('Confirm my seat').closest('section');
+    check('the seat controls fit both viewports',seatBox.scrollWidth<=seatBox.clientWidth+1);
+    const confirm=control('Confirm my seat');confirm.click();confirm.click();await until(()=>reloads.length===1);
+    const post=writes[0];
+    check('a double click confirms once with the captured viewer, event and offer revisions then refreshes',
+      writes.length===1&&post.method==='POST'&&post.url==='/api/community/raid-planning'&&post.data.action==='confirmSeat374'&&
+      post.data.viewer==='private-viewer'&&post.data.event===e.id&&post.data.revision===e.revision&&post.data.offerRevision===offer.revision);
+    draw({...pending,mine:{...mine,status:'yes'},myOffer:null});
+    check('a confirmed seat needs no second confirmation',app.textContent.includes('Seat confirmed')&&!control('Confirm my seat'));
+    draw(pending);await until(()=>control('Withdraw signup'));control('Withdraw signup').click();control('Cancel').click();
+    await until(()=>!document.querySelector('dialog[open]'));
+    check('cancelling a withdrawal leaves the offer intact',writes.length===1);
+    control('Withdraw signup').click();control('Confirm withdrawal').click();await until(()=>reloads.length===2);
+    check('withdrawal uses the existing signup revision and the no reply',writes[1].method==='PUT'&&writes[1].url==='/api/community/events/rsvp'&&
+      writes[1].data.status==='no'&&writes[1].data.revision===mine.revision&&writes[1].data.eventId===e.id);
+    const count=requests.length;
+    draw({...pending,myOffer:{...offer,deadline:1}});await until(()=>control('Check my seat'));
+    check('a passed deadline prevents acceptance even before the standby job runs',!control('Confirm my seat')&&requests.length===count&&app.textContent.includes('standby'));
+    changed=true;draw(pending);await until(()=>control('Check my seat'));
+    check('a newer signup revision blocks the original offer',!control('Confirm my seat')&&writes.length===2);
+    changed=false;lost=true;draw(pending);await until(()=>control('Confirm my seat'));control('Confirm my seat').click();await until(()=>reloads.length===3);
+    check('a lost reply triggers one readback without a second submission',writes.length===3&&reloads[2]?.includes('lost'));
+  }finally{window.fetch=before;}
 }
