@@ -59,7 +59,7 @@ end
 do
   local f = fixture(); local rows, info = f.api.Members(); local byName = {}
   for _, row in ipairs(rows) do byName[row.name] = row end
-  local expected = { ["Verified Native"] = "verified", ["Negative Native"] = "unverified", ["Pending Native"] = "pending",
+  local expected = { ["Verified Native"] = "verified", ["Negative Native"] = "unverified", ["Pending Native"] = "server_pending",
     ["Absent Native"] = "unknown", ["Prior Native"] = "prior_record", ["Review Native"] = "link_review" }
   for name, detail in pairs(expected) do
     local row = byName[name]; local status = f.e.OlympusVerifyGuild.Verification(row.full, row.guid)
