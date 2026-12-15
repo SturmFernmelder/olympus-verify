@@ -26,10 +26,15 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
  try{
    const q=await make('Final place',4*86400);
    const submitted=await q.accept(),offered=(await q.read()).event;
-   check('new dated leader acceptance creates an offer, preserves original intent and protects the place against a second signup',
+   const extra=await q.rsvp('yes',0,creator),secondRef=(await q.read(creator)).signups.find(s=>s.ref!==q.ref)?.ref;
+   const trySecond=async()=> (await q.decide([{ref:secondRef,revision:0,decision:'accepted'}]))[0];
+   check('another Yes remains a pending application when all seats have been offered',
+     extra.status===200&&extra.data.event.openInterest&&extra.data.event.mine.decision===null&&
+     extra.data.event.mine.status==='yes'&&(await trySecond()).result==='full');
+   check('new dated leader acceptance creates an offer, preserves original intent and protects the place against a second assignment',
      submitted.result==='ok'&&submitted.revision===1&&offered.mine.status==='tentative'&&offered.mine.decision==='accepted'&&
      offered.mine.raidRole==='healer'&&offered.myOffer?.deadline===now+3*86400&&!offered.myOffer.flagged&&!offered.myOffer.expired&&
-     (await q.rsvp('yes',0,creator)).data.error==='event_full');
+     (await trySecond()).result==='full');
    check('ordinary replies, stale organizer actions, repeated acceptance and another account cannot confirm or reset the offer',
      (await q.rsvp('yes',1)).data.error==='seat_offer_pending'&&(await q.rsvp('tentative',1)).data.error==='seat_offer_pending'&&
      (await q.confirm(1,creator)).status>=400&&(await q.accept()).result==='stale_revision'&&(await q.accept(1)).revision===1&&
@@ -42,10 +47,12 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
    check('erasing the organizer attribution preserves the offered place and its confirmation requirement',
      !!await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=? AND discord_id=? AND decided_by IS NULL').bind(q.id,applicant.id).first()&&
      (await q.read()).event.myOffer?.revision===1&&(await q.rsvp('yes',1)).data.error==='seat_offer_pending'&&
-     (await q.rsvp('yes',0,creator)).data.error==='event_full');
+     (await trySecond()).result==='full');
    const ok=await q.confirm(1);
    if(ok.status!==200)throw Error('Member confirmation '+ok.status+' '+ok.data.error);
-   const current=(await q.read(creator)).signups[0].decisionRevision;
+   const current=(await q.read(creator)).signups.find(s=>s.ref===q.ref).decisionRevision;
+   check('full confirmed rosters remain open for interest without automatic bench or excess offers',
+     (await q.rsvp('yes',1,creator)).data.event.mine.decision===null&&(await trySecond()).result==='full');
    const repeated=await q.accept(current),confirmed=(await q.read()).event;
    check('member confirmation is single-use and repeated assignment preserves the confirmed seat',
      ok.data.confirmed===true&&current===2&&(await q.confirm(1)).status>=400&&repeated.result==='ok'&&repeated.revision===current&&confirmed.myOffer===null&&
@@ -57,8 +64,8 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
    const w=await make('Hold then withdraw');
    await w.rsvp('tentative',0,creator);
    const second=(await w.read(creator)).signups.find(s=>s.ref!==w.ref).ref;
-   const mixed=await w.decide([{ref:second,revision:0,decision:'accepted'},{ref:w.ref,revision:0,decision:'accepted'}]);
-   check('a batch keeps receipt and decision indices aligned and never displaces another current Yes',mixed[0].result==='full'&&mixed[1].result==='ok'&&
+   const mixed=await w.decide([{ref:w.ref,revision:0,decision:'accepted'},{ref:second,revision:0,decision:'accepted'}]);
+   check('a batch keeps receipt and decision indices aligned and stops at the seat cap',mixed[0].result==='ok'&&mixed[1].result==='full'&&
       (await w.read()).event.myOffer?.flagged===true&&(await w.read(creator)).event.myOffer===null);
    const withdrawn=await w.rsvp('no',1),next=await w.decide([{ref:second,revision:0,decision:'accepted'}]);
    check('withdrawal releases the offer to the next applicant without a live confirmation button for the first',
@@ -87,11 +94,11 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
      db.prepare("UPDATE community_event_changes SET at=? WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='raidOffer374'").bind(now-9000,due.id,applicant.id)]);
    check('an expired offer cannot be confirmed or bypassed before automatic release',
      (await due.read()).event.myOffer?.expired===true&&(await due.confirm(1)).status>=400&&
-     (await due.rsvp('yes',1)).data.error==='seat_offer_pending'&&(await due.rsvp('yes',0,creator)).data.error==='event_full');
+     (await due.rsvp('yes',1)).data.error==='seat_offer_pending'&&(await due.rsvp('yes',0,creator)).data.event.mine.decision===null);
    check('the sweep moves only the expired offer to standby and never reclassifies old unmarked decisions',
       (await expireOffers374(env))===1&&(await expireOffers374(env))===0&&(await due.read()).event.mine.decision==='bench'&&
-      (await calendarRoster219(env,owner,due.id))[0]?.preference==='ranged'&&
-      (await due.rsvp('yes',0,creator)).status===200&&(await legacy.read()).event.myOffer===null&&
+      (await calendarRoster219(env,owner,due.id)).some(x=>x.preference==='ranged')&&
+      (await due.rsvp('yes',1,creator)).status===200&&(await legacy.read()).event.myOffer===null&&
       (await legacy.read()).event.mine.decision==='accepted'&&(await q.read()).event.mine.status==='yes');
    const changed=await q.rsvp('tentative',confirmed.mine.revision);
    check('a later tentative reply cannot revive or replay the consumed receipt',

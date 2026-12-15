@@ -296,7 +296,7 @@ local function Verification(name, guid)
 end
 function G.Verification(name, guid)
   local result = Verification(name, guid)
-  if result.status=="unverified" and type(OlympusVerifyLists)=="table" and OlympusVerifyLists.version==2 then
+  if (result.status=="unverified" or result.status=="pending") and type(OlympusVerifyLists)=="table" and OlympusVerifyLists.version==2 then
     SubmissionDetail(result)
   end
   result.statusDetail = result.statusDetail or result.status
@@ -579,6 +579,11 @@ local function Submitted(db,snapshotAt,realm,now,blockedNames)
         local group=target(r.guid,r.character)
         if group then
           group.pending[id]=r
+          if OriginalTime(r.observedAt,now) then
+            if not group.latest or r.observedAt>group.latest.observedAt then
+              group.latest,group.latestId,group.tied=r,id,false
+            elseif r.observedAt==group.latest.observedAt then group.tied=true end
+          end
           group.unsaved=group.unsaved or sessionRequests[r]
           if OriginalTime(r.observedAt,now) and snapshotAt-r.observedAt<86400 then group.recent=true end
         end
@@ -592,6 +597,10 @@ local function Submitted(db,snapshotAt,realm,now,blockedNames)
     end
     for id,r in pairs(intake.entries) do
       if type(r)=="table" and r.type=="verify" and r.guid and held[r.guid] and r.status~="pending" then
+        local group=held[r.guid]
+        if group.latest and OriginalTime(r.observedAt,now) and r.observedAt>=group.latest.observedAt then
+          group.laterTerminal=true
+        end
         if r.status~="rejected" or not OriginalTime(r.observedAt,now) or r.observedAt>=snapshotAt
           or conflicts(r.serverReceipt,id,r) or type(intake.acknowledgements)~="table" or conflicts(intake.acknowledgements[id],id,r)
           or type(r.nativeMembership)~="table" or r.nativeMembership.member~=false then
@@ -648,6 +657,26 @@ SubmissionDetail=function(result)
   if held.invalid then return mark("verification_review","The local verification queue could not be read. Check the Watcher before contacting anyone.") end
   if group and group.unsaved then
     return mark("local_pending","A new request is on this client. Click Sync when safe, then check the Watcher. Do not ask for another code.")
+  end
+  -- A server pending flag can coexist with a locally indeterminate write.
+  -- Show exactly what the officer can do. An older hold does not describe
+  -- a newer whisper, and an uncorrelated flag is never evidence of export.
+  if group and group.latest and not group.tied and OlympusVerifyLive242 and OlympusVerifyLive242.WhisperReview then
+    if group.review==nil then
+      group.review=OlympusVerifyLive242.WhisperReview(group.latestId,group.latest,now) or false
+    end
+    if group.review and group.laterTerminal then
+      return mark("refresh_verification","A separate request has a result. Load the latest Watcher list at login or /reload. Check My status in #olympus-verify if the character is still missing.")
+    end
+    if group.review=="whisper_unknown" then
+      return mark(group.review,"The Watcher has no confirmed result for this whisper. Check My status in #olympus-verify and review the original in Officer Recovery. Do not resend.")
+    elseif group.review=="whisper_held" then
+      return mark(group.review,"The server held this original request. Check My status in #olympus-verify and ask an officer to review it. Sync will not retry it.")
+    end
+  end
+  if result.status=="pending" then
+    if not group then return mark("server_pending","Discord reports a pending verification. No matching local whisper is waiting here. Ask the member to check My status in #olympus-verify.") end
+    return
   end
   local notices=db.primeInitiateNotices
   local recent=type(notices)=="table" and notices.actor==UnitGUID("player") and type(notices.whispers)=="table" and notices.whispers[result.guid]
@@ -984,6 +1013,7 @@ local function PromotionControl(input,result,ready,detail,bound,current)
   if input.nativeVeteran then return "Veteran",false,nil end
   if ready and bound then return "Promote",true,"promote" end
   if input.nativeMember then
+    if bound and detail and detail.state=="guild_veteran" then return "Via roster",false,nil end
     if bound and detail and detail.state=="check" and result.status=="verified" and current and current.identity
       and current.identity.primeInitiates and type(launch.Select)=="function" and CheckCustodyClear(launch,input.guid,current,input.rankIndex,input.name) then
       return CHECK_VETERAN,true,"check"
@@ -1017,6 +1047,8 @@ local function PromotionTooltip(button)
     GameTooltip:AddLine("Check requests this character's current eligibility and reloads to export the native roster. Wait for the Watcher, then Sync and reload again to load its dated result. Check never promotes; a later Promote click is separate.",0.8,0.8,0.7,true)
   elseif button.mode=="promote" then
     GameTooltip:AddLine("One click requests one native rank step. Another step needs a new click and observed native confirmation; unknown attempts stay held.",0.8,0.8,0.7,true)
+  elseif detail and detail.state=="guild_veteran" then
+    GameTooltip:AddLine("The current Knight check qualifies this character for Veteran. Use the named rank in WoW.",0.8,0.8,0.7,true)
   else
     GameTooltip:AddLine((button:GetText()=="Member" or button:GetText()=="Veteran") and "The current native rank is "..button:GetText()..". This rank observation does not confirm an earlier attempt. Any history or source issue above remains recorded; no repeat is enabled."
       or button:GetText()=="Checking" and "This check is still waiting for the Watcher. The latest available result loads at login or reload. The desktop viewer shows Watcher updates in between."

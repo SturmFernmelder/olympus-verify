@@ -1858,11 +1858,11 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
   color:#ffdf93;text-align:center;padding:3px 5px;font-family:var(--font);text-shadow:1px 1px 2px #000;
 }
 .rp-month .rp-arrows {margin:7px 0 12px}
-.raid-desk .rp-btn,.rp-signups .rp-btn,.rp-roster button {
+.raid-desk .rp-btn,.rp-signups .rp-btn,.rg-board .rp-btn,.rp-roster button {
   color:#ffe2a0;border:1px solid #806b48;border-radius:4px;background:linear-gradient(#33302b,#171615);
   box-shadow:inset 0 0 0 1px #070707;line-height:1.3;
 }
-.raid-desk .rp-btn:is(:hover,[aria-pressed=true]),.rp-signups .rp-btn:is(:hover,[aria-pressed=true]),.rp-roster button:hover {
+.raid-desk .rp-btn:is(:hover,[aria-pressed=true]),.rp-signups .rp-btn:is(:hover,[aria-pressed=true]),.rg-board .rp-btn:hover,.rp-roster button:hover {
   color:#fff6c7;border-color:#ffd367;background:linear-gradient(#62401d,#2c1c0c);
 }
 .raid-desk .rp-btn[aria-pressed=true]::before,.rp-signups .rp-btn[aria-pressed=true]::before {content:"✓ ";color:#a2ffc2}
@@ -1941,6 +1941,42 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
 @media(max-width:480px){.rp-encounter{grid-template-columns:1.4em minmax(0,1fr)}.rp-encounter .rp-result {grid-column:2;grid-row:2}}
 .rp-brand {color:#fff1c6;font:1rem var(--font)}
 .rp-thumbnail {width:56px;height:56px;float:right;margin:3px}
+/* The complete confirmed roster sits above the paginated answers. */
+.rg-board {min-width:0;color:#f4ede1;font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+.rg-tools,.rg-party h4,.rg-roles,.rg-roles span {display:flex;gap:8px;align-items:center}
+.rg-tools,.rg-party h4 {justify-content:space-between}
+.rg-tools {flex-wrap:wrap}
+.rg-total {margin:0;color:#ffe19c;font-weight:600}
+.rg-help,.rg-notice,.rg-receipt {margin:6px 0 12px;font-size:.89rem;color:#d9d1c3}
+.rg-notice,.rg-receipt {color:#ffda79}
+.rg-notice:empty,.rg-receipt:empty,.rg-board [hidden] {display:none}
+.rg-interest {padding:8px 12px;border-left:3px solid #d2aa51;background:rgba(25,22,15,.7);color:#ffebc4}
+.rg-grid,.rg-unplaced ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.rg-party,.rg-unplaced {min-width:0;padding:10px;border:1px solid #695334;border-radius:7px;
+  background:linear-gradient(165deg,#26241e,#18191e 120px);box-shadow:inset 0 1px rgba(255,225,147,.1),0 2px 6px #0005}
+.rg-unplaced {margin-bottom:12px;background:linear-gradient(155deg,#24363e,#151b22);border-color:#466177}
+.rg-party.rg-over {border-color:#e47e71}
+.rg-board h4 {margin:0 2px 8px;color:#ffdf90;font:600 1rem/1.22 "Segoe UI",system-ui,sans-serif}
+.rg-party h4 span {font-size:.82rem;color:#dbd3c3;font-variant-numeric:tabular-nums}
+.rg-board ul {margin:0;list-style:none;padding:0}
+.rg-party ul {display:grid;gap:4px}
+.rg-player,.rg-empty {display:flex;gap:7px;min-width:0;align-items:center;padding:4px 6px;min-height:37px;
+  background:#24252d;border:1px solid #3a3a43;border-radius:4px;font-size:.86rem}
+.rg-player:focus-within,.rg-player:hover {background:#313341}
+.rg-moved {border-color:#d9a954}
+.rg-player .rp-emblem,.rg-roles .rp-emblem {flex:none;box-shadow:none}
+.rg-name {flex:1;min-width:0;color:var(--class-tint,#efe9dd);font-weight:600;overflow-wrap:anywhere}
+.rg-player select {flex:0 0 3.65rem;min-width:0;width:3.65rem;height:auto;min-height:29px;margin:0;padding:3px;
+  background:#11141a;color:#ffe0a3;border:1px solid #716143;border-radius:4px;appearance:auto;font:inherit;cursor:pointer}
+.rg-player select:focus-visible {outline:2px solid #ffee9d;outline-offset:1px}
+.rg-empty {background:#17171b;border-style:dashed;border-color:#47454a;color:#b0aa9f;justify-content:center;font-size:.8rem}
+.rg-roles {flex-wrap:wrap;margin:8px 2px 0;gap:14px}
+.rg-roles span {font-size:.82rem;gap:4px;color:#eee4d4}
+@media(max-width:600px) {
+  .rg-player select {flex-basis:4rem;min-height:40px;font-size:1rem}
+  .rg-tools .btn-row {width:100%}
+}
+
 .rp-roster-toolbar,.rp-raider-class {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .rp-raider-class {font-size:.82rem;margin-top:6px;line-height:1.4;color:#ede4d2;gap:5px}
 .rp-build-note {font:.84rem "Segoe UI",system-ui,sans-serif;color:#e1d8c2}

@@ -1,5 +1,6 @@
 -- Current modules, synthetic native APIs. No installed client or provider interaction.
-local function fixture(knight,steward)
+local function fixture(knight,steward,start)
+  start=start or 9
   local e=setmetatable({}, {__index=_G});e._G=e
   setfenv(assert(loadfile('wow_mock.lua')),e)()
   local f={e=e,clicks=0,direct=0,syncs=0}
@@ -16,6 +17,7 @@ local function fixture(knight,steward)
   local function load(name) setfenv(assert(loadfile('../OlympusVerify/'..name)),e)('OlympusVerify') end
   load('Libs/OlympusHmac.lua');load('OlympusVerifyNativeRankConstants.lua')
   local c=steward and e.OlympusVerifyNativeRankConstants.profiles[2] or e.OlympusVerifyNativeRankConstants
+  e.ROSTER[2].rankIndex,e.ROSTER[2].rank=start,c.names[start+1]
   f.names={};for i,v in ipairs(c.names) do f.names[i]=v end
   e.GuildControlGetNumRanks=function() return #f.names end
   e.GuildControlGetRankName=function(i) return f.names[i] end
@@ -39,9 +41,9 @@ local function fixture(knight,steward)
     local o=f.origin;local now=e.NOW
     local p={version=1,id='synthetic-plan-1',actorGuid=e.ROSTER[1].guid,targetGuid=guid,name='Candidate',subjectDigest=string.rep('b',64),
       rankProfile=c.profile,rankSchemeDigest=c.digest,originSnapshotId=o.snapshotId,originSnapshotAt=o.snapshotAt,originContext=o.context,
-      startSlot=9,finalSlot=knight and c.veteran or c.member,reason=knight and 'knight-veteran' or 'verified-initiate',issuedAt=o.issued,expiresAt=o.expires,
+      startSlot=start,finalSlot=knight and c.veteran or c.member,reason=knight and 'knight-veteran' or 'verified-initiate',issuedAt=o.issued,expiresAt=o.expires,
       acknowledgedSteps=ack,lastSnapshotId=12+ack,lastObservedAt=ack==0 and o.snapshotAt or now-1}
-    local row={guid=guid,name='Candidate',currentSlot=9-ack,targetSlot=p.finalSlot,targetName=knight and 'Veteran' or 'Member',reason=p.reason,
+    local row={guid=guid,name='Candidate',currentSlot=start-ack,targetSlot=p.finalSlot,targetName=knight and 'Veteran' or 'Member',reason=p.reason,
       intent=p,intentToken='c3ludGhldGlj.'..string.rep(tostring(ack),64)}
     local page={protocol='officer-operations-v234',fetchedAt=now,expiresAt=o.expires,status='partial',snapshotId=p.lastSnapshotId,snapshotAt=ack==0 and o.snapshotAt or now,
       memberCount=2,guild='OLYMPUS PRIME',canonicalGuild='OLYMPUS PRIME',realm='Native Realm',scopeHash=scope,rankProfile=c.profile,rankSchemeDigest=c.digest,rankNames={unpack(f.names)},
@@ -100,12 +102,12 @@ assert(ledger[id].completed and f.direct==0 and f.clicks==2,'completion observed
 assert(ledger[id].originalIntentToken~=ledger[id].intentToken and ledger[id].steps[1].intentToken==ledger[id].originalIntentToken
   and ledger[id].steps[2].intentToken==ledger[id].intentToken,'original and every admitted step seal retained')
 local k=fixture(true)
-for step=1,4 do
+for step=1,2 do
   assert(k.click(),'Knight step '..step)
   k.e.NOW=k.e.NOW+1;k.emit('GUILD_ROSTER_UPDATE')
-  if step<4 then k.e.NOW=k.e.NOW+1;assert(k.q.Select(k.e.ROSTER[2].guid));k.publish(step);k.reload() end
+  k.e.NOW=k.e.NOW+1;assert(k.q.Select(k.e.ROSTER[2].guid));k.publish(step);k.reload()
 end
-assert(k.e.ROSTER[2].rankIndex==5 and k.clicks==4 and k.direct==0,'Knight9 toVeteran5 uses four distinct observed clicks')
+assert(not k.click() and k.e.ROSTER[2].rankIndex==7 and k.clicks==2 and k.direct==0,'the older ladder cannot substitute Raider for Veteran')
 local unknown=fixture(false);unknown.unknown=true;assert(unknown.click());unknown.reload()
 assert(not unknown.click() and not unknown.q.Select(unknown.e.ROSTER[2].guid),'unknown first step held across reload')
 for _,kind in ipairs({'missing','string','table','negative','future'}) do
@@ -166,7 +168,7 @@ do
   assert(e.OlympusVerifyDB.roster.nativeRankTable==false,'unstable rank double-read carries unavailable proof')
   assert(first.nativeRankTable.names[8]=='Tampered empty rank','new export does not rewrite prior snapshot')
 end
-print('PASS Directive table, Initiate2click/reload, Knight4click/reload, ordinaryAlt and unknown controls')
+print('PASS Directive table, Initiate2click/reload, Knight pause at Member, ordinaryAlt and unknown controls')
 
 -- The independently reviewed Steward-ten table is a new profile, never a relabelled old receipt.
 local steward=fixture(false,true)
@@ -178,12 +180,16 @@ local sr=steward.e.OlympusVerifyDB.launchPromotionAttempts[sid]
 assert(sr.state=='confirmed' and sr.completed and #sr.steps==1 and sr.rankProfile==steward.e.OlympusVerifyNativeRankConstants.profiles[2].profile,'new receipt retains new exact profile and one observed step')
 assert(not steward.click() and steward.clicks==1,'completed Member8 cannot receive another click')
 local sk=fixture(true,true)
-for step=1,3 do
-  assert(sk.click(),'Steward Knight step '..step)
-  sk.e.NOW=sk.e.NOW+1;sk.emit('GUILD_ROSTER_UPDATE')
-  if step<3 then sk.e.NOW=sk.e.NOW+1;assert(sk.q.Select(sk.e.ROSTER[2].guid));sk.publish(step);sk.reload() end
-end
-assert(sk.e.ROSTER[2].rankIndex==6 and sk.clicks==3 and sk.direct==0,'new Veteran6 uses exactly three hardware clicks')
+assert(sk.click(),'Steward Knight can become a Member')
+sk.e.NOW=sk.e.NOW+1;sk.emit('GUILD_ROSTER_UPDATE')
+sk.e.NOW=sk.e.NOW+1;assert(sk.q.Select(sk.e.ROSTER[2].guid));sk.publish(1);sk.reload()
+assert(not sk.click() and not sk.click() and sk.e.ROSTER[2].rankIndex==8 and sk.clicks==1 and sk.direct==0,
+  'a signed continuation cannot move a Member to Alt')
+local existing=sk.e.OlympusVerifyDB.launchPromotionAttempts[sid]
+assert(#existing.steps==1 and existing.observedSlot==8 and not existing.completed and existing.target==6)
+sk.e.ROSTER[2].rankIndex,sk.e.ROSTER[2].rank=6,'Veteran'
+sk.e.NOW=sk.e.NOW+1;sk.emit('GUILD_ROSTER_UPDATE')
+assert(not sk.click() and sk.clicks==1 and not existing.completed,'a manual rank change never fabricates a command receipt')
 local held=fixture(false,true)
 held.e.OlympusVerifyDB.launchPromotionSaveHolds={[held.e.ROSTER[2].guid]={version=1,origin='operator-history-hold',reason='staff-review-missing-receipt'}}
 local originalHold=held.e.OlympusVerifyDB.launchPromotionSaveHolds[held.e.ROSTER[2].guid]
@@ -195,7 +201,7 @@ local unknownNew=fixture(false,true);unknownNew.unknown=true;assert(unknownNew.c
 local originalUnknown=unknownNew.e.OlympusVerifyDB.launchPromotionAttempts[unknownNew.e.ROSTER[2].guid]
 assert(not unknownNew.click() and originalUnknown.state=='unknown' and #originalUnknown.steps==1,'new profile unknown stays retained across reload')
 
-print('PASS Steward-ten exact table, Member8 one click, Veteran6 three clicks, cross-profile hold, retained review/unknown originals')
+print('PASS Steward-ten exact table, Member8 one click, Veteran6 via Guild, cross-profile hold, retained review/unknown originals')
 local crossed=fixture(false);crossed.unknown=true;assert(crossed.click())
 local crossId=crossed.e.ROSTER[2].guid
 for i,name in ipairs(crossed.e.OlympusVerifyNativeRankConstants.profiles[2].names) do crossed.names[i]=name end

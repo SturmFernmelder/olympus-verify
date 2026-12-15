@@ -23,9 +23,9 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
     signup(o,'tank','accepted'),signup(r,'healer',null)
    ]);
    const hub=await run(r,'hub'),list=await run(r,'list');
-   check('private hub shows the local range, open signup count and personal decision without opening a date',
+   check('private hub shows the local range, unassigned seat count and personal decision without opening a date',
     fields(hub).some(x=>x.name.includes('Test expedition (10)')&&x.value.includes('<t:'+start+':f>')&&
-      x.value.includes('<t:'+(start+5400)+':t>')&&x.value.includes('8 signup spots')&&x.value.includes('Healer · Awaiting decision'))&&
+      x.value.includes('<t:'+(start+5400)+':t>')&&x.value.includes('9 unassigned seats')&&x.value.includes('Healer · Awaiting decision'))&&
     fields(list).some(x=>x.value.includes(id))&&description(list).includes('first raid'));
    const mine=await run(r,'hub','find'),owner=await run(o,'hub','find');
    const roleMenu=mine.components.flatMap(row=>row.components).find(c=>c.options?.some(item=>item.value==='tank'));
@@ -51,7 +51,7 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    };
    await web({yes:1,confirmed:0,accepted:1,earlier:1,waitlisted:1,provisional:0});
    check('a prior-time accepted Yes still counts toward the cap but appears apart from the confirmed roster and waitlist',
-     description(changed).includes('9 signup spots')&&description(changed).includes('0 / 10 confirmed')&&description(changed).includes('1 waitlisted')&&
+     description(changed).includes('9 unassigned seats')&&description(changed).includes('0 / 10 confirmed')&&description(changed).includes('1 waitlisted')&&
      fields(changed).some(x=>x.name.startsWith('Earlier start'))&&fields(changed).some(x=>x.name.startsWith('Officer waitlist'))&&
      !fields(changed).some(x=>x.name.startsWith('Confirmed')));
    await db.prepare("UPDATE community_event_signups SET decision='accepted' WHERE event_id=?1 AND discord_id=?2").bind(id,r.id).run();
@@ -71,7 +71,8 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    try{assertGuildAnswer219({embeds:[{title:'Test',author:visual.author,thumbnail:fake}]});}catch{rejected=true;}
    check('the private handler refuses unknown images, extra URLs and unapproved query data',
      rejected&&!readTheme357(visual.author,{url:hyjal+'?x=1'})&&!readTheme357({...visual.author,url:hyjal},visual.thumbnail));
-   const colors=[e,{...e,yes:e.capacity},{...e,signup_cutoff:at},{...e,status:'cancelled'}].map(ev=>eventEmbed357(ev,'https://example.org/').color);
+   check('more applicants than seats leaves a leader-picked raid open',eventEmbed357({...e,yes:e.capacity+1},'https://example.org/').description.includes('Signups open'));
+   const colors=[e,{...e,yes:e.capacity,accepted:e.capacity},{...e,signup_cutoff:at},{...e,status:'cancelled'}].map(ev=>eventEmbed357(ev,'https://example.org/').color);
    check('open, full, closed and cancelled embed accents remain distinct with text labels',new Set(colors).size===4);
    const full=rosterEmbed357(e,'https://example.org/',Array.from({length:21},(_,i)=>({
      status:'yes',decision:'accepted',display_name:(i===20?'HIDDEN':'Player')+'🏔'.repeat(34),

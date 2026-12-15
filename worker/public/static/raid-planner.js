@@ -63,7 +63,7 @@ const fold = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu,""
 const timeText = d => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const shortDate = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const roles = { tank: "Tank", healer: "Healer", damage: "Damage" };
-const left = e => e.capacity === null ? Infinity : e.scheduleOnly ? e.openPlaces : Math.max(0, e.capacity - e.counts.yes);
+const left = e => e.capacity === null ? Infinity : e.scheduleOnly ? e.openPlaces : Math.max(0, e.capacity - (e.openInterest ? e.counts.accepted || 0 : e.counts.yes));
 const remaining = (e, role) => e.counts?.confirmedByRole ? Math.max(0, (e.roleTargets?.[role] || 0) - e.counts.confirmedByRole[role]) : 0;
 const isOpen = (e, at) => e.status === "scheduled" && Date.parse(e.signupClosesAt) > at && Date.parse(e.startsAt) > at;
 function prepare(e) {
@@ -80,7 +80,7 @@ function prepare(e) {
 function raidRow(h, item, at) {
   const {e, start, end} = item, c = e.counts, stopped = e.status === "cancelled", open = isOpen(e, at);
   const phase = stopped ? "Cancelled" : end <= at ? "Ended" : start <= at ? "In progress" : !open ? "Signups closed"
-    : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
+    : e.openInterest ? "Signups open" : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
   const place = e.mine?.decision, own = e.mine && ({yes:"Yes", tentative:"Tentative", no:"No"})[e.mine.status];
   const previous=e.mine?.changedSinceRsvp;
   const checkSeat=place==="accepted"&&own==="Tentative"&&!stopped&&!previous&&start>at;
@@ -95,17 +95,18 @@ function raidRow(h, item, at) {
       h("b",{text:String(start.getDate())}), h("small",{text:start.toLocaleDateString(undefined,{month:"short"})})),
     h("div",{class:"rp-content"},
       h("div",{class:"rp-meta"}, h("time",{datetime:e.startsAt},h("span",{class:"sr",text:dayName(start)+" "}),when),
-        h("span",{class:"rp-phase"+(open && left(e) ? " rp-open" : ""),text:phase})),
+        h("span",{class:"rp-phase"+(open && (e.openInterest || left(e)) ? " rp-open" : ""),text:phase})),
       h("h3",null,e.scheduleOnly ? e.title : h("a",{href:link,text:e.title})),
       h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : "Organizer · " + e.organizer.displayName + " · ") +
-        (e.capacity === null ? "No player limit" : e.capacity + " players")}),
+        (e.capacity === null ? "No player limit" : e.capacity + " players") +
+        (e.openInterest && open ? " · Leader selects seats" : "")}),
       e.scheduleOnly ? null : h("div",{class:"rp-numbers"},h("strong",{text:c.yes+" Yes"}),h("span",{text:c.tentative+" tentative"}),
         h("span",{text:c.no+" no"}),h("span",{text:c.confirmed==null?(c.accepted||0)+" accepted by organizer":c.confirmed+" confirmed"}),
         c.waitlisted>0?h("span",{text:c.waitlisted+" waitlisted"}):null,
         c.provisional>0?h("span",{text:c.provisional+" accepted tentative"}):null,
         c.earlier>0?h("span",{text:c.earlier+" before time change"}):null),
       e.capacity ? h("progress",{class:"rp-used",value:String(e.capacity-left(e)),max:String(e.capacity),
-        "aria-label":(e.capacity-left(e))+" of "+e.capacity+" signup places used"}) : null,
+        "aria-label":(e.capacity-left(e))+" of "+e.capacity+(e.openInterest?" roster seats assigned":" signup places used")}) : null,
       !e.scheduleOnly&&!stopped&&end>at?roleBars357(h,e):null,
       needs.length ? h("div",{class:"rp-needs"},"Still needed",needs.map(r=>h("span",null,
         h("img",{alt:"",src:"/static/wow/role-"+(r==="damage"?"dps":r)+".png"}),remaining(e,r)+" "+roles[r]+(remaining(e,r)>1&&r!=="damage"?"s":"")))) : null,
@@ -115,7 +116,7 @@ function raidRow(h, item, at) {
         previous?" · Start changed, check your answer":""),
       e.scheduleOnly ? h("div",{class:"rp-bottom"},h("a",{class:"btn small",href:"#/apply",text:"Apply to join Olympus"})) :
       h("div",{class:"rp-bottom"}, h("a",{class:"btn small",href:link,text:checkSeat?"Review my seat":open ? "View raid & RSVP" : "View raid"}),
-        h("a",{href:link+"/roster",text:"Roster & waitlist"}))));
+        h("a",{href:link+"/roster",text:e.openInterest?"Groups & signups":"Roster & waitlist"}))));
   card.querySelector(".rp-date").appendChild(raidSkin357(h,card,item.art));
   return card;
 }
@@ -146,7 +147,7 @@ export async function renderRaidPlanner(body, options) {
     ["signup","Open signups"],["past","Past events"],...(scheduleOnly ? [] : [["cancelled","Cancelled"]])]);
   const size = select("Raid size",[["all","Any size"]]);
   const role = select("Role still needed",[["all","Any role"],["tank","Needs tanks"],["healer","Needs healers"],["damage","Needs damage"]]);
-  const sort = select("Sort events",[["next","Upcoming first"],["time","Date ↑"],["late","Date ↓"],["space","Most signup space"],["name","Title A–Z"]]);
+  const sort = select("Sort events",[["next","Upcoming first"],["time","Date ↑"],["late","Date ↓"],["space","Most open places"],["name","Title A–Z"]]);
   const search = h("input",{type:"search",role:"combobox",placeholder:scheduleOnly?"Raid or date…":"Raid, organizer or date…",maxlength:"90",
     autocomplete:"off","aria-label":scheduleOnly?"Find a raid or date":"Find a raid, organizer or date","aria-autocomplete":"list","aria-expanded":"false","aria-controls":"rp-suggestions"});
   const suggestions = h("div",{id:"rp-suggestions",role:"listbox","aria-label":"Matching raids",hidden:true});
@@ -302,7 +303,7 @@ export async function renderRaidPlanner(body, options) {
         case "mine": return !!e.mine && e.mine.status!=="no";
         case "due": return isOpen(e,at) && (!e.mine || e.mine.changedSinceRsvp) ||
           e.status==="scheduled"&&start>at&&!e.mine?.changedSinceRsvp&&e.mine?.decision==="accepted"&&e.mine.status==="tentative";
-        case "signup": return isOpen(e,at) && left(e)>0;
+        case "signup": return isOpen(e,at) && (e.openInterest||left(e)>0);
         case "upcoming": return e.status==="scheduled" && end>at;
         case "open": return isOpen(e,at) && (e.capacity===null || e.counts.accepted<e.capacity);
         case "past": return end<=at;

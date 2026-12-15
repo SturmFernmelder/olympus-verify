@@ -495,9 +495,12 @@ do
   f.publishKnight({ack=1,control=control,snapshotId=3,context=string.rep("e",32),intentId=intent.id,
     origin={snapshotId=intent.originSnapshotId,snapshotAt=intent.originSnapshotAt,context=intent.originContext,issued=intent.issuedAt,expires=intent.expiresAt}})
   f.rosterEvent();f.tick()
-  check("the newly acknowledged Knight step still reaches Promote before the Member fallback",
-    b.promote:GetText()=="Promote" and b.promote:IsEnabled() and b.promote.mode=="promote"
-    and f.launch.PromotionStatus(id,f.launch.Current(),8)=="continue" and f.promotions==1)
+  f.forceClick(b.promote)
+  check("an acknowledged Knight step at Member cannot use the Guild button to assign Alt",
+    b.promote:GetText()=="Via roster" and not b.promote:IsEnabled() and b.promote.mode==nil
+    and b.promote.detail.reason:find("choose Veteran directly",1,true) and b.promote.detail.reason:find("Alt",1,true)
+    and f.launch.PromotionStatus(id,f.launch.Current(),8)=="continue" and f.promotions==1
+    and e.ROSTER[1].rankIndex==8 and e.OlympusVerifyDB.launchPromotionAttempts[id]==original and #original.steps==1)
   f.launch.promotionBlocked=true;f.tick();f.forceClick(b.promote)
   check("blocked Member8 history is never a Check next or a repeat promotion",b.promote:GetText()=="Member" and not b.promote:IsEnabled()
     and f.launch.promotionBlocked==true and f.syncs==1 and f.promotions==1 and e.OlympusVerifyDB.launchPromotionAttempts[id]==original)
@@ -1048,5 +1051,64 @@ for label,change in pairs({
   assert(f.eligible())
   change(f.original,f)
   check("changed or ambiguous evidence vetoes the attended action "..label,not f.send() and #f.calls==0)
+end
+local function holdMarker(f,kind)
+  local row=f.original
+  local proof=row.nativeMembership
+  local payload=table.concat({"whisper-review-v1",row.id,row.guid,row.observedAt,proof.member and "1" or "0",proof.mac,kind},"|")
+  local tag=f.e.OlympusHmac.hmacSha256hex(f.e.OlympusVerifyConfig.secret,payload):sub(1,32)
+  f.e.OlympusQueue={whisperReview={[tag]=true}}
+end
+for _,serverPending in ipairs({false,true}) do
+  local f=pendingClient(true,true)
+  holdMarker(f,"unknown")
+  check("a new unsaved whisper takes precedence over any desktop marker",f.status().statusDetail=="local_pending")
+  f.advance(120)
+  f.q.unverified.members[1].pending=serverPending
+  local result=f.status()
+  check("exact positive unknown is review only with server pending="..tostring(serverPending),
+    result.status=="pending" and result.statusDetail=="whisper_unknown" and result.label=="Result unknown"
+    and result.reason:find("Officer Recovery",1,true) and not f.eligible() and not f.send()
+    and f.g.SubmissionHolds()[f.member.guid] and not f.original.serverReceipt and f.original.status=="pending")
+  local members,summary=f.e.OlympusVerifyAPI.Roster.Members()
+  check("the officer desk exposes the same actual review state with server pending="..tostring(serverPending),
+    summary.pending==1 and members[1].statusDetail=="whisper_unknown")
+  local laterId=string.rep("d",32)
+  f.e.OlympusVerifyDB.intake242.entries[laterId]={id=laterId,type="verify",status="done",
+    guid=f.member.guid,observedAt=f.original.observedAt+5}
+  f.reload()
+  check("a completed later request suppresses the older marker without granting access",
+    f.status().statusDetail=="refresh_verification" and not f.eligible() and not f.send())
+  f.q.unverified.members={}
+  f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member"}
+  f.reload()
+  check("current exact verified status outranks the older missing result",f.status().status=="verified")
+end
+do
+  local f=pendingClient(false,false)
+  holdMarker(f,"held");f.advance(2*86400)
+  check("server hold on an older pre-join request is explicit and cannot authorize a reminder",
+    f.status().statusDetail=="whisper_held" and f.status().reason:find("Sync will not retry",1,true)
+    and not f.eligible() and not f.send() and f.g.SubmissionHolds()[f.member.guid])
+  f.capture(true);f.advance(10)
+  check("a newer submission never inherits a previous held marker",f.status().statusDetail=="awaiting_verification")
+end
+do
+  local f=reminderClient(false)
+  f.q.unverified.members[1].pending=true
+  local result=f.g.Verification(f.member.name,f.member.guid)
+  check("pending without a local request directs the officer to Discord only",
+    result.statusDetail=="server_pending" and result.reason:find("My status",1,true) and not f.send())
+end
+for _,change in ipairs({"proof","guid","id","time","negative","expiry"}) do
+  local f=pendingClient(false,change~="negative")
+  holdMarker(f,"unknown")
+  local row=f.original
+  if change=="proof" then row.nativeMembership.mac=string.rep("a",32)
+  elseif change=="guid" then row.guid="Player-1-ABCDEF"
+  elseif change=="id" then row.id=string.rep("a",32)
+  elseif change=="time" then row.observedAt=row.observedAt-1;row.nativeMembership.observedAt=row.observedAt end
+  f.advance(change=="expiry" and 7*86400 or 20)
+  check("no false Watcher outcome on changed "..change,f.status().statusDetail~="whisper_unknown")
 end
 print("guild_status268: "..passed.." passed, 0 failed")

@@ -1,7 +1,7 @@
 -- Actual dispatcher/model; every native API and persisted DB below is synthetic.
 -- Moved to officer-operations-v234 (Stage 2 addon280, 13 Nov 2026): each click
 -- uses a sealed selected Directive intent; the Initiate path is two clicks
--- (9 Initiate > 8 Alt > 7 Member) and the Knight path up to four (> 5 Veteran),
+-- (9 Initiate > 8 Alt > 7 Member) and the Knight path stops at Member when Veteran is not adjacent,
 -- and every next step needs a server-acknowledged intent, never session state.
 LAUNCH_FIXTURE_ONLY=true
 local fixture=assert(loadfile("test_launch_operations229.lua"))()
@@ -46,7 +46,7 @@ do
   observe(f)
   check("Member completion is confirmed by a newer complete roster",r.state=="confirmed" and r.completed and r.observedSlot==7 and #r.steps==2)
   f.env.NOW=f.env.NOW+1;f.directive({knight=true,start=7,intentId="synthetic-later-veteran",snapshotId=20,snapshotAt=f.env.NOW,context=string.rep("b",32)})
-  check("new fresh intent may start a later different promotion retaining history",f.click(id) and f.promote==3 and record(f).previous==r and r.state=="confirmed" and f.env.ROSTER[2].rankIndex==6)
+  check("a fresh Knight result cannot advance Member to Raider or replace completed history",not f.click(id) and f.promote==2 and record(f)==r and r.state=="confirmed" and f.env.ROSTER[2].rankIndex==7)
 end
 do
   local f=ready();f.click(id);f.env.NOW=f.env.NOW+2;f.emit("GUILD_ROSTER_UPDATE")
@@ -56,19 +56,21 @@ end
 do
   local f=ready(false,{knight=true})
   local original=f.srow
-  for step=1,4 do
+  for step=1,2 do
     check("Knight step "..step.." is a separate one-rank hardware call",f.click(id) and f.promote==step and f.env.ROSTER[2].rankIndex==9-step)
     check("Knight step "..step.." cannot repeat before a new native event",not f.click(id) and f.promote==step)
     observe(f)
     local isReady,d=model(f)
     check("native event never automatically requests the next Knight rank "..step,f.promote==step and f.restricted==0 and f.invites==0 and f.removals==0)
     check("original source row is never rewritten by step "..step,original.currentSlot==9 and original.targetSlot==5 and original.intent.acknowledgedSteps==0)
-    if step<4 then
-      -- v233 continued from session state; v234 waits for the server to acknowledge the step.
-      check("confirmed step "..step.." waits for an acknowledged intent",not isReady[id] and d.byGuid[id].state=="recheck" and f.q.PromotionStatus(id,f.q.Current(),9-step)=="recheck")
-      f.env.NOW=f.env.NOW+1;f.continue(step);isReady,d=model(f)
-      check("model exposes only the proven next separate step "..step,isReady[id] and d.byGuid[id].state=="ready" and f.q.PromotionStatus(id,f.q.Current(),9-step)=="continue")
-    else check("final Veteran observation remains confirmed and nonactionable",not isReady[id] and record(f).completed and record(f).observedSlot==5 and #record(f).steps==4 and not f.click(id)) end
+    check("confirmed step "..step.." waits for an acknowledged intent",not isReady[id] and d.byGuid[id].state=="recheck" and f.q.PromotionStatus(id,f.q.Current(),9-step)=="recheck")
+    f.env.NOW=f.env.NOW+1;f.continue(step);isReady,d=model(f)
+    if step==1 then
+      check("model exposes only the proven next separate step",isReady[id] and d.byGuid[id].state=="ready" and f.q.PromotionStatus(id,f.q.Current(),8)=="continue")
+    else
+      check("Member receives the manual Veteran route and no Raider command",not isReady[id] and d.byGuid[id].state=="guild_veteran"
+        and not record(f).completed and record(f).observedSlot==7 and #record(f).steps==2 and not f.click(id))
+    end
   end
 end
 for _,change in ipairs({"control","name","guid","rank-skip","actor","scope","context","snapshot","expiry","permission","named-target","offline","stale-roster"}) do

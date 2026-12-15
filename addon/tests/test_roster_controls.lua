@@ -737,16 +737,27 @@ do
   check("Use all shown restores the one displayed Member",not w.grid.checkedOnly and w.memberQueue:IsEnabled())
   f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=7,final=5}}})
   w.clearButton:Click()
+  received=nil
+  check("the desk presents the signed Member as Veteran via Guild",w.veteranQueue.label:GetText():find("Veteran via Guild (1)",1,true)
+    and not w.nextButton:IsEnabled() and w.queueSummary:GetText():find("1 Veteran via Guild",1,true))
+  w.veteranQueue:Click()
+  check("the manual Veteran button filters to the exact member with direct instructions and no review or action",not received
+    and w.view.columns.action.guild_veteran and #w.Visible()==1 and w.rows[1].member.name=="Knight"
+    and not w.rows[1].promote:IsShown() and not w.rows[1].pick:IsEnabled() and w.detailText:GetText():find("choose Veteran directly",1,true)
+    and f.attempts==0 and f.reloads==0)
+  e.ROSTER[8].rankIndex=6;f.emit("GUILD_ROSTER_UPDATE")
+  f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=6,final=5}}})
+  w.ShowPromotions();w.clearButton:Click()
   local function veteranReady()
     for _,row in ipairs(w.rows) do
       if row.member and row.member.name=="Knight" then return row.pick:IsEnabled() and row.promote:IsShown() end
     end
   end
-  check("clearing Promotions includes a signed native Member to Veteran recommendation",veteranReady())
+  check("clearing Promotions includes a signed adjacent Veteran recommendation",veteranReady())
   w.ShowRoster();w.ShowPromotions()
   check("the general Promotions view offers the exact Veteran target across ranks",veteranReady())
   w.veteranQueue:Click()
-  check("only the Veteran queue opens the signed native Member's named review",not w.memberQueue:IsEnabled()
+  check("only the Veteran queue opens the adjacent candidate's named review",not w.memberQueue:IsEnabled()
     and w.veteranQueue:IsEnabled() and lane=="Veteran" and #received==1 and received[1].name==e.GetGuildRosterInfo(8))
   received=nil
   local earlierTime=e.NOW;e.NOW=f.sp.expiresAt;w.veteranQueue:Click()
@@ -806,6 +817,11 @@ do
     and f.promotions[1].guid==e.ROSTER[3].guid and not q.promotionConfirmButton:IsEnabled())
   f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=7,final=5}}})
   w.ShowPromotions();w.veteranQueue:Click()
+  check("manual instructions retire the prior confirmation and cannot arm a one-step promotion",
+    not q.promotionConfirm:IsShown() and not q.confirmGuid and f.attempts==1 and not q.pending[e.ROSTER[8].guid])
+  e.ROSTER[8].rankIndex=6;f.emit("GUILD_ROSTER_UPDATE")
+  f.publish({specs={{guid=e.ROSTER[8].guid,name="Knight",start=6,final=5}}})
+  w.ShowPromotions();w.clearButton:Click();w.veteranQueue:Click()
   check("a completed open Member review can be replaced by the named Veteran review",q.promotionConfirm:IsVisible()
     and q.promotionConfirmButton:IsEnabled() and q.promotionConfirmInfo:GetText():find("Knight%-Forever") and f.attempts==1)
   q.promotionConfirmButton:Click();q.promotionConfirmButton:Click()

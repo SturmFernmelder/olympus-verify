@@ -121,7 +121,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.57"
+WATCHER_VERSION = "0.6.58"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -2692,15 +2692,17 @@ class Watcher:
                 log("launch presence poll not confirmed; legacy invitation data remains untouched")
                 return
             self.pull_strict_display()
-            receipts = intake242.receipts(self)
+            whisper_holds: list[str] = []
+            receipts = intake242.receipts(self, whisper_holds=whisper_holds)
             # Presence stays zero-D1. This exact cache intent remains fenced by launch-membership-v1; members-only never claims invite rows.
             cache_okay, cache_response = self.worker.call("GET", "/queue?cacheOnly242=1", retries=1)
             cached = intake242.verification_results(self, cache_response) if cache_okay else []
             qualified_cache = (cache_okay and type(cache_response) is dict and cache_response.get("presenceOnly") is True
                                and type(cache_response.get("verificationResults")) is list)
-            if qualified_cache and (receipts or cached or self.queue_file.name in self._projection_writes280):
-                body = self.render_queue([], False, intake_receipts=receipts, verification_results=cached)
-                self._write_projection280(self.queue_file, body, {"intakeReceipts242": receipts, "verificationResults242": cached})
+            if qualified_cache and (receipts or cached or whisper_holds or self.queue_file.name in self._projection_writes280):
+                body = self.render_queue([], False, intake_receipts=receipts, verification_results=cached, whisper_holds=whisper_holds)
+                self._write_projection280(self.queue_file, body, {"intakeReceipts242": receipts, "verificationResults242": cached,
+                                                                  "whisperReview": whisper_holds})
             if cache_okay:
                 self._optional_role_wake264(cache_response)
             return
@@ -3659,7 +3661,7 @@ class Watcher:
         return Delivery.DELIVERED
 
     @staticmethod
-    def render_queue(entries: list[dict[str, Any]], set_note: bool, unverified: dict[str, Any] | None = None, intake_receipts: list[dict[str, Any]] | None = None, verification_results: list[dict[str, Any]] | None = None) -> str:
+    def render_queue(entries: list[dict[str, Any]], set_note: bool, unverified: dict[str, Any] | None = None, intake_receipts: list[dict[str, Any]] | None = None, verification_results: list[dict[str, Any]] | None = None, *, whisper_holds: list[str] | None = None) -> str:
         def q(s: Any) -> str:
             # Lua short strings cannot contain a raw newline OR carriage return; an unescaped \r made the whole
             # generated file a syntax error, which silently stopped every Discord approval from reaching the addon.
@@ -3745,6 +3747,10 @@ class Watcher:
             fields = ", ".join(k + " = " + (str(r[k]) if k in ("observedAt", "expiresAt") else q(r.get(k) or "")) for k in ("id", "status", "guid", "character", "discordRole", "observedAt", "expiresAt", "mac"))
             lines.append("    { " + fields + " },")
         lines.append("  },")
+        if whisper_holds:
+            lines += ["  whisperReview = {"]
+            lines.extend("    [" + q(token) + "] = true," for token in whisper_holds)
+            lines.append("  },")
         lines += ["  verificationResults242 = {"]
         for r in verification_results or []:
             fields = ", ".join(k + " = " + (str(r[k]) if k in ("observedAt", "expiresAt") else q(r.get(k) or "")) for k in ("guid", "character", "status", "discordRole", "observedAt", "expiresAt", "mac"))

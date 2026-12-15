@@ -17,6 +17,9 @@ export function metadataFields219(raw:unknown):string[]|null {
   // The member's copy describes which field changed. The internal revision,
   // authority and previous disposition are only used to recognize the record.
   switch(v[0]){
+    case 'raidGroup376':
+      return v.length===4&&seconds(v[1])&&revision(v[2])&&(v[3]===null||(revision(v[3])&&v[3]>=1&&v[3]<=20))
+        ?['raidGroupAssignment']:null;
     case 'raidOffer374':
       return v.length===3&&revision(v[1])&&v[1]>0&&seconds(v[2])?['raidSeatOffered']:null;
     case 'raidAssistant373':

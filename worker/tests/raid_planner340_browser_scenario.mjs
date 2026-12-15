@@ -7,7 +7,7 @@ export async function checkPlannerLanding340(h,root,check){
     durationMin:minutes,status:'scheduled',capacity:10,organizer:{displayName:'Leader'},counts:{accepted:3,yes:4,no:1,tentative:2},mine:null,...extra});
   const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes',decision:'accepted',changedSinceRsvp:true},
     organizer:{displayName:'Ñò Life'},roleTargets:{healer:2,tank:1,damage:7},counts:{accepted:3,yes:4,no:1,tentative:2,byRole:{healer:2,tank:1,damage:1},confirmedByRole:{healer:1,tank:1,damage:1}}}),
-    full=event('Full raid',7,18,10,120,{roleTargets:{healer:2},counts:{accepted:10,yes:10,no:0,tentative:1,confirmedByRole:{healer:1,tank:2,damage:7}}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
+    full=event('Full raid',7,18,10,120,{openInterest:true,isRaid:true,roleTargets:{healer:2},counts:{accepted:10,yes:29,no:0,tentative:1,confirmedByRole:{healer:1,tank:2,damage:7}}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
     august=event('August raid',8,1,12,60);
   let active=true,requests=[],scenario='normal',release=null,organizer=false,authorityReads=0,releaseAuthority=null;
   window.Date=class extends RealDate {
@@ -95,7 +95,8 @@ export async function checkPlannerLanding340(h,root,check){
     check('unconfirmed requests do not fill a target and a full group can still be short of healers',cards().join()==='Overnight raid,Full raid'&&root.textContent.includes('1 Healer'));
     check('a seat accepted at an earlier start never displays a current confirmation badge',
       root.querySelector('.rp-revisit')?.textContent.includes('Start changed')&&!root.querySelector('.rp-revisit .rp-response'));
-    applyFilter('signup');check('combining open signups with role shortage excludes full groups',cards().join()==='Overnight raid');
+    applyFilter('signup');check('open interest survives a full roster with more replies than seats',cards().join()==='Overnight raid,Full raid'&&
+      root.textContent.includes('Leader selects seats')&&!!link('Groups & signups')&&!root.textContent.includes("Signups full"));
     if(phone)toggleFilters.click();
     check('the mobile filter label keeps every applied constraint',toggleFilters.textContent.includes("Open signups")&&toggleFilters.textContent.includes("Needs healers"));
     if(phone)toggleFilters.click();

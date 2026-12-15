@@ -392,6 +392,23 @@ local function receiptMAC(r)
   local payload=table.concat({"intake242",r.id,r.status,r.guid or "",norm(r.character),r.discordRole or "",tostring(r.observedAt),tostring(r.expiresAt)},"|")
   return H.hmacSha256hex(cfg.secret,payload):sub(1,32)==r.mac
 end
+-- Display only. These one-way Watcher markers can never acknowledge a
+-- request, authorize an action or deliver another verification attempt.
+function V.WhisperReview(id,row,now)
+  local tags=type(OlympusQueue)=="table" and OlympusQueue.whisperReview
+  if type(tags)~="table" or getmetatable(tags) or not existingSecret()
+    or not text(id,32) or #id~=32 or not id:match("^%x+$") or type(row)~="table" or id~=row.id
+    or row.type~="verify" or row.source~="whisper" or row.locallyValid~=true or row.status~="pending"
+    or row.serverReceipt~=nil or localOnly280(row,id) or not guid(row.guid) then return end
+  local proof,at=row.nativeMembership,row.observedAt
+  if type(proof)~="table" or type(proof.member)~="boolean" or proof.observedAt~=at
+    or not text(proof.mac,32) or #proof.mac~=32 or not proof.mac:match("^%x+$")
+    or type(at)~="number" or at~=math.floor(at) or at>now or now-at>=7*86400 then return end
+  local prefix=table.concat({"whisper-review-v1",id,row.guid,at,proof.member and "1" or "0",proof.mac},"|").."|"
+  if proof.member and tags[H.hmacSha256hex(cfg.secret,prefix.."unknown"):sub(1,32)]==true then return "whisper_unknown" end
+  if tags[H.hmacSha256hex(cfg.secret,prefix.."held"):sub(1,32)]==true then return "whisper_held" end
+end
+
 -- A signed negative from an earlier whisper cannot supply a positive membership
 -- proof. Check the original bytes, never sign a replacement or renew a receipt.
 function V.PriorNegativeWhisper(id,row,member,officer,q)

@@ -677,6 +677,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   const minutes=field("Duration in minutes",120,"number"),places=field("Total places (blank for unlimited)","","number");
   minutes.c.min="15";minutes.c.max="720";minutes.c.required=true;places.c.min="1";places.c.max="100";
   name.c.required=true;when.c.required=true;
+  if(!slot)box.append(node("p","Total places sets the roster size. More players can sign up and you choose who receives an offer.","muted small"));
   form(box,slot?"Schedule raid":"Create raid",slot?[name,when,notes]:[name,when,minutes,places,notes],async()=>{
    const date=new Date(when.c.value);if(!Number.isFinite(date.getTime())||busy||preparingSchedule)return;
    preparingSchedule=true;
@@ -719,7 +720,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
     questions=field("Optional questions, one per line",(formData.questions||[]).join("\n"),"textarea",137),
     emoji=field("RSVP emoji, one choice=emoji per line",Object.entries(formData.emoji||{}).map(([k,x])=>k+"="+x).join("\n"),"textarea",500);
    limits.c.setAttribute("aria-description","Use OFF, CAPACITY ONLY, or one limit per line such as role/healer=3 or priest/holy=1.");
-   b.append(node("p","Use OFF for manual seats, CAPACITY ONLY, or limits such as role/healer=3 and priest/holy=1. Existing raids retain their saved settings.","muted small"));
+   b.append(node("p","Use OFF to choose seats yourself and keep signups open beyond roster size. For automatic seating, use CAPACITY ONLY or limits such as role/healer=3 and priest/holy=1. Existing raids retain their saved settings.","muted small"));
    form(b,"Save template",[duration,capacity,...fields,limits,questions,emoji],()=>write({action:"template",slot:slot.slot,revision:slot.revision,
     minutes:Number(duration.c.value),capacity:capacity.c.value===""?null:Number(capacity.c.value),tank:Number(fields[0].c.value),healer:Number(fields[1].c.value),damage:Number(fields[2].c.value),rules:limits.c.value,questions:questions.c.value,emoji:emoji.c.value}));
    if(slot.settings){heading(b,"Schedule from this template");scheduleButton(b,slot);}
@@ -730,7 +731,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   if(v.copy){
    draftKey=pendingKey+"."+v.viewer;
    const copy=sub("Copy raid setup");
-   copy.append(node("p",v.copy.minutes+" minutes · "+(v.copy.capacity?v.copy.capacity+" places":"no signup cap")+
+   copy.append(node("p",v.copy.minutes+" minutes · "+(v.copy.capacity?v.copy.capacity+" roster seats":"no roster limit")+
     ". Keeps role targets, seat rules, questions and emoji. Choose a new start. The new raid has no signups, announcements, reminders or custom deadline."));
    try{const raw=sessionStorage.getItem(draftKey),op=raw&&JSON.parse(raw).operation;if(op)copy.append(button("Check my last scheduling request",()=>recover(op)));}catch{}
    scheduleButton(copy,v);

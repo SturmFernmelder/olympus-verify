@@ -14,10 +14,15 @@ const ratio=(n:number,capacity:number|null)=>capacity==null?String(n):n+' / '+ca
 const clock=(e:CalendarEvent219)=>'<t:'+e.starts_at+':f> – <t:'+(e.starts_at+60*e.duration_min)+':t>';
 const active=(e:CalendarEvent219)=>e.status==='scheduled'&&e.starts_at>now();
 const open=(e:CalendarEvent219)=>active(e)&&e.signup_cutoff>now();
+const manual=(e:CalendarEvent219)=>e.guild_raid===1&&!e.seat_policy;
 const color=(e:CalendarEvent219)=>e.status==='cancelled'?palette357.cancelled:!open(e)?palette357.closed:
-  e.capacity!=null&&e.yes>=e.capacity?palette357.full:palette357.open;
+  e.capacity!=null&&(manual(e)?e.accepted:e.yes)>=e.capacity?palette357.full:palette357.open;
 function remaining(e:CalendarEvent219):string{
  if(e.capacity===null)return 'No signup cap';
+ if(manual(e)){
+   const seats=Math.max(0,e.capacity-e.accepted);
+   return 'Signups open · '+(seats===0?'Roster filled':seats===1?'1 unassigned seat':seats+' unassigned seats');
+ }
  const left=Math.max(0,e.capacity-e.yes);
  return left===1?'1 signup spot left':left+' signup spots left';
 }
@@ -89,7 +94,7 @@ export function eventEmbed357(e:CalendarEvent219,url:string,privateHub=false):Gu
  if(e.seat_policy)fields.push({name:'Automatic seat rules',value:seatPolicyLabel335(checkedSeatPolicy335(JSON.parse(e.seat_policy)))});
  fields.push({name:'Event ID',value:'`'+e.id+'`'});
  return {...raidTheme357(raidIcon357(e.title)),title:title(e),url,color:color(e),description:headline(e),fields,
-   footer:{text:'Bench requests require an organizer decision.'+(privateHub?' '+privateFooter:'')}};
+   footer:{text:(manual(e)?'Sign up to show interest. Leaders offer seats regardless of signup order.':'Bench requests require an organizer decision.')+(privateHub?' '+privateFooter:'')}};
 }
 
 const groups=['Confirmed','Unconfirmed seats','Officer waitlist','Awaiting decision','Declined','Earlier start','Absent'];
