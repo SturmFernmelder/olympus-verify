@@ -59,6 +59,10 @@ function parseCompound(s) {
   return out;
 }
 class Element extends Node {
+  replaceChildren(...children) {
+    for (const old of [...this.childNodes]) this.removeChild(old);
+    for (const child of children) this.appendChild(child instanceof Node ? child : new Text(String(child)));
+  }
   constructor(tag) {
     super();
     this.tagName = tag.toUpperCase(); this.attributes = {}; this.style = {}; this._value = ""; this.checked = false; this.selected = false; this.disabled = false; this.hidden = false; this.open = false;
