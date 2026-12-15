@@ -3,6 +3,7 @@ import {checkAttendanceLabels339} from './raid_attendance_labels339_runtime.mjs'
 import {checkPoints339} from './raid_points339_runtime.mjs';
 import {checkWebPlanning340} from './raid_web_planning340_runtime.mjs';
 import {checkSchedule370} from './raid_schedule370_runtime.mjs';
+import {checkDiscordAssistants373} from './raid_discord_assistants373_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
@@ -82,6 +83,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkRosterDetail357(env,check,o,r,api,regularCookie,officerCookie);
    await checkWebPlanning340(env,check,api,officerCookie,regularCookie,o,r);
    await checkSchedule370(env,check,api,officerCookie,regularCookie,r);
+   await checkDiscordAssistants373(env,check,o,r);
    await checkForum342(env,check,api,officerCookie,regularCookie,o,r);
    await checkReserves343(env,check,o,r);
    await checkImport343(env,check,api,officerCookie,regularCookie,o,r);

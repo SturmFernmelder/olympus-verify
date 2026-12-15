@@ -240,7 +240,7 @@ function operationDirectory357(body,sections,tools,open){
  filter();input.focus();
 }
 
-export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged}){
+export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged}){
  const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
  const status=node("p","","muted small"),navigation=node("div",undefined,"btn-row"),body=node("div",undefined,"stack");
  status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
@@ -268,6 +268,7 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    navigation.replaceChildren();
    if(eventId){action("My signup","signup");action("Raid rolls","rolls");action("Raid points","points");
     if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}
+    if(mayDelegate())navigation.append(button("Raid assistants",()=>assistants()));
     if(current?.tools?.length&&current.viewer===viewer)navigation.append(button("Raid operations",()=>operations()));
     if(current?.canForum&&current.viewer===viewer)navigation.append(button("Signup post",()=>forum()));}
    else action("Signup templates","templates");
@@ -297,7 +298,8 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
   if(busy||!live())return;
   busy=true;const n=++seq;
   for(const control of details.querySelectorAll("button,input,textarea,select"))control.disabled=true;
-  status.textContent=data.action==="operation343"?"Checking raid operations…":data.action==="forumPreview"?"Checking the signup post…":"Saving…";
+  status.textContent=data.action==="assistants373"&&["list","review"].includes(data.operation)?"Checking raid assistants…":
+    data.action==="operation343"?"Checking raid operations…":data.action==="forumPreview"?"Checking the signup post…":"Saving…";
   try{
    const v=await api("POST",path,{...data,viewer,...(eventId?{event:eventId}:{})},{live});
    if(!active(n))return;
@@ -324,6 +326,58 @@ export function mountGuildPlanning340(container,{api,eventId,live=()=>true,onCre
    body.replaceChildren();nav();status.textContent=errText(e);
    if(onError)onError();else body.append(button("Check the saved result",()=>load(view,lastPage,lastRound)));
   }finally{busy=false;}
+ }
+ function mayDelegate(){
+   return canDelegate===true&&current?.manager===true&&current.eventId===eventId&&current.viewer===viewer;
+ }
+ // .373: Resolve a Forever member on the server. The site's general name
+ // search covers a different Discord server and cannot establish this identity.
+ function assistants(operation="list",target,version){
+   if(busy||!live()||!mayDelegate())return;
+   const revision=current.revision,lookup=operation==="review";
+   const identity=p=>typeof p?.id==="string"&&/^[1-9][0-9]{16,19}$/.test(p.id)&&typeof p.name==="string";
+   const label=p=>(p.name&&p.name!==p.id?p.name:"Discord member")+" ("+p.id+")";
+   const readback=()=>body.append(button("Check current assistants",()=>assistants()));
+   return write({action:"assistants373",operation,revision,...(target?{target,version}:{})},"signup",v=>{
+     nav();body.replaceChildren();
+     if(!Number.isSafeInteger(v?.version)||v.version<0||!Array.isArray(v.assistants)||v.assistants.length>8||!v.assistants.every(identity)||
+        (lookup&&(!identity(v.candidate)||v.candidate.id!==target||v.version!==version||!v.candidate.name||
+          v.assistants.length===8||v.assistants.some(p=>p.id===target)))||
+        (operation==="grant"&&!v.assistants.some(p=>p.id===target))||
+        (operation==="revoke"&&v.assistants.some(p=>p.id===target))){
+       status.textContent="Could not confirm the current access list. Check it before making changes.";
+       readback();return;
+     }
+     const loaded=seq,list=v.assistants;
+     const scope="On the original raid in a series, this also changes who gets access to future repeats. Dates already created keep their own lists.";
+     const rights="Assistants can edit or cancel this raid, read private signup notes and answers, manage seats, post announcements and record attendance. Only you can change this list. You remain the owner.";
+     const title=node("h3","Raid assistants · "+list.length+" of 8");
+     title.tabIndex=-1;
+     body.append(title,node("p",rights),node("p",scope,"muted small"));
+     status.textContent=operation==="grant"?"Assistant added.":operation==="revoke"?"Assistant removed.":"";
+     for(const person of list){
+       const row=node("div",undefined,"btn-row");
+       const revoke=button("Remove access",()=>{
+         if(active(loaded))reviewChange("Remove raid assistant?",label(person)+". "+scope,"Confirm removal",
+           ()=>assistants("revoke",person.id,v.version));
+       });
+       revoke.setAttribute("aria-label","Remove access for "+label(person));
+       row.append(node("span",label(person)),revoke);body.append(row);
+     }
+     if(!list.length)body.append(node("p","You haven’t added any assistants yet."));
+     if(list.length<8){
+       const id=field("Discord user ID",lookup?target:"");
+       id.c.required=true;id.c.inputMode="numeric";id.c.autocomplete="off";id.c.pattern="[1-9][0-9]{16,19}";
+       id.c.title="Use a Discord user ID with 17 to 20 digits.";
+       body.append(node("p","In Olympus Forever, right-click the member and choose Copy User ID. If it’s missing, enable Developer Mode in Discord’s Advanced settings. Review the account before granting access.","muted small"));
+       form(body,"Review assistant",[id],()=>{
+         if(active(loaded))assistants("review",id.c.value.trim(),v.version);
+       });
+     }
+     if(details.open)title.focus();
+     if(lookup&&details.open)reviewChange("Grant raid access to "+label(v.candidate)+"?",rights+" "+scope,
+       "Grant access",()=>assistants("grant",target,v.version));
+   },readback);
  }
  function operations(key,value="view",fields={}){
    if(busy||!live()||!current?.revision||current.viewer!==viewer)return;

@@ -1,3 +1,4 @@
+import {inheritAssistants373} from './raid-assistants373';
 import type {Env} from './env';
 import {now} from './db';
 import {communityFeatures,randomToken} from './community-context';
@@ -228,6 +229,7 @@ async function advanceNextDate343(env:Env){
      .bind(newId,nonce,profile.composition,seats));
  }
  rows.push(env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.event_created',?2,NULL FROM community_events WHERE id=?2 AND nonce=?3`).bind(parent.actor,newId,nonce));
+ rows.push(inheritAssistants373(env,s.anchor,newId,nonce));
  if(s.publication){
    const post=await prepareSeriesPost343(env,id,s,parent,profile,{
      id:newId,nonce,starts:occurrence.at,retain:end+EVENT_RETENTION_S

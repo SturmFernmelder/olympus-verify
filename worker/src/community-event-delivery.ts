@@ -14,6 +14,7 @@ import { teamWrite as admitted, teamRead as admittedRead, originalRaidControl330
 import { secondsToIso } from "./community-time";
 import { privacyAccountIncarnationLiteralFenceSql, privacyProviderCustodyDatabase } from "./privacy-serving-authority";
 import { siteMemberLink } from "./site-return";
+import { assistant373, assistantSql373 } from "./raid-assistants373";
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const SNOWFLAKE = /^[0-9]{17,20}$/;
@@ -127,23 +128,25 @@ export async function eventWarHeadForAccount(env: Env, account: string): Promise
  *   `warHead` a War Head's captured appointment proof. Its condition is repeated inside every statement that admits the
  *             War Head on an event that is not its own (round 5 follow-up, 13 Nov 2026, Codex Root's finding on 3158b82:
  *             the proof used to be reduced to the flag, so a withdrawal after the capture was not seen at the write). */
-type DeliveryAuthority = Readonly<{ manages: boolean; senior: boolean; warHead: WarHeadProof | null }>;
-const managers = new WeakMap<RaidTeamContext, Promise<DeliveryAuthority>>();
+type DeliveryAuthority = Readonly<{ manages: boolean; senior: boolean; warHead: WarHeadProof | null; assistantId?: string }>;
+// .373: never reuse an assistant check on another raid, even under the same session.
+const managers = new WeakMap<RaidTeamContext, Map<string, Promise<DeliveryAuthority>>>();
 const organizerOwn = new WeakMap<RaidTeamContext, Map<string, Promise<boolean>>>();
-async function authorityNow(env: Env, ctx: RaidTeamContext): Promise<DeliveryAuthority> {
+async function authorityNow(env: Env, ctx: RaidTeamContext, eventId: string): Promise<DeliveryAuthority> {
   if (ctx.subject && isSiteAdmin(env, ctx.subject.discordId)) return { manages: true, senior: true, warHead: null };
   const warHead = await eventWarHeadNow(env, ctx);
   if (warHead) return { manages: true, senior: false, warHead };
+  if (ctx.subject && await assistant373(env, ctx.subject.discordId, eventId))
+    return { manages: true, senior: false, warHead: null, assistantId: ctx.subject.discordId };
   const roles = await eventRolesNow(env, ctx);
   return { manages: organizer(env, ctx) || roles.officer || roles.council, senior: roles.council, warHead: null };
 }
 /** A listed organizer manages its own announcements without a provider call, as before; whether it may also act on
  * another officer's event is proved only when the event is not its own (one creator read, then the full proof).
  * A fresh proof replaces the held one, so the statements after beforeSend (settle, the answer) use the newest proof. */
-async function deliveryAuthority(env: Env, ctx: RaidTeamContext, eventId: string | null, fresh = false): Promise<DeliveryAuthority> {
+async function deliveryAuthority(env: Env, ctx: RaidTeamContext, eventId: string, fresh = false): Promise<DeliveryAuthority> {
   if (ctx.subject && isSiteAdmin(env, ctx.subject.discordId)) return { manages: true, senior: true, warHead: null };
   if (organizer(env, ctx)) {
-    if (eventId === null) return { manages: true, senior: false, warHead: null };
     let byEvent = organizerOwn.get(ctx);
     if (!byEvent) { byEvent = new Map(); organizerOwn.set(ctx, byEvent); }
     let own = byEvent.get(eventId);
@@ -153,12 +156,11 @@ async function deliveryAuthority(env: Env, ctx: RaidTeamContext, eventId: string
     }
     if (await own) return { manages: true, senior: false, warHead: null }; // the statements still fence created_by = me
   }
-  let held = fresh ? undefined : managers.get(ctx);
-  if (!held) { held = authorityNow(env, ctx); managers.set(ctx, held); }
+  let byEvent = managers.get(ctx);
+  if (!byEvent) { byEvent = new Map(); managers.set(ctx, byEvent); }
+  let held = fresh ? undefined : byEvent.get(eventId);
+  if (!held) { held = authorityNow(env, ctx, eventId); byEvent.set(eventId, held); }
   return held;
-}
-async function manages(env: Env, ctx: RaidTeamContext, fresh = false, eventId: string | null = null): Promise<boolean> {
-  return (await deliveryAuthority(env, ctx, eventId, fresh)).manages;
 }
 /** The authority a claim binds (round 5 follow-up 2). A War Head's condition is inside the claim and a site admin is
  * configuration, so the held proof stands for them. A High Council role holder acting on an event that is not its own
@@ -171,6 +173,7 @@ async function manages(env: Env, ctx: RaidTeamContext, fresh = false, eventId: s
 async function claimAuthority(env: Env, ctx: RaidTeamContext, e: EventRow): Promise<DeliveryAuthority> {
   const held = await deliveryAuthority(env, ctx, e.id);
   const me = ctx.subject!.discordId;
+  if (held.assistantId) return deliveryAuthority(env, ctx, e.id, true);
   if (!held.senior || held.warHead || isSiteAdmin(env, me) || (e.created_by != null && e.created_by === me)) return held;
   return deliveryAuthority(env, ctx, e.id, true);
 }
@@ -180,24 +183,27 @@ async function claimAuthority(env: Env, ctx: RaidTeamContext, e: EventRow): Prom
  * condition is absent and no parameter is added. */
 function seniorFence(a: DeliveryAuthority, flagParameter: number, first: number): { sql: string; flag: 0 | 1; values: readonly string[] } {
   const flag = a.senior ? 1 : 0;
+  // Event ID is ?1 in every statement, including the pre-send check and custody settlement.
+  if (a.assistantId) return { sql: `(?${flagParameter}=1 OR (${assistantSql373("?1", "?" + first)}))`, flag: 0, values: [a.assistantId] };
   if (!a.warHead) return { sql: `?${flagParameter}=1`, flag, values: [] };
   const c = a.warHead.condition(first);
   return { sql: `(?${flagParameter}=1 OR (${c.sql}))`, flag, values: c.values };
 }
 // Refusals say whose event it is and who can change it, by role and without names (round 5, as community-events.ts).
 const MANAGERS = "the High Council, the War Heads or a site administrator";
-const notYours = (erased: boolean) => apiJson({ error: "not_event_organizer", message: erased
+const notYours = (erased: boolean | null) => erased === null
+  ? apiJson({ error: "not_organizer", message: "Only authorized organizers and assigned raid assistants may manage this announcement." }, 403)
+  : apiJson({ error: "not_event_organizer", message: erased
   ? `The organizer of this event is no longer on record. Only ${MANAGERS} can change its announcement.`
   : `This event belongs to another organizer. Only that organizer, ${MANAGERS} can change its announcement.` }, 403);
-type NotYours = { notYours: true; erased: boolean };
+type NotYours = { notYours: true; erased: boolean | null };
 const isNotYours = (v: unknown): v is NotYours => record(v) && v.notYours === true;
 async function gate(request: Request, env: Env, ctx: RaidTeamContext, write = false): Promise<Response | null> {
   if (!ctx.subject || !ctx.capabilities.confirmedGuildData) return refusal(env, request, "confirmedGuildData");
   // The page-version and origin refusal comes before the role read (review of 142e84f, 13 Nov 2026): since 8ddec47
-  // manages() may read the member from Discord, and a stale or foreign write is refused without that call, as on live.
+  // read() proves authority after parsing the event ID and before returning any event or delivery data.
   if ("actor" in ctx && !await originalRaidControl330(env,ctx)) return apiJson({error:"expired_raid_control"},409);
   if (write && !("actor" in ctx) && (request.headers.get("X-Olympus") !== PAGE_VERSION || !sameOrigin(request))) return apiJson({ error: "reload" }, 409);
-  if (!(await manages(env, ctx))) return apiJson({ error: "not_organizer", message: "Event announcements are managed by the event's organizer, the High Council, the War Heads and site administrators." }, 403);
   return null;
 }
 async function readJsonBounded(response: Response, limit: number): Promise<unknown> {
@@ -270,10 +276,10 @@ async function read(env: Env, ctx: RaidTeamContext, eventId: string): Promise<{ 
     if (out === FENCE_REFUSED) return out;
     const event = out[0]!.results[0] as unknown as EventRow | undefined;
     if (event) return { event, delivery: (out[1]!.results[0] as unknown as Delivery | undefined) ?? null };
-  }
+  } else return { notYours: true, erased: null }; // A non-manager learns nothing about the event, including whether it exists.
   const row = await env.DB.prepare(`SELECT created_by FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW}`).bind(eventId).first<{ created_by: string | null }>();
   if (row && row.created_by !== me) return { notYours: true, erased: row.created_by === null };
-  return authority.manages ? null : FENCE_REFUSED;
+  return null;
 }
 /** `effect`: this request reached Discord (a POST, PATCH, GET-then-DELETE was attempted and settled). If the caller no
  * longer manages the event by then, the pre-effect role refusal would read as "nothing happened", so the answer is

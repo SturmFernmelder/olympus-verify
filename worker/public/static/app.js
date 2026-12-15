@@ -8058,7 +8058,7 @@
         holder.appendChild(panel);
         const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && panel.isConnected;
         import("/static/raid-planner.js").then(({ plannerSections }) => {
-          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, onSignupWindowChanged: reload,
+          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, canDelegate: e.canDelegate === true, onSignupWindowChanged: reload,
             attendanceEnabled: feat("attendance") && sec(e.startsAt) <= nowSec() });
         }).catch(err => { if (live()) panel.appendChild(readFailureBox(err, "Raid planning tools could not open.", () => render())); });
       }
@@ -8080,7 +8080,7 @@
     // The page asks the Worker whether this viewer manages the event (canManage); the Worker decides every request again.
     let manages = can("organizer");
     if (!manages && can("confirmedGuildData")) { try { const d = await api("GET", `/api/community/event?id=${encodeURIComponent(id)}`); manages = !!(d && d.event && d.event.id === id && d.event.canManage === true); } catch { manages = false; } }
-    if (!manages) { add(body, frame("Discord announcement", null, h("p", { text: "Only the event's organizer, the High Council, the War Heads or a site administrator can manage its announcement." }))); return; }
+    if (!manages) { add(body, frame("Discord announcement", null, h("p", { text: "Only the organizer, assigned raid assistants, High Council, War Heads or a site administrator can manage this announcement." }))); return; }
     const key = "olympus.eventDelivery." + id;
     const opPattern = /^[A-Za-z0-9_-]{22}$/;
     const messagePattern = /^https:\/\/discord\.com\/channels\/[0-9]{17,20}\/[0-9]{17,20}\/([0-9]{17,20})$/;
@@ -8636,8 +8636,8 @@
   }
   const ATTENDANCE_STATES = ["present", "absent", "excused", "unknown"];
   const ORGANIZER_ERRORS = {
-    not_organizer: "Events are managed by the officer or organizer who scheduled them, and by the High Council, the War Heads and site administrators.",
-    not_event_organizer: "This event belongs to another organizer. Only that organizer, the High Council, the War Heads or a site administrator can change it.",
+    not_organizer: "Only the event organizer, assigned raid assistants, High Council, War Heads and site administrators can manage this event.",
+    not_event_organizer: "This event belongs to another organizer. Only that organizer, assigned raid assistants, High Council, War Heads or a site administrator can change it.",
     not_creator: "Scheduling events is for officers (the Leader, the High Council, Officers and Raid Leaders), guild organizers and site administrators.",
     capacity_below_signups: "The capacity cannot go below the places already taken. Lower it after the answers change.", capacity_below_accepted: "The capacity cannot go below the members already accepted on the roster. Bench or decline someone first.",
     op_conflict: "A different event was already created from this form. Reload the page to start a new one.",

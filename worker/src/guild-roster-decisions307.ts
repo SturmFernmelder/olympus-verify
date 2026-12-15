@@ -6,9 +6,11 @@ import { guildActorBatch219, guildActorFence219, guildCalendarRolesNow219, type 
 import { type CalendarEvent219, eventId219 } from './guild-calendar219';
 import { now } from './db';
 import { siteAdmins } from './site-core';
+import { OLYMPUS_FOREVER_ID } from './forever-discord';
+import { assistant373, assistantSql373 } from './raid-assistants373';
 import type { Env } from './env';
 
-type Manager = { sql:string; values:readonly string[] };
+type Manager = { sql:string; values:readonly string[]; delegated?:true };
 type Roles = Awaited<ReturnType<typeof guildCalendarRolesNow219>>;
 type Signup = { discord_id:string; label:string; decision:string|null; decision_revision:number };
 const ID=/^[1-9]\d{16,19}$/;
@@ -16,7 +18,7 @@ const EVENT_OPEN=`e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.st
 
 /** Discord controls have a signed actor. Reusing a website session here would
  * lose that original actor's deadline, account birth, or privacy generation. */
-async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles,retainedRead=false):Promise<Manager|null> {
+async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles,retainedRead=false,includeAssistant=!retainedRead):Promise<Manager|null> {
   if (!communityFeatures(env).has('events')||!retainedRead&&(event.status!=='scheduled'||event.starts_at<=now())) return null;
   const scope=retainedRead?`e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW}`:EVENT_OPEN;
   const eligible=await env.DB.prepare(`SELECT e.created_by FROM community_events e WHERE e.id=?1 AND e.revision=?2
@@ -29,10 +31,18 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   if (roles.council) return {sql:'1',values:[]};
   if (own && roles.officer) return {sql:'e.created_by=?5',values:[]};
   const war=await eventWarHeadForAccount(env,a.id);
-  return war?.condition(firstWarParam) ?? null;
+  if (war) return war.condition(firstWarParam);
+  // All organizer statements bind the signed actor at ?5. A seat decision's
+  // ?3 is the player being decided, never the assistant doing the deciding.
+  if (includeAssistant && a.guild===OLYMPUS_FOREVER_ID && await assistant373(env,a.id,event.id)) {
+    return {sql:assistantSql373('e.id','?5'),values:[],delegated:true};
+  }
+  return null;
 }
 export const raidOrganizerFence307=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles)=>manager(env,a,event,firstWarParam,displayRoles);
-export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number)=>manager(env,a,event,firstWarParam,undefined,true);
+// Retained authority also guards points, exports and server tools. Delegation
+// is opt-in only for the assigned date's roster and attendance controls.
+export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,includeAssistant=false)=>manager(env,a,event,firstWarParam,undefined,true,includeAssistant);
 
 export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEvent219,displayRoles:Roles):Promise<boolean> {
   return !!await manager(env,a,event,9,displayRoles);

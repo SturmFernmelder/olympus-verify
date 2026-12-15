@@ -1,6 +1,7 @@
 import {labelFence354,type LabelProof354} from './raid-category-authority354';
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import {assistant373,assistantSql373} from './raid-assistants373';
 import {browserEventId340,originalWebRaidPlanner340} from './raid-web-authority340';
 import {cutoffSql332,pausedAt341,scheduledCutoff341} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
@@ -206,12 +207,18 @@ export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1
  return out[0]!.results as Record<string,unknown>[];
 }
 export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,action:string,target:unknown,state:unknown,expected?:Pick<CalendarEvent219,'starts_at'|'revision'>):Promise<boolean> {
- if(!communityFeatures(env).has('attendance')||!await guildStaffNow219(env,a))throw Error('Attendance requires a currently verified Raid Leader, Officer, High Councillor or site Admin.');
- const event=eventId219(id),nonce=randomToken(),at=now(),limit=scanLimit(env);
+ const event=eventId219(id);
+ if(!communityFeatures(env).has('attendance'))throw Error('Attendance is disabled.');
+ const staff=await guildStaffNow219(env,a);
+ if(!staff&&(a.guild!==OLYMPUS_FOREVER_ID||!await assistant373(env,a.id,event)))throw Error('Attendance requires current staff access or an assistant assigned to this raid.');
+ // The nonce authorizes only the remainder of this one atomic batch.
+ const authority=staff?'1':assistantSql373('?1','?2');
+ const nonce=randomToken(),at=now(),limit=scanLimit(env);
  if(action==='lock') {
   const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields)
    SELECT id,'updated',?2,?3,?4 FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND status='scheduled' AND starts_at<=${DB_NOW} AND retain_until>${DB_NOW}
-    AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)}`).bind(event,a.id,at,JSON.stringify(['attendance219','locked',nonce])),
+    AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)} AND (${authority})
+    AND (?5 IS NULL OR (revision=?5 AND starts_at=?6))`).bind(event,a.id,at,JSON.stringify(['attendance219','locked',nonce]),expected?.revision??null,expected?.starts_at??null),
    env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.attendance_locked',?3,NULL WHERE changes()=1`).bind(at,a.id,event)]);
   return out[0]?.meta.changes===1;
  }
@@ -220,7 +227,7 @@ export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,ac
  const targetStanding=`${eventParticipantSql226(env,'?3')} AND (EXISTS(SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?3) OR EXISTS(SELECT 1 FROM community_event_attendance WHERE event_id=?1 AND discord_id=?3) OR EXISTS(SELECT 1 FROM community_profiles WHERE discord_id=?3 AND listed=1))`;
  const admitted=`EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND attendance_nonce=?5)`;
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`UPDATE community_events SET attendance_nonce=?5 WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND status='scheduled' AND starts_at<=${DB_NOW} AND retain_until>${DB_NOW}
-  AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)} AND ${targetStanding} AND ${calendarRoom('json_array(?3)','?6')} AND (?7 IS NULL OR (revision=?7 AND starts_at=?8))`).bind(event,a.id,target,canonical,nonce,limit,expected?.revision??null,expected?.starts_at??null),
+  AND ${attendanceUnlocked219('community_events.id')} AND ${guildActorFence219(env,a,2)} AND (${authority}) AND ${targetStanding} AND ${calendarRoom('json_array(?3)','?6')} AND (?7 IS NULL OR (revision=?7 AND starts_at=?8))`).bind(event,a.id,target,canonical,nonce,limit,expected?.revision??null,expected?.starts_at??null),
   env.DB.prepare(`INSERT INTO community_event_attendance(event_id,discord_id,state,source,reason_code,recorded_by,recorded_at,revision,write_nonce)
    SELECT ?1,?3,?4,'officer',?6,?2,${DB_NOW},1,?5 WHERE ${admitted} ON CONFLICT(event_id,discord_id) DO UPDATE SET state=excluded.state,source='officer',reason_code=excluded.reason_code,recorded_by=excluded.recorded_by,recorded_at=excluded.recorded_at,revision=community_event_attendance.revision+1,write_nonce=excluded.write_nonce`).bind(event,a.id,target,canonical,nonce,reason),
   env.DB.prepare(`UPDATE community_events SET attendance_generation=attendance_generation+1 WHERE id=?1 AND attendance_nonce=?2`).bind(event,nonce),

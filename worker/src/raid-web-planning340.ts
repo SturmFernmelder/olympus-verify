@@ -1,3 +1,4 @@
+import {manageAssistants373} from './raid-assistants373';
 import {transitionMode356} from './raid-transition356';
 import type {Env} from './env';
 import type {CommunityContext} from './community-context';
@@ -24,14 +25,14 @@ import {operations343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
-const edits=['operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
+const edits=['assistants373','operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
 async function eventRead(env:Env,a:GuildActor219,id:unknown){
  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
  return (await readCalendar219(env,a,id))[0];
 }
 async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:string,page:number,round:number){
  if(view==='signup'){
-   const staff=!!await retainedRaidOrganizer331(env,a,e,6),form=eventForm338(e);
+   const staff=!!await retainedRaidOrganizer331(env,a,e,6,true),form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
    return {eventId:e.id,revision:e.revision,copy,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
@@ -64,6 +65,9 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
  if(e.revision!==integer340(b.revision,1))return null;
  const revision=()=>integer340(b.signupRevision,1),detail=()=>integer340(b.detailRevision,0);
  switch(b.action){
+  case 'assistants373':
+    if(e.own!==1||!await retainedRaidOrganizer331(env,a,e,6))return null;
+    return manageAssistants373(env,a,e,b);
   case 'operation343':return operations343(env,a,e,b.tool,b.value,b.fields);
   case 'forumPreview':case 'forumSchedule':case 'forumCancel':
     return forumOperation342(env,a,e.id,e.revision,{action:b.action,
@@ -91,7 +95,7 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
    return {saved:true,round,result:act==='draw'?r.own?.result:undefined,receipt:act==='draw'?r.own?.receipt:undefined};
   }
   case 'labels':{
-    if(!await retainedRaidOrganizer331(env,a,e,6))return null;
+    if(!await retainedRaidOrganizer331(env,a,e,6,true))return null;
     return await saveAttendanceLabels339(env,a,e,a.deadline,string340(b.labels,250))?{saved:true}:null;
   }
   case 'award':case 'reverse':case 'spend':return writeWebPoints340(env,a,e,b);
