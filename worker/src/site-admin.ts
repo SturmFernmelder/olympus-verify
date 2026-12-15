@@ -58,7 +58,7 @@ import {receiptNoteMaintenance280} from './treasury-note-maintenance280';
 import { discordDirectoryAttendedVisibility } from "./community-discord-directory";
 import { handleRulesetPublication } from './ruleset-publication';
 import { handleMembershipRetirement } from './membership-retirement-route';
-import { openRaidReview358 } from './privacy-rejection-decision';
+import { changedApplication370, openRaidReview358 } from './privacy-rejection-decision';
 import { postApproval358, type ApprovalNotice358 } from './raid-approval358';
 import {prepareMembershipDecision,membershipDecisionTargetToken,membershipDecisionDetailKey,applyMembershipDecision,membershipDecisionPartialGuard,membershipDecisionAuthRequest,membershipDecisionBodyRequest,assertMembershipDecisionOrigin,type MembershipDecisionOrigin} from './privacy-rejection-decision';
 import { handleBetaRoleReset } from './beta-reset-route';
@@ -526,7 +526,7 @@ async function applicationDetail(env: Env, id: string, origin?: MembershipDecisi
   const board = await env.DB.prepare(
     `SELECT v.role_key AS role, SUM(CASE WHEN v.vote > 0 THEN 1 ELSE 0 END) AS yes, SUM(CASE WHEN v.vote < 0 THEN 1 ELSE 0 END) AS no
        FROM site_board_votes v JOIN site_users u ON u.discord_id = v.voter_id AND u.denied = 0 AND u.in_server = 1
-      WHERE v.candidate_id = ?1 GROUP BY v.role_key`,
+      WHERE v.candidate_id = ?1 AND v.role_key NOT GLOB 'application:*' GROUP BY v.role_key`,
   )
     .bind(id)
     .all<{ role: string; yes: number; no: number }>();
@@ -573,7 +573,7 @@ async function setStatus(env: Env, actor: string, id: string, body: Record<strin
   if (!r.meta.changes) return apiJson({ error: "not_found" }, 404);
   forgetBoardCounts();
   await audit(env, actor, "site.application_status", id, { status });
-  const decision=status==='accepted'?openRaidReview358(origin,env):null;
+  const decision=(status==='accepted'?openRaidReview358(origin,env):null) ?? changedApplication370(origin,env,status);
   const notice=decision?await postApproval358(env,decision):undefined;
   return applicationDetail(env, id,undefined,notice);
 }

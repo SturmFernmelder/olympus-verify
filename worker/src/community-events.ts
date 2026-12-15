@@ -3,6 +3,8 @@ import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 import {cutoffSql332} from './raid-signup-deadline332';
+import { portalAuthority370 } from "./portal-authority370";
+import { FOREVER_RAID_CHANNEL, validForeverInstall } from "./forever-discord";
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
 import { APPLICATION_SPECS_219 } from './application-specs219';
@@ -47,7 +49,7 @@ import { raidTeamOccurrenceVisible316 } from './raid-teams316';
 import { projectOwnEventCopy } from "./privacy-account-coverage";
 import { PrivacySiteRequestHeld } from "./privacy-serving-authority";
 import { audit, now } from "./db";
-import { apiJson, PAGE_VERSION, rateLimited, readJson, type SiteUser } from "./site-core";
+import { apiJson, b64u, PAGE_VERSION, rateLimited, readJson, type SiteUser } from "./site-core";
 import { admitted, admittedRead, admittedCommunityRead, communityReadRefusal, communityContext, DB_NOW, fenceSql, FENCE_REFUSED, qualifiesSql, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
 import { refAfterSignup } from "./community-refs";
 import { validateName } from "./community-names";
@@ -242,7 +244,7 @@ const viewerOf = (ctx: CommunityContext): Viewer => {
   return { id: ctx.subject!.discordId, organizer: ctx.capabilities.organizer, staff, officer: false, senior: admin, roleSenior: admin, anyOfficer: false, warHead: null };
 };
 /** One fresh Discord read per request at most: every check of one request asks the same held answer. */
-const rolesHeld = new WeakMap<CommunityContext, Promise<Readonly<{ officer: boolean; council: boolean }>>>();
+const rolesHeld = new WeakMap<CommunityContext, ReturnType<typeof eventRolesNow>>();
 const rolesOnce = (env: Env, ctx: CommunityContext) => {
   let held = rolesHeld.get(ctx);
   if (!held) { held = eventRolesNow(env, ctx); rolesHeld.set(ctx, held); }
@@ -277,6 +279,29 @@ async function shownViewer(env: Env, ctx: CommunityContext, creators: readonly (
   return { ...v, senior: hinted };
 }
 const canCreateShown = (v: Viewer, hint: Hint | null) => v.organizer || v.anyOfficer || (!!hint && hint.officer);
+
+/** .370: scheduling a date does not grant access to private signups, attendance,
+ * event delivery, points, templates, or another organizer's dates. Only the
+ * existing verified organizer path can use those separate permissions. */
+export async function schedulingAuthority370(env: Env, ctx: CommunityContext) {
+  const roster = ctx.capabilities.confirmedGuildData, subject = ctx.subject!;
+  const creator = viewerOf(ctx);
+  // This is a form binding only. Each write rechecks live Discord authority.
+  const viewer = b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(
+    JSON.stringify(["calendar-form370", subject.discordId, subject.accountIncarnation, subject.sessionVersion, subject.privacyGeneration])
+  )))).slice(0, 22);
+  if (creator.organizer) return { event: true, raid: true, roster, viewer, creator };
+  // The existing confirmed-member read already checks both Discord servers.
+  // Reuse that answer so one request cannot combine conflicting role snapshots.
+  if (roster) {
+    const roles = await rolesOnce(env, ctx);
+    return { event: roles.scheduleEvent, raid: roles.scheduleRaid, roster, viewer, creator: withRoles(creator, roles) };
+  }
+  const role = validForeverInstall(env) && env.FOREVER_RAID_CHANNEL_ID === FOREVER_RAID_CHANNEL
+    ? await portalAuthority370(env, subject.discordId) : null;
+  const event = !!role?.officer || !!role?.council;
+  return { event, raid: event || !!role?.raidLeader, roster, viewer, creator };
+}
 type Act = "manage" | "attendance";
 /** The write's authority for one event (round 5), proved fresh at the write: a site admin and a listed organizer on its
  * own events need no provider call (as before); for another event a War Head proof (database only) is tried first; then
@@ -697,12 +722,15 @@ export async function opHash(v: EventValues): Promise<string> {
 
 /** POST /api/community/events {opId, title, details?, startsAt, durationMin, capacity?, roleTargets?} → {event}; the id IS the opId. */
 export async function createEvent(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
-  const no = await gate(request, env, ctx, "events");
-  if (no) return no;
+  if (!ctx.features.has("events")) return featureOff();
+  if (!ctx.subject || !ctx.capabilities.applicantWrite || ctx.facts.banned) return refusal(env, request, "confirmedGuildData");
   const reload = needPage(request);
   if (reload) return reload;
   try {
-    const body = await bodyOf(request, ["opId", ...EVENT_FIELDS]);
+    const body = await bodyOf(request, ["opId", "kind", "viewer", ...EVENT_FIELDS]);
+    const scoped = body.kind === "event" || body.kind === "raid";
+    if (!scoped && (body.kind !== undefined || body.viewer !== undefined)) return apiJson({ error: "invalid_request" }, 400);
+    if (!scoped && !ctx.capabilities.confirmedGuildData) return refusal(env, request, "confirmedGuildData");
     const id = idOf(body.opId, "invalid_op_id");
     const t = now();
     const v: EventValues = {
@@ -714,14 +742,11 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
       roleTargets: body.roleTargets === undefined ? null : (parseField("roleTargets", body.roleTargets, t) as RoleTargets | null),
     };
     assertTargetsFit(v);
-    // Round 5 ("Officers may create … their own calendar events"; Raid Leaders count as officers): an organizer as before,
-    // or a current officer proved by one fresh Discord read now, after the request was parsed. Every limit below, the
-    // statement's fence and the replay rule are the organizer's, unchanged.
-    let creator = viewerOf(ctx);
-    if (!creator.organizer) {
-      creator = withRoles(creator, await rolesOnce(env, ctx));
-      if (!creator.anyOfficer) return notCreator();
-    }
+    const permission = await schedulingAuthority370(env, ctx), creator = permission.creator;
+    if (scoped && body.viewer !== permission.viewer) return apiJson({ error: "account_changed", message: "Reopen the scheduling form with your current account." }, 409);
+    if (scoped ? !(body.kind === "raid" ? permission.raid : permission.event) : !(creator.organizer || creator.anyOfficer)) return notCreator();
+    const cap = permission.roster ? "confirmedGuildData" : "applicantWrite";
+    const operation = body.kind === "event" ? "community370:" + id : id;
     const hash = await opHash(v);
     const endsAt = v.startsAt + v.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken();
@@ -729,15 +754,21 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
     const out = await admitted(env, ctx, [
       env.DB.prepare(
         `INSERT INTO community_events (id, op_id, op_hash, title, details, starts_at, duration_min, ends_at, capacity, role_targets, status, created_by, revision, nonce, created_at, updated_at, retain_until)
-         SELECT ?1, ?1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'scheduled', ?2, 1, ?12, ?13, ?13, ?14 WHERE ${fenceSql("confirmedGuildData", 2, 3, 15,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
+         SELECT ?1, ?16, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'scheduled', ?2, 1, ?12, ?13, ?13, ?14 WHERE ${fenceSql(cap, 2, 3, 15,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
+         AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1)
          ON CONFLICT DO NOTHING`,
-      ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt),
+      ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt, operation),
       historyStatement(env, id, "created", me, t, [], nonce),
       env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?2, ?3, 'community.event_created', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND nonce = ?4)").bind(id, t, me, nonce),
     ]);
-    if (out !== FENCE_REFUSED) return apiJson(await readEventAfterWrite(env, ctx, id, creator));
-    const existing = await env.DB.prepare("SELECT created_by, op_hash FROM community_events WHERE id = ?1").bind(id).first<{ created_by: string | null; op_hash: string | null }>();
-    if (existing && (existing.created_by !== me || existing.op_hash !== hash)) return apiJson({ error: "op_conflict" }, 409);
+    if (out !== FENCE_REFUSED) return apiJson(permission.roster ? await readEventAfterWrite(env, ctx, id, creator) : { scheduledId: id });
+    const lookup = await admittedRead(env, ctx, cap, [
+      env.DB.prepare("SELECT created_by, op_id, op_hash FROM community_events WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1)").bind(id, me),
+    ]);
+    if (lookup === FENCE_REFUSED) return refusal(env, request, cap);
+    const existing = lookup[0]!.results[0] as { created_by: string | null; op_id: string; op_hash: string | null } | undefined;
+    if (existing && (existing.created_by !== me || existing.op_hash !== hash || existing.op_id !== operation)) return apiJson({ error: "op_conflict" }, 409);
+    if (scoped && existing) return apiJson({ scheduledId: id, replay: true });
     const fresh = existing ? await communityContext(env, request) : null;
     if (existing && fresh && (fresh.capabilities.organizer || (creator.anyOfficer && fresh.capabilities.confirmedGuildData))) return apiJson({ ...(await readEvent(env, ctx, id, creator)), replay: true });
     return refusal(env, request, "confirmedGuildData");

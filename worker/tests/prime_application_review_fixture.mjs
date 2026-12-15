@@ -4,7 +4,9 @@ import {raidAdmissionCatalogue316} from '../src/raid-schema316';
 import {ADMISSION_PROTOCOL} from '../src/privacy-write-admission-catalogue';
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission';
 import {canonicalSiteSessionBody,INCARNATION_SESSION_PURPOSE} from '../src/privacy-site-session-incarnation';
-import {handleApi,publicUser} from '../src/site-api';
+import {alertQueue370,advanceAlerts370} from '../src/raid-alerts370';
+import {applicationEditToken219} from '../src/application-edit219';
+import {handleApi,publicUser,saveApplication} from '../src/site-api';
 import {sign} from '../src/site-core';
 import {handlePrimeInteraction} from '../src/prime-discord';
 import {approvalSteps358,postApproval358} from '../src/raid-approval358';
@@ -127,20 +129,79 @@ export default {async fetch(_request,bindings){
     ...[z,raider,core,mixed].map(id=>normal.prepare("INSERT INTO site_applications(discord_id,position,character,fallback,answers,status,created_at,updated_at,admin_note) VALUES(?1,'raider','Raider fixture',0,?2,'submitted',100,100,'private memo')").bind(id,JSON.stringify(raiderPayload))),
   ]);
   const notices='1554264944747216977';
-  const raiderEnv={...webEnv,SITE_RAIDER_REVIEWERS:z,PRIVACY_ERASURE_ENABLED:'true',CHANNEL_NOTICES:notices,COMMUNITY_FEATURES:'trials'};
+  const raiderEnv={...webEnv,NOTICE_RATE_CAP:'30',DISCORD_APP_ID:'1550176895671341076',SITE_RAIDER_REVIEWERS:z,PRIVACY_ERASURE_ENABLED:'true',CHANNEL_NOTICES:notices,COMMUNITY_FEATURES:'trials'};
   const makeCookie=async(id,birth,expires=Math.floor(Date.now()/1000)+3600)=>{
     const body=canonicalSiteSessionBody({u:id,v:1,e:expires,g:null,n:birth});
     return '__Host-olg='+body+'.'+await sign(webEnv.COOKIE_SECRET,INCARNATION_SESSION_PURPOSE,body);
   };
   const zCookie=await makeCookie(z,'a'.repeat(32)),outsiderCookie=await makeCookie(outsider,'5'.repeat(32)),officerCookie=await makeCookie(officer,'4'.repeat(32));
   const raiderCall=(method='GET',path='/api/raider-applications',body,options={})=>handleApi(new Request('https://guild.example'+path,{
-    method,headers:{'X-Olympus':options.version??'2',Cookie:options.cookie??zCookie,Origin:options.origin??'https://guild.example','Content-Type':'application/json'},
+    method,headers:{'X-Olympus':options.version??'2',...(options.as?{'X-Olympus-Reviewer':options.as}:{}),Cookie:options.cookie??zCookie,Origin:options.origin??'https://guild.example','Content-Type':'application/json'},
     ...(body?{body:JSON.stringify(body)}:{})}),options.env??raiderEnv,path.split('?')[0],()=>{});
   const readRaider=async(id)=>{const r=await raiderCall('GET','/api/raider-applications?applicant='+id);return {status:r.status,body:await r.json()};};
+  // Exercise the shared officer queue and both Discord announcement audiences
+  // through the HTTP/session boundary, with all reads and writes on actual D1.
+  {
+  const reviewBase='/api/raider-applications?board=1';
+  const portal=(method,url,body,cookie=officerCookie,as=officer)=>raiderCall(method,url,body,{cookie,as,env:{...raiderEnv,DISCORD_BOT_TOKEN:'synthetic-portal'}});
+  const expect=async(res,status=200)=>{
+    const r=await res,body=await r.json();
+    if (r.status!==status) throw new Error('Portal '+r.status+' expected '+status+' '+JSON.stringify(body).slice(0,230));
+    return body;
+  };
+  await normal.batch(['newsOn','votingOpen'].map(k=>normal.prepare("INSERT OR REPLACE INTO site_settings(key,value,updated_at) VALUES(?1,'true',100)").bind(k)));
+  await expect(portal('GET',reviewBase,undefined,outsiderCookie),403);
+  const queue=await expect(portal('GET',reviewBase));
+  check('officer queue combines lanes without notes, own account or full answers',queue.items.some(x=>x.id===mod&&x.lane==='member')&&
+    queue.items.some(x=>x.id===raider&&x.lane==='raider')&&!queue.items.some(x=>x.id===officer)&&!JSON.stringify(queue).includes('private'));
+  const boardURL=reviewBase+'&lane=member&applicant='+mod;
+  const ballot=await expect(portal('GET',boardURL));
+  const cast={applicant:mod,revision:ballot.revision,vote:1};
+  await expect(portal('PUT',boardURL,cast,officerCookie,z),409);
+  await expect(portal('PUT',boardURL,cast,outsiderCookie,outsider),403);
+  const voted=await expect(portal('PUT',boardURL,cast));
+  check('officer-only actor-bound vote is counted once',voted.tally.support===1&&voted.tally.mine===1);
+  const update=async status=>normal.prepare('UPDATE site_applications SET status=?2 WHERE discord_id=?1').bind(mod,status).run();
+  await update('reviewing');
+  const reopened=await expect(portal('GET',boardURL));
+  check('review does not discard votes and stale writes are refused',reopened.tally.support===1&&reopened.revision!==cast.revision);
+  await expect(portal('PUT',boardURL,cast),409);
+  check('opposition replaces support',(await expect(portal('PUT',boardURL,{...cast,revision:reopened.revision,vote:-1}))).tally.oppose===1);
+  check('officers can withdraw their vote',(await expect(portal('PUT',boardURL,{...cast,revision:reopened.revision,vote:0}))).tally.mine===0);
+  await update('submitted');
+  const candidate=queue.items.find(x=>x.id.startsWith('8')&&x.lane==='member').id;
+  const pendingPath=reviewBase+'&lane=member&applicant='+candidate;
+  const review=await expect(portal('GET',pendingPath));
+  const decision={applicant:candidate,revision:review.revision,status:'accepted'};
+  const vote={applicant:candidate,revision:review.revision,vote:1};
+  await expect(portal('PUT',pendingPath,vote));
+  await normal.prepare("UPDATE site_applications SET answers=json_set(answers,'$.why','New answer') WHERE discord_id=?1").bind(candidate).run();
+  await expect(portal('PUT',pendingPath,decision),409);
+  const next=await expect(portal('GET',pendingPath));
+  check('new answers require a new vote and review',next.tally.support===0&&next.revision!==review.revision);
+  const resolved=await expect(raiderCall('PUT',pendingPath,{...decision,revision:next.revision},{as:z,env:{...raiderEnv,CHANNEL_NOTICES:undefined}}));
+  check('Forever officer without Asmon reviewer role can decide a regular membership',resolved.status==='accepted');
+  await expect(portal('PUT',pendingPath,{...decision,revision:next.revision}),409);
+  const editor='/api/news/editor';
+  await expect(portal('GET',editor),403);
+  const form=await expect(portal('GET',editor,undefined,outsiderCookie));
+  check('sub-guild council can publish without vote access',!!form.opId&&form.canAnnounceForever);
+  const publish={id:form.opId,title:'Council @here',body:'Body only on Olympus.',days:7,announceForever:true};
+  const fresh=await expect(portal('POST',editor,publish,outsiderCookie));
+  check('one acknowledged Forever announcement',fresh.discord==='pinged'&&!fresh.notice.createdBy);
+  const repeat=await expect(portal('POST',editor,publish,outsiderCookie));
+  check('repeat submission returns its site notice without a dispatch',repeat.replay&&!repeat.discord);
+  const legacy=await expect(portal('GET',editor,undefined,outsiderCookie));
+  await expect(portal('POST',editor,{id:legacy.opId,title:'Guild only',body:'Secret',days:1},outsiderCookie));
+  const shared=await expect(portal('GET','/api/news?view=announcements',undefined,zCookie));
+  check('shared view excludes private notices, author and activity figures',shared.notices.length===1&&shared.notices[0].title===publish.title&&
+    Object.keys(shared).length===1&&!JSON.stringify(shared).includes(outsider));
+  }
   const zDto=publicUser(raiderEnv,{discord_id:z,denied:0,in_server:1},false);
-  check('dedicated reviewer capability leaves isAdmin false',zDto.canReviewRaiderApplications===true&&zDto.isAdmin===false);
+  check('a stale reviewer allowlist grants neither officer nor admin authority',!zDto.canReviewRaiderApplications&&!zDto.isAdmin&&!zDto.canVote);
   check('unlisted members and unrelated officers cannot enter Raider review',(await raiderCall('GET',undefined,undefined,{cookie:outsiderCookie})).status===403&&(await raiderCall('GET',undefined,undefined,{cookie:officerCookie})).status===403);
-  check('missing or malformed reviewer configuration fails closed',(await raiderCall('GET',undefined,undefined,{env:{...raiderEnv,SITE_RAIDER_REVIEWERS:''}})).status===403&&(await raiderCall('GET',undefined,undefined,{env:{...raiderEnv,SITE_RAIDER_REVIEWERS:z+',invalid'}})).status===403);
+  check('current Forever officer role supersedes obsolete allowlists',(await raiderCall('GET',undefined,undefined,{env:{...raiderEnv,SITE_RAIDER_REVIEWERS:''}})).status===200&&(await raiderCall('GET',undefined,undefined,{env:{...raiderEnv,SITE_RAIDER_REVIEWERS:z+',invalid'}})).status===200);
+  check('malformed Forever configuration fails closed',(await raiderCall('GET',undefined,undefined,{env:{...raiderEnv,DISCORD_APP_ID:''}})).status===403);
   check('Raider access does not grant Member-review access',(await raiderCall('GET','/api/prime-applications')).status===403);
   for(const path of ['/api/admin/applications','/api/admin/settings','/api/admin/users/'+other+'/deny','/api/admin/users/'+other+'/delete','/api/admin/export/applications']){
     const method=path.includes('/users/')?'POST':'GET';
@@ -166,7 +227,7 @@ export default {async fetch(_request,bindings){
   await normal.prepare("UPDATE site_applications SET answers=json_set(answers,'$.why','Same-second edit') WHERE discord_id=?1").bind(raider).run();
   check('same-second Raider edits invalidate reviewed decisions',(await decide(raider,rr.body.revision)).status===409);
   const rf=await readRaider(raider);
-  const accepted=await (await decide(raider,rf.body.revision)).json();
+  const accepted=await (await raiderCall('PUT','/api/raider-applications?board=1&lane=raider&applicant='+raider,{applicant:raider,revision:rf.body.revision,status:'accepted'},{as:z})).json();
   check('authorized Raider decision succeeds once and rejects repeat',accepted.status==='accepted'&&(await decide(raider,rf.body.revision)).status===409);
   check('a new acceptance posts a generic update to the current member',accepted.notice==='posted');
   const duplicate={type:'application',id:raider,actor:z,birth:'7'.repeat(32),generation:null,position:'raider',created:100,updated:100};
@@ -190,7 +251,7 @@ export default {async fetch(_request,bindings){
   await normal.prepare('UPDATE site_users SET denied=0 WHERE discord_id=?1').bind(raider).run();
   await normal.prepare("UPDATE site_applications SET backup1=NULL WHERE discord_id=?1").bind(mixed).run();
   const rejected=await (await decide(mixed,(await readRaider(mixed)).body.revision,'declined')).json();
-  check('a declined Raider decision never sends an approval',rejected.status==='declined'&&!rejected.notice&&!(await nextSteps(mixed)).content.includes('accepted'));
+  check('a decline triggers a neutral notice and private status',rejected.status==='declined'&&rejected.notice==='unknown'&&(await nextSteps(mixed)).content.includes('Declined')&&!(await nextSteps(mixed)).content.includes('accepted'));
   const trialBody={opId:'A'.repeat(22),discordId:raider,reviewDueAt:new Date(Date.now()+86400000).toISOString().replace(/\.\d{3}Z$/,'Z')};
   const ownerCookie=await makeCookie(owner,'1'.repeat(32));
   const trialCall=(path,body)=>raiderCall('POST','/api/admin/community/trials'+path,body,{cookie:ownerCookie});
@@ -278,7 +339,7 @@ export default {async fetch(_request,bindings){
   const unknown=await (await decide(mixed,(await readRaider(mixed)).body.revision)).json();
   check('an unknown Discord outcome preserves the saved application',unknown.status==='accepted'&&unknown.notice==='unknown'&&(await nextSteps(mixed)).content.includes('accepted'));
   check('an unknown Discord outcome cannot be retried',await postApproval358(raiderEnv,unknownProof)==='held'&&
-    (await db.prepare("SELECT COUNT(*) n FROM privacy_provider_messages WHERE state='unknown' AND purpose='notice'").first()).n===1);
+    (await db.prepare("SELECT COUNT(*) n FROM privacy_provider_messages WHERE state='unknown' AND purpose='notice'").first()).n===2);
   const raiderStored=await db.prepare('SELECT status,admin_note,reviewed_by FROM site_applications WHERE discord_id=?1').bind(raider).first();
   const raiderAudit=await db.prepare("SELECT actor,details FROM audit WHERE action='site.application_status' AND subject=?1").bind(raider).all();
   check('Raider decisions preserve private notes and record one audit',raiderStored.status==='accepted'&&raiderStored.admin_note==='private memo'&&raiderStored.reviewed_by===z&&raiderAudit.results.length===1&&raiderAudit.results[0].actor===z);
@@ -311,5 +372,39 @@ export default {async fetch(_request,bindings){
   const slots=await Promise.all([0,1].map(()=>reserveNotice358(normal,String(spent.n+1))));
   check('two senders racing for the last slot cannot exceed the shared cap',spent.n>0&&slots.filter(Boolean).length===1);
   check('a missing Discord acknowledgement does not release a slot',!(await reserveNotice358(normal,String(spent.n+1))));
+  // Regular members use the same status-notice machinery from the admin,
+  // website and Discord review paths, without disclosing answers to the channel.
+  const alertsEnv={...raiderEnv,EVENT_DISCORD_DELIVERY:'on'};
+  const firstMember=await admin('/api/admin/applications/'+mod+'/status',{status:'reviewing',note:'private memo'},await prepareApproval(mod));
+  check('ordinary Member status changes notify via the admin path',firstMember.status===200&&(await firstMember.json()).notice==='posted'&&
+    (await nextSteps(mod)).content.includes('Under review'));
+  const memberRev=await readPrimeReview(alertsEnv,officer,mod);
+  const memberResolved=await decidePrimeReview(alertsEnv,officer,mod,memberRev.revision,'accepted','discord');
+  check('ordinary Member approval notifies once with private status',memberResolved.notice==='posted'&&
+    (await nextSteps(mod)).content.includes('Accepted')&&
+    await refused(()=>decidePrimeReview(alertsEnv,officer,mod,memberRev.revision,'accepted','discord'),409));
+  const account=()=>normal.prepare('SELECT * FROM site_applications WHERE discord_id=?1').bind(mod).first();
+  const beforeAlert=await account();
+  const prefs=async(a,ping,extra={})=>saveApplication(alertsEnv,{discord_id:mod},{editToken:await applicationEditToken219(a),raidPings:ping,raidAlertsOnly:true,...extra});
+  check('accepted users can change only alerts, never answers or status',(await prefs(beforeAlert,true,{status:'submitted'})).status===400&&
+    (await prefs(beforeAlert,true)).status===200&&(await prefs(beforeAlert,false)).status===409);
+  const afterAlert=await account(), opted=JSON.parse(afterAlert.answers);
+  check('the alert opt-in keeps existing review metadata and answers',opted.raidPings===true&&opted.raidPingsAt>0&&
+    opted.why===payload.why&&afterAlert.updated_at===beforeAlert.updated_at&&afterAlert.status==='accepted'&&afterAlert.reviewed_by===officer);
+  check('turning alerts off takes effect immediately',(await prefs(afterAlert,false)).status===200&&JSON.parse((await account()).answers).raidPings===false);
+  const now=Math.floor(Date.now()/1000), event='u'.repeat(22), forum='raid-forum342:'+event;
+  const wire=JSON.stringify({state:'posted',revision:1,starts:now+3600,threadId:'700000000000000088',messageId:'700000000000000088'});
+  const opt=(id,age)=>normal.prepare("UPDATE site_applications SET answers=json_set(answers,'$.raidPings',json('true'),'$.raidPingsAt',CAST(?2 AS INTEGER)) WHERE discord_id=?1").bind(id,now-age);
+  await normal.batch([opt(raider,1800),opt(other,-3600),opt(applicant,1800),
+    normal.prepare("INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_at,updated_at,retain_until) VALUES(?1,?1,'Secret date',?2+3600,60,?2+7200,?2,?2,?2+7400)").bind(event,now),
+    normal.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,?3)").bind(forum,wire,now)]);
+  check('pre-existing forum posts are not backfilled',await advanceAlerts370(alertsEnv)==='idle');
+  await normal.batch(alertQueue370(alertsEnv,event,wire));
+  const race=await Promise.all([advanceAlerts370(alertsEnv),advanceAlerts370(alertsEnv)]);
+  check('racing ticks notify only the original active opt-in once '+race.join(','),race.filter(x=>x==='posted').length===1&&await advanceAlerts370(alertsEnv)==='idle');
+  await normal.batch(alertQueue370(alertsEnv,event,wire));
+  check('a replay cannot reuse a spent provider claim',await advanceAlerts370(alertsEnv)==='held');
+  await normal.batch([...alertQueue370(alertsEnv,event,wire),normal.prepare("UPDATE community_events SET status='cancelled' WHERE id=?1").bind(event)]);
+  check('cancelled raids never send a queued alert',await advanceAlerts370(alertsEnv)==='done');
   return Response.json(checks);
 }};

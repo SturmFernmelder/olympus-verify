@@ -33,6 +33,7 @@ export async function checkPlannerLanding340(h,root,check){
   async function api(method,url,body,options){
     const parsed=new URL(url,location.href),query=parsed.searchParams;
     if(method!=='GET'||body!==undefined||parsed.origin!==location.origin)throw Error('Unexpected planner request');
+    if(parsed.pathname==='/api/community/raid-schedule'&&query.get('access')==='1')return {canScheduleEvent:false,canScheduleRaid:false};
     if(parsed.pathname==='/api/community/raid-planning'&&query.get('view')==='templates'){
       authorityReads++;
       if(scenario==='authority_failure')throw Error('Fixture role read unavailable');
@@ -154,6 +155,24 @@ export async function checkPlannerLanding340(h,root,check){
     check('failed Forever authority leaves scheduling hidden while calendar browsing works',cards().length===4&&schedule().hidden);
     scenario='normal';const priorReads=authorityReads;await mount(false);
     check('a read-only member sees calendar and Forever links with protected schedule and charter tools unavailable',schedule().hidden&&!link('Raid teams')&&!link('Mount Olympus rosters')&&!root.querySelector('details.planner-tools')&&cards().length===4&&authorityReads===priorReads);
+    root.replaceChildren();
+    const sharedCalls=[];
+    await renderRaidPlanner(root,{h,canUseTools:false,scheduleOnly:true,focusRaid:august.id,live:()=>active,
+      readFailureLine:(_el,err)=>{throw err;},
+      api:async(method,url)=>{
+        const route=new URL(url,location.href),q=route.searchParams;
+        if(method!=='GET'||route.pathname!=='/api/community/raid-schedule')throw Error('Private planner request');
+        if(q.get('access')==='1')return {canScheduleEvent:true,canScheduleRaid:true};
+        sharedCalls.push(q.get('id')||new RealDate(q.get('from')).getMonth());
+        return {raids:[{id:august.id,title:august.title,startsAt:august.startsAt,capacity:20,openPlaces:4,
+          endsAt:local(8,1,13),signupClosesAt:august.signupClosesAt}],next:null};
+      }});
+    check('a homepage raid opens its actual month and date with open places and no roster or organizer disclosure',
+      sharedCalls.join()===august.id+',7' && selected()?.dataset.date==='2026-08-01' && root.querySelector('.rp-event h3')?.textContent===august.title &&
+      root.textContent.includes('4 signups left') && !link('Roster & waitlist') && !root.querySelector('[aria-label="Role still needed"]') &&
+      !root.textContent.includes('Organizer ·') && !root.querySelector('details.planner-tools') && root.scrollWidth<=innerWidth+1);
+    check('fresh scheduling authority surfaces both forms without granting roster access',
+      !schedule().hidden && !link('Schedule an event').hidden && link('Schedule an event').hash==='#/community/calendar/new');
     scenario='suspended';release=null;const before=mount();await wait(()=>release);
     by('button','Next month').click();await wait(()=>cards().includes('August raid'));release();await before;
     check('a late request from the previous month leaves the selected month intact',cards().join()==='August raid'&&schedule().hidden);

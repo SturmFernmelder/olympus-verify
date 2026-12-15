@@ -2,6 +2,25 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .370 · Guild hall · 14 December 2026
+
+Verify the three nearest shared raids and recent publisher headlines on Home,
+regular membership fields on Apply, the unified Vote inbox and Community
+rosters. Check guide illustrations on wide and narrow screens. The site
+reads the current offices in Olympus Forever. Only Guild Officers and above
+vote and decide. Both councils can publish and schedule. Raid leaders can
+schedule raids. Exercise role changes, changed answers, concurrent decisions,
+notification consent and replay on local D1 before rollout.
+
+Use the existing Worker and bindings. No schema change or client install.
+Check one confirmed guild update in Forever #announcements and on News after
+live acceptance. No other live test messages, applications, votes or raid
+writes. Website expiry cannot recall a Discord headline. If delivery is
+uncertain, inspect the channel before following up. Never repost to test it.
+Roll back to .369 with matching assets and policies if necessary. Keep any
+incoming applications, votes and alert preferences. Rollback suspends the
+new alert queue and restores the earlier voting and review rules.
+
 ## Build .369 · Automatic guide recovery · 14 December 2026
 
 The two Fire Mage 503s on .368 were 110 ms apart. Both logged D1 overload

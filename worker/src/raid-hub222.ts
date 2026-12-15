@@ -433,7 +433,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const nav:Button222[]=[button('Find raid or ID…',cid(a,'find'),1),button(history?'Upcoming raids':'Raid history',cid(a,history?'hub':'history'))];
   if(p.page>1)nav.push(button('Previous events',cid(a,view,undefined,p.page-1)));
   if(events.length>5&&p.page<100)nav.push(button('More events',cid(a,view,undefined,p.page+1)));
-  if(staff)nav.push(button('Schedule an event…',cid(a,'create'),1));components.push(row(...nav));
+  if(roles.scheduleRaid)nav.push(button(staff?'Schedule an event…':'Schedule a raid…',cid(a,'create'),1));components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
   if(a.guild===OLYMPUS_FOREVER_ID){

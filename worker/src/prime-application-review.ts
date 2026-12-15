@@ -1,3 +1,5 @@
+import { portalAuthority370 } from './portal-authority370';
+import { loadSettings } from './site-data';
 import type { Env } from './env';
 import { postApproval358 } from './raid-approval358';
 import { DiscordError, rest } from './discord';
@@ -12,14 +14,6 @@ import { consumeRateLimit280 } from './soft-rate-limit280';
 const snowflake = (id: unknown): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id);
 const terminal = (status: unknown): status is 'accepted'|'declined' => status === 'accepted' || status === 'declined';
 type ReviewLane = 'member' | 'raider';
-// Owner direction, 12 December 2026: Raider review is an account-specific duty,
-// independent of Site Administrator and the existing Member-review officer roles.
-export function isRaiderReviewer(env: Env, actor: string): boolean {
-  if (!snowflake(actor)) return false;
-  if (isSiteAdmin(env, actor)) return true;
-  const reviewers = (env.SITE_RAIDER_REVIEWERS ?? '').split(',').map(id => id.trim());
-  return reviewers.length <= 64 && reviewers.every(snowflake) && reviewers.includes(actor);
-}
 export class PrimeReviewError extends Error {
   constructor(readonly status: number, message: string, readonly retryAfterSeconds?: number) { super(message); }
 }
@@ -28,7 +22,7 @@ const changed = () => new PrimeReviewError(409, 'This application changed or has
 async function requireReviewer(env: Env, actor: string, lane: ReviewLane): Promise<void> {
   const allowed = primeReviewRoles(env);
   const raider = lane === 'raider';
-  const authority = raider ? isRaiderReviewer(env, actor) && env.GUILD_ID === '236932545793490944' : allowed.length > 0;
+  const authority = raider ? env.GUILD_ID === '236932545793490944' : allowed.length > 0;
   if (!snowflake(actor) || !authority || env.SITE_GUILD_ID !== env.GUILD_ID) throw new PrimeReviewError(403, raider ? 'Raider review requires an authorized application reviewer.' : 'Application review requires a current moderator or officer.');
   const limit=consumeRateLimit280('prime-application-review:'+actor,60,60);
   if(limit.limited) throw new PrimeReviewError(429,'Too many application checks. Try again in '+limit.retryAfterSeconds+' seconds.',limit.retryAfterSeconds);
@@ -41,10 +35,11 @@ async function requireReviewer(env: Env, actor: string, lane: ReviewLane): Promi
     throw new PrimeReviewError(503, 'Discord could not confirm your reviewer access. Try again shortly.');
   }
   if (member?.user?.id !== actor || member.user.bot || member.pending || !Array.isArray(member.roles) ||
-      !member.roles.every(snowflake) || !(raider ? isRaiderReviewer(env, actor) : isSiteAdmin(env, actor) || member.roles.some(role => allowed.includes(role)))) {
+      !member.roles.every(snowflake) || (!raider && !isSiteAdmin(env, actor) && !member.roles.some(role => allowed.includes(role)))) {
     throw new PrimeReviewError(403, raider ? 'Raider review requires an authorized application reviewer.' : 'Application review requires a current moderator or officer.');
   }
   if (raider) {
+    if (!(await portalAuthority370(env,actor)).officer) throw new PrimeReviewError(403,'Guild Officer or higher in Olympus Forever is required.');
     const blocked = (env.BLOCKING_ROLE_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
     const timeout = member.communication_disabled_until;
     if (blocked.some(role => member.roles!.includes(role)) || timeout != null && (!Number.isFinite(Date.parse(timeout)) || Date.parse(timeout) > Date.now())) {
@@ -77,10 +72,10 @@ const actorFence = (param: string, lane: ReviewLane) => `NOT (${guildReaderUnava
    AND reviewer.rejection_event_id IS NULL AND reviewer.rejection_subject_key IS NULL AND reviewer.rejection_scope IS NULL AND reviewer.rejection_window_expired=0)` : '');
 type Row = AppRow & {birth:string; generation:string|null};
 const projection = APPLICATION_EDIT_FIELDS_219.map(key => 'a.'+key).join(',');
-async function snapshot(env:Env, actor:string, id:string, lane:ReviewLane):Promise<Row|null> {
+async function snapshot(env:Env, actor:string, id:string, lane:ReviewLane,board=false):Promise<Row|null> {
   if (!snowflake(id)) throw new PrimeReviewError(400, 'Choose an application from the queue.');
   return env.DB.prepare(`SELECT a.discord_id,${projection},u.account_incarnation AS birth,p.generation
-    ${joined} WHERE a.discord_id=?1 AND ${scopeFor(lane)} AND ${actorFence('?2',lane)}
+    ${joined} WHERE a.discord_id=?1 AND ${scopeFor(lane)} AND ${actorFence('?2',board?'raider':lane)}
     AND a.status IN ('submitted','reviewing','accepted','declined')`).bind(id,actor).first<Row>();
 }
 
@@ -88,10 +83,11 @@ const levelOf = (value:unknown) => typeof value === 'number' && Number.isInteger
 export async function listPrimeReviews(env:Env,actor:string,after='',lane:ReviewLane='member') {
   await requireReviewer(env,actor,lane);
   if(after && !snowflake(after)) throw new PrimeReviewError(400,'Invalid application queue page.');
-  const rows=await env.DB.prepare(`SELECT a.discord_id AS id,a.character,a.status,json_extract(a.answers,'$.characterLevel') AS level
+  const rows=await env.DB.prepare(`SELECT a.discord_id AS id,a.character,a.status,json_extract(a.answers,'$.characterLevel') AS level,
+       json_type(a.answers,'$.raidInterest') AS interest
      ${joined} WHERE a.discord_id>?1 AND a.status IN ('submitted','reviewing') AND ${scopeFor(lane)} AND ${actorFence('?2',lane)}
-     ORDER BY a.discord_id LIMIT 11`).bind(after,actor).all<{id:string;character:string|null;status:string;level:number|null}>();
-  const items=rows.results.slice(0,10).map(row=>({...row,level:levelOf(row.level)}));
+     ORDER BY a.discord_id LIMIT 11`).bind(after,actor).all<{id:string;character:string|null;status:string;level:number|null;interest:string|null}>();
+  const items=rows.results.slice(0,10).map(({interest,...row})=>({...row,level:levelOf(row.level),raidInterest:interest==='true'?true:interest==='false'?false:null}));
   return {items,next:rows.results.length>10 ? items.at(-1)!.id : null};
 }
 
@@ -113,16 +109,18 @@ function availability(hex:string|null|undefined):string|null {
   return lines.length ? lines.join('\n')+' (UTC)' : 'No hours selected';
 }
 
+const ballotRevision370=(row:Row)=>revisionOf({...row,status:'submitted'});
 const revisionOf=async(row:Row)=>(await sha256(JSON.stringify(['prime-application-review/v1',row.discord_id,row.birth,row.generation,
   ...APPLICATION_EDIT_FIELDS_219.map(key=>row[key]??null)]))).slice(0,32);
-export async function readPrimeReview(env:Env,actor:string,id:string,lane:ReviewLane='member') {
-  await requireReviewer(env,actor,lane);
-  const row=await snapshot(env,actor,id,lane);
+export async function readPrimeReview(env:Env,actor:string,id:string,lane:ReviewLane='member',board=false) {
+  await requireReviewer(env,actor,board?'raider':lane);
+  const row=await snapshot(env,actor,id,lane,board);
   if(!row) return null;
   const a=parseAnswers(row.answers);
   const fields:{label:string;value:string}[]=[];
   const add=(label:string,value:unknown)=>{ if(typeof value==='string' && value.trim()) fields.push({label,value}); };
   add('Class',CLASSES.find(c=>c.key===row.class)?.label??row.class);
+  if(typeof a.raidInterest==='boolean')add('Raiding',a.raidInterest?'Interested':'Guild membership only');
   add('Play role',ROLES.find(r=>r.key===row.role)?.label??row.role);
   add('Region',REGIONS.find(r=>r.key===row.region)?.label??row.region);
   add('Specialization',a.specialization);
@@ -132,18 +130,20 @@ export async function readPrimeReview(env:Env,actor:string,id:string,lane:Review
   // Project only the applicant's ordinary recruitment answers. Leadership-only attachments and
   // third-party account references retain the audience specified by the original website form.
   for(const q of QUESTIONS) if(!q.leadership && q.key!=='talentBuild') add(q.label,a[q.key]);
-  return {id:row.discord_id,character:row.character,level:levelOf(a.characterLevel),status:row.status,revision:await revisionOf(row),fields};
+  return {id:row.discord_id,character:row.character,level:levelOf(a.characterLevel),status:row.status,revision:await revisionOf(row),...(board?{ballot:await ballotRevision370(row)}:{}),fields};
 }
 
-export async function decidePrimeReview(env:Env,actor:string,id:string,revision:string,status:'accepted'|'declined',source:'discord'|'website',lane:ReviewLane='member') {
+export async function decidePrimeReview(env:Env,actor:string,id:string,revision:string,status:'accepted'|'declined',source:'discord'|'website',lane:ReviewLane='member',board=false) {
   if(!terminal(status)||!['discord','website'].includes(source)||!(/^[a-f0-9]{32}$/.test(revision))) throw new PrimeReviewError(400,'Choose Accept or Decline on the current application.');
-  await requireReviewer(env,actor,lane);
-  const row=await snapshot(env,actor,id,lane);
+  await requireReviewer(env,actor,board?'raider':lane);
+  const row=await snapshot(env,actor,id,lane,board);
   if(!row||!['submitted','reviewing'].includes(row.status)||await revisionOf(row)!==revision) throw changed();
   const scope=`EXISTS(SELECT 1 FROM site_users u LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
     WHERE u.discord_id=a.discord_id AND u.account_incarnation IS ?4 AND p.generation IS ?5
-    AND ${scopeFor(lane)} AND ${actorFence('?2',lane)})`;
-  const exact=APPLICATION_EDIT_FIELDS_219.map((k,i)=>`a.${k} IS ?${i+6}`).join(' AND ');
+    AND (${scopeFor(lane)}) AND (${actorFence('?2',board?'raider':lane)}))`;
+  // A row-value IS compares nulls exactly without nesting 19 binary ANDs
+  // under the request, privacy and eligibility fences (D1 depth limit 100).
+  const exact=`(${APPLICATION_EDIT_FIELDS_219.map(k=>'a.'+k).join(',')}) IS (${APPLICATION_EDIT_FIELDS_219.map((_,i)=>'?'+(i+6)).join(',')})`;
   const stamp='$.'+ORDINARY_DECLINE_ANSWER_KEY;
   const update=env.DB.prepare(`UPDATE site_applications AS a SET status=?3,reviewed_by=?2,reviewed_at=unixepoch(),
     answers=CASE WHEN ?3='declined' THEN json_set(a.answers,'${stamp}',json_array(?4,a.created_at,unixepoch())) ELSE a.answers END
@@ -160,7 +160,9 @@ export async function decidePrimeReview(env:Env,actor:string,id:string,revision:
       generation:row.generation,created:row.created_at,updated:row.updated_at});
     return {id,status,notice};
   }
-  return {id,status};
+  const notice=await postApproval358(env,{type:'change',id,actor,status,birth:row.birth,generation:row.generation,
+    created:row.created_at,updated:row.updated_at,decision:revision});
+  return {id,status,notice};
 }
 
 export async function primeReviewWebsite(request:Request,env:Env,actor:string):Promise<Response> {
@@ -172,6 +174,7 @@ export async function raiderReviewWebsite(request:Request,env:Env,actor:string):
 async function reviewWebsite(request:Request,env:Env,actor:string,lane:ReviewLane):Promise<Response> {
   try {
     const url=new URL(request.url);
+    if(lane==='raider' && url.searchParams.get('board')==='1') return await officerBoard370(request,env,actor,url.searchParams);
     if(request.method==='GET') {
       const id=url.searchParams.get('applicant');
       if(id===null) return apiJson(await listPrimeReviews(env,actor,url.searchParams.get('after')??'',lane));
@@ -189,4 +192,70 @@ async function reviewWebsite(request:Request,env:Env,actor:string,lane:ReviewLan
       e.retryAfterSeconds ? {'Retry-After':String(e.retryAfterSeconds)} : {});
     throw e;
   }
+}
+
+// One officer inbox. Keep existing pure membership and legacy raider review
+// fences. No mixed or confidential leadership application becomes votable.
+// Use the existing privacy-covered vote store. A changed application has a
+// different key so a vote never silently transfers to replacement answers.
+async function officerBoard370(request:Request,env:Env,actor:string,q:URLSearchParams):Promise<Response> {
+  if(request.method==='PUT' && request.headers.get('X-Olympus-Reviewer')!==actor)
+    throw new PrimeReviewError(409,'Your signed-in account changed. Reopen the application.');
+  const id=q.get('applicant'), lane=q.get('lane');
+  if (request.method==='GET' && id===null) {
+    await requireReviewer(env,actor,'raider');
+    const after=q.get('after')||'';
+    if(after&&!snowflake(after)) throw new PrimeReviewError(400,'Invalid page.');
+    const rows=await env.DB.prepare(`SELECT a.discord_id AS id,a.character,a.class,a.status,a.position AS lane,
+      json_extract(a.answers,'$.characterLevel') AS level,
+      CASE WHEN a.position='raider' OR json_extract(a.answers,'$.raidInterest')=1 THEN 1 ELSE 0 END AS raiding
+      ${joined} WHERE a.discord_id>?1 AND a.status IN ('submitted','reviewing')
+      AND ((${scoped}) OR (${raiderScope})) AND ${actorFence('?2','raider')}
+      ORDER BY a.discord_id LIMIT 26`).bind(after,actor).all<{id:string;level:number|null}>();
+    const items=rows.results.slice(0,25).map(x=>({...x,level:levelOf(x.level)}));
+    return apiJson({items,next:rows.results.length>25?items.at(-1)!.id:null});
+  }
+  if (!snowflake(id) || (lane!=='member'&&lane!=='raider') || actor===id) throw new PrimeReviewError(400,'Choose another member from the queue.');
+  if (request.method==='GET') {
+    const review=await readPrimeReview(env,actor,id,lane,true);
+    if (!review || !['submitted','reviewing'].includes(review.status)) throw changed();
+    const {ballot,...details}=review;
+    const votes=await voteCounts370(env,id,actor,ballot!);
+    return apiJson({...details,...votes});
+  }
+  if(request.method!=='PUT') return apiJson({error:'method'},405);
+  if(request.headers.get('X-Olympus')!==PAGE_VERSION) throw new PrimeReviewError(409,'Refresh this page before continuing.');
+  const data=await readJson(request);
+  if(!data||data.applicant!==id||typeof data.revision!=='string') throw changed();
+  const keys=Object.keys(data).sort().join(',');
+  if(keys==='applicant,revision,status' && terminal(data.status))
+    return apiJson(await decidePrimeReview(env,actor,id,data.revision,data.status,'website',lane,true));
+  if(keys!=='applicant,revision,vote'||typeof data.vote!=='number'||![0,-1,1].includes(data.vote)) throw new PrimeReviewError(400,'Choose a vote.');
+  await requireReviewer(env,actor,'raider');
+  const row=await snapshot(env,actor,id,lane,true);
+  if(!row || !['submitted','reviewing'].includes(row.status) || await revisionOf(row)!==data.revision) throw changed();
+  const ballot=await ballotRevision370(row), key='application:'+ballot;
+  // A row-value IS compares nulls exactly without nesting 19 binary ANDs
+  // under the request, privacy and eligibility fences (D1 depth limit 100).
+  const exact=`(${APPLICATION_EDIT_FIELDS_219.map(k=>'a.'+k).join(',')}) IS (${APPLICATION_EDIT_FIELDS_219.map((_,i)=>'?'+(i+6)).join(',')})`;
+  const current=`EXISTS (SELECT 1 ${joined} WHERE a.discord_id=?1 AND (${scopeFor(lane)}) AND (${actorFence('?2','raider')})
+    AND u.account_incarnation IS ?4 AND p.generation IS ?5 AND ${exact})`;
+  const gate=`COALESCE((SELECT value FROM site_settings WHERE key='votingOpen'),'1') IN ('1','true')`;
+  const sql=data.vote===0 ? `DELETE FROM site_board_votes WHERE candidate_id=?1 AND voter_id=?2 AND role_key=?3 AND ${current}` :
+    `INSERT INTO site_board_votes(voter_id,candidate_id,role_key,vote,created_at,updated_at)
+     SELECT ?2,?1,?3,?${6+APPLICATION_EDIT_FIELDS_219.length},unixepoch(),unixepoch() WHERE ${current} AND ${gate}
+     ON CONFLICT(voter_id,candidate_id,role_key) DO UPDATE SET vote=excluded.vote,updated_at=excluded.updated_at`;
+  const saved=await env.DB.prepare(sql).bind(id,actor,key,row.birth,row.generation,...APPLICATION_EDIT_FIELDS_219.map(k=>row[k]??null),
+    ...(data.vote===0?[]:[data.vote])).run();
+  if(saved.meta.changes!==1) throw changed();
+  return apiJson(await voteCounts370(env,id,actor,ballot));
+}
+async function voteCounts370(env:Env,id:string,actor:string,revision:string) {
+  const count=await env.DB.prepare(`SELECT COUNT(CASE WHEN vote=1 THEN 1 END) AS support,
+    COUNT(CASE WHEN vote=-1 THEN 1 END) AS oppose,
+    COALESCE(MAX(CASE WHEN voter_id=?1 THEN vote END),0) AS mine
+    FROM site_board_votes v JOIN site_users voter ON voter.discord_id=v.voter_id
+    WHERE v.candidate_id=?2 AND v.role_key=?3 AND voter.denied=0 AND voter.in_server=1
+    AND NOT (${guildReaderUnavailableSql('v.voter_id')})`).bind(actor,id,'application:'+revision).first();
+  return {tally:count,votingOpen:(await loadSettings(env)).votingOpen};
 }

@@ -2,6 +2,7 @@
  * No synthetic session, personal data in the timer or private charter posting.
  * A durable claim is terminal for posting, including a crash after the claim. */
 import type {Env} from './env';
+import {alertQueue370} from './raid-alerts370';
 import {now} from './db';
 import {sign} from './site-core';
 import {randomToken,communityFeatures} from './community-context';
@@ -215,8 +216,11 @@ export async function advanceForum342(env:Env){
  if(result.state==='posted'){
    if(result.threadId&&result.threadId===result.messageId&&snow.test(result.threadId)&&
       await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID).catch(()=>false)){
-     const saved=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
-       WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire,JSON.stringify({...claimed,...result})).run();
+     const receipt=JSON.stringify({...claimed,...result});
+     const mark=db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
+       WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire,receipt);
+     const alerts=alertQueue370(env,id,receipt);
+     const saved=alerts.length?(await db.batch([mark,...alerts]))[0]!:await mark.run();
      if(saved.meta.changes===1)return 'posted';
    }
    await cas(wire,{...claimed,...result,state:'unknown'});return 'unknown';

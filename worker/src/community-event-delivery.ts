@@ -89,8 +89,8 @@ export async function eventOfficerNow(env: Env, ctx: RaidTeamContext): Promise<b
  * unchanged CL2-016 predicate, `council` is slots 0 and 1 of the same role set). Both need a roster-confirmed account;
  * a provider failure is false for both, so it refuses. Dynamic import: the authority module imports this one.
  */
-export async function eventRolesNow(env: Env, ctx: RaidTeamContext): Promise<Readonly<{ officer: boolean; council: boolean }>> {
-  const none = Object.freeze({ officer: false, council: false });
+export async function eventRolesNow(env: Env, ctx: RaidTeamContext): Promise<import("./guild-command-authority219").CalendarPermissions370> {
+  const none = Object.freeze({ officer: false, council: false, scheduleEvent: false, scheduleRaid: false });
   const d = destination(env);
   if (!ctx.subject || !ctx.capabilities.confirmedGuildData || !d) return none;
   try {

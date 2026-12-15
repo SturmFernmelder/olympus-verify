@@ -8,7 +8,7 @@ import { discordCommandOwner225 } from './discord-command-owner225';
 import { hasCanonicalMemberAccess233 } from './canonical-ranks233';
 import { snowflakeTime } from './site-data';
 
-interface DiscordMember {user:{id:string;username:string;bot?:boolean}; roles:string[]; pending?:boolean; joined_at?:string}
+interface DiscordMember {user:{id:string;username:string;bot?:boolean}; roles:string[]; pending?:boolean; joined_at?:string; communication_disabled_until?:string|null}
 async function currentMember(env:Env,guild:string,id:string,trackResourceRead=false){
   const path=`/guilds/${guild}/members/${id}`;
   const read=trackResourceRead?await (await import('./raid-resources343-provider')).resourceRead(env,path):null;
@@ -17,9 +17,16 @@ async function currentMember(env:Env,guild:string,id:string,trackResourceRead=fa
     (m.user.bot===undefined||m.user.bot===false) && (m.pending===undefined||m.pending===false) &&
     Array.isArray(m.roles) && m.roles.every(v=>typeof v==='string' && /^[1-9][0-9]{16,19}$/.test(v)) ? m:null;
 }
+export async function foreverMemberRoles370(env:Env,id:string,trackResourceRead=false):Promise<readonly string[]|null>{
+  if(!validForeverInstall(env)||!/^\d{17,20}$/.test(id))return null;
+  const m=await currentMember(env,OLYMPUS_FOREVER_ID,id,trackResourceRead);
+  if (!m) return null;
+  const until = m.communication_disabled_until;
+  // Timed-out members may still be present, but their roles cannot schedule.
+  return until != null && !(Date.parse(until) <= Date.now()) ? [] : m.roles;
+}
 export async function presentInForever(env:Env,id:string,trackResourceRead=false):Promise<boolean>{
-  if(!validForeverInstall(env)||!/^\d{17,20}$/.test(id))return false;
-  return !!await currentMember(env,OLYMPUS_FOREVER_ID,id,trackResourceRead);
+  return !!await foreverMemberRoles370(env,id,trackResourceRead);
 }
 /** Scheduled private team work cannot reuse an expired Discord interaction. */
 export async function currentRaidParticipant338(env:Env,id:string):Promise<boolean>{

@@ -20,13 +20,21 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   const stepOne=await call(3,'primeapp:apply');
   check('PRIME application opens a native form and writes no profile or draft',stepOne.type===9&&stepOne.data.components.length===5&&
     !await raw.prepare('SELECT 1 FROM site_users WHERE discord_id=?').bind(actor).first());
-  const char={character:'Ñò Example',level:'51',class:['priest'],role:['healer'],region:['na_central']};
-  const review=await call(5,stepOne.data.custom_id,char);
-  check('first step returns private consent and character review',review.data.flags===64&&review.data.content.includes('permanent')&&review.data.embeds[0].description.includes('Ñò Example'));
+  const char={first:'Ñò',last:'Example',level:'51',class:['priest'],role:['healer']};
+  check('both name fields and level are required',
+    (await call(5,stepOne.data.custom_id,{...char,last:''})).data.content.includes('separately')&&
+    (await call(5,stepOne.data.custom_id,{...char,level:''})).data.content.includes('level'));
+  const choose=async(key,change,plan='alerts')=>{
+    const s=await call(5,key,change);
+    const chooser=await call(3,button(s,'Choose membership'),{},actor,{message:{flags:64,embeds:s.data.embeds}});
+    return call(5,chooser.data.custom_id,{summary:s.data.embeds[0].description,region:['na_central'],plans:[plan]});
+  };
+  const review=await choose(stepOne.data.custom_id,char);
+  check('membership step returns private consent and character review',review.data.flags===64&&review.data.content.includes('permanent')&&review.data.embeds[0].description.includes('Ñò Example'));
   const finish=button(review,'I understand · Continue'), message={flags:64,embeds:review.data.embeds};
   check('copied continuation cannot open another member’s application',(await call(3,finish,{},stranger,{message})).type===4);
   const final=await call(3,finish,{},actor,{message});
-  check('second modal collects availability, voice and both written answers',final.type===9&&final.data.components.length===5);
+  check('final modal collects availability, voice and both written answers',final.type===9&&final.data.components.length===5);
   const answers={summary:review.data.embeds[0].description,schedule:'America/Chicago | Sun 22-02; Tue 10-14',
     voice:['listen'],experience:'I started playing last month.',why:'I want to help other members learn dungeons.'};
   check('bad availability never provisions an applicant',(await call(5,final.data.custom_id,{...answers,schedule:'Not/AZone | Mon 18-21'})).data.content.includes('IANA')&&
@@ -35,7 +43,7 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   const saved=await raw.prepare('SELECT a.*,u.in_server,s.state FROM site_applications a JOIN site_users u USING(discord_id) JOIN privacy_subjects s ON s.subject_id=u.discord_id WHERE discord_id=?').bind(actor).first();
   check('genuine first-time Discord applicant persists in the canonical intake and active privacy lifecycle',
     submitted.data.content.includes('saved for moderator')&&saved.status==='submitted'&&saved.state==='active'&&saved.character==='Ñò Example'&&
-    JSON.parse(saved.answers).characterLevel===51&&JSON.parse(saved.answers).why===answers.why&&saved.board_at===null&&saved.avail_tz==='America/Chicago'&&availBits(saved.avail).filter(Boolean).length===8);
+    JSON.parse(saved.answers).characterLevel===51&&JSON.parse(saved.answers).raidInterest===true&&JSON.parse(saved.answers).raidPings===true&&JSON.parse(saved.answers).why===answers.why&&saved.board_at===null&&saved.avail_tz==='America/Chicago'&&availBits(saved.avail).filter(Boolean).length===8);
   check('same-week schedule across midnight round trips with site timezone',
     scheduleFields(scheduleText(saved.avail,saved.avail_tz)).avail===saved.avail);
   const replay=await call(5,final.data.custom_id,answers);
@@ -50,7 +58,7 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   const readMain=()=>raw.prepare('SELECT character,class,answers,updated_at FROM site_applications WHERE discord_id=?').bind(actor).first();
   async function editClass(className){
     const menu=await call(3,'primeapp:status'),edit=await call(3,button(menu,'Edit character & answers'));
-    const summary=await call(5,edit.data.custom_id,{...char,class:[className]});
+    const summary=await choose(edit.data.custom_id,{...char,class:[className]},'raid');
     const details=await call(3,button(summary,'I understand · Continue'),{},actor,{message:{flags:64,embeds:summary.data.embeds}});
     return call(5,details.data.custom_id,{...answers,summary:summary.data.embeds[0].description});
   }
@@ -63,7 +71,7 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   const swapped=await editClass('mage'),mage=await readMain(),swappedAnswers=JSON.parse(mage.answers);
   check('Discord class change resets class specialization and reanchors only the empty main while retaining historical alt builds',
     swapped.data.content.includes('specialization for your new class')&&mage.class==='mage'&&!swappedAnswers.specialization&&
-    swappedAnswers.talentBuilds.characters[0].class==='mage'&&swappedAnswers.talentBuilds.characters[1].build30===oldAlt&&
+    swappedAnswers.raidInterest===true&&swappedAnswers.raidPings===false&&swappedAnswers.talentBuilds.characters[0].class==='mage'&&swappedAnswers.talentBuilds.characters[1].build30===oldAlt&&
     swappedAnswers.professions.includes('mining')&&swappedAnswers.extra===after.extra);
   for(const key of ['$.talentBuild','$.talentBuilds.characters[0].build30']){
     await env.DB.prepare('UPDATE site_applications SET answers=json_set(answers,?2,?3) WHERE discord_id=?1')

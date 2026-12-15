@@ -44,14 +44,30 @@ export async function guildDirectoryReadback(base, db, ctx, check) {
     sql("INSERT INTO characters(name_key,name,discord_id,status,bound_at,guid) VALUES('directory rune','Directory Rune',?1,'member',?3,'Player-1-101'),('old echo','Old Echo',?2,'member',?3,'Player-1-103')",target,hidden,at),
     sql("INSERT INTO roster_members(snapshot_id,name_key,name,rank,level,class,guid,officer_note) VALUES(?1,'directory rune','Directory Rune','Member',60,'Mage','Player-1-101','PRIVATE NOTE'),(?1,'guild peer','Guild Peer','Initiate',30,'Druid','Player-1-102','PRIVATE NOTE'),(?1,'new echo','New Echo','Veteran',55,'Hunter','Player-1-103','PRIVATE NOTE')",id),
     sql("INSERT INTO site_settings(key,value,updated_at) VALUES('discordDirectoryHidden',?1,?2)",JSON.stringify({[hidden]:'discord-only-optout-v1'}),at)]);
+  await env.DB.batch([
+    sql("UPDATE roster_members SET last_online=172800 WHERE snapshot_id=?1 AND name_key='directory rune'",id),
+    sql("INSERT INTO roster_first_seen(name_key,first_seen) VALUES('directory rune',?1)",at-50000),
+  ]);
   const initial=await page();
   check('signed-in Discord server member without a guild link sees only character and rank',initial.status===200&&
     initial.body.officer===false&&initial.body.roster?.asOf===at&&initial.cache?.includes('no-store')&&
     JSON.stringify(initial.body.roster.members)==='[{"name":"Directory Rune","rank":"Member"},{"name":"Guild Peer","rank":"Initiate"}]',initial.status);
   const detail=await page('?detail=officer');
-  check('current officer receives class and level without notes, GUIDs or Discord IDs',detail.body.officer===true&&
-    JSON.stringify(detail.body.roster?.members[0])==='{"name":"Directory Rune","rank":"Member","level":60,"class":"Mage"}'&&
-    detail.body.roster.members.length===2);
+  const detailRow=detail.body.roster?.members[0];
+  check('double-checked officer sees the native link status and observation history without notes, GUIDs or Discord IDs',
+    detail.body.officer===true&&detailRow?.class==='Mage'&&detailRow.level===60&&detailRow.firstSeen===at-50000&&detailRow.awaySeconds===172800&&
+    detailRow.verification==='verified'&&detail.body.roster?.members[1].verification==='unverified'&&detail.body.roster.members.length===2&&
+    !/PRIVATE NOTE|Player-|80000000000000078/.test(JSON.stringify(detail.body)),detail.status);
+  const filtered=(await page('?rank=Member&sort=reverse')).body.roster;
+  const forgedFilter=(await page('?class=Druid&sort=away')).body.roster;
+  const classFilter=(await page('?class=druid&detail=officer&sort=level')).body.roster;
+  check('rank counts omit hidden namesakes, member reads cannot filter by private data, officer class filter spans the roster',
+    filtered.matched===1&&filtered.members[0].name==='Directory Rune'&&filtered.ranks.length===2&&!filtered.ranks.some(x=>x.rank==='Veteran')&&
+    forgedFilter.matched===2&&forgedFilter.members[0].name==='Directory Rune'&&classFilter.matched===1&&classFilter.members[0].name==='Guild Peer');
+  await sql('UPDATE roster_snapshots SET exported_at=?2 WHERE id=?1',id,at-3900).run();
+  check('a roster outside the native display age withholds link standing',
+    (await page('?detail=officer')).body.roster.members.every(r=>r.verification==='unknown'));
+  await sql('UPDATE roster_snapshots SET exported_at=?2 WHERE id=?1',id,at).run();
   check('site roster uses literal search and withholds unapproved branch data',
     (await page('?search=%25')).body.roster.members.length===0&&(await page('?guild=Olympus%20II')).body.roster===null);
   const branch=await page('?guild=Olympus%20II&detail=officer'), branchBasic=await page('?guild=Olympus%20II');
@@ -135,8 +151,13 @@ export async function guildDirectoryReadback(base, db, ctx, check) {
       "SELECT ?1,lower("+name+"),"+name+",'Member',60,'Mage',"+guid+" FROM n",id),
     sql('UPDATE roster_snapshots SET member_count=1000 WHERE id=?1',id)]);
   const large=await page('?page=20');
+  const largeOfficer=(await page('?detail=officer&rank=Member&sort=away&class=mage')).body.roster;
+  check('officer rank and class filtering covers all 1,000 characters before limiting to 50',
+    largeOfficer?.matched===998&&largeOfficer.members.length===50&&largeOfficer.more&&
+    largeOfficer.members[0].name==='Directory Rune'&&largeOfficer.members[0].verification==='unknown'&&
+    largeOfficer.members.slice(1).every(r=>r.verification==='verified'));
   const statement=guildRosterRowsSql(false,false);
-  const plan=await db.prepare('EXPLAIN QUERY PLAN '+statement).bind('%',51,950).all();
+  const plan=await db.prepare('EXPLAIN QUERY PLAN '+statement).bind('%',51,950,'').all();
   check('1,000-member roster counts actual visible rows and uses the existing open-job subject index',
     large.status===200&&large.body.roster.members.length===49&&large.body.roster.more===false&&
     plan.results.some(r=>r.detail.includes('SEARCH j USING')&&r.detail.includes('privacy_serving_jobs_open'))&&

@@ -56,6 +56,17 @@ async function run(){
         const board343Reply=await board343(request,u,p);if(board343Reply)return board343Reply;
         const import343Reply=await import343(request,u,p);if(import343Reply)return import343Reply;
         const forumReply=await forum342(request,u,p);if(forumReply)return forumReply;
+        const schedule370=/^Bot synthetic-schedule370-(officer|council|sub|lead|prime|member|expired|pending)$/.exec(request.headers.get('Authorization')||'');
+        if(schedule370){
+          assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
+          const subject=/^\/guilds\/(1578862258392408185|236932545793490944)\/members\/(\d{17,20})$/.exec(p);
+          assert.ok(subject);
+          const office={officer:'1578862258501460035',council:'1578862258413641928',sub:'1579150288793636955',
+            lead:'1578862258501460034',prime:'1579626637950062642',pending:'1578862258501460035',expired:'1578862258501460035'}[schedule370[1]];
+          return Response.json({user:{id:subject[2],username:'fixture',bot:false},
+            roles:subject[1]===canonicalGuild?(schedule370[1]==='member'?[]:[canonicalMember]):office?[office]:[],
+            pending:schedule370[1]==='pending',communication_disabled_until:schedule370[1]==='expired'?new Date(Date.now()+60000).toISOString():null});
+        }
         if(request.headers.get('Authorization')==='Bot synthetic-signup-deadline'){
           assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
           if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});

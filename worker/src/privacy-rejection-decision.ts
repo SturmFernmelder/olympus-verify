@@ -217,6 +217,16 @@ export function openRaidReview358(origin:MembershipDecisionOrigin,env:Env){
  return {type:'application' as const,id:t.id,actor:t.session.u,position,birth:t.targetNonce,generation:t.g,created,updated};
 }
 
+/** Inspect the original admission only after a winning business decision.
+ * A note edit or rejection marker must never generate an application ping. */
+export function changedApplication370(origin:MembershipDecisionOrigin,env:Env,status:string){
+ const o=original(origin,env),t=targets.get(origin);
+ if(!o.spent||!t||t.route!=='status'||t.action!=='business_only'||!t.app)return null;
+ const [before,,,,,,created,updated]=JSON.parse(t.app) as unknown[];
+ if(before===status||typeof created!=='number'||typeof updated!=='number')return null;
+ return {type:'change' as const,id:t.id,actor:t.session.u,status,birth:t.targetNonce,generation:t.g,created,updated,decision:t.decisionId};
+}
+
 function applicationStatusStatement(env:Env,t:Target,values:Readonly<{status?:string;note?:string|null;at:number}>):D1PreparedStatement {
  const app=t.app===null?null:JSON.parse(t.app) as unknown[];
  const ordinaryDecline=t.action==='business_only'&&values.status==='declined'&&pureMemberApplication(app);

@@ -11,7 +11,7 @@ import { APPLICATION_SPECS_219 } from './application-specs219';
 import { applicationTalentBuilds, type ApplicationTalentBuilds } from './talent-build-attachment';
 
 const PREFIX='primeapp:form:';
-const PURPOSE='prime-discord-member-form-v1';
+const PURPOSE='prime-discord-member-form-v2';
 const TTL=1800;
 const ack='Joke, troll or abusive applications and voting with multiple accounts can permanently disqualify your account from applications, votes, nominations and reserved names. A permanent denial is final.';
 const terms='Submitting saves your Discord account and answers in the Olympus application system for moderator review. Approval is a recruitment decision. Guild verification and in-game invitations are separate.';
@@ -20,7 +20,7 @@ const button=(label:string,id:string,style=2)=>({type:2,label,custom_id:id,style
 const row=(buttons:unknown[])=>({type:1,components:buttons});
 const modal=(id:string,title:string,components:unknown[])=>json({type:9,data:{custom_id:id,title,components}});
 type Page='character'|'details'|'profile'|'builds';
-const stages=['character','save-character','details','submit','profile','save-profile','builds','save-builds','withdraw','confirm-withdraw'] as const;
+const stages=['character','save-character','plans','save-plans','details','raid','alerts','submit','submit-raid','submit-alerts','profile','save-profile','builds','save-builds','withdraw','confirm-withdraw'] as const;
 type Stage=typeof stages[number];
 type Reference={kind:string;key:string;label:string};
 const str=(v:unknown)=>typeof v==='string'?v:'';
@@ -81,6 +81,10 @@ async function status(env:Env,i:Interaction,a:PrimeApplicant,prefix=''){
   const lines=[prefix,app?'Your application'+(app.character?' for **'+app.character+'**':'')+' is **'+(statusNames[app.status]??'Unavailable')+'**.':
     a.open?'You have no submitted application.':'New applications are closed.'].filter(Boolean);
   if(!available(a))return reply(lines.join('\n')+'\n[Open your application on the Olympus website]('+applyURL(env)+').');
+  if(app&&app.status!=='withdrawn'){
+    const answers=appOut(app).answers;
+    lines.push(answers.raidInterest===true?'Raiding · alerts '+(answers.raidPings===true?'on':'off'):answers.raidInterest===false?'Guild membership only':'Choose your raid preference when you next edit your character.');
+  }
   const buttons=[button(app?.status==='withdrawn'?'Apply again':app?'Edit character & answers':'Start application',await token(env,i,a,'character'),1)];
   if(app&&['submitted','reviewing'].includes(app.status)){
     buttons.push(button('Profile & references',await token(env,i,a,'profile')),button('Talent builds',await token(env,i,a,'builds')),button('Withdraw application',await token(env,i,a,'withdraw'),4));
@@ -90,10 +94,28 @@ async function status(env:Env,i:Interaction,a:PrimeApplicant,prefix=''){
 function characterModal(key:string,a:PrimeApplicant){
   const app=a.application?appOut(a.application):null;
   return modal(key,'OLYMPUS PRIME · Character',[
-    input('character','Character name',40,app?.character??'','Enter your full in-game character name.'),
+    input('first','Character first name',24,app?.character?.split(' ')[0]??'','2 to 12 letters.',false,true,2),
+    input('last','Character last name',24,app?.character?.split(' ')[1]??'','2 to 12 letters.',false,true,2),
     input('level','Current character level',2,app?.answers.characterLevel?String(app.answers.characterLevel):'','Enter a number from 1 to 60.'),
     select('class','Class',[...CLASSES,{key:'undecided',label:'Undecided'}],app?.class),
-    select('role','Preferred role',ROLES,app?.role),select('region','Region',REGIONS,app?.region)]);
+    select('role','Preferred role',ROLES,app?.role)]);
+}
+const plans=[
+  {key:'details',label:'Guild membership only'},
+  {key:'raid',label:'Membership and raiding, no pings'},
+  {key:'alerts',label:'Membership and raiding, ping me for new raids'},
+] as const;
+function plansModal(key:string,a:PrimeApplicant,summary:string){
+  const app=a.application?appOut(a.application):null;
+  return modal(key,'OLYMPUS PRIME · Membership',[
+    input('summary','Character, level, class and role',135,summary,'Keep the four fields separated by |.'),
+    select('region','Where do you play from?',REGIONS,app?.region),
+    select('plans','Guild membership and raid alerts',plans)]);
+}
+function overview(i:Interaction) {
+  const message=i.message as {flags?:number;embeds?:{title?:string;description?:string}[]}|undefined;
+  return message && ((message.flags??0)&64) ? message.embeds?.find(e=>e.title===summaryTitle)?.description : undefined;
+
 }
 const summaryTitle='Your character selection';
 function detailsModal(key:string,a:PrimeApplicant,summary:string){
@@ -160,11 +182,16 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
   const editOpen=!!a.application&&['submitted','reviewing'].includes(a.application.status);
   if(i.type===3){
     if(stage==='character')return characterModal(await token(env,i,a,'save-character'),a);
-    if(stage==='details'){
-      const message=i.message as {flags?:number;embeds?:{title?:string;description?:string}[]}|undefined;
-      const summary=message?.embeds?.find(e=>e.title===summaryTitle)?.description;
-      if(!((message?.flags??0)&64)||!summary||typeof characterFields(summary.split('|'))==='string')return reply(restart);
-      return detailsModal(await token(env,i,a,'submit'),a,summary);
+    if(stage==='plans'){
+      const summary=overview(i);
+      if(!summary||typeof characterFields([...summary.split('|'),REGIONS[0]!.key])==='string')return reply(restart);
+      return plansModal(await token(env,i,a,'save-plans'),a,summary);
+    }
+    if(stage==='details'||stage==='raid'||stage==='alerts'){
+      const summary=overview(i);
+      if(!summary||typeof characterFields(summary.split('|'))==='string')return reply(restart);
+      const next=stage==='details'?'submit':stage==='raid'?'submit-raid':'submit-alerts';
+      return detailsModal(await token(env,i,a,next),a,summary);
     }
     if(!editOpen)return reply(restart);
     if(stage==='profile'||stage==='builds')return optionalModal(await token(env,i,a,stage==='profile'?'save-profile':'save-builds'),stage,a);
@@ -172,20 +199,32 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
       {components:[row([button('Confirm withdrawal',await token(env,i,a,'confirm-withdraw'),4),button('Keep application','primeapp:status')])]});
   }
   if(i.type===5&&stage==='save-character'){
-    const c=characterFields(['character','level','class','role','region'].map(key=>field(i,key)));
+    const parts=['first','last'].map(key=>field(i,key).normalize('NFC'));
+    if(!parts.every(p=>/^\p{L}{2,12}$/u.test(p)))return reply('Enter your first and last character names separately, 2 to 12 letters each.');
+    const c=characterFields([parts.join(' '),...['level','class','role'].map(key=>field(i,key)),REGIONS[0]!.key]);
+    if(typeof c==='string')return reply(c,{components:[row([button('Edit character',await token(env,i,a,'character'))])]});
+    return reply('Choose guild membership alone or include raiding. Only the ping option enables public mentions in #olympus-notices for new guild raid signups. You can change it on your application.',
+      {embeds:[{title:summaryTitle,description:[c.character,c.level,c.class,c.role].join(' | ')}],
+       components:[row([button('Choose membership',await token(env,i,a,'plans'),1),button('Edit character',await token(env,i,a,'character'))])]});
+  }
+  if(i.type===5&&stage==='save-plans'){
+    const choice=plans.find(item=>item.key===field(i,'plans'));
+    if(!choice)return reply('Choose guild membership only or guild membership and raiding.');
+    const c=characterFields([...field(i,'summary').split('|'),field(i,'region')]);
     if(typeof c==='string')return reply(c,{components:[row([button('Edit character',await token(env,i,a,'character'))])]});
     const specNotice=a.application&&a.application.class!==c.class&&appOut(a.application).answers.specialization
       ? ' Changing class resets your specialization. You can choose a new one under Profile & references.' : '';
-    return reply(ack+'\n\n'+terms+' Optional references, professions and talent builds can be added after submitting.'+specNotice,
-      {embeds:[{title:summaryTitle,description:characterSummary(c)}],components:[row([button('I understand · Continue',await token(env,i,a,'details'),1),button('Edit character',await token(env,i,a,'character'))])]});
+    return reply('**'+choice.label+'**\n\n'+ack+'\n\n'+terms+' Optional references, professions and talent builds can be added after submitting.'+specNotice,
+      {embeds:[{title:summaryTitle,description:characterSummary(c)}],components:[row([button('I understand · Continue',await token(env,i,a,choice.key),1),button('Edit character',await token(env,i,a,'character'))])]});
   }
+  const submitting=stage==='submit'||stage==='submit-raid'||stage==='submit-alerts';
   if (consumeRateLimit280('primeapp:write:'+a.id,30,60).limited)return reply('Please wait a minute before saving again.');
   const user={discord_id:a.id},receipt=primeApplicationReceipt(env,i,a);
   let saved:Response;
   let classNotice='';
   if(i.type===3&&stage==='confirm-withdraw'&&editOpen){
     saved=await withdrawApplication(env,user,a.editToken,receipt);
-  }else if(i.type===5&&stage==='submit'){
+  }else if(i.type===5&&submitting){
     const c=characterFields(field(i,'summary').split('|'));
     const schedule=scheduleFields(field(i,'schedule'));
     if(typeof c==='string'||typeof schedule==='string')return reply(typeof c==='string'?c:schedule as string);
@@ -195,7 +234,7 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     if(buildIssue)return reply(buildIssue,{components:[row([button('My application','primeapp:status')])]});
     if(resetsSpec)classNotice=' Choose a specialization for your new class under My application → Profile & references.';
     saved=await saveApplication(env,user,{...body,character:c.character,class:c.class,role:c.role,region:c.region,...schedule,
-      answers:{...body.answers,characterLevel:c.level,voice:field(i,'voice'),experience:field(i,'experience'),why:field(i,'why')}},receipt);
+      answers:{...body.answers,raidInterest:stage!=='submit',raidPings:stage==='submit-alerts',characterLevel:c.level,voice:field(i,'voice'),experience:field(i,'experience'),why:field(i,'why')}},receipt);
   }else if(i.type===5&&editOpen&&(stage==='save-profile'||stage==='save-builds')){
     const optional=readOptional(i,stage==='save-profile'?'profile':'builds',a);
     if(typeof optional==='string')return reply(optional);
@@ -206,6 +245,6 @@ export async function handlePrimeDiscordIntake(env:Env,i:Interaction):Promise<Re
     const error=await saved.json<{message?:string}>();
     return reply(error.message??restart);
   }
-  const result=stage==='confirm-withdraw'?'Your Member application was withdrawn.':stage==='submit'?'Your Member application was saved for moderator review.':'Your application changes were saved.';
+  const result=stage==='confirm-withdraw'?'Your Member application was withdrawn.':submitting?'Your Member application was saved for moderator review.':'Your application changes were saved.';
   return reply(result+classNotice,{components:[row([button('My application','primeapp:status',1)])]});
 }

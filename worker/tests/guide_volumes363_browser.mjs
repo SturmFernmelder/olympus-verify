@@ -64,7 +64,7 @@ async function scenario() {
     return response.json();
   }
   function layout(label) {
-    const clipped = all(':is(.volTabs button,.volBar input,.volCard a,.volBook h2,.volChapter h3,.volMenu input,.volMenu select,.volMenu button,.volPage p,h1)').filter(n=>{
+    const clipped = all(':is(.volTabs button,.volBar input,.volCard a,.volPicture,.volBook h2,.volChapter h3,.volMenu input,.volMenu select,.volMenu button,.volPage p,h1)').filter(n=>{
       const box=n.getBoundingClientRect();
       return box.left < -1 || box.right > width+1 || (n.clientWidth && !n.matches('input,select') && n.scrollWidth>n.clientWidth+2);
     });
@@ -153,6 +153,16 @@ async function scenario() {
       restored['class-mage-fire']===3&&restored.sprite>=3&&restored.sprite<=5);
     term.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
 
+    check('A filtered guide omits unrelated illustration strips',!one('.volPicture'));
+    button('.volFind','Clear').click();
+    type(refine,'');
+    const featured=one('.volPicture');
+    featured.scrollIntoView({block:'center'});featured.focus();
+    await until(()=>tooltip()?.querySelector('.volTipTop .volGameIcon img')?.naturalWidth>0,'Illustrated reference card');
+    check('An illustrated reference opens the corresponding item or spell on focus',
+      tooltip().querySelector('.volTipTop').dataset.record===featured.dataset.record);
+    featured.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('Escape dismisses the illustrated reference',!tooltip());
     location.hash=base+'class/mage/frost';
     await until(()=>ready('class/mage/frost'),'Bad gateway and malformed JSON recover automatically');
     check('Transient gateway and invalid payload are both retried',(await control('counts'))['class-mage-frost']===3);
@@ -439,6 +449,13 @@ async function scenario() {
       }
       const source=await read(t.slug.replaceAll('/','-'));
       if(!document.querySelector('.volChapter .volTerm'))throw Error('No interactive references in '+t.slug);
+      const firstPicture=one('.volPicture');
+      if(!firstPicture)throw Error('No in-context illustrations in '+t.slug);
+      await until(()=>getComputedStyle(firstPicture,'::before').backgroundImage.includes('/guide-icons366/'),'Decoded illustration for '+t.slug);
+      await until(()=>getComputedStyle(one('.volBanner')).backgroundImage.includes('/static/wow/'),'Section scene for '+t.slug);
+      if(t.slug==='class/mage/fire')check('Fire Mage uses its own tree art',getComputedStyle(one('.volBanner')).backgroundImage.includes('/bg-41.jpg'));
+      if(all('.volPicture').some(n=>!n.dataset.record||!n.textContent.trim()||!n.style.getPropertyValue('--vol-art')))
+        throw Error('Unresolved illustration at '+t.slug);
       if(t.slug==='class/warrior'){
         check('Trainer rows resolve empty spell names and set lists show individual pieces',
           document.querySelector('.volTerm[data-record="3127"]')?.innerText==='Parry'&&
@@ -590,9 +607,9 @@ try {
       '--disable-sync','--hide-scrollbars','--window-size=' + width + ',900','--user-data-dir=' + path.join(profiles,String(width)),
       'http://127.0.0.1:' + server.address().port + '/viewport/' + width + '/' + run.token],
     {stdio:['ignore','ignore','pipe'],windowsHide:true});
-    // The two real outage backoffs and persistent failure run alongside the
-    // existing full 88-guide sweep. Each individual action has its own limit.
-    const result = await readBrowserScenario(browser,run,{scenarioMs:210000});
+    // Wait for both the scene and a decoded illustration on every route,
+    // alongside the real outage backoffs. Individual action limits still apply.
+    const result = await readBrowserScenario(browser,run,{scenarioMs:300000});
     active = null;
     assert.equal(result.error,undefined,result.error);
     assert.equal(result.width,width);
