@@ -1059,6 +1059,55 @@ local function holdMarker(f,kind)
   local tag=f.e.OlympusHmac.hmacSha256hex(f.e.OlympusVerifyConfig.secret,payload):sub(1,32)
   f.e.OlympusQueue={whisperReview={[tag]=true}}
 end
+local function earlierWhispers()
+  local f=pendingClient(true,false)
+  local intake=f.e.OlympusVerifyDB.intake242
+  holdMarker(f,"held")
+  for i=1,2 do
+    f.now=f.now+1600;f.fresh()
+    local row=f.capture(false)
+    row.status="rejected"
+    local function rejected()
+      return {id=row.id,guid=row.guid,character=row.character,observedAt=f.now+30,status="rejected",mac=string.rep("b",32)}
+    end
+    row.serverReceipt=rejected()
+    intake.acknowledgements[row.id]=rejected()
+    f.later,f.receipt=row,intake.acknowledgements[row.id]
+  end
+  f.advance(90000)
+  return f
+end
+do
+  local f=earlierWhispers()
+  local status=f.status()
+  check("an original held pre-join whisper and two later rejected negatives explain the next step without refresh",
+    status.statusDetail=="prejoin_held" and status.status=="pending" and status.reason:find("My status",1,true)
+    and status.reason:find("Get my code",1,true) and not status.reason:find("Sync",1,true)
+    and not f.eligible() and not f.send() and not f.g.OpenWhisper(f.member.name,f.member.guid) and #f.calls==0
+    and f.g.SubmissionHolds()[f.member.guid] and f.original.status=="pending" and not f.original.serverReceipt)
+  f.now=f.now+600
+  check("an expired roster drops the pre-join hint but keeps the hold",f.status().statusDetail=="refresh_verification" and not f.send())
+  f.fresh();f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member"}
+  f.q.unverified.members={};f.reload()
+  check("fresh verified membership wins over earlier held pre-join history",f.status().status=="verified" and not f.send())
+end
+for label,change in pairs({
+  done=function(f) f.later.status="done" end,
+  guid=function(f) f.receipt.guid="Player-1-AAAA" end,
+  missing=function(f) f.later.serverReceipt=nil end,
+  malformed=function(f) f.later.serverReceipt.observedAt=nil end,
+  changed=function(f) f.receipt.mac=string.rep("e",32) end,
+  positive=function(f) f.later.nativeMembership.member=true end,
+  pending=function(f) f.q.unverified.members[1].pending=true end,
+  equal=function(f) f.later.observedAt=f.original.observedAt end,
+  changedScope=function(f) f.later.realm="Other" end,
+  rank=function(f) f.member.rankIndex=8 end,
+}) do
+  local f=earlierWhispers();change(f);f.reload()
+  check("a later ambiguous result cannot advise a new code or release an officer action "..label,
+    f.status().statusDetail~="prejoin_held" and not f.eligible() and not f.send()
+    and #f.calls==0 and f.g.SubmissionHolds()[f.member.guid])
+end
 for _,serverPending in ipairs({false,true}) do
   local f=pendingClient(true,true)
   holdMarker(f,"unknown")

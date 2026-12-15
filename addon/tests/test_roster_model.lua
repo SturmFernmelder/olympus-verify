@@ -90,6 +90,7 @@ do
     {"whisper_unknown","pending","Check Officer Recovery","Do not resend"},
     {"whisper_held","pending","Review held request","Sync will not retry"},
     {"server_pending","pending","Check Discord status","My status"},
+    {"prejoin_held","pending","Check My status","Get my code"},
     {"prejoin_request","unverified","Get a fresh code","Get my code"},
   }) do
     row.status,row.statusDetail=case[2],case[1]
@@ -129,6 +130,24 @@ do
   check("unknown stop codes never reach the promotion label or reason",
     d.byGuid[id].label=="Review eligibility" and not d.byGuid[id].reason:find("PRIVATE_CANARY",1,true)
     and not ready[id] and f.effects==0)
+end
+
+do
+  local f=fixture(true)
+  local row=f.rows[1]
+  f.e.OlympusLaunchSelected=nil -- an outstanding rank check, not a whisper
+  row.status="unverified"
+  local ready,d=f.read()
+  local info=d.byGuid[row.guid]
+  check("a pending promotion read never implies that an unverified Initiate is verifying",
+    d.current.selection.state=="pending" and info.label=="Verification required" and info.reason:find("Get my code",1,true)
+    and info.reason:find("promotion eligibility",1,true) and not ready[row.guid] and info.verificationHold)
+  row.status="verified"
+  ready,d=f.read()
+  check("a verified Initiate keeps the pending promotion read",d.byGuid[row.guid].label=="Awaiting Watcher result" and not ready[row.guid])
+  row.status,row.statusDetail="pending","local_pending"
+  ready,d=f.read()
+  check("an actual new whisper outranks the pending promotion read",d.byGuid[row.guid].label=="Sync while idle" and not ready[row.guid] and f.effects==0)
 end
 
 do

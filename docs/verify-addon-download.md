@@ -1,8 +1,8 @@
 # Olympus Verify officer addon download
 
-Current package **Olympus Verify 0.6.64** pairs with **Watcher 0.6.58**.
+Current package **Olympus Verify 0.6.65** pairs with **Watcher 0.6.58**.
 
-The unified addon setup page links to `/static/olympus-verify/olympus-verify-0.6.64.zip` and `/static/olympus-verify/version.json`. These are the only two files the Worker serves under `/static/olympus-verify/` (`worker/src/verify-addon-download.ts`). They accept public GET and HEAD on the site host only, need no cookie and never query the database. Any other path under that folder, and either file on another host, answers 404; a method other than GET or HEAD on either file answers 405. The earlier ZIPs still in the folder are kept in Git but never served. Other static files keep their own access rules.
+The unified addon setup page links to `/static/olympus-verify/olympus-verify-0.6.65.zip` and `/static/olympus-verify/version.json`. These are the only two files the Worker serves under `/static/olympus-verify/` (`worker/src/verify-addon-download.ts`). They accept public GET and HEAD on the site host only, need no cookie and never query the database. Any other path under that folder, and either file on another host, answers 404; a method other than GET or HEAD on either file answers 405. The earlier ZIPs still in the folder are kept in Git but never served. Other static files keep their own access rules.
 
 When WoW returns an empty realm, the enrolled PRIME guild master can export a complete roster. Open the guild roster, let it populate including offline members, then run `/olv sync`. The Watcher forwards the observed empty realm and the guild-master evidence. The Worker checks that evidence against the trusted PRIME roster. If the check succeeds, the Watcher downloads the new verification list. WoW imports that file at its next UI load. `/olv roster` reports why a capture was held.
 

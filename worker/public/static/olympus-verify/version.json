@@ -1,16 +1,16 @@
 {
   "schema": "olympus-verify-public-download-v1",
   "addon": "OlympusVerify",
-  "version": "0.6.64",
+  "version": "0.6.65",
   "generator": {
     "path": "scripts/build-verify-addon.cjs",
     "bytes": 5880,
     "sha256": "a9f5d257b81b22a79aaabdc878c737d94ae4199598e1d04a58c97f63d1262349"
   },
   "archive": {
-    "path": "/static/olympus-verify/olympus-verify-0.6.64.zip",
-    "bytes": 1036590,
-    "sha256": "1cced8395f8b628e99e372aa718b39bfad7b4ecad965f05be68bca1d1f941c55"
+    "path": "/static/olympus-verify/olympus-verify-0.6.65.zip",
+    "bytes": 1039548,
+    "sha256": "84cd7c6ef479f5601eefaa260d1c338370c15298fe1f4c012d40a8988bcbe91b"
   },
   "files": [
     {
@@ -35,13 +35,13 @@
     },
     {
       "path": "OlympusVerify/OlympusVerify.lua",
-      "bytes": 247543,
-      "sha256": "dfd1b37f46d5cc837f750a117e1103cb11e0543ae752f2896c6994ec950c38d9"
+      "bytes": 247621,
+      "sha256": "6a7b37ecf742be4eb3bf90f09ef549cded87b007c62e79fcd1dcacf4074b5b02"
     },
     {
       "path": "OlympusVerify/OlympusVerify.toc",
       "bytes": 1200,
-      "sha256": "4ff4fb7f54ac776e3251dcb16ae0f3a2f1256573edc3a0826877068017515514"
+      "sha256": "fd0e7534dd9364da7dacc76cb9a6351d07b0953c7df834945b4fb3ae6e9c7b80"
     },
     {
       "path": "OlympusVerify/OlympusVerifyNativeRankConstants.lua",
@@ -75,8 +75,8 @@
     },
     {
       "path": "OlympusVerify/OlympusVerifyGuild.lua",
-      "bytes": 80660,
-      "sha256": "0bddcf318fb6387ba8ebaa3da42b699a80faa58f74187f8b8d208c6a71c2f333"
+      "bytes": 82628,
+      "sha256": "af61891321144b03596e0bccdeda0e695e8135dafe31b11357761a0c6fad1668"
     },
     {
       "path": "OlympusVerify/OlympusVerifyLaunch229.lua",
@@ -120,13 +120,13 @@
     },
     {
       "path": "OlympusVerify/OlympusVerifyRoster.lua",
-      "bytes": 118247,
-      "sha256": "801f8f9c7805524f210a7948090d6a441d847da13d799ee21fbd21581f5013ea"
+      "bytes": 118400,
+      "sha256": "c3ec6843efb9664d6aecedfbafab3bde80afbb2f37710e7b29275528d7867eaa"
     },
     {
       "path": "OlympusVerify/OlympusVerifyRosterModel.lua",
-      "bytes": 39605,
-      "sha256": "afefa5d64aa65eaf5ca69b4bd1565e886a21ee5fceb9aa97029e84427d10b353"
+      "bytes": 40364,
+      "sha256": "bf76b2efac14d94ed41d6a0777226a82bc6a40613d6796c2b08864fdeae92e08"
     },
     {
       "path": "OlympusVerify/OlympusVerifyTreasury.lua",

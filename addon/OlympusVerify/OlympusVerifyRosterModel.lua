@@ -73,6 +73,7 @@ local requestSteps = {
   awaiting_verification = {"Wait for the Watcher", "Check the desktop Watcher. When the result appears, /reload while idle to load it here. Keep the original request."},
   refresh_verification = {"Refresh with Sync", "Open the full guild roster and click Sync once while idle. Load the new Watcher list before deciding whether to request another code."},
   verification_review = {"Review original request", "Ask the member to check My status in #olympus-verify. Check /olv status and review the original request before sending any reminder."},
+  prejoin_held = {"Check My status", "Earlier whispers did not confirm guild membership. Ask the member to open My status in #olympus-verify. If still unlinked, use Get my code and whisper the new code from this character."},
   prejoin_request = {"Get a fresh code", "The earlier whisper did not show guild membership. Ask the member to open My status in #olympus-verify. If still unlinked, use Get my code and whisper a fresh code from this character now that it is on the roster."},
   pending = {"Verification in progress", "Ask the member to check My status in #olympus-verify. Wait for a verified result before reviewing promotion."},
 }
@@ -347,7 +348,13 @@ function M.Promotions(list, launchAPI, now)
       info=detail("check","New rank check needed","This character held a higher rank before. Review Guild activity, then Sync the full roster. Load the new result at login or reload. The previous promotion cannot be repeated.")
     elseif attemptStatus=="recheck" then info=detail("recheck","Next rank check due","The last rank change is confirmed. In PRIME, Sync checks the next Veteran step. You can also recheck this character now. Load the fresh result, then click once for the next rank.")
     elseif selected and not selected.completed then
-      if selected.state=="pending" then
+      if selected.state=="pending" and initiate(row) and row.status=="unverified" then
+        -- A background promotion check does not submit a verification.
+        -- Keep the row in Promotions, without enabling a promotion or
+        -- overriding the current reminder and removal checks.
+        info=detail("held","Verification required","The Watcher is checking promotion eligibility only. Ask the member to open #olympus-verify, choose Get my code and whisper it from this character.")
+        info.verificationHold=true
+      elseif selected.state=="pending" then
         local label = selected.code=="awaiting-result" and "Awaiting Watcher result"
           or selected.code=="rate-limited-wait" and "Watcher rate limited" or "Watcher check in progress"
         info=detail("checking",label,selected.reason)

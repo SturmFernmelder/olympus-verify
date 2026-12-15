@@ -9420,3 +9420,10 @@ Qualify as for .366, including the actual enUS 1.60.1.71346 projections. No sche
 * Test adjacent and non-adjacent promotions with the Lua harness. Check the public 0.6.64 package and installed files against the release source. Leave local settings untouched. A Member cannot use a one-rank click for a non-adjacent Veteran change. Check the destination explicitly in the native guild roster. Do not submit a live promotion during acceptance.
 * Install Watcher 0.6.58 with the existing state and configuration. Verify separate native tickets use separate requests, untouched tickets drain on ordinary polls and unknown attempts never replay. Check the keyed review indicators without contacting members. Earlier Watchers omit these hints.
 * For rollback, restore the previous qualified Worker and assets together. Leave the private group journal in place. Keep the non-adjacent promotion guard in the local addon and avoid older promotion controls.
+
+## .377 · Guild verification guidance · 15 December 2026
+
+* Publish Olympus Verify 0.6.65 with Watcher 0.6.58. Check the new public ZIP and all its files against the qualified source. Preserve each officer's local settings, private queue, signing material and in-game history.
+* Check an unverified Initiate during an unfinished background promotion scan, an earlier pre-join hold with later signed refusals, a stale list, a newer unknown in-guild whisper and a fresh verified override. Keep all existing promotion, removal and reminder restrictions.
+* No database, identity, role, network or scheduling changes. Back up D1 and check the local restore before deploying. Verify the empty-note readback and compare existing event and signup records.
+* Roll back the Worker and the public package together to .376 if needed. Restore only the prior public addon files on the officer client. Leave Watcher state, outstanding claims and live signups untouched.

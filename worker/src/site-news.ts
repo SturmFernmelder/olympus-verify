@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".377", date: "2026-12-15", lines: [
+      "Olympus Verify 0.6.65 shows Verification required when an unverified Initiate has a promotion check in progress. A promotion check cannot link a Discord account.",
+      "If a fresh roster confirms a character joined after their earlier whispers, the list explains how to check My status and request a new code. Uncertain in-guild attempts still require review.",
+  ]},
   {build: ".376", date: "2026-12-15", lines: [
       "On leader-selected raids you can sign up even when interest exceeds the raid size. Leaders offer seats and each selected player confirms separately.",
       "Open the raid roster to see confirmed groups of five. Organizers and assigned assistants can move players between groups without changing their replies.",
