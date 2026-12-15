@@ -27,9 +27,16 @@ async function raidCalendarFrontend() {
   const finder = () => officer.app.querySelector('select[aria-label="Filter roster by officer decision"]');
   await waitFor(finder, 'the linked roster page');
   const panel = finder().closest('section');
-  check('exact event roster deep link focuses the signup panel',officer.document.activeElement===panel);
+  const roster=officer.app.querySelector('#event-signups');
+  check('exact event roster deep link focuses both the group board and signup list',
+    roster && officer.document.activeElement===roster && roster.contains(panel) &&
+    roster.querySelector('.rg-board') && byText(roster,'button','Jump to signups'));
+  byText(roster,'button','Jump to signups').click();
+  check('the roster shortcut focuses the signup search',officer.document.activeElement===panel.querySelector('input[type="search"]'));
   const overview=officer.app.querySelector('.rp-overview');
-  check('site distinguishes open signup places and open roster places',overview.textContent.includes('2 signup places left')&&overview.textContent.includes('2 unassigned seats'));
+  check('manual signups stay separate from unassigned roster seats',
+    overview.textContent.includes('Signups open') && overview.textContent.includes('regardless of signup order') &&
+    !overview.textContent.includes('signup places left') && overview.textContent.includes('2 unassigned seats'));
   check('retiring members are excluded from the calendar page and its place counts',!panel.textContent.includes('Retiring fixture')&&panel.querySelectorAll('tbody tr').length===2&&panel.textContent.includes('1 confirmed')&&panel.textContent.includes('1 waitlisted'));
   const visibleNames = () => panel.querySelectorAll('tbody tr').filter(row=>!row.hidden).map(row=>row.textContent);
   const filter = (key) => {finder().value=key;fire(finder(),'change');};

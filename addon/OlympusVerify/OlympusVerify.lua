@@ -1276,11 +1276,14 @@ Roster.STATUS_ORDER = { verified = 1, pending = 2, unverified = 3, unknown = 4, 
 -- Display details refine a base status; they never change verification/reminder authority.
 Roster.STATUS_DETAIL_BASE = { verified="verified", pending="pending", unverified="unverified", unknown="unknown",
   local_pending="pending", awaiting_verification="pending", verification_review="pending", refresh_verification="pending", prejoin_request="unverified",
+  whisper_unknown="pending", whisper_held="pending", server_pending="pending",
   prior_record="unknown", link_review="unknown", stale="stale", linked_dated="stale" }
 Roster.STATUS_DETAIL_ORDER = { verified=10, pending=20, local_pending=21, awaiting_verification=22, verification_review=23, refresh_verification=24,
+  whisper_unknown=25, whisper_held=26, server_pending=27,
   unverified=30, prejoin_request=31, unknown=40, prior_record=41, link_review=42, stale=50, linked_dated=51 }
 Roster.STATUS_DETAIL_LABEL = { verified="Verified", pending="Verifying", unverified="Not verified", unknown="Unknown",
   local_pending="Sync needed", awaiting_verification="Awaiting result", verification_review="Check Discord", refresh_verification="Refresh list", prejoin_request="Verify again",
+  whisper_unknown="Result unknown", whisper_held="Request held", server_pending="Discord pending",
   prior_record="Linked (prior record)", link_review="Link needs review", stale="Stale list", linked_dated="Linked (dated)" }
 
 -- A strict display snapshot is separate from Unverified.Source(), which feeds
@@ -4320,7 +4323,7 @@ OlympusVerifySlash234.Register("OLYMPUSVERIFY", {"/olv"}, function(msg)
       OlympusVerifyRoster.Show(arg)
     else
       local list, info = Roster.Members()
-      Print(string.format("%d members: %d verified, %d verifying, %d not verified, %d not in the last list. The roster window is not loaded: restart the game once after updating the addon.",
+      Print(string.format("%d members: %d verified, %d pending or held, %d not verified, %d not in the last list. The roster window is not loaded: restart the game once after updating the addon.",
         info.total, info.verified, info.pending, info.unverified, info.unknown))
       for _, m in ipairs(Roster.Sort(Roster.Filter(list, { text = arg }), "name")) do
         if arg and arg ~= "" then Print(string.format("  %s — %s%s", m.name, m.status, m.discord and (", Discord @" .. m.discord .. (m.display and (" (" .. m.display .. ")") or "")) or "")) end

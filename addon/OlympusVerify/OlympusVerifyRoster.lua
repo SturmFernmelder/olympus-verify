@@ -58,7 +58,7 @@ local STATUS_TEXT = {
 }
 local STATUS_FILTERS = {
   { "all", "All verification states" }, { "verified", "Verified" },
-  { "unverified", "Not verified" }, { "pending", "Verifying now" },
+  { "unverified", "Not verified" }, { "pending", "Pending or held" },
   { "unknown", "All unknown / review" }, { "stale", "All stale" },
   { "prior_record", "Linked (prior record)", true }, { "link_review", "Link needs review", true },
   { "linked_dated", "Linked (dated)", true },
@@ -77,6 +77,9 @@ local ACTION_FILTERS = {
 }
 local NEXT_STEP = {
   verified="For a rank change, select the character and read Promotion. For current Discord access, the member can use My status in #olympus-verify.",
+  whisper_unknown="Review the original whisper in Officer Recovery. Ask the member to check My status in #olympus-verify. Do not resend it.",
+  whisper_held="Check My status in #olympus-verify and ask an officer to review the original. Sync will not retry a held request.",
+  server_pending="Ask the member to check My status in #olympus-verify. There is no matching local whisper to export.",
   pending="Keep the original code. On Fern open /olv status. If an export is pending, click Sync once while idle. The member can follow progress with My status in Discord.",
   unverified="The member can open #olympus-verify, click Get my code, and follow the whisper instructions from this character. Select an online Initiate to send a reminder.",
   prior_record="Ask the member to open My status in #olympus-verify. Have an officer review the earlier link and original proof before taking a guild action.",
@@ -1017,7 +1020,7 @@ function W.Refresh(scrolling)
     SetButtonText(hdr, (view.sort == key and GOLD or GREY) .. title .. arrow .. "|r")
   end
   local shown=#list
-  summary:SetText(string.format("%s%d members|r  %s%d verified|r  %s%d not verified|r  %s%d verifying|r  %s%d review/unknown|r  %s%d stale|r",
+  summary:SetText(string.format("%s%d members|r  %s%d verified|r  %s%d not verified|r  %s%d pending/held|r  %s%d review/unknown|r  %s%d stale|r",
     WHITE,info.total or 0,GREEN,info.verified or 0,RED,info.unverified or 0,YELLOW,info.pending or 0,GREY,info.unknown or 0,YELLOW,info.stale or 0))
   local loadedAt,snapshotAt=cache.loadedAt,cache.snapshotAt
   local sync=OlympusVerifyAutoSync and OlympusVerifyAutoSync.Status and OlympusVerifyAutoSync.Status()

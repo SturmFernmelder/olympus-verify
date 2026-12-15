@@ -67,6 +67,9 @@ local rowHolds = {
 -- supply one. Guild rows carry the classifier in verification, desk rows inline.
 local requestSteps = {
   local_pending = {"Sync while idle", "Open the full guild roster and click Sync once while idle. Keep the Watcher running. The member does not need to whisper again."},
+  whisper_unknown = {"Check Officer Recovery", "The Watcher has no confirmed result for this whisper. Ask the member to check My status in #olympus-verify. Review the original in Officer Recovery. Do not resend."},
+  whisper_held = {"Review held request", "The server held this request. Ask the member to check My status in #olympus-verify. Review the original with an officer. Sync will not retry it."},
+  server_pending = {"Check Discord status", "Ask the member to open My status in #olympus-verify. Discord reports a pending verification without a matching local whisper."},
   awaiting_verification = {"Wait for the Watcher", "Check the desktop Watcher. When the result appears, /reload while idle to load it here. Keep the original request."},
   refresh_verification = {"Refresh with Sync", "Open the full guild roster and click Sync once while idle. Load the new Watcher list before deciding whether to request another code."},
   verification_review = {"Review original request", "Ask the member to check My status in #olympus-verify. Check /olv status and review the original request before sending any reminder."},

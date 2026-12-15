@@ -362,6 +362,42 @@ def _schedule_ordinary_retry(watcher, original, receipt, at):
                            "metadata": {**metadata, "receipt": dict(receipt)}}
 
 
+def _isolate_whispers(batch, now):
+    """One native whisper ticket per POST, before the attempted bit is set.
+
+    Discord work can take seconds per account. A lost aggregate response
+    cannot be retried safely. Keep related observations together so the
+    Worker's same-code conflict and historical proof checks still run.
+    """
+    def key(row):
+        body = row["body"]
+        code = body.get("code")
+        return codes.normalize_code_input(code) if body.get("type") == "verify" and type(code) is str else None
+
+    native = {key(row) for row in batch if row["body"].get("source") == "whisper"
+              and type(row["body"].get("nativeMembership")) is dict and key(row)}
+    if not native:
+        return batch
+    selected = key(batch[0])
+    if selected not in native:
+        return [row for row in batch if key(row) not in native]
+    group = [row for row in batch if key(row) == selected]
+    # A fresh post-join observation can supersede a pre-join observation
+    # from the very same character. Send both, newest first. Never prefer a
+    # claimant across identities or change the historical classifier's order.
+    first = group[0]["body"]
+    if (len(group) > 1 and first.get("guid") and first.get("character")
+            and all(b.get("source") == "whisper" and b.get("guid") == first["guid"]
+                    and b.get("character") == first["character"]
+                    and type(b.get("nativeMembership")) is dict
+                    and type(b.get("observedAt")) is int
+                    and b["nativeMembership"].get("observedAt") == b["observedAt"]
+                    and now - 600 < b["observedAt"] <= now + 5
+                    for b in (row["body"] for row in group))):
+        group.sort(key=lambda row: row["body"]["observedAt"], reverse=True)
+    return group
+
+
 def drain(watcher, collect_inputs=True):
     state = collect(watcher) if collect_inputs else watcher.state.d.get("intake242", {})
     if type(state) is not dict:
@@ -427,6 +463,8 @@ def drain(watcher, collect_inputs=True):
                 continue
             if witness["metadata"]["nextAt"] > at:
                 continue
+        if not batch:
+            first_position = position
         batch.append(original)
         watcher._intake_cursor280 = (offset + position + 1) % max(1, len(items))
         if len(batch) == 25:
@@ -435,6 +473,13 @@ def drain(watcher, collect_inputs=True):
         if changed:
             _save_state(watcher)
         return
+    if len(batch) > 1:
+        selected_rows = _isolate_whispers(batch, at)
+        if len(selected_rows) < len(batch):
+            # Visit the skipped originals on the next ordinary poll, even
+            # with unchanged SavedVariables. They have never been sent.
+            watcher._intake_cursor280 = (offset + first_position + 1) % len(items)
+        batch = selected_rows
     for original in batch:
         original["attempted"] = True
         witness = _financial_retry_witness(watcher, original)
@@ -504,13 +549,53 @@ def drain(watcher, collect_inputs=True):
     if membership_changed:
         watcher.wake_strict_display()
 
-def receipts(watcher):
+def _whisper_hold(watcher, eid, original, source, at):
+    """Display only. No terminal receipt, proof, retry or stored state change."""
+    _, unavailable, intake = source
+    if (unavailable or type(intake) is not dict or type(original) is not dict
+            or original.get("attempted") is not True or original.get("sourceConflict")
+            or original.get("custodyHold280") or "receipt" in original):
+        return None
+    if original.get("state") == "outcome_unknown" and not original.get("policyHold"):
+        reason = "unknown"
+    elif original.get("state") == "pending" and original.get("policyHold") == "server_intake_policy_held":
+        reason = "held"
+    else:
+        return None
+    body = original.get("body")
+    if (type(body) is not dict or body.get("type") != "verify" or body.get("source") != "whisper"
+            or body.get("id") != eid or type(eid) is not str or not re.fullmatch("[a-f0-9]{32}", eid)
+            or not codes.is_guid(body.get("guid")) or body.get("locallyValid") is not True):
+        return None
+    observed, proof = body.get("observedAt"), body.get("nativeMembership")
+    if (type(observed) is not int or not at - 7 * 86400 < observed <= at + 5
+            or type(proof) is not dict or proof.get("observedAt") != observed
+            or type(proof.get("member")) is not bool or (reason == "unknown" and not proof["member"])
+            or type(proof.get("mac")) is not str or not re.fullmatch("[a-f0-9]{32}", proof["mac"])):
+        return None
+    # Only project the identical, still-pending local request. Never expose
+    # its id, character, code, GUID or membership proof to the display file.
+    entries = intake.get("entries")
+    saved = entries.get(eid) if type(entries) is dict else None
+    if (type(saved) is not dict or saved.get("status") != "pending" or "serverReceipt" in saved
+            or _canonical_body(saved) != (body, original.get("sha256"))):
+        return None
+    message = "|".join(("whisper-review-v1", eid, body["guid"], str(observed),
+                        "1" if proof["member"] else "0", proof["mac"], reason))
+    return hmac.new(watcher.secret.encode(), message.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def receipts(watcher, *, whisper_holds=None):
     source_privacy = _privacy_source280(watcher)
     at = int(time.time())
     result = []
-    for original in watcher.state.d.get("intake242", {}).values():
+    for eid, original in watcher.state.d.get("intake242", {}).items():
         if _privacy_row_denied280(watcher, original, source_privacy):
             continue
+        if whisper_holds is not None:
+            token = _whisper_hold(watcher, eid, original, source_privacy, at)
+            if token:
+                whisper_holds.append(token)
         if original.get("state") not in ("done", "rejected") or not isinstance(original.get("receipt"), dict):
             continue
         receipt = dict(original["receipt"])

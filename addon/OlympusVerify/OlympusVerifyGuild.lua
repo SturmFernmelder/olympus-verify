@@ -296,7 +296,7 @@ local function Verification(name, guid)
 end
 function G.Verification(name, guid)
   local result = Verification(name, guid)
-  if result.status=="unverified" and type(OlympusVerifyLists)=="table" and OlympusVerifyLists.version==2 then
+  if (result.status=="unverified" or result.status=="pending") and type(OlympusVerifyLists)=="table" and OlympusVerifyLists.version==2 then
     SubmissionDetail(result)
   end
   result.statusDetail = result.statusDetail or result.status
@@ -579,6 +579,11 @@ local function Submitted(db,snapshotAt,realm,now,blockedNames)
         local group=target(r.guid,r.character)
         if group then
           group.pending[id]=r
+          if OriginalTime(r.observedAt,now) then
+            if not group.latest or r.observedAt>group.latest.observedAt then
+              group.latest,group.latestId,group.tied=r,id,false
+            elseif r.observedAt==group.latest.observedAt then group.tied=true end
+          end
           group.unsaved=group.unsaved or sessionRequests[r]
           if OriginalTime(r.observedAt,now) and snapshotAt-r.observedAt<86400 then group.recent=true end
         end
@@ -648,6 +653,23 @@ SubmissionDetail=function(result)
   if held.invalid then return mark("verification_review","The local verification queue could not be read. Check the Watcher before contacting anyone.") end
   if group and group.unsaved then
     return mark("local_pending","A new request is on this client. Click Sync when safe, then check the Watcher. Do not ask for another code.")
+  end
+  -- A server pending flag can coexist with a locally indeterminate write.
+  -- Show exactly what the officer can do. An older hold does not describe
+  -- a newer whisper, and an uncorrelated flag is never evidence of export.
+  if group and group.latest and not group.tied and OlympusVerifyLive242 and OlympusVerifyLive242.WhisperReview then
+    if group.review==nil then
+      group.review=OlympusVerifyLive242.WhisperReview(group.latestId,group.latest,now) or false
+    end
+    if group.review=="whisper_unknown" then
+      return mark(group.review,"The Watcher has no confirmed result for this whisper. Check My status in #olympus-verify and review the original in Officer Recovery. Do not resend.")
+    elseif group.review=="whisper_held" then
+      return mark(group.review,"The server held this original request. Check My status in #olympus-verify and ask an officer to review it. Sync will not retry it.")
+    end
+  end
+  if result.status=="pending" then
+    if not group then return mark("server_pending","Discord reports a pending verification. No matching local whisper is waiting here. Ask the member to check My status in #olympus-verify.") end
+    return
   end
   local notices=db.primeInitiateNotices
   local recent=type(notices)=="table" and notices.actor==UnitGUID("player") and type(notices.whispers)=="table" and notices.whispers[result.guid]

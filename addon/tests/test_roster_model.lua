@@ -87,6 +87,9 @@ do
     {"refresh_verification","pending","Refresh with Sync","click Sync once"},
     {"verification_review","pending","Review original request","My status"},
     {"pending","pending","Verification in progress","My status"},
+    {"whisper_unknown","pending","Check Officer Recovery","Do not resend"},
+    {"whisper_held","pending","Review held request","Sync will not retry"},
+    {"server_pending","pending","Check Discord status","My status"},
     {"prejoin_request","unverified","Get a fresh code","Get my code"},
   }) do
     row.status,row.statusDetail=case[2],case[1]

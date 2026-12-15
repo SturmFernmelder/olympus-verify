@@ -84,6 +84,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".376", date: "2026-12-15", lines: [
       "On leader-selected raids you can sign up even when interest exceeds the raid size. Leaders offer seats and each selected player confirms separately.",
       "Open the raid roster to see confirmed groups of five. Organizers and assigned assistants can move players between groups without changing their replies.",
+      "Watcher 0.6.58 sends separate verification tickets independently. The guild list identifies requests that need officer review after an uncertain reply.",
       "Olympus Verify 0.6.64 keeps the Veteran button from moving a Member to Alt. Use Veteran via Guild for direct rank selection.",
   ]},
   {build: ".375", date: "2026-12-15", lines: [

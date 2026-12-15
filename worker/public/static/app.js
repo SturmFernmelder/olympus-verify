@@ -7949,7 +7949,9 @@
           h("span",{text:c.provisional+(e.openInterest?" provisional seats":" accepted tentative")}),h("span",{text:c.earlier+" before time change"})),
         h("div",{class:"rp-role-strip"},c.confirmedByRole?"Confirmed by role":"Yes by role",Object.entries(RAID_ROLE_LABELS).map(([key,label])=>
           h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||c.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
-        open && e.openInterest ? h("p",{class:"rg-interest",text:"Your signup tells the raid leader you’re available. Leaders choose the roster regardless of signup order. Confirm your seat when you receive an offer."}) :
+        open && e.openInterest ? h("p",{class:"rg-interest"},
+          e.capacity==null?null:h("strong",{text:plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+" · "}),
+          "Your signup tells the raid leader you’re available. Leaders choose the roster regardless of signup order. Confirm your seat when you receive an offer.") :
         open && h("p",{text:(e.capacity===null?"No fixed capacity.":
           plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+".")+
           (e.isRaid?" Your RSVP records availability. Confirm an offered seat here before its deadline.":" Your RSVP records availability.")}),

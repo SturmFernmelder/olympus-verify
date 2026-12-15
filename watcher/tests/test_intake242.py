@@ -64,6 +64,103 @@ class DurableIntake242Tests(unittest.TestCase):
         self.assertEqual((r["body"],r["sha256"]),(body,digest));w.state.save()
         restarted=watcher.Watcher(w.cfg);calls=[];restarted.worker.paused=lambda:None;restarted.worker.call=lambda *a,**k:(calls.append(a) or (False,{}))
         intake242.drain(restarted,False);self.assertEqual(calls,[])
+    def _held_whisper(self, member):
+        at = int(time.time()) - 7200
+        eid = "e" * 32
+        row = original(eid)
+        proof = dict(version=1, member=member, observedAt=at, scopeHash="a"*16, mac="b"*32)
+        row["body"].update(source="whisper", guidSource="native-whisper-event", locallyValid=True,
+                           observationId="f"*32, observedAt=at, requestedAt=at, nativeMembership=proof)
+        row["sha256"] = intake242._canonical_body(row["body"])[1]
+        row.update(state="outcome_unknown" if member else "pending", attempted=True)
+        if not member:
+            row["policyHold"] = "server_intake_policy_held"
+        w = self.watcher({eid: row}, [(True, dict(presenceOnly=True)), (True, dict(presenceOnly=True, verificationResults=[]))])
+        self.write(w, {eid: dict(row["body"], status="pending")})
+        return w, row, eid, at
+
+    def _native(self, eid, code, when, member=True, guid="Player-1-ABCD"):
+        record = original(eid)
+        proof = dict(version=1, member=member, observedAt=when, scopeHash="a"*16, mac="b"*32)
+        record["body"].update(source="whisper", guidSource="native-whisper-event", locallyValid=True,
+                              observationId=eid, code=code, guid=guid, observedAt=when,
+                              requestedAt=when, nativeMembership=proof)
+        record["sha256"] = intake242._canonical_body(record["body"])[1]
+        return record
+
+    def test_slow_whisper_cannot_spend_other_tickets_or_require_a_new_sync(self):
+        now = int(time.time())
+        rows = {char*32:self._native(char*32, char.upper()+"BCDEFG", now) for char in "abc"}
+        first, second, third = rows.values()
+        receipt = dict(id="b"*32, status="done", character="First Last", guid="Player-1-ABCD", outcome="member")
+        w = self.watcher(rows, [(False, {}), (True, dict(version=242, acknowledgements=[receipt])), (False, {})])
+        intake242.drain(w, False)
+        self.assertTrue(first["attempted"])
+        self.assertFalse(second["attempted"] or third["attempted"])
+        intake242.drain(w, False)
+        self.assertEqual(second["state"], "done")
+        intake242.drain(w, False)
+        intake242.drain(w, False)
+        self.assertEqual(first["state"], "outcome_unknown")
+        self.assertEqual(third["state"], "outcome_unknown")
+        self.assertEqual([[e["id"] for e in p["entries"]] for _,_,p,_ in w.worker.calls],
+                         [["a"*32], ["b"*32], ["c"*32]])
+
+    def test_whispers_keep_conflicts_and_late_groups_intact(self):
+        now = int(time.time())
+        first = self._native("a"*32,"ABCDEFG",now-30,False)
+        other = self._native("b"*32,"BCDEFGH",now-10)
+        later = self._native("c"*32,"ABCDEFG",now-5)
+        conflict = self._native("d"*32,"ABCDEFG",now-7,guid="Player-1-FFFF")
+        self.assertEqual(intake242._isolate_whispers([first,other,later],now),[later,first])
+        self.assertEqual(intake242._isolate_whispers([first,other,later,conflict],now),[first,later,conflict])
+        self.assertEqual(intake242._isolate_whispers([first,other,later],now+600),[first,later])
+        self.assertEqual(intake242._isolate_whispers([original("role","role"),other],now)[0]["body"]["type"],"role")
+
+    def test_only_opaque_whisper_review_markers_reach_the_queue(self):
+        for member, reason in ((True, "unknown"), (False, "held")):
+            with self.subTest(reason=reason):
+                w, row, eid, at = self._held_whisper(member)
+                frozen = copy.deepcopy(row)
+                expected = f"whisper-review-v1|{eid}|Player-1-ABCD|{at}|{int(member)}|{'b'*32}|{reason}"
+                tag = hmac.new(SECRET.encode(), expected.encode(), hashlib.sha256).hexdigest()[:32]
+                holds = []
+                self.assertEqual(intake242.receipts(w, whisper_holds=holds), [])
+                self.assertEqual(holds, [tag])
+                w.membership_only = True
+                w.queue_file.parent.mkdir(parents=True, exist_ok=True)
+                with patch.object(w, "pull_strict_display"):
+                    w.pull_queue()
+                text = w.queue_file.read_text(encoding="utf-8")
+                queue = intake242.savedvars.parse(text)["OlympusQueue"]
+                self.assertEqual(queue["whisperReview"], {tag: True})
+                self.assertFalse(queue["intakeReceipts242"])
+                for private in (eid, row["body"]["character"], row["body"]["guid"], row["body"]["code"], "b"*32, SECRET):
+                    self.assertNotIn(private, text)
+                self.assertEqual(row, frozen)
+                self.assertEqual([call[0] for call in w.worker.calls], ["GET", "GET"])
+
+    def test_no_marker_for_missing_local_request_tampering_privacy_or_expiry(self):
+        for variant in ("missing", "other", "terminal", "private", "conflict", "expired",
+                        "not_attempted", "negative_unknown", "local_policy"):
+            with self.subTest(variant=variant):
+                w, row, eid, at = self._held_whisper(variant not in ("negative_unknown", "local_policy"))
+                if variant == "missing": self.write(w, {})
+                if variant == "other": self.write(w, {eid: dict(row["body"], guid="Player-1-FFFF", status="pending")})
+                if variant == "terminal": self.write(w, {eid: dict(row["body"], status="done")})
+                if variant == "private": w._local_correspondence_blocked280 = frozenset({eid})
+                if variant == "conflict": row["sourceConflict"] = True
+                if variant == "not_attempted": row["attempted"] = False
+                if variant == "negative_unknown":
+                    row.pop("policyHold")
+                    row["state"] = "outcome_unknown"
+                if variant == "local_policy": row["policyHold"] = "transport_identity_held"
+                holds = []
+                with patch.object(intake242.time, "time", return_value=at+(7*86400 if variant=="expired" else 100)):
+                    self.assertEqual(intake242.receipts(w, whisper_holds=holds), [])
+                self.assertEqual(holds, [])
+                self.assertFalse(w.worker.calls)
+
     def test_display_wakes_only_after_an_exact_confirmed_verification(self):
         for status, outcome, guid, wake in [
                 ("done", "member", "Player-1-ABCD", True),
