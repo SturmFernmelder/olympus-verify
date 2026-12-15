@@ -441,3 +441,13 @@ condition = "AND"
 paths = ['''^worker/src/raid-categories354\.ts$''']
 regexTarget = "secret"
 regexes = ['''^signup-label354$''']
+
+# .370 uses this fixed prefix plus a role name to select the local Workerd
+# schedule fixture. qualification-workerd.cjs handles these requests locally.
+[[allowlists]]
+description = "Exact synthetic schedule selector in the isolated raid schedule fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_schedule370_runtime\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-schedule370-$''']
