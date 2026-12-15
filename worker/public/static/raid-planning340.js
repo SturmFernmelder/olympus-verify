@@ -349,12 +349,16 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        readback();return;
      }
      const loaded=seq,list=v.assistants;
-     const scope="On the original raid in a series, this also changes who gets access to future repeats. Dates already created keep their own lists.";
+     const scope=(v.anchor===eventId?"This is the current source for future repeats. When Olympus creates the next date, that date takes over as the source.":"This list applies to this date only. For future repeats, change the latest date in the series.")+" Existing dates keep their own lists.";
      const rights="Assistants can edit or cancel this raid, read private signup notes and answers, manage seats, post announcements and record attendance. Only you can change this list. You remain the owner.";
      const title=node("h3","Raid assistants · "+list.length+" of 8");
      title.tabIndex=-1;
      body.append(title,node("p",rights),node("p",scope,"muted small"));
      status.textContent=operation==="grant"?"Assistant added.":operation==="revoke"?"Assistant removed.":"";
+     if(v.anchor&&v.anchor!==eventId&&/^[A-Za-z0-9_-]{22}$/.test(v.anchor)){
+       const link=node("a","Manage the date used for future repeats");
+       link.href="#/community/calendar/"+v.anchor;body.append(link);
+     }
      for(const person of list){
        const row=node("div",undefined,"btn-row");
        const revoke=button("Remove access",()=>{

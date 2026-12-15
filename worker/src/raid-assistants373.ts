@@ -49,13 +49,20 @@ export async function manageAssistants373(env:Env,a:GuildActor219,e:CalendarEven
    AND ev373.revision=?3 AND ${scope} AND ${eligible('?2')} AND ${guildActorFence219(env,a,2)})`;
  const read=async()=>{
    const [version,list]=await guildActorBatch219(env,a,[
-     env.DB.prepare(`SELECT (${state}) version WHERE ${owner}`).bind(e.id,a.id,e.revision),
+     env.DB.prepare(`SELECT (${state}) version,
+       (SELECT json_extract(r.value,'$.anchor') FROM community_event_changes h JOIN site_settings r
+         ON r.key='raid-series336:'||json_extract(h.fields,'$[1]')
+         WHERE h.event_id=?1 AND h.actor IS NULL AND json_extract(h.fields,'$[0]')='seriesMember336'
+         AND CASE WHEN json_valid(r.value) THEN json_extract(r.value,'$.status') IN ('active','held') ELSE 0 END LIMIT 1) anchor
+       WHERE ${owner}`).bind(e.id,a.id,e.revision),
      env.DB.prepare(`SELECT q.actor id,${name('q.actor')} name FROM (${ids}) q
        LEFT JOIN members m373 ON m373.discord_id=q.actor WHERE ${owner} ORDER BY q.actor LIMIT 9`).bind(e.id,a.id,e.revision)
    ]);
-   const v=version.results[0]?.version as number;
+   const stateRow=version.results[0] as {version:number;anchor:string|null}|undefined;
+   if(!stateRow)throw Error('raid_grants_missing');
+   const {version:v,anchor}=stateRow;
    if(!Number.isSafeInteger(v)||list.results.length>8)throw Error('raid_grants_changed');
-   return {version:v,assistants:list.results as Person[]};
+   return {version:v,anchor:anchor&&/^[A-Za-z0-9_-]{22}$/.test(anchor)?anchor:null,assistants:list.results as Person[]};
  };
  const before=await read();
  if(b.operation==='list')return before;

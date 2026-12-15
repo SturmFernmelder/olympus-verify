@@ -583,7 +583,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     }
     const refs = viewer.organizer || proved;
     const canDelegate = proved && ownEvent && e.creator_ok === 1 && ctx.capabilities.confirmedGuildData &&
-      e.raid === 1 && e.status === "scheduled" && e.starts_at > now();
+      e.raid === 1 && e.status === "scheduled";
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined), canDelegate };
     // .357: show a declared build only to its owner or the manager of this
     // specific upcoming raid. A ref alone is not management authority.
