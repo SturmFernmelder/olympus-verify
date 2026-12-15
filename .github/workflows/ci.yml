@@ -67,6 +67,8 @@ jobs:
         working-directory: worker
         run: |
           node --test tests/raid_browser_process_test.mjs
+          node tests/application_availability372_test.mjs
+          node tests/member_home372_browser.mjs
           node tests/raid_teams316_browser.mjs
           node scripts/build-guide-reader369.mjs --check
           node --test tests/guide_load369.mjs

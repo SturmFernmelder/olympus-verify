@@ -516,15 +516,20 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
   if (!bits) return fail("avail", "Mark the times you can play on the grid.");
   if (bits.filter(Boolean).length < 3) return fail("avail", "Mark at least one block of time you can usually play.");
   const availTz = cleanTimeZone(body.availTz);
+  if (!availTz) return fail('availTz', 'Choose the time zone for your weekly availability.');
 
   const raw = (body.answers ?? {}) as Record<string, unknown>;
   const answers: Record<string, unknown> = {};
   const level = raw.characterLevel;
   if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > 60) return fail('characterLevel', 'Enter a character level from 1 to 60.');
-  if (typeof raw.raidInterest !== 'boolean' || typeof raw.raidPings !== 'boolean' || raw.raidPings && !raw.raidInterest)
-    return fail('raidInterest', 'Choose guild membership only or guild membership and raiding. Raid alerts are optional.');
+  // .372. Leading is a preference on a regular membership application. Older forms only sent raidInterest.
+  if (typeof raw.raidInterest !== 'boolean' || typeof raw.raidPings !== 'boolean' ||
+      raw.raidLeading !== undefined && typeof raw.raidLeading !== 'boolean' ||
+      (raw.raidPings || raw.raidLeading) && !raw.raidInterest)
+    return fail('raidInterest', 'Choose membership only, membership and raiding, or membership and raid leading. Raid alerts are optional.');
   answers.characterLevel = level;
   answers.raidInterest = raw.raidInterest;
+  answers.raidLeading = raw.raidLeading === true;
   answers.raidPings = raw.raidPings;
   if (intent199) {
     answers.applicationTrack = intent199.applicationTrack;
@@ -676,7 +681,7 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
       body.classLead != null || body.backups != null && (!Array.isArray(body.backups) || body.backups.length) ||
       sentAnswers199.applicationTrack != null && sentAnswers199.applicationTrack !== 'member' || sentAnswers199.targetOffice != null ||
       body.board === true) return apiJson({error:'membership_only',field:'raidInterest',
-        message:'Apply for regular membership only. Select raiding if you want to participate in raids.'},403);
+        message:'Apply for regular membership. You can also indicate interest in joining or leading raids.'},403);
   const retainedChoices = editingOpen && existing ? choicesOf(existing) : [];
   // A pre-.219 tab must reload before editing an existing record. An absent
   // token cannot prove which answers the applicant actually opened.
@@ -684,6 +689,8 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
   if (Object.hasOwn(body, 'editToken') && (existing ? !await matchesApplicationEditToken219(existing, body.editToken) : body.editToken !== null)) {
     return apiJson({ error: 'stale_application', message: 'Your application changed since this editor opened. Reload it before saving so another edit is not overwritten.' }, 409);
   }
+  if (editingOpen && previousAnswers.raidLeading === true && !Object.hasOwn(sentAnswers199, 'raidLeading'))
+    return apiJson({error:'stale_application',message:'Reopen the application to review your raid leading choice before saving.'},409);
 
   const validationAppointed = { ...s.appointed };
   for (const [key,value] of Object.entries(s.appointed)) {

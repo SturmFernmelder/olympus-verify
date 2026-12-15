@@ -1,4 +1,4 @@
-import {handlePrimeDiscordIntake} from '../src/prime-discord-intake';
+import {handlePrimeDiscordIntake,isPrimeSubmitAction} from '../src/prime-discord-intake';
 import {privacyBoundSubjectEnv,privacySubjectKey,readPrivacySubject} from '../src/privacy-serving-authority';
 import {availBits} from '../src/site-data';
 import {scheduleFields,scheduleText} from '../src/prime-discord-intake-fields';
@@ -56,11 +56,26 @@ export async function checkPrimeDiscordIntake(base,raw,check) {
   check('optional profile fields save while preserving required answers and character level',changed.data.content.includes('changes were saved')&&after.specialization==='holy'&&after.characterLevel===51&&
     after.why===answers.why&&after.references[0].label==='Example Person'&&after.professions.includes('mining'));
   const readMain=()=>raw.prepare('SELECT character,class,answers,updated_at FROM site_applications WHERE discord_id=?').bind(actor).first();
-  async function editClass(className){
+  async function editClass(className,plan='raid'){
     const menu=await call(3,'primeapp:status'),edit=await call(3,button(menu,'Edit character & answers'));
-    const summary=await choose(edit.data.custom_id,{...char,class:[className]},'raid');
+    const summary=await choose(edit.data.custom_id,{...char,class:[className]},plan);
     const details=await call(3,button(summary,'I understand · Continue'),{},actor,{message:{flags:64,embeds:summary.data.embeds}});
+    if(plan==='lead'){
+      const id=details.data.custom_id;
+      check('leading keeps the private deferred submit route and a different alert choice needs a new signature',
+        id.length<=100&&isPrimeSubmitAction(id.slice('primeapp:'.length))&&
+        (await call(5,id.replace(':submit-lead:',':submit-lead-alerts:'),answers)).data.content.includes('expired'));
+    }
     return call(5,details.data.custom_id,{...answers,summary:summary.data.embeds[0].description});
+  }
+  for(const [plan,interested,leading,pings] of [['lead',true,true,false],['lead-alerts',true,true,true],['details',false,false,false]]){
+    const result=await editClass('priest',plan);
+    const current=JSON.parse((await readMain()).answers);
+    check('Discord member plan '+plan+' preserves the chosen interests and explicit alert consent',
+      result.data.content.includes('saved')&&current.raidInterest===interested&&current.raidLeading===leading&&current.raidPings===pings&&
+      !!current.raidPingsAt===pings&&current.applicationTrack==='member'&&!current.targetOffice);
+    if(leading)check('private Discord status shows the saved choice '+plan,
+      (await call(3,'primeapp:status')).data.content.includes('Raid leading · alerts '+(pings?'on':'off')));
   }
   const oldAlt='ot1.111111111111.druid.30.0100';
   const builds={version:1,characters:[

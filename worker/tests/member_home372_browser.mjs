@@ -1,0 +1,138 @@
+// Isolated signed-in site with production metadata and real rendering. No guild or provider writes.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {build} from 'esbuild';
+import {browserRun,readBrowserScenario} from './raid_browser_process.mjs';
+
+async function scenario(width,token) {
+  const send=(kind,obj)=>fetch('/fixture/'+token+'/'+kind,{method:'POST',body:JSON.stringify(obj)});
+  const checks=[],find=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
+  function check(name,pass){if(!pass)throw Error(name);checks.push(name);}
+  async function wait(name,condition){
+    const start=performance.now();
+    while(!condition()) {
+      if(performance.now()-start>6000)throw Error(name+' — '+document.body.innerText.slice(0,300));
+      await new Promise(r=>setTimeout(r,35));
+    }
+  }
+  const errors=[];
+  window.addEventListener('error',e=>errors.push(e.message));
+  window.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
+  await send('ready',{width});
+  try {
+    await import('/static/app.js');
+    await wait('Home announcements',()=>find('.homeGuildNews372 summary'));
+    await wait('Upcoming raids',()=>all('.homeRaid370').length===3);
+    const headings=all('main h2').map(el=>el.textContent.trim());
+    check('Home order '+headings.join(' / '),['Application','Contribute to the guild bank','Olympus in game','Raid planner','Guild news','World of Warcraft news'].every((t,i)=>headings[i]===t));
+    const cards=all('.homePriorities372 > section');
+    check('Top actions fit the viewport',cards.length===2 && cards.every(c=>c.getBoundingClientRect().right<=innerWidth+1));
+    check('Desktop side by side and mobile stacked',width>1000?cards[0].offsetTop===cards[1].offsetTop:cards[1].offsetTop>cards[0].offsetTop);
+    check('Expired and scheduled notices excluded',all('.homeGuildNews372 summary').length===1 && find('.homeGuildNews372').textContent.includes('Signup news'));
+    const nav=find('#nav-menu-resources');
+    check('Resources retains useful links',!!nav?.querySelector('a[href="#/addons"]'));
+    for(const link of ['guide/member','guide/officer','roles','governance','organization','treasury-plan'])
+      check('Hidden in Resources '+link,!nav.querySelector('a[href="#/'+link+'"]'));
+    location.hash='#/community';
+    const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
+    const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
+    await wait('Load all three Community images',()=>images().every(i=>i?.naturalWidth>0));
+    check('Unique Community art',new Set(images().map(i=>i.src)).size===3);
+    location.hash='#/vote';
+    await wait('Officer review',()=>all('.reviewRow370').length===2);
+    const filter=find('[aria-label="Application type"]');
+    filter.value=[...filter.options].find(o=>/leading/i.test(o.textContent)).value;
+    filter.dispatchEvent(new Event('change'));
+    check('The leading filter identifies only the interested applicant',all('.reviewRow370').length===1 && find('.reviewRow370').textContent.includes('Fixture Leader'));
+    find('.reviewRow370').click();
+    await wait('Officer detail',()=>find('.availability372'));
+    const week=find('select[aria-label="Availability week"]'),panel=find('.availability372');
+    check('Original local hours beside viewer time',panel.textContent.includes('Your time')&&panel.textContent.includes('Asia/Kathmandu')&&panel.textContent.includes('06:00–09:00'));
+    const firstWeek=panel.textContent;
+    week.value='1';week.dispatchEvent(new Event('change'));
+    check('Next week has a different date',panel.textContent!==firstWeek);
+    check('Officer schedule fits the viewport',document.documentElement.scrollWidth<=innerWidth+1);
+    location.hash='#/apply';
+    await wait('Application form',()=>find('#application-choices'));
+    const options=all('input[name=membership]');
+    check('Three regular membership choices',options.length===3 && ['Guild membership only','Guild membership and raiding','Guild membership and raid leading'].every(t=>find('#application-choices').textContent.includes(t)));
+    const zone=find('#f-availTz');
+    check('Time zone in the about section',!!zone && !!(zone.compareDocumentPosition(find('#application-availability'))&Node.DOCUMENT_POSITION_FOLLOWING));
+    const region=find('#f-region');
+    check('Required zone follows region',zone.required && region && (width<1000||Math.abs(region.getBoundingClientRect().top-zone.getBoundingClientRect().top)<4));
+    check('User can choose a fractional time zone',Array.from(zone.options).some(o=>o.value==='Asia/Kolkata'||o.value==='Asia/Calcutta'));
+    const consent=find('#application-choices input[type=checkbox]');
+    for(const i of [2,1,0]){
+      options[i].click();
+      check('Choice '+i+' respects optional alerts',options[i].checked && !consent.checked && consent.disabled===(i===0));
+      if(i===1)consent.click();
+    }
+    check('No horizontal page scroll',document.documentElement.scrollWidth<=innerWidth+1);
+    check('No browser exceptions '+errors.join(', '),!errors.length);
+    await send('result',{width:innerWidth,checks});
+  }catch(error){await send('result',{error:String(error.stack||error)+' '+errors.join(', ')});}
+}
+
+const source=await build({entryPoints:['src/site-data.ts'],bundle:true,platform:'node',write:false,format:'esm'});
+const {meta}=await import('data:text/javascript;base64,'+Buffer.from(source.outputFiles[0].contents).toString('base64'));
+const now=Math.floor(Date.now()/1000);
+const boot={signedIn:true,inServer:true,now,user:{id:'100000000000000001',username:'Fixture',canVote:true},settings:{applicationsOpen:true,newsOn:true},
+  applicationEditorProof:'test-only',meta:meta(),votes:[],friends:[],reserved:[],nominatedFor:[],application:null,
+  community:{capabilities:{applicantWrite:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
+const raids=[1,2,3].map(i=>({id:'raid'+i,title:'Practice '+i,openPlaces:i,startsAt:new Date((now+86400*i)*1000),signupClosesAt:new Date((now+3600*i)*1000)}));
+const notices=[{title:'Expired',postedAt:now-100,until:now-1},{title:'Upcoming',postedAt:now+10000,until:now+50000},{title:'Signup news',postedAt:now-10,until:now+3600}].map(x=>({...x,body:'Test notice'}));
+const items=['Fixture Leader','Fixture Member'].map((character,i)=>({character,id:'10000000000000000'+(i+2),lane:'member',status:'submitted',level:57,raiding:i===0,raidLeading:i===0}));
+const review={...items[0],fields:[],avail:'e'+'0'.repeat(41),availTz:'Asia/Kathmandu',tally:{support:0,oppose:0,mine:0},votingOpen:true};
+const candidates=[process.env.OLYMPUS_CHROMIUM,process.env.CHROME_BIN,'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+let executable,active;
+for(const f of candidates)try{await fs.access(f);executable=f;break;}catch{}
+assert.ok(executable,'Set OLYMPUS_CHROMIUM to an installed Chromium browser');
+const profiles=await fs.mkdtemp(path.join(os.tmpdir(),'olympus-member-browser-'));
+const server=http.createServer(async(req,res)=>{
+  const url=new URL(req.url,'http://127.0.0.1'),route=url.pathname;
+  if(!active || req.headers.host!=='127.0.0.1:'+server.address().port){res.writeHead(403).end();return;}
+  if(route==='/fixture/'+active.token && req.method==='GET'){
+    const data=JSON.stringify(boot).replaceAll('<','\\u003c');
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"});
+    res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/app.css"><body><div id="app"></div><script type="application/json" id="boot">'+data+'</script><script type="module">('+scenario.toString()+')('+active.width+',"'+active.token+'")</script>');return;
+  }
+  if(route.startsWith('/fixture/'+active.token+'/')&&req.method==='POST'){
+    let body='';for await(const part of req){body+=part;if(body.length>24000){res.writeHead(413).end();return;}}
+    try{const ok=active?.receive(route.split('/')[2],route.split('/')[3],JSON.parse(body));res.writeHead(ok?200:400).end();}
+    catch{res.writeHead(400).end();}return;
+  }
+  if(req.method==='GET'&&route.startsWith('/api/')){
+    const json=route==='/api/community/raid-schedule'?{raids}:route==='/api/news'&&url.searchParams.get('view')==='announcements'?{notices}:
+      route==='/api/raider-applications'?(url.searchParams.has('applicant')?review:{items,next:null}):
+      route==='/api/resource-updates'?{sources:[]}:route==='/api/me'?boot:null;
+    res.writeHead(json?200:404,{'Content-Type':'application/json'}).end(JSON.stringify(json??{}));return;
+  }
+  const ext=path.extname(route),mime={'.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.png':'image/png','.woff2':'font/woff2'}[ext];
+  if(mime&&/^\/static\/(?:[\w-]+\/)*[\w-]+\.[a-z0-9]+$/i.test(route)){
+    try{const file=await fs.readFile(new URL('../public'+route,import.meta.url));res.writeHead(200,{'Content-Type':mime}).end(file);return;}catch{}
+  }
+  res.writeHead(404).end();
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+try{
+  for(const width of [1440,390]){
+    active=browserRun(width,randomUUID());
+    const child=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--hide-scrollbars',
+      '--window-size='+width+',920','--user-data-dir='+path.join(profiles,String(width)),
+      'http://127.0.0.1:'+server.address().port+'/fixture/'+active.token+'#/'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+    const result=await readBrowserScenario(child,active);
+    assert.equal(result.error,undefined,result.error);
+    assert.ok(Math.abs(width-result.width)<=2);
+    console.log(JSON.stringify({width,checks:result.checks.length}));
+  }
+}finally{
+  server.closeAllConnections();await new Promise(r=>server.close(r));
+  if(path.dirname(profiles)===path.resolve(os.tmpdir())&&path.basename(profiles).startsWith('olympus-member-browser-'))
+    await fs.rm(profiles,{recursive:true,force:true,maxRetries:5,retryDelay:175}).catch(()=>{});
+}

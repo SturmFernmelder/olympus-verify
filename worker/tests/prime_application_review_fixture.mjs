@@ -107,6 +107,39 @@ export default {async fetch(_request,bindings){
     return handleApi(new Request(uri,{method,headers:{'X-Olympus':'2',Cookie:cookieHeader,Origin:origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),transport,'/api/prime-applications',()=>{});
   };
   check('site HTTP handler requires a genuine signed-in session',(await webCall('GET','','https://guild.example')).status===401&&(await webCall('GET',cookie,'https://guild.example')).status===200);
+  // .372. Exercise the same signed, edit-token-bound application and private review lanes used on the site.
+  const editor=await sign(webEnv.COOKIE_SECRET,'application-editor/v1',JSON.stringify([mod,'2'.repeat(32),1,null]));
+  const edited=()=>normal.prepare('SELECT * FROM site_applications WHERE discord_id=?1').bind(mod).first();
+  const putMember=async(options={},interests={})=>{
+    const form={position:'member',applicationTrack:'member',backups:[],character:'Fixture Character',class:'priest',role:'healer',
+      avail:'e'+'0'.repeat(41),availTz:'Asia/Kathmandu',region:'eu',ack:true,board:false,editToken:await applicationEditToken219(await edited()),
+      answers:{characterLevel:43,experience:payload.experience,why:payload.why,voice:payload.voice,raidInterest:true,raidPings:false,...interests},...options};
+    const res=await handleApi(new Request('https://guild.example/api/application',{method:'PUT',
+      headers:{Cookie:cookie,Origin:'https://guild.example','X-Olympus':'2','X-Olympus-Application-Editor':editor,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
+      body:JSON.stringify(form)}),webEnv,'/api/application',()=>{});
+    return {status:res.status,...await res.json()};
+  };
+  for(const availTz of [null,'Not/AZone','+03:30']){
+    const refused=await putMember({availTz});
+    check('missing, unknown and non-IANA zones are rejected '+String(availTz),refused.status===400&&refused.field==='availTz');
+  }
+  for(const bad of [{raidLeading:true,raidInterest:false},{raidLeading:'true'},{raidLeading:null}]){
+    const refused=await putMember({},bad);
+    check('leading requires explicit, consistent raid interests '+JSON.stringify(bad),refused.status===400&&refused.field==='raidInterest');
+  }
+  check('leading cannot request a leadership position or expose a private application',
+    (await putMember({position:'raid_leader_na'},{raidLeading:true})).status===403&&
+    (await putMember({board:true},{raidLeading:true})).status===403&&(await edited()).updated_at===100);
+  const twoChoiceForm=await putMember();
+  check('existing raid interest remains ordinary raiding',twoChoiceForm.status===200&&twoChoiceForm.application.answers.raidLeading===false);
+  const leading=await putMember({},{raidLeading:true}),leader=leading.application;
+  check('site leading retains member lane without opting in to alerts',leading.status===200&&leader.answers.raidLeading===true&&leader.answers.raidInterest===true&&
+    leader.answers.raidPings===false&&!leader.answers.raidPingsAt&&leader.position==='member'&&!leader.answers.targetOffice&&!leader.boardAt);
+  check('a stale form cannot clear a newer raid leading choice',(await putMember()).status===409);
+  const shared=await readPrimeReview(env,officer,mod);
+  check('private moderator queue and review reflect the same schedule and interest',
+    (await listPrimeReviews(env,officer)).items.some(x=>x.id===mod&&x.raidLeading===true)&&shared.availTz===leader.availTz&&shared.avail===leader.avail&&
+    shared.fields.some(f=>f.value==='Asia/Kathmandu')&&shared.fields.some(f=>f.value.includes('leading raids')));
   const payloadDecision={applicant:target,revision:verified.revision,status:'accepted'};
   check('cross-origin moderator decisions are refused before processing',(await webCall('PUT',cookie,'https://other.example',payloadDecision)).status===403);
   revokeSession=()=>normal.prepare('UPDATE site_users SET session_version=session_version+1 WHERE discord_id=?1').bind(mod).run();
@@ -156,6 +189,9 @@ export default {async fetch(_request,bindings){
     queue.items.some(x=>x.id===raider&&x.lane==='raider')&&!queue.items.some(x=>x.id===officer)&&!JSON.stringify(queue).includes('private'));
   const boardURL=reviewBase+'&lane=member&applicant='+mod;
   const ballot=await expect(portal('GET',boardURL));
+  check('Vote keeps leading in membership and exposes schedule only on its authorized detail',
+    queue.items.some(x=>x.id===mod&&x.lane==='member'&&x.raiding&&x.raidLeading===true)&&queue.items.every(x=>!('avail' in x)&&!('availTz' in x))&&
+    ballot.avail===leader.avail&&ballot.availTz===leader.availTz&&ballot.fields.some(f=>f.label==='Weekly availability'&&f.value==='Asia/Kathmandu | Mon 6-9'));
   const cast={applicant:mod,revision:ballot.revision,vote:1};
   await expect(portal('PUT',boardURL,cast,officerCookie,z),409);
   await expect(portal('PUT',boardURL,cast,outsiderCookie,outsider),403);

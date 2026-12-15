@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .372 · Member home and availability · 15 December 2026
+
+Check member Home in desktop and mobile layouts. Keep the contribution card behind sign-in. Verify the two news sections independently, the three Community images and the shorter Resources menu. Preserve direct links and their existing access checks.
+
+Exercise all three membership preferences, including an old application, a raid leader preference without officer privileges, explicit raid alert consent and time conversion across day boundaries. Keep weekly availability in its existing storage format. Use fixtures for saves and votes. Limit production application writes to the attended empty-note check. Roll back with .371 and matching assets if required. No schema, addon or Watcher change.
+
 ## Build .371 · Initiate verification · 15 December 2026
 
 Use the bounded release checks and compare the served 0.6.63 ZIP and version manifest to the qualified sources. No schema or Watcher change. Preserve officer configuration, Watcher lists, signed receipts and SavedVariables. Restore .370 with its matching assets and the previous addon files for rollback.
