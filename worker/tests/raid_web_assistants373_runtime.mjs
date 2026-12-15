@@ -2,6 +2,8 @@ import {createCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {advanceSeries336,configureSeries336,seriesView336} from '../src/raid-series336';
 import {assistant373} from '../src/raid-assistants373';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
+import {metadataFields219} from '../src/guild-calendar-metadata219';
+import {ownEventChangeStatements} from '../src/community-events';
 
 export async function checkWebAssistants373(env,check,api,creator,member,owner,assistant,post){
  const db=env.DB,now=Math.floor(Date.now()/1000),day=86400;
@@ -45,6 +47,11 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
       (await requests('revoke',0)).status===409&&(await requests('revoke',version)).data.assistants.length===0&&
       (await decide(raid.id,1)).status===403&&!(await get(member,raid.id)).data.event.canManage&&
       (await write('/events/cancel',{eventId:raid.id,revision:raid.revision})).status===403);
+   const [,history]=await db.batch(ownEventChangeStatements(env,assistant.id,null));
+   const ownChanges=history.results.filter(r=>r.event_id===raid.id).map(r=>metadataFields219(r.fields)?.[0]);
+   check('the private event change projection recognizes only the exact grant and revocation records',
+     ownChanges.join(',')==='raidAssistantGranted,raidAssistantRevoked'&&
+     [[],[true],['1'],[2],[null],[1,owner.id]].every(rest=>metadataFields219(JSON.stringify(['raidAssistant373',...rest]))===null));
    const modified=await write('/events/update',{eventId:child,revision:1,durationMin:120});
    check('only the delegated occurrence can be edited and cancelled',
       modified.data.event?.durationMin===120&&(await write('/events/cancel',{eventId:child,revision:2})).data.event?.status==='cancelled');

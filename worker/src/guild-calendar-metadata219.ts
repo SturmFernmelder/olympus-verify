@@ -17,6 +17,11 @@ export function metadataFields219(raw:unknown):string[]|null {
   // The member's copy describes which field changed. The internal revision,
   // authority and previous disposition are only used to recognize the record.
   switch(v[0]){
+    case 'raidAssistant373':
+      // .373: only the two exact decisions used by the grant journal are meaningful.
+      if (raw === '["raidAssistant373",1]') return ['raidAssistantGranted'];
+      if (raw === '["raidAssistant373",0]') return ['raidAssistantRevoked'];
+      return null;
     case 'reserve343':
       return ownReserve343(raw)?['raidReserve']:null;
     case 'seriesPublication343':
