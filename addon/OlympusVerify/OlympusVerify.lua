@@ -418,7 +418,7 @@ local function HandleCode(source, sender, text, guid, lineId, mailObservation)
           if nativeMembership and nativeMembership.member then
             reply = "Olympus: code and current guild membership observed. The Watcher forwards saved evidence for account checks. Check Discord /verify-status for the result."
           elseif nativeMembership and nativeMembership.member == false then
-            reply = "Olympus: I couldn't find you on this guild's roster. Once you appear on it, click Get my code in #olympus-verify and whisper the new code from this character. No role or invite granted. Knight invites require an officer check."
+            reply = "Olympus: I couldn't find you on this officer's current guild roster. After joining, click Get my code in #olympus-verify and whisper the new code from this character. No role or invite granted. Sister guild QR verification is pending."
           end
           if OlympusVerifyLive242 then reply = OlympusVerifyLive242.VerificationReply(sender, guid, reply, nativeMembership and nativeMembership.member == true) end
           SendChatMessage(reply, "WHISPER", nil, sender)
