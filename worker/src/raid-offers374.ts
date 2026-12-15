@@ -60,11 +60,13 @@ export async function pendingSeats374(env:Env,a:GuildActor219,event:CalendarEven
 export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent219,revision:number,until=a.deadline){
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(revision)||revision<=0||!Number.isSafeInteger(until)||until<=now()||until>a.deadline||
    !await deliveryRoles350(env,a.id))return false;
+ // Confirmation and expiry change the decision, not the member's role
+ // selection. Keep the signup nonce bound to its rsvp219 preference.
  // This is a held place. No new spot, seat policy, override, or deadline
  // exemption for ordinary signups is created by confirming it.
  const [q]=await guildActorBatch219(env,a,[
    env.DB.prepare(`UPDATE community_event_signups AS s SET status='yes',revision=revision+1,decision_revision=decision_revision+1,
-     updated_at=unixepoch(),write_nonce=lower(hex(randomblob(16)))
+     updated_at=unixepoch()
      WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision_revision=?4
        AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.revision=?3 AND ${filter}
          AND unixepoch()<?5 AND unixepoch()<${deadline}) AND ${qualifiesSql('?2')} AND ${guildActorFence219(env,a,2)}`)
@@ -84,7 +86,7 @@ export async function expireOffers374(env:Env){
  if(!first)return 0;
  const [q]=await env.DB.batch([
    env.DB.prepare(`UPDATE community_event_signups AS s SET decision='bench',decision_revision=decision_revision+1,
-     decided_at=unixepoch(),decided_by=NULL,revision=revision+1,updated_at=unixepoch(),write_nonce=lower(hex(randomblob(16)))
+     decided_at=unixepoch(),decided_by=NULL,revision=revision+1,updated_at=unixepoch()
      WHERE s.event_id=?1 AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND ${due})`).bind(first.id),
    env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()>0').bind(first.id)
  ]);

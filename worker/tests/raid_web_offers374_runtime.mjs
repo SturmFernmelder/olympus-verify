@@ -1,11 +1,11 @@
-import {createCalendar219} from '../src/guild-calendar219';
+import {createCalendar219,rsvpCalendar219,calendarRoster219} from '../src/guild-calendar219';
 import {expireOffers374} from '../src/raid-offers374';
 import {saveSeatSnapshot335} from '../src/raid-seat-policy335';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
 
 export async function checkWebOffers374(env,check,api,creator,member,owner,applicant,post){
  const db=env.DB,ids=[],now=Math.floor(Date.now()/1000);
- const make=async(title,offset=43200,automatic=false)=>{
+ const make=async(title,offset=43200,automatic=false,preference=null)=>{
    const raid=await createCalendar219(env,owner,{title,starts:new Date((now+offset)*1000).toISOString(),minutes:90,capacity:1});
    const id=raid.id;
    ids.push(id);
@@ -18,7 +18,7 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
      const saved=await saveSeatSnapshot335(env,id,nonce,{slot:'farm',version:1,limits:[]}).run();
      if(saved.meta.changes!==1)throw Error('Offer test failed to set automatic capacity');
    }
-   if((await rsvp(automatic?'tentative':'yes')).status!==200)throw Error('Offer test application was refused');
+   if(preference?!await rsvpCalendar219(env,applicant,id,raid.revision,preference):(await rsvp(automatic?'tentative':'yes')).status!==200)throw Error('Offer test application was refused');
    const ref=(await read(creator)).signups[0].ref;
    const accept=async(revision=0)=>(await decide([{ref,revision,decision:'accepted'}]))[0];
    return {id,read,rsvp,decide,confirm,ref,accept};
@@ -50,6 +50,10 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
    check('member confirmation is single-use and repeated assignment preserves the confirmed seat',
      ok.data.confirmed===true&&current===2&&(await q.confirm(1)).status>=400&&repeated.result==='ok'&&repeated.revision===current&&confirmed.myOffer===null&&
      confirmed.mine.status==='yes'&&confirmed.mine.decision==='accepted');
+   const damage=await make('Discord role through web confirmation',4*86400,false,'melee');
+   check('confirming on the website keeps the original Discord melee preference on the roster',
+     (await damage.accept()).result==='ok'&&(await damage.confirm(1)).status===200&&
+     (await calendarRoster219(env,owner,damage.id))[0]?.preference==='melee');
    const w=await make('Hold then withdraw');
    await w.rsvp('tentative',0,creator);
    const second=(await w.read(creator)).signups.find(s=>s.ref!==w.ref).ref;
@@ -77,7 +81,7 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
    const legacy=await make('Original accepted tentative');
    await db.prepare("UPDATE community_event_signups SET status='tentative',decision='accepted',decision_revision=1,decided_by=?,decided_at=unixepoch()-9000 WHERE event_id=?")
       .bind(owner.id,legacy.id).run();
-   const due=await make('Expiry check');
+   const due=await make('Expiry check',43200,false,'ranged');
    await due.accept();
    await db.batch([db.prepare('UPDATE community_event_signups SET decided_at=? WHERE event_id=? AND discord_id=?').bind(now-9000,due.id,applicant.id),
      db.prepare("UPDATE community_event_changes SET at=? WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='raidOffer374'").bind(now-9000,due.id,applicant.id)]);
@@ -86,6 +90,7 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
      (await due.rsvp('yes',1)).data.error==='seat_offer_pending'&&(await due.rsvp('yes',0,creator)).data.error==='event_full');
    check('the sweep moves only the expired offer to standby and never reclassifies old unmarked decisions',
       (await expireOffers374(env))===1&&(await expireOffers374(env))===0&&(await due.read()).event.mine.decision==='bench'&&
+      (await calendarRoster219(env,owner,due.id))[0]?.preference==='ranged'&&
       (await due.rsvp('yes',0,creator)).status===200&&(await legacy.read()).event.myOffer===null&&
       (await legacy.read()).event.mine.decision==='accepted'&&(await q.read()).event.mine.status==='yes');
    const changed=await q.rsvp('tentative',confirmed.mine.revision);
