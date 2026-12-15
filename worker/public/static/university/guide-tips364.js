@@ -181,8 +181,11 @@ export function tooltips(book,entries,h,signal,intro,sheets){
   const tip=h("aside",{class:"volTip",id,role:"tooltip",hidden:true});
   book.append(tip);
   let active=null,leave=0,pressed=null,shownAt=0,pinned=null;
+  const samples=new WeakMap();
   function annotate(root){
     const grids=new WeakMap(),rows=new WeakMap();
+    const pictures={prose:new Map(),table:new Map()};
+    samples.set(root,pictures);
     const inTable=n=>{
       const cell=n.parentElement.closest("th,td"),row=cell?.parentElement,table=cell?.closest("table");
       if(!table?.tHead||!row?.cells)return {prose:true};
@@ -198,7 +201,8 @@ export function tooltips(book,entries,h,signal,intro,sheets){
     }
     for(const n of nodes){
       const text=n.data;
-      const segments=runs(text,inTable(n),lookup);
+      const context=inTable(n);
+      const segments=runs(text,context,lookup);
       if(!segments.length)continue;
       const parts=[];
       for(const s of segments){
@@ -213,6 +217,11 @@ export function tooltips(book,entries,h,signal,intro,sheets){
         const term=h("span",{...props,class:"volTerm",tabindex:0,...attributes(first),"data-record":e.id});
         decorate(term,e,sheets);
         cards.set(term,e);
+        // Collect a small set while annotating. This avoids walking large
+        // equipment and spell tables again after every guide load.
+        const pool=context.prose?pictures.prose:pictures.table;
+        if(pool.size<12&&e.id&&e.name&&!e.variants&&!pool.has(e.sprite)&&e.name.length<=64&&
+           !/#\d+|^<|unidentified|untitled|^unknown /i.test(e.name))pool.set(e.sprite,e);
         parts.push(term);
         if(changed&&e.id)parts.push(h("span",{class:"volId","data-original":"",text:" #"+e.id}));
       }
@@ -295,5 +304,30 @@ export function tooltips(book,entries,h,signal,intro,sheets){
   on(window,"resize",dismiss);
   on(book,"input",dismiss);
   signal?.addEventListener("abort",dismiss,{once:true});
-  return {annotate};
+  // Images never guess which spell, item, rank or quest a label means.
+  // Pick unambiguous records from the rendered chapters, prioritizing
+  // instructions over tables. Avoid filling a strip with ranks of one spell.
+  function illustrate(batch,seen){
+    const choices=[];
+    const kinds={spell:"Spell",talent:"Talent",quest:"Quest",recipe:"Recipe",item:"Item"};
+    for(const source of ["prose","table"]){
+      for(const {node} of batch){
+        for(const e of samples.get(node)[source].values()){
+          if(seen.has(e.sprite))continue;
+          const button=h("button",{class:"volPicture",type:"button",...attributes(e),"data-record":e.id},
+            h("span",null,h("small",{text:kinds[e.kind]}),e.name));
+          decorate(button,e,sheets);
+          cards.set(button,e);
+          choices.push(button);
+          seen.add(e.sprite);
+          if(choices.length===3)break;
+        }
+        if(choices.length===3)break;
+      }
+      if(choices.length===3)break;
+    }
+    if(!choices.length)return null;
+    return h("div",{class:"volPlate",role:"group","aria-label":"Game details for "+batch[0].heading.textContent},choices);
+  }
+  return {annotate,illustrate};
 }

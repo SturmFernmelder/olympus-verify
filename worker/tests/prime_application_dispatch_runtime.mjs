@@ -27,7 +27,7 @@ export async function checkPrimeApplicationDispatch(env, check, ctx) {
   }
   const id = next(), form = await (await click(id,lobby,'primeapp:apply')).json();
   check('real signed PRIME Apply opens a five-field private modal', form.type===9 && form.data.components.length===5 && form.data.custom_id.length<=100,form.type);
-  check('modal has name, level, class, role and region',form.data.components.map(row=>row.component.custom_id).join('|')==='character|level|class|role|region');
+  check('modal has separate first and last names, level, class and role',form.data.components.map(row=>row.component.custom_id).join('|')==='first|last|level|class|role');
   const cached = await cfg.DB.prepare('SELECT response FROM seen_interactions WHERE id=?1').bind(id).first();
   check('private modal answers and stage tokens excluded from interaction ledger',!!cached?.response && !cached.response.includes(form.data.custom_id));
   const again = await (await click(id,lobby,'primeapp:apply')).json();

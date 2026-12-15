@@ -1,9 +1,12 @@
+import { rest, DiscordError } from './discord';
+import { portalAuthority370 } from './portal-authority370';
+import { OLYMPUS_FOREVER_ID, validForeverInstall } from './forever-discord';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 /**
  * News: Viktor's request (2 Oct 2026, item A), build .115. A members' page under Community -> News that says what is
  * going on in the guild, and short notices the site's administrators post for the whole guild.
  *
- * - Confirmed members only (the community pages' `confirmedGuildData`, read behind the reader boundary `admittedRead`),
+ * - The .370 shared view returns only explicitly announced notices. Full News is for confirmed members (the community pages' `confirmedGuildData`, read behind the reader boundary `admittedRead`),
  *   and only while SiteSettings.newsOn is on. It is off by default and switched in Admin -> Settings; while it is off
  *   the page answers news_off, no notice can be posted and the figures are not computed. Nothing reaches /api/public
  *   but that one boolean.
@@ -78,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".370", date: "2026-12-14", lines: [
+    "Home brings together your application, the next three raids and the latest Forever headlines. Guild rosters are in Community.",
+    "Apply for PRIME membership, tell us if you want to raid and choose whether to receive raid notices. Guild officers can review and vote in one place.",
+    "High Council can publish guild news and schedule runs. Illustrated guide sections put game details beside the text.",
+  ]},
   {build: ".369", date: "2026-12-14", lines: [
     "All 88 guides now retry delayed game details and artwork automatically. You can keep reading while they load.",
     "Your chapter search, table filters and keyboard focus stay in place when the tooltips appear."
@@ -1024,7 +1032,8 @@ const rowsOf = <T>(r: D1Result<unknown> | undefined): T[] => ((r?.results ?? [])
 // the staff views and the administrator's own copy keep the id.
 const memberNotice = (r: NoticeRow) => ({ title: r.title, body: r.body, postedAt: r.created_at, editedAt: r.revision > 1 ? r.updated_at : null, until: r.retain_until });
 const adminNotice = (r: AdminRow) => ({ id: r.id, ...memberNotice(r), revision: r.revision, createdBy: r.created_by, updatedBy: r.updated_by });
-const noticeDto = (r: AdminRow, editor?: PublishedOfficeAuthority) => editor ? { id: r.id, ...memberNotice(r), revision: r.revision } : adminNotice(r);
+type NewsEditor370 = PublishedOfficeAuthority | 'forever-council';
+const noticeDto = (r: AdminRow, editor?: NewsEditor370) => editor ? { id: r.id, ...memberNotice(r), revision: r.revision } : adminNotice(r);
 const newsOnFrom = (env: Env, value: string | null | undefined) => settingsFrom(env, typeof value === "string" ? [{ key: "newsOn", value }] : []).newsOn;
 
 // A new notice's operation id (Codex's finding 5, 3 Oct 2026): 22 base64url characters, the first eight the database's
@@ -1115,6 +1124,16 @@ export async function newsPage(request: Request, env: Env): Promise<Response> {
   const settings = await loadSettings(env);
   if (!settings.newsOn) return apiJson({ error: "news_off", message: "The News page is switched off." }, 404);
   const at = now();
+  // Site announcements are separate from private guild figures and calendar data.
+  if (new URL(request.url).searchParams.get('view')==='announcements') {
+    if (!ctx.capabilities.applicantWrite || ctx.facts.banned) return apiJson({error:'forbidden'},403);
+    const board=await admittedRead(env,ctx,'applicantWrite',[
+      env.DB.prepare(`SELECT id,title,body,revision,created_at,updated_at,retain_until FROM site_news_notices
+        WHERE op_hash GLOB 'forever:*' AND (${NEWS_ON_SQL}) AND ${LIVE} ORDER BY created_at DESC,id LIMIT ${NEWS_LIMITS.liveMax}`),
+    ]);
+    if(board===FENCE_REFUSED)return apiJson({error:'forbidden'},403);
+    return apiJson({notices:rowsOf<NoticeRow>(board[0]).map(memberNotice)});
+  }
   const seats = seatsPlan(env, at); // no account: the guild's state only, never anyone's place
   const withEvents = ctx.features.has("events");
   // The switch is judged again inside the admitted batch (review of 3 Oct 2026), as every write judges it inside its
@@ -1220,12 +1239,13 @@ export async function handleNewsAdmin(request: Request, env: Env, parts: string[
 }
 
 const editorForbidden = () => apiJson({ error: 'news_editor_forbidden', message: 'Your current Town Crier editor appointment could not be confirmed.' }, 403);
-const editorCondition = (editor: PublishedOfficeAuthority | undefined, first: number) => editor ? publishedOfficeAuthorityCondition(editor, first) : { sql: '1', values: [] as readonly string[] };
-const noticeRefusal = (request: Request, env: Env, editor?: PublishedOfficeAuthority) => editor ? editorForbidden() : refusal(env, request, 'applicantWrite');
+const editorCondition = (editor: NewsEditor370 | undefined, first: number) => editor && editor !== 'forever-council' ? publishedOfficeAuthorityCondition(editor, first) : { sql: '1', values: [] as readonly string[] };
+const noticeRefusal = (request: Request, env: Env, editor?: NewsEditor370) => editor ? editorForbidden() : refusal(env, request, 'applicantWrite');
 /** Each editor read, including a replay/refusal, repeats the exact original map
  * and target incarnation in the same Native transaction as its payload. */
-async function newsRead(env: Env, ctx: CommunityContext, statements: D1PreparedStatement[], editor?: PublishedOfficeAuthority): Promise<D1Result[] | typeof FENCE_REFUSED> {
+async function newsRead(env: Env, ctx: CommunityContext, statements: D1PreparedStatement[], editor?: NewsEditor370): Promise<D1Result[] | typeof FENCE_REFUSED> {
   if (!editor) return admittedRead(env, ctx, 'applicantWrite', statements);
+  if (editor === 'forever-council' && (!ctx.subject || !(await portalAuthority370(env,ctx.subject.discordId)).council)) return FENCE_REFUSED;
   const condition = editorCondition(editor, 1);
   const out = await admittedRead(env, ctx, 'applicantWrite', [env.DB.prepare(`SELECT (${condition.sql}) AS editor_ok`).bind(...condition.values), ...statements]);
   return out === FENCE_REFUSED || rowsOf<{ editor_ok: number }>(out[0])[0]?.editor_ok !== 1 ? FENCE_REFUSED : out.slice(1);
@@ -1238,8 +1258,9 @@ export async function handleTownCrierEditor(request: Request, env: Env, parts: s
   const ctx = await communityContext(env, request);
   if (!ctx.subject || ctx.subject.discordId !== user.discord_id || !ctx.capabilities.applicantWrite || ctx.facts.banned) return editorForbidden();
   if (ctx.capabilities.communityStaff) return handleNewsAdmin(request, env, parts, user, body);
-  const authority = await capturePublishedOfficeAuthority(env, ctx.subject.discordId, ['office_50']);
-  if (!authority || await newsRead(env, ctx, [env.DB.prepare('SELECT 1 AS editor_admitted')], authority) === FENCE_REFUSED) return editorForbidden();
+  const authority:NewsEditor370|null = (await portalAuthority370(env,ctx.subject.discordId)).council
+    ? 'forever-council' : await capturePublishedOfficeAuthority(env, ctx.subject.discordId, ['office_50']);
+  if (!authority || (authority!=='forever-council' && await newsRead(env, ctx, [env.DB.prepare('SELECT 1 AS editor_admitted')], authority) === FENCE_REFUSED)) return editorForbidden();
   const sub = parts.join('/');
   let response: Response;
   if (request.method === 'GET' && sub === '') response = await adminList(request, env, ctx, authority);
@@ -1255,11 +1276,11 @@ export async function handleTownCrierEditor(request: Request, env: Env, parts: s
   }
   // A successful commit remains committed if publication is revoked afterwards;
   // its earlier content/receipt is withheld, not silently repeated or undone.
-  if (await newsRead(env, ctx, [env.DB.prepare('SELECT 1 AS editor_response_admitted')], authority) === FENCE_REFUSED) return editorForbidden();
+  if (request.method!=='GET' && await newsRead(env, ctx, [env.DB.prepare('SELECT 1 AS editor_response_admitted')], authority) === FENCE_REFUSED) return editorForbidden();
   return response;
 }
 
-async function adminList(request: Request, env: Env, ctx: CommunityContext, editor?: PublishedOfficeAuthority): Promise<Response> {
+async function adminList(request: Request, env: Env, ctx: CommunityContext, editor?: NewsEditor370): Promise<Response> {
   const out = await newsRead(env, ctx, [
     env.DB.prepare(`${ADMIN_COLUMNS} WHERE ${LIVE} ORDER BY created_at DESC, id LIMIT ${NEWS_LIMITS.liveMax}`),
     env.DB.prepare(
@@ -1272,6 +1293,8 @@ async function adminList(request: Request, env: Env, ctx: CommunityContext, edit
   return apiJson({
     now: now(),
     newsOn: newsOnFrom(env, c?.news_on),
+    canAnnounceForever: !editor || editor==='forever-council',
+    canUseWebhook: editor!=='forever-council',
     limits: NEWS_LIMITS,
     notices: rowsOf<AdminRow>(out[0]).map(row => noticeDto(row, editor)),
     awaitingCleanup: c?.expired ?? 0, // past their time: hidden from every read already, deleted by the next cron runs
@@ -1283,13 +1306,17 @@ async function adminList(request: Request, env: Env, ctx: CommunityContext, edit
   });
 }
 
-async function createNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: PublishedOfficeAuthority): Promise<Response> {
-  if (!exactKeys(body, ["id", "title", "body", "days"])) return apiJson({ error: "invalid_request", message: "That request could not be read." }, 400);
+async function createNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: NewsEditor370): Promise<Response> {
+  const announce=body.announceForever===true;
+  if (!exactKeys(body, ["id", "title", "body", "days", ...(announce?["announceForever"]:[])])) return apiJson({ error: "invalid_request", message: "That request could not be read." }, 400);
   if (typeof body.id !== "string" || !ID.test(body.id)) return invalid("id", "That operation id could not be read.");
   const id = body.id;
   const v = noticeValues(body);
   if (v instanceof Response) return v;
-  const hash = await opHash(v);
+  // Publication scope is immutable, including on edits and retries. Older guild-only
+  // posts have an unprefixed hex digest and stay out of the shared projection.
+  if(announce && editor && editor!=='forever-council')return editorForbidden();
+  const hash = (announce?'forever:':'') + await opHash(v);
   const issued = opIssuedAt(id);
   const me = ctx.subject!.discordId, nonce = randomToken();
   const condition = editorCondition(editor, 7);
@@ -1317,7 +1344,10 @@ async function createNotice(request: Request, env: Env, ctx: CommunityContext, b
   ]);
   if (out !== FENCE_REFUSED) {
     const row = rowsOf<AdminRow>(out[3])[0];
-    return row ? apiJson({ notice: noticeDto(row, editor) }) : apiJson({ error: "not_found" }, 404);
+    if (!row) return apiJson({ error:"not_found" },404);
+    // Only the winning operation nonce reaches this branch. Never notify on replay, edit or removal.
+    const discord = announce ? await announceNews370(env,ctx,row,editor) : undefined;
+    return apiJson({notice:noticeDto(row,editor),discord});
   }
   // Refused: explained from one read by the database clock.
   const whyStatement = env.DB.prepare(
@@ -1359,7 +1389,7 @@ async function createNotice(request: Request, env: Env, ctx: CommunityContext, b
 
 const revisionOf = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 1 ? v : null);
 
-async function updateNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: PublishedOfficeAuthority): Promise<Response> {
+async function updateNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: NewsEditor370): Promise<Response> {
   if (!exactKeys(body, ["id", "revision", "title", "body", "days"])) return apiJson({ error: "invalid_request", message: "That request could not be read." }, 400);
   if (typeof body.id !== "string" || !ID.test(body.id)) return invalid("id", "That notice id could not be read.");
   const id = body.id;
@@ -1401,7 +1431,7 @@ async function updateNotice(request: Request, env: Env, ctx: CommunityContext, b
   return noticeRefusal(request, env, editor);
 }
 
-async function deleteNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: PublishedOfficeAuthority): Promise<Response> {
+async function deleteNotice(request: Request, env: Env, ctx: CommunityContext, body: Record<string, unknown>, editor?: NewsEditor370): Promise<Response> {
   if (!exactKeys(body, ["id", "revision"])) return apiJson({ error: "invalid_request", message: "That request could not be read." }, 400);
   if (typeof body.id !== "string" || !ID.test(body.id)) return invalid("id", "That notice id could not be read.");
   const id = body.id;
@@ -1617,3 +1647,25 @@ registerCommunityData(
     }),
   }),
 );
+
+// Only an explicitly confirmed new announcement can ping. Publish its public
+// headline and a stable link. The body and editor details stay behind sign-in.
+const NEWS_ROOM370='1578862259348832431';
+async function announceNews370(env:Env,ctx:CommunityContext,row:AdminRow,editor?:NewsEditor370) {
+  if (!validForeverInstall(env) || !ctx.subject) return 'held';
+  try {
+    const room=await rest<{id:string;guild_id:string;type:number;name:string}>(env,'GET','/channels/'+NEWS_ROOM370,undefined,1);
+    if(room?.id!==NEWS_ROOM370||room.guild_id!==OLYMPUS_FOREVER_ID||room.type!==5||room.name!=='announcements')return 'held';
+    const records=await newsRead(env,ctx,[env.DB.prepare(`SELECT 1 AS ok FROM site_news_notices
+      WHERE id=?1 AND revision=1 AND created_by=?2 AND ${LIVE} AND (${NEWS_ON_SQL})
+      AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1)`).bind(row.id,ctx.subject.discordId)],editor);
+    if(records===FENCE_REFUSED||!records[0]?.results.length)return 'held';
+    const message=await rest<{id:string;channel_id:string;mention_everyone:boolean}>(env,'POST','/channels/'+NEWS_ROOM370+'/messages',{
+      content:'@everyone · **Olympus Forever**\nRead the guild update at <https://olympus.roachcouncil.com/#/news>.',
+      embeds:[{title:row.title.replace(/@/g,'＠'),url:'https://olympus.roachcouncil.com/#/news',color:0xeac36b}],
+      allowed_mentions:{parse:['everyone']},nonce:'news'+row.id.slice(-20),enforce_nonce:true,
+    },1);
+    if (message?.channel_id!==NEWS_ROOM370 || !/^\d{17,20}$/.test(message.id))return 'unknown';
+    return message.mention_everyone ? 'pinged' : 'posted';
+  } catch(e) {return e instanceof DiscordError && e.status>=400 && e.status<500 ? 'held' : 'unknown';}
+}

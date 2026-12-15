@@ -170,25 +170,34 @@ function spriteSheets(resources, book, intro) {
   }
   return sheet2;
 }
-function guideArtwork(resources, signal) {
+function guideArtwork(resources, signal, book) {
+  function paint(property, url) {
+    if (book) for (const node of book.querySelectorAll(".volBanner")) node.style.setProperty(property, 'url("' + url + '")');
+  }
   const observer = new IntersectionObserver((changes) => {
     for (const { target, isIntersecting } of changes) {
       if (!isIntersecting || !target.isConnected || signal.aborted) continue;
       observer.unobserve(target);
       for (const img of target.querySelectorAll("img[data-art]")) {
         resources.picture(img.dataset.art, (url) => {
-          if (img.isConnected) img.src = url;
+          if (!img.isConnected) return;
+          img.src = url;
+          if (img.classList.contains("guideBackdrop359")) paint("--vol-scene", url);
         });
       }
       if (target.dataset.course?.startsWith("profession/")) {
         resources.picture("/static/wow/rock.jpg", (url) => {
-          if (target.isConnected) target.style.setProperty("--vol-rock", 'url("' + url + '")');
+          if (!target.isConnected) return;
+          target.style.setProperty("--vol-rock", 'url("' + url + '")');
+          paint("--vol-rock", url);
         });
       }
       const landscape = getComputedStyle(target).getPropertyValue("--guide-landscape");
       const path = /url\(["']?([^"')]+)["']?\)/.exec(landscape)?.[1];
       if (path) resources.picture(path.startsWith(location.origin + "/") ? path.slice(location.origin.length) : path, (url) => {
-        if (target.isConnected) target.style.setProperty("--vol-painted", 'url("' + url + '")');
+        if (!target.isConnected) return;
+        target.style.setProperty("--vol-painted", 'url("' + url + '")');
+        paint("--vol-scene", url);
       });
     }
   }, { rootMargin: "240px" });
@@ -680,8 +689,11 @@ function tooltips(book, entries, h, signal, intro, sheets) {
   const tip = h("aside", { class: "volTip", id: id2, role: "tooltip", hidden: true });
   book.append(tip);
   let active = null, leave = 0, pressed = null, shownAt = 0, pinned = null;
+  const samples = /* @__PURE__ */ new WeakMap();
   function annotate(root) {
     const grids = /* @__PURE__ */ new WeakMap(), rows = /* @__PURE__ */ new WeakMap();
+    const pictures = { prose: /* @__PURE__ */ new Map(), table: /* @__PURE__ */ new Map() };
+    samples.set(root, pictures);
     const inTable = (n) => {
       const cell = n.parentElement.closest("th,td"), row = cell?.parentElement, table = cell?.closest("table");
       if (!table?.tHead || !row?.cells) return { prose: true };
@@ -697,7 +709,8 @@ function tooltips(book, entries, h, signal, intro, sheets) {
     }
     for (const n of nodes) {
       const text = n.data;
-      const segments = runs(text, inTable(n), lookup);
+      const context = inTable(n);
+      const segments = runs(text, context, lookup);
       if (!segments.length) continue;
       const parts = [];
       for (const s of segments) {
@@ -715,6 +728,8 @@ function tooltips(book, entries, h, signal, intro, sheets) {
         const term = h("span", { ...props, class: "volTerm", tabindex: 0, ...attributes(first), "data-record": e.id });
         decorate(term, e, sheets);
         cards.set(term, e);
+        const pool = context.prose ? pictures.prose : pictures.table;
+        if (pool.size < 12 && e.id && e.name && !e.variants && !pool.has(e.sprite) && e.name.length <= 64 && !/#\d+|^<|unidentified|untitled|^unknown /i.test(e.name)) pool.set(e.sprite, e);
         parts.push(term);
         if (changed && e.id) parts.push(h("span", { class: "volId", "data-original": "", text: " #" + e.id }));
       }
@@ -807,7 +822,32 @@ function tooltips(book, entries, h, signal, intro, sheets) {
   on(window, "resize", dismiss);
   on(book, "input", dismiss);
   signal?.addEventListener("abort", dismiss, { once: true });
-  return { annotate };
+  function illustrate(batch, seen) {
+    const choices = [];
+    const kinds2 = { spell: "Spell", talent: "Talent", quest: "Quest", recipe: "Recipe", item: "Item" };
+    for (const source of ["prose", "table"]) {
+      for (const { node } of batch) {
+        for (const e of samples.get(node)[source].values()) {
+          if (seen.has(e.sprite)) continue;
+          const button = h(
+            "button",
+            { class: "volPicture", type: "button", ...attributes(e), "data-record": e.id },
+            h("span", null, h("small", { text: kinds2[e.kind] }), e.name)
+          );
+          decorate(button, e, sheets);
+          cards.set(button, e);
+          choices.push(button);
+          seen.add(e.sprite);
+          if (choices.length === 3) break;
+        }
+        if (choices.length === 3) break;
+      }
+      if (choices.length === 3) break;
+    }
+    if (!choices.length) return null;
+    return h("div", { class: "volPlate", role: "group", "aria-label": "Game details for " + batch[0].heading.textContent }, choices);
+  }
+  return { annotate, illustrate };
 }
 
 // public/static/raid-art357.js
@@ -1085,7 +1125,7 @@ function hub(catalog, h, icon, user, resources, signal) {
 function reader({ catalog, t, volume, h, icon, practice = [], start, overview, tail, initialTips, pending, loadTips, resources, practiceContext, signal }) {
   const tips = initialTips.cards || [];
   if (volume.slug !== t.slug || !Array.isArray(volume.sections)) throw Error("Invalid topic");
-  const groups = /* @__PURE__ */ new Map();
+  const groups = /* @__PURE__ */ new Map(), plates = [];
   const entries = [];
   const jump = h("select", { "aria-label": "Jump to section" });
   const top = h("h1", { tabindex: -1, text: t.title });
@@ -1135,7 +1175,7 @@ function reader({ catalog, t, volume, h, icon, practice = [], start, overview, t
   const retryText = h("span", { role: "status", text: "Loading game details…" });
   const retry = h("button", { type: "button", class: "btn small", text: "Retry game details", disabled: true, hidden: true });
   const warning = h("div", { class: "volRetry", hidden: !!tips.length }, retryText, retry);
-  const book = h("div", { class: "volBook" }, toolbar, h("div", { class: "volMeta" }, status, hints, switcher), warning);
+  const book = h("div", { class: "volBook", "data-guide": t.kind }, toolbar, h("div", { class: "volMeta" }, status, hints, switcher), warning);
   hints.hidden = switcher.hidden = !tips.length;
   ids.onchange = () => {
     for (const root of [book, intro]) root.classList.toggle("volShowIds", ids.checked);
@@ -1154,7 +1194,8 @@ function reader({ catalog, t, volume, h, icon, practice = [], start, overview, t
   signal?.addEventListener("abort", () => resize.disconnect(), { once: true });
   const empty = h("p", { role: "status", class: "card", hidden: true, text: "No matching sections. Clear the search or try a shorter name." });
   const ordered = [...volume.sections, ...practice].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
-  guideArtwork(resources, signal)([intro]);
+  if (t.kind === "class" && spec(t)) intro.dataset.spec = t.slug.slice(6).replace("/", "-");
+  guideArtwork(resources, signal, book)([intro]);
   const sheets = spriteSheets(resources, book, intro);
   function bind(cards) {
     const details = tooltips(book, cards, h, signal, intro, sheets);
@@ -1169,6 +1210,16 @@ function reader({ catalog, t, volume, h, icon, practice = [], start, overview, t
     if (reference) {
       details.annotate(reference);
       groups.get("Game data & notes").text += " " + fold(reference.textContent);
+    }
+    for (const group of groups.values()) {
+      const seen = /* @__PURE__ */ new Set();
+      for (let i = 0; i < group.entries.length; i += 6) {
+        const batch = group.entries.slice(i, i + 6);
+        const plate = details.illustrate(batch, seen);
+        if (!plate) continue;
+        group.node.insertBefore(plate, batch[0].node);
+        plates.push(plate);
+      }
     }
     if (practiceContext) practiceContext.annotate = details.annotate;
     hints.hidden = switcher.hidden = false;
@@ -1243,6 +1294,7 @@ function reader({ catalog, t, volume, h, icon, practice = [], start, overview, t
   }
   function filter() {
     const q = fold(query2.value);
+    for (const plate of plates) plate.hidden = !!q;
     let total = 0, first = null;
     const options = [h("option", { value: "", selected: true, disabled: true, text: "Jump to section" })];
     for (const group of groups.values()) {

@@ -176,7 +176,13 @@
     return sections.reduce((n, group) => n + group.families.length, 0) === directory.families.length ? sections : null;
   }
   const familyOf1112 = (directory, key) => directory?.families.find(family => family.key === directory.keyToFamily[key] || family.key === key) || null;
-  const familyEligibility1112 = family => ELIGIBILITY_LABELS_1112[family?.eligibility] || ELIGIBILITY_LABELS_1112.standing;
+  const familyEligibility1112 = family => {
+    if (family?.eligibility === "open_application") {
+      if (family.key !== "member") return "Officer review";
+      if (S.settings?.applicationsOpen === false) return "Applications closed";
+    }
+    return ELIGIBILITY_LABELS_1112[family?.eligibility] || ELIGIBILITY_LABELS_1112.standing;
+  };
   // Evergreen 12 Nov 2026 (CL2-035): one See-also strip for a role key, used on role cards, Rosetta rows, chart panels and vote plaques.
   // Each link lands on its own target: the role card, the chart office, the governing Title, the Rosetta row, the rank planner
   // slot (site admins), the vote board and the application track.
@@ -187,8 +193,8 @@
     for (const title of titles) if (governanceTitleRoutes228[title]) links.push(titleLink228(title));
     if (Number.isInteger(slot) && !skip.has("rosetta")) links.push(h("a", { href: "#/roles/rosetta-rank-" + (slot + 1), text: "Rosetta Stone · Rank " + (slot + 1) }));
     if (Number.isInteger(slot) && !skip.has("planner")) { const planner = rankPlannerLink228(slot); if (planner) links.push(planner); }
-    if (ballotKey && !skip.has("vote")) links.push(h("a", { href: "#/vote/" + encodeURIComponent(ballotKey), text: "Vote board" }));
-    if (intent && !skip.has("apply")) links.push(h("a", { href: `#/vote/${intent.applicationTrack}/${encodeURIComponent(intent.targetOffice || "new")}`, text: "Apply" }));
+    if (S.user?.canVote && ballotKey && !skip.has("vote")) links.push(h("a", { href: "#/vote/" + encodeURIComponent(ballotKey), text: "Vote board" }));
+    if (intent?.applicationTrack === "member" && !skip.has("apply")) links.push(h("a", { href: "#/apply", text: "Apply for membership" }));
     // The strip is a row of standalone links, so each gets a 44 px target (app.css is outside this lane; CSSOM styles pass the CSP).
     for (const link of links) targetSize1112(link);
     return links.length ? h("div", { class: "role-reference-links228 role-see-also1112", role: "group", "aria-label": "See also" }, h("span", { class: "small muted", text: "See also:" }), ...links) : null;
@@ -314,9 +320,9 @@
           h("p", { class: "rosetta-access1112" }, role ? h("strong", { text: role.roleName }) : h("span", { class: "muted", text: "Discord role unavailable" }),
             role?.granted === "verified_alt" ? " · given from the verified-alt record, not from the in-game rank." : role ? " · follows this rank on the verified roster." : "",
             role?.treasuryPlan ? h("span", { class: "small", text: " Opens the officer Treasury plan." }) : null),
-          h("p", null, rank.nativeSlot < 5 ? "Reserved appointment; no public application." : opens.length ? "Apply: " : "Through officer review; there is no application for this rank.",
-            ...opens.flatMap(({ family, target }, i) => [i ? " · " : "", h("a", { href: `#/vote/${target.applicationTrack}/${encodeURIComponent(target.targetOffice || "new")}`,
-              text: target.targetOffice ? office199(target.targetOffice)?.applicationLabel || office199(target.targetOffice)?.label || family.label : family.label })]))];
+          h("p", null, opens.some(({target}) => target.applicationTrack === "member")
+            ? h("a", {href:"#/apply",text:"Apply for membership"})
+            : rank.nativeSlot < 5 ? "Reserved appointment." : "Through officer review.")];
         return h("tr", { "data-rank-crosswalk": String(rank.nativeRankOrdinal), id: "rosetta-rank-" + rank.nativeRankOrdinal, tabindex: "-1" }, cells.map((cell, i) => h("td", { "data-column": headings[i] }, cell)));
       }))),
       h("p", { class: "small muted rosetta-note1112", text: "One Discord role per rank. The officer Treasury plan opens for Ranks 1–5, read from the latest verified roster or the matching Discord rank role, for published Co-Guild Master and Treasurer appointments, and for site admins. "
@@ -330,7 +336,7 @@
         return h("article", { class: "card office-seat199", "data-office-key": row.key }, h("h3", { text: row.applicationLabel || row.label }), officeBadge199(row),
           h("p", { class: "muted small", text: row.department }), holder ? h("p", null, appointmentLabelNode(row.key, holder, false, true)) : h("p", { class: "muted small", text: "No appointment recorded here; availability requires current leadership review." }),
           row.aliasOf ? h("p", { class: "muted small", text: `Assignment alias of ${row.aliasOf}; no additional native-rank slot.` }) : null,
-          row.reservedSeat201 ? h("p", { class: "reserved-explanation201", text: "Reserved appointment — applications are not accepted, including when no holder is recorded." }) : available && ["member", "raider", "artisan"].includes(row.applicationTrack) ? h("a", { class: "btn small", href: `#/vote/${row.applicationTrack}/${encodeURIComponent(row.key)}`, text: "Apply for this role" }) : null);
+          row.reservedSeat201 ? h("p", { class: "reserved-explanation201", text: "Reserved appointment — applications are not accepted, including when no holder is recorded." }) : available && row.applicationTrack === "member" ? h("a", { class: "btn small", href: "#/apply", text: "Apply for membership" }) : null);
       }))));
   }
   // Owner decision, 26 Oct 2026: browse the whole directory; leadership seats are reserved.
@@ -427,12 +433,11 @@
     const owner = peers.find(variant => variant.presentation === "native") || peers[0];
     return owner?.key === key ? note : "";
   }
-  // CL2-036: one rule. The directory's applicationTargets are the intents the Worker accepts (validateApplicationIntent199
-  // with reservedApplication201); the page offers the first of them and never a reserved key.
+  // Keep the historical catalog intact. Only the Guild Member entry opens a current application.
   function familyApplicationChoice201(family) {
     const reserved = family.eligibility ? family.eligibility === "reserved_seat" : ["leader","high_council","officer_corps"].includes(family.tier) || family.sourceKeys.some(reservedKey201);
     const targets = Array.isArray(family.applicationTargets) ? family.applicationTargets : family.application && family.kind === "role" ? [family.application] : [];
-    const intent = reserved ? null : targets.find(target => ["member","raider","artisan"].includes(target.applicationTrack) && (!target.targetOffice || !reservedKey201(target.targetOffice))) || null;
+    const intent = !reserved && family.key === "member" ? targets.find(t => t.applicationTrack === "member" && !t.targetOffice) || null : null;
     return { reserved, intent };
   }
   function applicationRoleDirectory201(onChoose = null, initial = {}, options = {}) {
@@ -472,10 +477,7 @@
       const section = h("details", {class:"role-section201","data-role-section201":id,open:id === "members" || families.some(family => family.key === currentFamily)},
         h("summary", null, h("span", {text:label}), h("span", {class:"badge muted",text:String(families.length)})),
         id === "council" ? h("p", {class:"small muted",text:"The Guild Master chairs the Council. The Co-Guild Master and twelve numbered portfolios have separate appointments. Collective institutions retain their own guides below."}) : null,
-        id === "members" ? h("p", {class:"role-standing-scope218 small muted",text:(() => {
-          const open = families.map(family => familyApplicationChoice201(family).intent && (familyApplicationChoice201(family).intent.targetOffice && !family.application ? office199(familyApplicationChoice201(family).intent.targetOffice)?.applicationLabel : family.label)).filter(Boolean);
-          return (open.length ? open.slice(0, -1).join(", ") + (open.length > 1 ? " and " : "") + open.at(-1) + " accept applications. " : "") + "For a change in your guild standing, ask the responsible officer to review your record.";
-        })()}) : null, grid);
+        id === "members" ? h("p", {class:"role-standing-scope218 small muted",text:"Apply for regular membership and choose whether you want to raid. For a change in guild standing, ask an officer to review your record."}) : null, grid);
       section.open = id === "members" || families.some(family => family.key === currentFamily);
       for (const family of families) {
         const row = office199(family.primaryKey), { reserved, intent } = familyApplicationChoice201(family);
@@ -610,7 +612,7 @@
     const chooser = frame("Explore Olympus roles, ranks and titles", h("a", {href:"#/roles/rosetta-stone",text:"Role & Rank Rosetta Stone"}),
       h("p", {text:"Find your place in Olympus. Each role brings its duties, expectations and working relationships into one guide. Regional and class assignments keep their own detailed commitments."}),
       // Evergreen 12 Nov 2026 (CL2-045): the page's scope rule is stated once, in one box.
-      noticeBox("info","pos-officer",h("p",{text:"Member, Raider and Artisan are open for applications. "+reservedNotice201}),
+      noticeBox("info","pos-officer",h("p",{text:"Applications are for guild membership. You can include your raid interest. "+reservedNotice201}),
         h("p",{class:"role-scope218 small",text:"A title, listing or application grants no access, promotion or appointment and changes no game rank, Discord role, bank limit, signing authority or addon permission. Each of those has its own authorized process."})),
       h("label", {class:"field"},h("span", {class:"lab",text:"Find a role"}),search),count,
       // CL2-063: a jump list to the six catalogue groups.
@@ -1745,13 +1747,11 @@
       return menu;
     };
     if (S.signedIn && !S.denied) {
-      add(nav, [["#/", "Home"], ["#/apply", "Apply"], ["#/vote", "Vote"]].map(link));
-      // Owner directive, 12 Nov 2026: the top-level menus are Guilds, Community, Resources and Admin.
-      add(nav, group("Guilds", [["#/guild-rosters", "Guild rosters"], ["#/roles", "Roles"], ...(S.user?.canReviewRaiderApplications ? [["#/raider-applications", "Review raider applications"]] : []), ["#/governance", "Governance"], ["#/organization", "Organization"], ...treasuryNavLinks218()]));
-      if (can("applicantWrite") && (anyCommunity() || can("armyRead"))) {
+      add(nav, [["#/", "Home"], ["#/apply", "Apply"], ...(S.user?.canVote ? [["#/vote", "Vote"]] : [])].map(link));
+      if (can("applicantWrite")) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
-      const resources = [["#/guides", "Forever guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/updates", "Game updates"]];
+      const resources = [["#/guides", "Forever guides"], ["#/guide/member", "Member guide"], ["#/guide/officer", "Officer guide"], ["#/talents", "Talent calculator"], ["#/addons", "Addons"], ["#/updates", "Game updates"], ["#/roles", "Roles"], ["#/governance", "Governance"], ["#/organization", "Organization"], ...treasuryNavLinks218()];
       if (S.qrVerification && S.qrVerification.enabled === true) resources.push(["/static/qr-phase1.html", "Verify in game"]);
       add(nav, group("Resources", resources));
     }
@@ -1977,6 +1977,12 @@
       history.replaceState(null, "", "#/" + route);
       lastHash = location.hash;
     }
+    // Old application and reviewer bookmarks do not grant access.
+    if (/^raider-applications(?:\/|$)/.test(route) || /^vote\/(?:member|raider|artisan|patron|officer|high_council)\/(?:new|office_\d+)$/.test(route)) {
+      route = route.startsWith("raider-applications") ? route.replace("raider-applications","vote/raider") : "apply";
+      history.replaceState(null, "", "#/" + route);
+      lastHash = location.hash;
+    }
     const first = route.split("/")[0];
     let scrollTo = "";
     const legacyNews = route === "community/news" || route === "community/news/";
@@ -2010,7 +2016,7 @@
         else link.removeAttribute("aria-current");
       }
     }
-    const keepBoard = reuseChrome && head === "vote" && previousMain.dataset.routeHead === "vote" && S.signedIn && !S.denied;
+    const keepBoard = false; // Each officer selection gets a fresh, account-bound view.
     const main = keepBoard ? previousMain : h("main", { class: "shell", id: "main", tabindex: "-1" });
     // Only a ballot switch keeps the board's scroll; entering or leaving an application track page starts at the top.
     const trackSwitch = keepBoard && (route.split("/").length > 2 || !!main.dataset.applicationTrack199);
@@ -2022,6 +2028,7 @@
     else if (S.denied) view = IDENTITY_ROUTES.has(head) ? ROUTES[head] : deniedView;
     // CL2-271 (12 Nov 2026): a signed-in non-administrator who opens an admin address is told so, instead of getting Home
     // under the admin URL. The Worker refuses every admin read and write on its own; this is the page's explanation.
+    if (head === "vote" && !S.user?.canVote && !S.denied) view = ROUTES[""];
     if (head === "admin" && !(S.user && S.user.isAdmin)) view = S.signedIn && !S.denied ? adminOnlyView : ROUTES[""];
     // CL2-105: an unknown address says so above the Home page it falls back to.
     const unknownHead = S.signedIn && !S.denied && head !== "" && !own(ROUTES, head);
@@ -2316,7 +2323,7 @@
     const steps = officer ? [
       ["Review PRIME membership applications", "Moderators and guild officers can read a Member application and record an accept or decline decision. The applicant sees the same decision on the website and in Discord.", "#/prime-applications", "Open PRIME application queue"],
       ["Review the current charter", "Use Governance and Organization to distinguish appointments, Council eligibility, native game ranks and actual site permissions. The Co-GM composition direction does not itself issue a warrant or grant a new vote.", "#/governance", "Open governance"],
-      ["Review an application fairly", "Read the applicant's answers and current role choices. Follow the recorded decision and reasons; a recommendation or board vote is not an invitation or permission grant.", "#/vote", "Open voting board"],
+      ...(S.user?.canVote ? [["Review an application fairly", "Read the applicant's answers and current role choices. Follow the recorded decision and reasons; a recommendation or board vote is not an invitation or permission grant.", "#/vote", "Open voting board"]] : []),
       ["Verify in game", "Use the guild's verification workflow and the current officer-exported roster. A Discord nickname, third-party census or talent plan does not establish character ownership or membership.", "#/roles", "Review role responsibilities"],
       ["Keep information current", "Use source dates on guild figures and roster records. Correct a reported error through the normal officer process. Do not turn a stale export or an unsigned Census preview into a membership decision.", "#/community", "Open community hub"],
       ["Respect access and privacy", "An action works only through controls your account is allowed to use. Check consent before naming an officeholder, keep other members' private information private, and remember that an appointment does not change site access by itself.", "#/guide/member", "Read member guidance"],
@@ -2324,11 +2331,11 @@
       // Evergreen 12 Nov 2026 (CL2-040): concrete steps, merged with the Member Quick Guide (Royal Codex RC8).
       ["Sign in with Discord", "Sign in with the Discord account you use in Asmongold's server and complete that server's membership screening. If the site cannot confirm your membership, it says why; fix that in Discord and sign in again.", "#/", "Go to the home page"],
       ["Read the guild rules", "The Guild Statute sets out your rights and duties and how complaints and appeals work. Membership is free. In-game contributions are voluntary and confer no raid or rank priority.", "#/governance/the-guild-statute-of-olympus", "Read the Guild Statute"],
-      ["Choose a role", "Member, Raider and Artisan are open for applications. Read the role's duties and expectations before you apply.", "#/roles", "Explore roles"],
+      ["Explore guild roles", "Read about each role’s duties. You can tell us about your raid interest on the regular membership application.", "#/roles", "Explore roles"],
       ["Apply", "Answer the questions accurately and give the hours you can really play. Your application, any board vote and the in-game invite are separate steps, and officers send the invite in game. You can withdraw your application from its page, which also removes it from the voting board.", "#/apply", "Open my application"],
       ["Link your character", "In Discord, open #⚡olympus-verify and choose Get my code, or type /verify. Send the line it shows from the character you want linked: an officer's addon checks it, and the next roster export confirms your membership. Type /verify-status to see your progress, and keep your code private.", "#/verify", "Verify my character"],
       ["Get ready to play", "Plan your build in the talent calculator and read the class and profession guides. Each guide says whether its advice was tested on Forever, comes from Classic or is still provisional." + (Date.now() / 1000 < FOREVER_SCHEDULE.raidDayEndAt ? ` The first raids open on ${FOREVER_SCHEDULE.firstRaids}.` : ""), "#/guides", "Open the guides"],
-      ["Choose what others see", "The role-holder directory lists eligible members by default, and you can opt out. Extra profile details and Workshop crafting offers appear only if you add them.", "#/community/leadership", "Open the directory"],
+      ["Choose what others see", "The role-holder directory lists eligible members by default, and you can opt out. Extra profile details and Workshop crafting offers appear only if you add them.", "#/community", "Open Community"],
       ["Manage your data", "Download your data or erase your account from My account. Erasure runs automatically; the privacy policy explains which backup copies age out later. If a record about you is wrong, ask the responsible officer to correct it.", "/privacy/account", "Open my account"],
     ];
     add(main, frame(officer ? "Officer Operational Guide" : "Member guide", h("a", { class: "btn small", href: officer ? "#/guide/member" : "#/guide/officer", text: officer ? "Member guide" : "Officer guide" }),
@@ -3140,7 +3147,7 @@
     }
     return "Your application was accepted. The guild's leadership will be in touch in Discord.";
   }
-  ROUTES["raider-applications"] = (main, parts) => applicationReviews(main, parts, true);
+
   async function applicationReviews(main, parts, raider) {
     const id = parts[0], actor = S.user?.id, route = currentRoute();
     const live = () => main.isConnected && S.signedIn && !S.denied && S.user?.id === actor && currentRoute() === route;
@@ -3210,11 +3217,37 @@
     const guild = h("select", { "aria-label": "Guild" });
     const search = h("input", { type: "search", maxlength: 80, placeholder: "Character name", "aria-label": "Search characters" });
     const detail = h("input", { type: "checkbox" });
+    const rank = h("select", { "aria-label": "Guild rank" }, h("option", { value: "", text: "All ranks" }));
+    const className = h("select", { "aria-label": "Character class" }, h("option", {value: "", text: "All classes"}),
+      M().classes.filter(c => c.key !== "undecided").map(c => h("option", { value: c.key.toUpperCase(), text: c.label })));
+    const classField = h("label", {class:"field", hidden:true}, h("span", {class:"lab", text:"Class"}), className);
+    const sort = h("select", { "aria-label": "Sort characters" });
+    function sortChoices(officer) {
+      const current = sort.value;
+      clear(sort);
+      for (const [key, label] of [["name", "Name A–Z"], ["reverse", "Name Z–A"], ["rank", "Guild rank"],
+        ...(officer ? [["level", "Highest level"], ["away", "Longest away"]] : [])]) {
+        add(sort, h("option", { value:key, text:label, selected:current === key }));
+      }
+      if (!sort.value) sort.value = "name";
+    }
+    sortChoices(false);
     const output = h("div", { "aria-live": "polite" });
+    const reset = h("button", { class:"btn small", type:"button", text:"Clear filters", onclick: () => {
+      search.value = rank.value = className.value = ""; sort.value = "name"; go(1);
+    }});
+    const away = seconds => {
+      if (!Number.isSafeInteger(seconds) || seconds < 0) return "Unknown";
+      if (!seconds) return "No time reported";
+      const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600);
+      return (days ? days + "d " : "") + hours + "h";
+    };
     const controls = h("form", { class: "filters" },
       h("label", { class: "field" }, h("span", { class: "lab", text: "Guild" }), guild),
       h("label", { class: "field" }, h("span", { class: "lab", text: "Find a character" }), search),
-      h("button", { class: "btn", type: "submit", text: "Search" }),
+      h("label", { class: "field" }, h("span", { class: "lab", text: "Rank" }), rank),
+      classField, h("label", { class: "field" }, h("span", { class: "lab", text: "Sort by" }), sort),
+      h("button", { class: "btn", type: "submit", text: "Search" }), reset,
       h("label", null, detail, " Officer details"));
     let page = 1, sequence = 0;
 
@@ -3223,7 +3256,17 @@
       const selected = guild.value || "OLYMPUS PRIME";
       const term = search.value.trim();
       const params = new URLSearchParams({ guild: selected, search: term, page: String(page) });
-      if (detail.checked) params.set("detail", "officer");
+      const selectedRank = rank.value;
+      if (selectedRank) params.set("rank", selectedRank);
+      if (sort.value) params.set("sort", sort.value);
+      if (detail.checked) {
+        params.set("detail", "officer");
+        if (className.value) params.set("class", className.value);
+      }
+      // Don't leave counts from an earlier roster visible while the new read is in flight.
+      clear(rank);
+      if (selectedRank) add(rank, h("option", { value:selectedRank, text:selectedRank, selected:true }));
+      rank.disabled = true;
       clear(output);
       add(output, h("p", { text: "Loading roster…" }));
       try {
@@ -3243,6 +3286,11 @@
           add(output, h("p", { text: "Officer details require a current officer role." }));
         }
         const roster = data.roster;
+        sortChoices(data.officer);
+        classField.hidden = !data.officer || !roster;
+        if (classField.hidden) className.value = "";
+        clear(rank);
+        add(rank, h("option", {value:"", text:"All ranks"}));
         if (!roster) {
           if (sources.get(selected) === "pending-source") {
             add(output, h("p", { text: selected + " is waiting for an approved roster source." }));
@@ -3252,22 +3300,36 @@
           }
           return;
         }
-        add(output, h("p", { text: roster.realm + " · Roster observed " + fmtShort(roster.asOf) }));
+        const ranks = roster.ranks || [];
+        const total = ranks.reduce((sum, row) => sum + row.count, 0);
+        for (const entry of ranks) if (entry.rank) add(rank,
+          h("option", {value:entry.rank, text:entry.rank + " (" + entry.count + ")", selected:selectedRank === entry.rank}));
+        if (selectedRank && !ranks.some(row => row.rank === selectedRank))
+          add(rank, h("option", {value:selectedRank, text:selectedRank + " (0)", selected:true}));
+        rank.disabled = false;
+        add(output, h("p", {class:"small muted", text: roster.realm + " · Roster observed " + fmtDateTime(roster.asOf) +
+          " · " + roster.matched + " of " + total + " listed characters"}));
+        if (data.officer) add(output, h("p", {class:"small", text:
+          "Away time is approximate at export. Zero may mean online, under an hour away or unavailable. First seen tracks the name and may predate a rejoin. Verification needs a roster under an hour old."}));
         if (roster.members.length) {
-          const columns = data.officer ? ["Character", "Guild rank", "Class", "Level"] : ["Character", "Guild rank"];
+          const columns = data.officer ? ["Character", "Guild rank", "Class", "Level", "Verification", "Away at export", "Name first seen"] : ["Character", "Guild rank"];
+          const state = {verified:"Verified", pending:"Pending", unknown:"Unknown", unverified:"Unverified"};
           const rows = roster.members.map(member => {
-            const values = data.officer ? [member.name, member.rank, member.class, member.level] : [member.name, member.rank];
-            return h("tr", null, ...values.map(value => h("td", { text: String(value ?? "Unknown") })));
+            const values = [member.name, member.rank];
+            if (data.officer) values.push(clsLabel((member.class || "").toLowerCase()) || member.class, member.level,
+              state[member.verification] || "Unknown", away(member.awaySeconds), fmtShort(member.firstSeen));
+            return h("tr", null, ...values.map((value, index) => h("td", null,
+              h("span", {class:"organizer-cell-label", "aria-hidden":"true", "data-label":columns[index]}), value ?? "Unknown")));
           });
-          add(output, h("div", { class: "table-wrap" }, h("table", { class: "data" },
+          add(output, h("div", { class: "table-wrap" }, h("table", { class: "data organizer-action-table", "aria-label": selected + " roster" },
             h("thead", null, h("tr", null, ...columns.map(text => h("th", { scope: "col", text })))),
             h("tbody", null, ...rows))));
         } else {
-          add(output, h("p", { text: term ? "No matching characters." : "No characters to display." }));
+          add(output, h("p", { text: term || selectedRank || className.value ? "No matching characters." : "No characters to display." }));
         }
         add(output, h("div", { class: "btn-row" },
           h("button", { class: "btn small", disabled: page === 1, text: "Previous", onclick: () => go(page - 1) }),
-          h("span", { text: "Page " + page }),
+          h("span", { text: "Page " + page + " of " + Math.max(1, Math.ceil(roster.matched / roster.pageSize)) }),
           h("button", { class: "btn small", disabled: !roster.more, text: "Next", onclick: () => go(page + 1) })));
       } catch (error) {
         if (current === sequence && main.isConnected) {
@@ -3281,7 +3343,8 @@
       load();
     }
     controls.addEventListener("submit", event => { event.preventDefault(); go(1); });
-    guild.addEventListener("change", () => go(1));
+    guild.addEventListener("change", () => { rank.value = className.value = ""; go(1); });
+    for (const field of [rank, className, sort]) field.addEventListener("change", () => go(1));
     detail.addEventListener("change", () => go(1));
     add(main, frame("Guild rosters", null, controls, output));
     load();
@@ -3305,104 +3368,84 @@
             h("div", null,
               h("div", { class: "title", text: "Olympus" }),
               h("div", { class: "tag" }, h("span", { text: "Asmongold's guild" }), h("span", { "data-ruleset-identity": "current", text: rulesetIdentity() })),
-              h("p", { class: "lead", text: "Explore Olympus membership, raiding and artisan roles, and list the friends you are bringing. Leader, High Council and Officer Corps seats are reserved appointments." }),
+              h("p", { class: "lead", text: "Apply to OLYMPUS PRIME, explore the Forever guides and find a raid." }),
               signInButton(true),
-              h("p", { class: "muted small", text: "For members of Asmongold's Discord server. The site checks that one membership and nothing else: it never sees your password, email, other servers or messages." })))),
-        flash,
-        h("section", { class: "grid three" },
-          h("div", { class: "card" }, h("div", { class: "card-head" }, icon("icon-apply"), h("h3", { text: "Apply" })), h("p", { class: "muted", text: "Browse illustrated, collapsible guides for every rank, title and office. Eligible membership, Raider and Artisan roles have application choices; reserved leadership seats have detailed duties and expectations without application buttons." }), h("p", { class: "small" }, h("a", { href: "#/roles", text: "What each role involves" }))),
-          h("div", { class: "card" }, h("div", { class: "card-head" }, icon("icon-vote"), h("h3", { text: "Vote" })), h("p", { class: "muted", text: "Historical applications and nominations remain on record. A nomination is a recommendation for leadership review; it does not open a reserved seat to applications. Only the guild's leadership sees vote counts." })),
-          h("div", { class: "card" }, h("div", { class: "card-head" }, icon("icon-friends"), h("h3", { text: "Your seat" })), h("p", { class: "muted", text: "Add the friends joining with you." }))),
-        datesPanel(),
-        warningBox(),
+              h("p", { class: "muted small", text: "Sign in with your Asmongold Discord membership. Olympus checks relevant Discord roles for guild and organizer tools." })))),
+        flash, warningBox(),
       ]);
       return;
     }
     const a = S.application;
-    const st = a ? a.status : null;
-    const mine = choicesOf(a && a.status !== "withdrawn" ? a : null);
-    const put = (S.nominatedFor || []).filter((k) => !mine.includes(k) && votedKey(k));
-    const namesOpen = S.settings && S.settings.namesOpen === true && nowSec() >= S.settings.namesOpenAt && !namesEntryClosed();
-    const namesSoon = S.settings && S.settings.namesOpen === true && nowSec() < S.settings.namesOpenAt && !namesEntryClosed();
-    // Applications saved before .43 have no weekly grid, and a leadership one is kept off the board until its applicant
-    // agrees: both are fixed by opening the application and saving it again. (So is one naming only roles without a
-    // public vote, once one of them is opened to the vote.)
-    const isOpen = a && (a.status === "submitted" || a.status === "reviewing");
-    const needsBoard = isOpen && !a.boardAt && mine.some(votedKey);
-    const needsGrid = isOpen && !a.avail;
-    const lost = isOpen ? mine.filter(appointedTo) : [];
-    const lostNote = lost.length
-      ? noticeBox("info", "icon-shield",
-          h("p", null, h("strong", null, appointedText(lost), " "), appointedTo(firstChoiceKey(a)) ? "Your application still counts for your other choices." : "Your other choices still stand; there is nothing you need to do."),
-          appointedTo(firstChoiceKey(a)) ? h("p", null, h("a", { href: "#/apply", text: "Open your application" }), " and choose another first choice when you next change it.") : null)
-      : null;
-    const historicalReserved201 = !!a && (mine.some(reservedKey201) || reservedIntent201(a.answers));
-    const catchUp = historicalReserved201 && (needsBoard || needsGrid)
-      ? noticeBox("info", "icon-shield",
-          h("p", { text: "Your historical application remains on record. Leader, High Council and Officer Corps seats are now reserved appointments, so the old board-consent and schedule prompts do not reopen them." }),
-          h("p", null, h("a", { href: "#/apply", text: "Read your application" }), ", withdraw it, or explicitly choose an eligible membership, Raider or Artisan role before saving a replacement."))
-      : needsBoard
-      ? noticeBox("warn", "icon-vote",
-          h("p", null, h("strong", { text: "Your application is not on the voting board yet. " }), "It was saved before the voting board covered a role you chose, so it stays private until you agree to show it."),
-          h("p", null, h("a", { href: "#/apply", text: "Open your application" }), needsGrid ? ", fill in when you play, tick the box to show it on the voting board, and save." : ", tick the box to show it on the voting board, and save."))
-      : needsGrid
-        ? noticeBox("info", "icon-clock",
-            h("p", null, h("strong", { text: "Add when you play. " }), "Your application was saved before the site asked for a weekly schedule, and the leadership plans the NA and EU raids with it."),
-            h("p", null, h("a", { href: "#/apply", text: "Open your application" }), ", fill in the grid and save."))
-        : null;
-    const seats = seatsNotice(main);
+    const raids = h("div", { class:"homeDates370", role:"status", text:"Checking upcoming raids…" });
+    const news = h("div", { class:"homeHeadlines370", role:"status", text:"Checking the latest game updates…" });
+    const actor = S.user, live = () => main.isConnected && S.user === actor && S.signedIn && !S.denied;
     add(main, [
-      h("section", { class: "welcome mt" }, ownAvatar(S.user), h("h1", { text: `Welcome, ${discordIdentity(S.user)}` })),
-      flash, contributionCard(),
-      feat("events") && communityReader() ? h("section", { class: "frame mt" },
-        h("h2", { text: "Raid planner" }), h("p", { text: "Find a raid, check open roster places or plan your next run in Olympus Forever." }),
-        h("a", { class: "btn", href: "#/community/raid-planner", text: "Open raid planner" })) : null,
-      S.reapply ? h("div", { class: "mt" }, noticeBox("warn", "icon-warning", // .114: a rename Blizzard required (the Worker's rename_holds)
-        h("p", null, h("strong", { text: "Apply again. " }), `Blizzard required your character ${S.reapply.from} to be renamed (now ${S.reapply.to}), so Olympus asks you to apply again.`),
-        h("p", null, "Open ", h("a", { href: "#/apply", text: "Apply" }), ` and save your application once more, and verify ${S.reapply.to} again in Discord with Get my code in #⚡olympus-verify. Unless another of your characters is in the guild, your Guild Member role is on hold until the leadership approves the new application.`))) : null,
-      seats,
-      h("section", { class: "frame mt", "data-addon-promotion": "olympus-guild" },
-        h("h2", { text: "Olympus in game" }),
-        h("p", { text: "See Olympus guilds, their leaders and the in-game army census with Olympus Guild." }),
-        h("div", { class: "btn-row" },
-          h("a", { class: "btn", href: "https://www.curseforge.com/wow/addons/olympus-guild", target: "_blank", rel: "noopener noreferrer", text: "Get Olympus Guild" }),
-          h("a", { class: "btn small", href: "#/addons", text: "Browse all addons" })),
-        h("p", { class: "muted small", text: "No desktop companion is needed to use this website. Olympus Guild, from its CurseForge project page, is the optional unified guild addon for census and Army reporting. Website snapshot reporting has separate setup and availability. Verification remains separate." })),
-      put.length
-        ? h("div", { class: "mt" }, noticeBox("info", "icon-vote",
-            h("p", null, h("strong", { text: "You were nominated. " }), `Other members put you forward for ${listText(put.map(roleName))}. They are not told who you are, and you are not told who they are.`),
-            h("p", null, "A nomination does not open a reserved seat or appoint anyone. Leader, High Council and Officer Corps applications are closed. ", h("a", {href:"#/roles",text:"Read each role's responsibilities and appointment status"}))))
-        : null,
-      lostNote ? h("div", { class: "mt" }, lostNote) : null,
-      catchUp ? h("div", { class: "mt" }, catchUp) : null,
-      h("section", { class: "grid three mt" },
-        h("a", { class: "card", href: "#/apply" },
-          h("div", { class: "card-head" }, icon("icon-apply"), h("h3", { text: "Application" })),
-          h("div", { class: "big" }, st ? h("span", { class: "status " + st, text: statusText(st) }) : "Not yet"),
-          h("p", { class: "muted small", text: a ? `${roleName(firstChoiceKey(a))}${a.backups && a.backups.length ? ` (+${a.backups.length} backup${a.backups.length === 1 ? "" : "s"})` : ""}. Updated ${ago(a.updatedAt)}.` : "Tell us what you want to do in Olympus." })),
-        h("a", { class: "card", href: "#/vote" },
-          h("div", { class: "card-head" }, icon("icon-vote"), h("h3", { text: "Votes" })),
-          h("div", { class: "big", text: String(S.boardVotes || 0) }),
-          h("p", { class: "muted small", text: `${plural(S.boardVotes || 0, "applicant")} voted on, ${plural((S.votes || []).length, "write-in")}. Only the guild's leadership sees counts.` })),
-        h("a", { class: "card", href: "#/names" },
-          h("div", { class: "card-head" }, icon("icon-names"), h("h3", { text: "Reserved names" })),
-          h("div", { class: "big", id: "names-count", text: namesOpen ? `${(S.reserved || []).length} of ${M().limits.reserved}` : namesSoon ? "Soon" : (S.reserved || []).length ? plural(S.reserved.length, "name") + " saved" : "None" }),
-          h("p", { class: "muted small", text: namesOpen ? "Saved on your list below." : namesSoon ? "Website name entry is not open yet." : (S.reserved || []).length ? "View the names you saved." : "No names recorded." }))),
-      frame("Beta Epoch Archive", h("span", { class: "badge", text: "Guild history" }),
-        h("p", null, "Blizzard's 20 October update scheduled the final beta shutdown for 23 October 2026 at 10:00 AM PDT (17:00 UTC). ", h("a", {href:"https://us.forums.blizzard.com/en/wow/t/heads-up-wow-forever-stress-test-on-october-21/2387920",target:"_blank",rel:"noopener noreferrer",text:"Read the announced schedule"}), ". Its guild work continues into the announced PvE · Alliance direction."),
-        h("p", { class: "muted small", text: "This archive records the guild's published rules, release history and aggregate milestones. It contains no former-member roster, private account copies or erased member records. The shutdown time is Blizzard's announced plan, not a server closure observed by this site; the guild's separate reset-policy cutoff is unchanged." }),
-        h("div", { class: "btn-row" }, h("a", { class: "btn small", href: "#/governance", text: "Guild charter and adoption record" }), h("a", { class: "btn small", href: "#/news", text: "Town Crier and release history" }))),
-      datesPanel(),
-      h("div", { class: "grid two" }, namesPanel(), friendsPanel()),
+      h("section", { class: "welcome mt" }, ownAvatar(actor), h("h1", { text: `Welcome, ${discordIdentity(actor)}` })),
+      flash,
+      h("section",{class:"frame mt homeApplication370"},
+        h("div", {class:"card-head"}, icon("icon-apply"), h("h2", {text:"Application"})),
+        h("div",null, h("span",{class:"status "+(a?.status || "pending"),text:a ? statusText(a.status) : "Not started"}),
+          a?.updatedAt && h("span",{class:"muted small", text:"Updated "+ago(a.updatedAt)})),
+        h("a",{class:"btn",href:"#/apply",text:a ? "View application" : "Apply to PRIME"})),
+      S.reapply && noticeBox("warn","icon-warning",h("p",{text:"Your character was renamed. Apply again with the current name and verify it in Discord."})),
+      feat("events") && h("section", {class:"frame mt homePlanner370"},
+        h("div",{class:"plaque"},h("h2",{text:"Raid planner"}),h("a",{class:"btn small",href:"#/community/raid-planner",text:"Open raid planner"})),
+        h("p",{text:"Find a raid, check open roster places or plan your next run in Olympus Forever."}),
+        raids),
+      h("section",{class:"frame mt"},
+        h("div",{class:"plaque"},h("h2",{text:"World of Warcraft: Forever"}),h("a",{class:"btn small",href:"#/updates",text:"All game updates"})),
+        news, newsOn() && h("a",{class:"btn small",href:"#/news",text:"Guild news"})),
+      contributionCard(),
+      h("section",{class:"frame mt","data-addon-promotion":"olympus-guild"},
+        h("div",{class:"plaque"},h("h2",{text:"Olympus in game"}),h("a",{class:"btn small",href:"#/addons",text:"Browse addons"})),
+        h("p",null,h("a",{href:"https://www.curseforge.com/wow/addons/olympus-guild",target:"_blank",rel:"noopener noreferrer",text:"Get Olympus Guild"})," to explore the community in game.")),
     ]);
+    if (feat("events")) {
+      const showDates = async () => {
+        try {
+          const data = await api("GET","/api/community/raid-schedule?limit=3",undefined,{live});
+          if (!live()) return;
+          const next = data.raids.filter(r=>Date.parse(r.startsAt)>nowMs()).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)).slice(0,3);
+          if (!next.length) { raids.textContent = "No upcoming raids are scheduled."; return; }
+          const format = new Intl.DateTimeFormat(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+          raids.replaceChildren(...next.map(r=>h("a",{class:"homeRaid370",href:"#/community/raid-planner/"+encodeURIComponent(r.id)},
+            h("time",{dateTime:r.startsAt,text:format.format(new Date(r.startsAt))}),
+            h("strong",{text:r.title}),
+            h("span",{text:Date.parse(r.signupClosesAt)<=nowMs() ? "Signups closed" : r.openPlaces==null ? "View signup" : r.openPlaces===0 ? "No open places" : plural(r.openPlaces,"open place")}))));
+        } catch {
+          if (live()) raids.replaceChildren(h("span",{text:"Raid times are unavailable right now. "}),h("button",{type:"button",class:"btn small",text:"Check again",onclick:showDates}));
+        }
+      };
+      void showDates();
+    }
+    void homeNews370(news,live);
   };
+  async function homeNews370(box,live) {
+    const articles = new Map();
+    const insert = (item,publisher,stale=false) => {
+      const key = item.title.replace(/\s*[—-]\s*World of Warcraft\s*—\s*Blizzard News$/i,"").toLowerCase().trim();
+      if (!articles.has(key) || articles.get(key).publishedAt < item.publishedAt) articles.set(key,{...item,publisher,stale});
+    };
+    insert({title:"WoW: Forever Hotfixes - December 14, 2026",url:"https://news.blizzard.com/en-us/article/24315281",publishedAt:Date.UTC(2026,11,14)/1000},"Blizzard");
+    try {
+      const data=await api("GET","/api/resource-updates",undefined,{live});
+      for(const src of data.sources) for(const item of src.items) {
+        if(!Number.isSafeInteger(item.publishedAt)||item.publishedAt>nowSec()||!/^https:\/\/(?:www\.wowhead\.com|us\.forums\.blizzard\.com|news\.blizzard\.com)\//.test(item.url)) continue;
+        insert(item,src.publisher,src.status!=="fresh");
+      }
+    } catch { /* The dated Blizzard link remains available when a publisher is offline. */ }
+    if(!live())return;
+    box.replaceChildren(...[...articles.values()].sort((a,b)=>b.publishedAt-a.publishedAt).slice(0,4).map(x=>
+      h("article",null,h("span",{class:"muted small",text:new Date(x.publishedAt*1000).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})+" · "+x.publisher+(x.stale?" · Last saved":"")}),
+        h("a",{href:x.url,target:"_blank",rel:"noopener noreferrer",text:x.title}))));
+  }
   /** CL2-105 (12 Nov 2026): an announced note that the address was not understood and what is shown instead. */
   const addressNotice = text => h("div", { class: "address-notice", role: "status" }, noticeBox("info", "icon-warning", h("p", { text })));
   /** CL2-271 (12 Nov 2026): the framed refusal for admin addresses opened by an account that is not a site administrator. */
   function adminOnlyView(main) {
     add(main, h("section", { class: "frame" }, h("div", { class: "plaque" }, h("h1", { text: "Site administrators only" })),
       h("p", { text: "This part of the site is for the site's administrators. Your account is signed in but is not a site administrator, so nothing here is shown and nothing can be changed." }),
-      S.user?.canReviewRaiderApplications && h("p", null, h("a", { class: "btn", href: "#/raider-applications", text: "Review raider applications" })),
+      S.user?.canVote && h("p", null, h("a", { class: "btn", href: "#/vote", text: "Review applications" })),
       h("p", null, h("a", { class: "btn", href: "#/", text: "Back to Home" }))));
   }
   function deniedView(main) {
@@ -3717,6 +3760,32 @@
       live ? h("p", null,h("a", {href:"https://news.blizzard.com/en-us/article/24315820/world-of-warcraft-forever-now-live",target:"_blank",rel:"noopener noreferrer",text:"Blizzard’s launch and raid update"})) : h("p", {text:"4 November 2026 · 23:00 UTC · 3:00 PM PST."}),
       launchApplicationCopy218(applicationEditable));
   }
+  const raidAlertCopy370 = "Mention me in #olympus-notices when new guild raid signups are published. I can turn this off here at any time.";
+  function applicationAlerts370(application, proof, live) {
+    const control = h("input",{type:"checkbox",checked:application.answers?.raidPings === true});
+    const save = h("button",{type:"button",class:"btn small",text:"Save raid alerts"});
+    const feedback = h("p",{role:"status",class:"small"});
+    const panel = h("section",{class:"card"},h("h3",{text:"Raid alerts"}),
+      h("label",{class:"check field"},control,h("span",{text:raidAlertCopy370})),save,feedback);
+    const active = () => live() && panel.isConnected && application === S.application;
+    save.addEventListener("click",async () => {
+      if (!active() || save.disabled) return;
+      control.disabled = save.disabled = true;
+      feedback.textContent = "Saving…";
+      try {
+        const out = await api("PUT","/api/application",{raidAlertsOnly:true,raidPings:control.checked,editToken:application.editToken},applicationWriteOptions(proof,active));
+        if (!active()) return;
+        if (out?.application?.answers?.raidPings !== control.checked || out.application.status !== "accepted") throw Error();
+        S.application = out.application;
+        render();
+        toast(control.checked ? "New raid alerts are on." : "New raid alerts are off.","good");
+      } catch {
+        if (active()) feedback.textContent = "We couldn’t confirm this change. Reopen your application to check the saved setting.";
+      }
+    });
+    return panel;
+  }
+
   ROUTES.apply = function apply(main) {
     const meta = M();
     const a = S.application;
@@ -3729,12 +3798,12 @@
     const editingOpen219 = !!a && ["submitted","reviewing"].includes(a.status);
     const status = a ? h("span", { class: "aside" }, "Status: ", h("span", { class: "status " + a.status, text: statusText(a.status) }), ` · updated ${ago(a.updatedAt)}`) : null;
     add(main, seatsNotice(main)); // Above every branch, including a closed or decided application; refreshes only dated seat information.
-    const applicationNotice218 = launchNotice218();
-    add(main, applicationNotice218);
+    S.applicationIntent199 = null;
+    S.pick = "";
     if (locked) {
       add(main, frame("Your application", status,
         h("p", { text: a.status === "accepted" ? nextSteps358(a) : "Your application was not accepted this time. It can no longer be changed." }),
-        applicationSummary(a), applicationBoardPrivacy210(a)));
+        applicationSummary(a), applicationBoardPrivacy210(a), a.status === "accepted" ? applicationAlerts370(a, editorProof, liveApplication) : null));
       return;
     }
     if (!s.applicationsOpen && !a) {
@@ -3742,191 +3811,48 @@
       return;
     }
     const ans = (a && a.answers) || {};
-    const pendingIntent199 = S.applicationIntent199;
-    const rememberedOffice199 = S.pick && office199(S.pick);
-    const rememberedIntent199 = rememberedOffice199?.applicationEligible && ["officer","high_council"].includes(rememberedOffice199.applicationTrack) ? {applicationTrack:rememberedOffice199.applicationTrack,targetOffice:rememberedOffice199.key} : null;
-    const intent199 = pendingIntent199 || (S.pick ? rememberedIntent199 : track199(ans.applicationTrack) ? {applicationTrack:ans.applicationTrack,targetOffice:ans.targetOffice || null} : !a ? {applicationTrack:"member",targetOffice:null} : null);
-    S.applicationIntent199 = null;
-    const oldReserved201 = !!a && (choicesOf(a).some(reservedKey201) || reservedIntent201(ans));
-    const explicitOrdinary201 = !!pendingIntent199 && !reservedIntent201(pendingIntent199);
-    if (!editingOpen219 && (reservedIntent201(intent199) || reservedKey201(S.pick) || oldReserved201 && !explicitOrdinary201)) {
-      S.pick = "";
-      add(main, [frame("Reserved seats — applications are closed", null,
-        h("p", {text:reservedNotice201}),
-        a ? h("p", {text:"Your original application and choices remain on record. You may withdraw it, or explicitly choose an eligible ordinary role below. Nothing changes until you save a replacement application."}) : null,
-        a ? applicationSummary(a) : null, applicationBoardPrivacy210(a),
-        a && a.status !== "withdrawn" ? h("button", {class:"btn small",type:"button",text:"Withdraw my application",onclick:withdraw}) : null),
-        applicationTrackChooser228(intent199?.targetOffice, false)]);
-      return;
-    }
-    if (intent199?.applicationTrack === "patron" && !royalWritsVisible200() && !(editingOpen219 && ans.applicationTrack === "patron")) {
-      add(main, [frame("Patron applications are paused", null,
-        h("p", {text:"Royal Writs are currently switched off. You can explore the other application paths below. Any existing application and its original track remain recorded; choosing another path is a new, explicit edit."}),
-        a ? applicationSummary(a) : null, applicationBoardPrivacy210(a),
-        a && a.status !== "withdrawn" ? h("button", {class:"btn small",type:"button",text:"Withdraw my application",onclick:withdraw}) : null),
-        applicationTrackChooser228()]);
-      return;
-    }
+    // An older choice is never silently rewritten as ordinary membership.
+    const legacy = !!a && (a.position !== "member" || a.backups?.length || a.classLead || ans.targetOffice ||
+      (ans.applicationTrack && ans.applicationTrack !== "member"));
+    const replaceLegacy = h("input", { type: "checkbox" });
     const form = h("form", { novalidate: true });
     const liveEditor = () => form.isConnected && liveApplication();
-    // Only this branch creates an editable form; every earlier refusal keeps neutral copy. A retired notice has none.
-    applicationNotice218?.querySelector(".launch-application-copy218").replaceWith(launchApplicationCopy218(true));
     const unsaved = h("span", { class: "dirty", hidden: true, text: "Unsaved changes" });
     const touch = () => setDirty("apply", true, unsaved);
     form.addEventListener("input", touch);
     form.addEventListener("change", touch);
 
-    // 1. first choice
-    let position = a ? a.position : "";
-    // Arriving from "Apply for this role" on the Roles page: that role is the first choice of a new application.
-    // ("#/roles/class_lead:mage" names the class too.) A backup that is the same role comes off.
-    const pick = String(S.pick || "");
-    S.pick = "";
-    let picked = "";
-    let pickClass = "";
-    if (pick && (!a || a.status === "withdrawn")) {
-      const base = pick.startsWith("class_lead:") ? "class_lead" : pick;
-      const pp = byKey(meta.positions, base);
-      if (pp && !reservedKey201(pick) && !holderOf(pp)) {
-        position = picked = base;
-        const cls = pick.slice("class_lead:".length);
-        if (base === "class_lead" && pick !== base && meta.classes.some((c) => c.key === cls) && !appointedTo(pick)) pickClass = cls;
-      }
-    }
-    if (intent199) {
-      const target199 = office199(intent199.targetOffice);
-      if (target199 && ["officer","high_council"].includes(intent199.applicationTrack)) {
-        const keys199 = target199.applicationRoleKeys || [target199.key];
-        const oldFirst199 = a && firstChoiceKey(a);
-        const actual199 = keys199.includes(oldFirst199) ? oldFirst199 : keys199.find(key => !appointedTo(key)) || keys199[0] || target199.key;
-        position = actual199.startsWith("class_lead:") ? "class_lead" : actual199;
-        if (position === "class_lead") { picked = "class_lead"; pickClass = target199.key.startsWith("class_lead:") ? target199.key.slice(11) : a?.classLead || ""; }
-      } else if (!["officer","high_council"].includes(intent199.applicationTrack)) position = intent199.applicationTrack === "raider" ? "raider" : "member";
-    }
-    const targetRoleKeys199 = office199(intent199?.targetOffice)?.applicationRoleKeys || [];
-    const regionalRole199 = targetRoleKeys199.length > 1 && targetRoleKeys199.every(key => /^(raid_leader|raid_assist)_(na|eu)$/.test(key)) ? h("select", {"aria-label":"Specific raid region"}, targetRoleKeys199.map(key => h("option", {value:key,text:roleName(key),selected:key === position,disabled:!!appointedTo(key)}))) : null;
-    if (regionalRole199) regionalRole199.addEventListener("change", () => {position = regionalRole199.value; sync(); touch();});
-    const pickedKey = position === "class_lead" ? ((pickClass || a?.classLead) ? `class_lead:${pickClass || a.classLead}` : "") : position;
-    const positionBoxes = [];
-    const classText = (c) => { const who = appointedTo(`class_lead:${c.key}`); return who ? `${c.label} (appointed: ${who})` : noVoteFor(`class_lead:${c.key}`) ? `${c.label} (no public vote)` : c.label; };
     const displayClasses = [...meta.classes].sort(byDisplayLabel);
-    const classLeadSel = h("select", null, h("option", { value: "", text: "Choose…" }),
-      displayClasses.map((c) => h("option", { value: c.key, text: classText(c), selected: picked === "class_lead" ? pickClass === c.key : !!a && a.classLead === c.key, disabled: !!appointedTo(`class_lead:${c.key}`) || !!intent199 && targetRoleKeys199.length > 0 && !targetRoleKeys199.includes(`class_lead:${c.key}`) })));
-    const quietMarks = []; // [position, its "no public vote" line, its radio]: sync() keeps them to the current list
-    const classLeadBox = fieldBox("classLead", "Which class would you lead?", classLeadSel, { required: true });
-    const leaderBlock = h("div");
-    const optionFor = (p) => {
-      // An appointed role cannot be chosen (Class Lead only once every class is), and its card says who holds it.
-      const holder = holderOf(p);
-      const retained219 = editingOpen219 && p.key === a.position;
-      const radio = h("input", { type: "radio", name: "position", value: p.key, checked: p.key === position, disabled: !retained219 && (!!holder || reservedKey201(p.key)), "aria-label": p.label });
-      const quietLine = holder ? null : h("span", { class: "novote-by", id: `nv-${p.key}` }, crown(), "Chosen by the leadership: no public vote");
-      if (quietLine) quietMarks.push([p, quietLine, radio]);
-      const card = h("label", { class: "option" + (p.key === position ? " on" : "") + (holder ? " appointed" : "") }, posIcon(p.key), radio, h("b", { text: p.label }), h("span", { text: p.blurb }),
-        holder ? h("span", { class: "appointed-by" }, tick(), appointmentLabelNode(p.key, holder)) : null,
-        quietLine);
-      radio.addEventListener("change", () => { position = p.key; sync(); });
-      positionBoxes.push(card);
-      // What the role involves, in a dialog that can also pick it; the button sits beside the card's label, not inside it
-      // (a button inside the label would be a second control for one label).
-      const pickThis = () => {
-        radio.checked = true;
-        position = p.key;
-        sync();
-        touch();
-        if (p.key === "class_lead") classLeadSel.focus();
-      };
-      const more = h("button", { class: "link small more", type: "button", text: "Details", "aria-label": `Details: ${p.label}`, onclick: () => roleDialog(p, { onChoose: pickThis, current: radio.checked }) });
-      return h("div", { class: "option-cell" }, card, more);
-    };
-    // 2. backups
-    const keptBackups = (a && a.backups ? a.backups : []).filter((k) => (!pickedKey || k !== pickedKey) && (editingOpen219 && !explicitOrdinary201 || !reservedKey201(k)));
-    const backupSels = [0, 1].map((i) => backupSelect(keptBackups[i] || ""));
-    if (editingOpen219) backupSels.forEach((select, i) => {const key = keptBackups[i]; if(key && !Array.from(select.options).some(option => option.value === key)){select.appendChild(h("option",{value:key,text:roleName(key)+" (retained historical choice)"}));select.value=key;}});
-    const isLeading = () => {
-      const p = byKey(meta.positions, position);
-      return (p && p.group === "leadership") || backupSels.some((sel) => sel.value && (sel.value.startsWith("class_lead:") || (byKey(meta.positions, sel.value) || {}).group === "leadership"));
-    };
-    // .45: only a leadership role that is voted on puts the application on the board; one chosen without a public vote
-    // still asks the leadership questions, but its application stays with the leadership.
-    /** The role keys chosen so far: the first choice (Class Lead with its class, once one is picked), then the backups. */
-    const chosenKeys = () => [position === "class_lead" && classLeadSel.value ? `class_lead:${classLeadSel.value}` : position, ...backupSels.map((sel) => sel.value)].filter(Boolean);
-    // Class Lead before a class is picked counts as voted unless no class is, so the box is there when one is picked.
-    const isVoted = () => chosenKeys().some((k) => (k === "class_lead" ? meta.classes.some((c) => votedKey(`class_lead:${c.key}`)) : votedKey(k)));
-    const noVoteChosen = () => chosenKeys().filter((k) => k !== "class_lead" && noVoteFor(k));
-    const sync = () => {
-      const first199 = position === "class_lead" && classLeadSel.value ? `class_lead:${classLeadSel.value}` : position;
-      for (const backup of backupSels) if (backup.value === first199) backup.value = "";
-      for (const c of positionBoxes) c.classList.toggle("on", c.querySelector("input").checked);
-      for (const [p, line, radio] of quietMarks) {
-        line.hidden = !noVoteOf(p);
-        if (line.hidden) radio.removeAttribute("aria-describedby"); else radio.setAttribute("aria-describedby", line.id);
-      }
-      displayClasses.forEach((c, i) => { const o = classLeadSel.options[i + 1]; if (o) o.textContent = classText(c); });
-      classLeadBox.hidden = position !== "class_lead";
-      leaderBlock.hidden = !isLeading();
-      const voted = isVoted();
-      const quiet = noVoteChosen();
-      const names = listText(quiet.map(roleName));
-      boardNote.hidden = !voted;
-      boardPortraitOk.disabled = !voted || !boardOk.checked;
-      boardIntentOk199.disabled = !voted || !boardOk.checked || !intent199;
-      boardWhere.textContent = voted && quiet.length
-        ? `${names} ${quiet.length === 1 ? "has" : "have"} no public vote, so your application is not listed under ${quiet.length === 1 ? "it" : "them"} there. If the leadership puts ${quiet.length === 1 ? "it" : "them"} to the vote later, it will be.`
-        : "";
-      boardWhere.hidden = !boardWhere.textContent;
-      privateNote.hidden = voted || !quiet.length;
-      privateText.textContent = quiet.length ? `${names} ${quiet.length === 1 ? "is" : "are"} chosen by the guild's leadership without a public vote, so your application is not on the voting board: only the leadership reads it.` : "";
-    };
-    for (const sel of backupSels) sel.addEventListener("change", sync);
-    classLeadSel.addEventListener("change", sync);
-    const posField = h("fieldset", { class: "field", "data-field": "position" },
-      h("legend", { class: "sr", text: "Your first choice" }),
-      h("p", { class: "muted small" }, "Not sure what a role involves? Open its ", h("b", { text: "Details" }), ", or read ",
-        h("a", { href: "#/roles", target: "_blank", rel: "noopener", text: "every role on one page" }), " (it opens in a new tab, so nothing you typed here is lost)."),
-      h("div", { class: "group-label", text: "Membership" }),
-      h("div", { class: "options" }, meta.positions.filter((p) => p.group === "membership" && !reservedKey201(p.key)).map(optionFor)),
-      h("span", { class: "err", hidden: true }));
-    if (intent199) posField.hidden = true;
-    const trackPicker199 = applicationTrackChooser228("", true, "h3");
-    // Voted leadership roles put the application on the board, and only with the applicant's own tick (an application
-    // saved before the board covered one of its roles stays off it until then). The Worker checks the same.
-    const boardOk = h("input", { type: "checkbox", checked: !!(a && a.boardAt && (a.status === "submitted" || a.status === "reviewing")) });
-    const boardIntentOk199 = h("input", {type:"checkbox",id:"board-application-intent199",checked:false});
-    const boardPortraitOk = h("input", { type: "checkbox", id: "board-portrait-opt-in", checked: boardOk.checked && ans.boardPortraitOptIn === true });
-    boardOk.addEventListener("change", sync);
-    const boardWhere = h("p", { class: "small", hidden: true });
-    const boardNote = h("div", { class: "field", "data-field": "board" },
-      noticeBox("info", "icon-vote",
-        h("p", null, h("strong", { text: "Your application goes on the voting board. " }), "Leadership roles are voted on: everyone signed in here can read your application there and vote for or against. They see your Discord display name and class icon, your class, role, where you play from, which raid evenings you can make, and your answers to the four questions about your experience, why Olympus, leading people, and the loot argument. Your Discord picture is shown only if you choose the separate optional box below."),
-        boardWhere,
-        h("p", { class: "small", text: "Your main character, professions, logs, references, voice, hours and the last box stay with the guild's leadership unless you separately share declared character names and talent builds below. Nobody but the leadership sees how anyone voted or any counts." }),
-        h("label", { class: "check" }, boardOk, h("span", { text: "Show my application on the voting board." })),
-        intent199 ? h("label", {class:"check"}, boardIntentOk199, h("span", {text:"Also show my selected application track and specific office / portfolio as badges on the voting board (optional; choose again on each save)."})) : null,
-        h("div", { class: "field", "data-field": "boardPortrait" },
-          h("label", { class: "check" }, boardPortraitOk, h("span", { text: "Also show my Discord profile picture on the voting board (optional)." })),
-          h("p", { class: "muted small", text: "Earlier board consent did not include a Discord picture. Leave this unticked to keep it hidden on the board; you can change this choice by saving your application." }),
-          h("span", { class: "err", hidden: true }))),
-      h("span", { class: "err", hidden: true }));
-    // Leadership roles chosen without a public vote, and nothing voted: nothing to agree to, only this to know.
-    const privateText = h("span");
-    const privateNote = h("div", { class: "field", hidden: true }, noticeBox("ok", "icon-shield", h("p", null, h("strong", { text: "No public vote. " }), privateText)));
-
-    // 3. about you
-    const character = h("input", { type: "text", value: (a && a.character) || "", maxlength: "40", placeholder: "First Last", autocomplete: "off", spellcheck: "false" });
-    const characterLevel = h("input", { type: "number", min: "1", max: "60", step: "1", value: ans.characterLevel == null ? "" : String(ans.characterLevel) });
+    const first = h("input", { type:"text", autocomplete:"off", spellcheck:"false", required:true, value:a?.character?.split(" ")[0] || "", placeholder:"Fern" });
+    const last = h("input", { type:"text", autocomplete:"off", spellcheck:"false", required:true, value:a?.character?.split(" ")[1] || "", placeholder:"Melder" });
+    const fullName = () => [first,last].map(el=>el.value.trim().normalize("NFC")).join(" ").trim();
+    const characterLevel = h("input", { type:"number", required:true, min:"1", max:"60", step:"1", value:ans.characterLevel == null ? "" : String(ans.characterLevel) });
+    const guildOnly = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === false});
+    const raids = h("input", {type:"radio", name:"membership", required:true, checked:ans.raidInterest === true});
+    const raidPings = h("input", {type:"checkbox", checked:editingOpen219 && ans.raidInterest === true && ans.raidPings === true});
+    const choice = (radio,iconKey,title,detail) => h("label", {class:"option"}, icon(iconKey), radio, h("b",{text:title}),h("span",{text:detail}));
+    const guildCard = choice(guildOnly, "pos-member", "Guild membership only", "Join for the community, leveling, dungeons or professions.");
+    const raidCard = choice(raids, "pos-raider", "Guild membership and raiding", "I want to join raids too. I’ll sign up for each date in the raid planner.");
+    const pingBox = h("label",{class:"check field"},raidPings,h("span",{text:raidAlertCopy370}));
+    function syncInterest() {
+      guildCard.classList.toggle("on",guildOnly.checked);
+      raidCard.classList.toggle("on",raids.checked);
+      pingBox.hidden = raidPings.disabled = !raids.checked;
+      if (!raids.checked) raidPings.checked = false;
+    }
+    for (const box of [guildOnly, raids]) box.addEventListener("change",syncInterest);
+    syncInterest();
     const cls = selectOf(displayClasses, a ? a.class : "", { extra: [{ key: "undecided", label: "Undecided" }] });
     const role = selectOf(meta.roles, a ? a.role : "");
     const specialization = selectOf(meta.applicationSpecs219?.[cls.value] || [], ans.specialization || "", {placeholder:"Undecided / flexible"});
     cls.addEventListener("change", () => {clear(specialization); add(specialization,[h("option",{value:"",text:"Undecided / flexible"}),...(meta.applicationSpecs219?.[cls.value] || []).map(spec => h("option",{value:spec.key,text:spec.label}))]);touch();});
     // .197: declared application characters and their optional 30/60 builds, separate from verified roster identity.
     const talentRows = [], talentList = h("div", {class:"stack"}), talentAdd = h("button", {type:"button",class:"btn small",text:"Add declared alt build"});
-    const talentSharing = h("input", {type:"checkbox",id:"board-talent-builds-opt-in",checked:!!(a && a.boardAt && ans.boardTalentBuildsOptIn === true)});
     let talentRowSequence = 0;
     const addTalentRow = (stored = {}, primary = false) => {
       if (talentRows.length >= 3) return;
       const id = ++talentRowSequence;
-      const name = h("input", {type:"text",maxlength:"40",value:primary ? character.value : stored.character || "",readonly:primary});
+      const name = h("input", {type:"text",maxlength:"40",value:primary ? fullName() : stored.character || "",readonly:primary});
       const classPick = selectOf(displayClasses, primary ? cls.value : stored.class || "", {placeholder:"Choose class…"}); classPick.disabled = primary;
       const at30 = h("textarea", {rows:"2",maxlength:"768",value:stored.build30 || "",spellcheck:"false",autocomplete:"off"});
       const at60 = h("textarea", {rows:"2",maxlength:"768",value:stored.build60 || "",spellcheck:"false",autocomplete:"off"});
@@ -3942,16 +3868,13 @@
     const savedTalentCharacters = ans.talentBuilds && ans.talentBuilds.version === 1 && Array.isArray(ans.talentBuilds.characters) ? ans.talentBuilds.characters.slice(0,3) : [];
     addTalentRow(savedTalentCharacters[0],true);for(const saved of savedTalentCharacters.slice(1)) addTalentRow(saved);
     talentAdd.addEventListener("click", () => {addTalentRow();touch();});
-    const syncPrimaryBuild = () => {talentRows[0].name.value=character.value;talentRows[0].classPick.value=cls.value;};
-    character.addEventListener("input",syncPrimaryBuild);
+    const syncPrimaryBuild = () => {talentRows[0].name.value=fullName();talentRows[0].classPick.value=cls.value;};
+    for (const input of [first,last]) input.addEventListener("input",syncPrimaryBuild);
     const parkedBuildNotice = h("p", {class:"notice", role:"status", hidden:true});
     const talentBuildBox = h("section", {class:"field", "data-field":"talentBuilds"},h("h2",{text:"Character talent builds (optional)"}),
-      h("p",{class:"muted small",text:"Attach level 30 and level 60 builds from the current talent calculator for your main and up to two declared alts. These names are self-reported application details, not roster verification. Builds remain with the leadership unless you make the separate board-sharing choice below."}),
+      h("p",{class:"muted small",text:"Attach level 30 and level 60 builds from the current talent calculator for your main and up to two declared alts. These names are self-reported application details, not roster verification. Your attachments are private to leadership."}),
       h("a",{href:"#/talents",target:"_blank",rel:"noopener",text:"Open the talent calculator"}),parkedBuildNotice,talentList,talentAdd,
-      h("div",{class:"field", "data-field":"boardTalentBuilds"},h("label",{class:"check"},talentSharing,h("span",{text:"Also share these declared character names, classes and builds on my voting-board application (optional)."})),h("span",{class:"err",hidden:true})),h("span",{class:"err",hidden:true}));
-    const updateTalentSharing = () => {talentSharing.disabled=!isVoted() || !boardOk.checked;};
-    boardOk.addEventListener("change",updateTalentSharing);for(const control of [...backupSels,classLeadSel]) control.addEventListener("change",updateTalentSharing);
-    for(const card of positionBoxes) card.querySelector("input").addEventListener("change",updateTalentSharing);updateTalentSharing();
+      h("span",{class:"err",hidden:true}));
     setTimeout(() => applyTalentAttachment218({ talentRows, cls, box: talentBuildBox, touch }), 0); // .218: a guide's pending "Attach to my application"
 
     let zone = (a && a.availTz && zoneOk(a.availTz)) ? a.availTz : myZone;
@@ -4080,7 +4003,6 @@
       // Recognize the class spelling only. The Worker validates the actual build.
       return match && byKey(displayClasses, match[1]) && (!link || link[1] === match[1]) && match[1] !== selectedClass;
     };
-    const hours = selectOf(meta.hours, ans.hours || "");
     const voice = selectOf(meta.voice, ans.voice || "");
     const refs = (ans.references || []).slice();
     const refList = h("div", { class: "stack" });
@@ -4094,7 +4016,6 @@
       onPick: (p) => { if (!refs.some((r) => r.kind === p.kind && r.key === p.key)) refs.push(p); drawRefs(); touch(); },
       exclude: (it) => refs.some((r) => r.kind === it.kind && r.key === it.key),
     });
-    const fallback = h("input", { type: "checkbox", checked: a ? a.fallback : true });
     const ack = h("input", { type: "checkbox", checked: false });
     const submit = h("button", { class: "btn big", type: "submit", text: a ? "Save changes" : "Submit application" });
     // The card is named by its heading only once the heading exists (a hidden card has none to point at).
@@ -4114,7 +4035,7 @@
             return;
           }
           const fresh = data.application;
-          const editable = fresh && ["submitted", "reviewing"].includes(fresh.status) && /^[a-f0-9]{64}$/.test(fresh.editToken);
+          const editable = fresh && !legacy && fresh.position === "member" && !fresh.backups?.length && !fresh.answers?.targetOffice && (!fresh.answers?.applicationTrack || fresh.answers.applicationTrack === "member") && ["submitted", "reviewing"].includes(fresh.status) && /^[a-f0-9]{64}$/.test(fresh.editToken);
           message.textContent = editable
             ? "Compare the saved answers with your draft. Keeping the draft prepares a separate save. Review your sharing choices again before submitting."
             : "The saved application is no longer open for editing. Your draft is still here.";
@@ -4130,9 +4051,7 @@
           const keep = editable ? h("button", { class: "btn small", type: "button", text: "Keep my draft for the next save", onclick: () => {
             if (!liveEditor()) return;
             editToken = fresh.editToken;
-            for (const check of [ack, boardOk, boardPortraitOk, boardIntentOk199, talentSharing]) check.checked = false;
-            sync();
-            updateTalentSharing();
+            for (const check of [ack, replaceLegacy, raidPings]) check.checked = false;
             recovery.hidden = true;
             clear(recovery);
             submit.disabled = false;
@@ -4154,37 +4073,21 @@
       touch();
       jumpToSection(recovery);
     }
-    add(leaderBlock, [
-      h("div", { class: "rule" }),
-      h("div", { class: "section-title" }, icon("pos-officer"), h("h2", { text: "Leading people" })),
-      textFor("leadership"),
-      fieldBox("hours", "How many hours a week can you give the role?", hours, { required: true }),
-      textFor("scenario"),
-    ]);
     add(form, [
-      h("nav", { class: "btn-row application-sections", "aria-label": "Application sections" }, [["application-choices", "Role choices"], ["application-about", "About you"], ["application-availability", "When you play"], ["application-submit", "Review and submit"]].map(([id, text]) =>
+      h("nav", { class: "btn-row application-sections", "aria-label": "Application sections" }, [["application-choices", "Membership"], ["application-about", "Character"], ["application-availability", "When you play"], ["application-submit", "Review and submit"]].map(([id, text]) =>
         h("button", { class: "btn small", type: "button", text, onclick: () => jumpToSection(document.getElementById(id)) }))),
-      h("div", { class: "section-title", id: "application-choices" }, icon("icon-apply"), h("h2", { text: "Your first choice" })),
-      intent199 ? applicationBadges199(intent199) : h("p", {class:"muted small",text:"This older application has no track recorded. Choose a track below to add one; its existing role choices remain until then."}),
-      trackPicker199,
-      regionalRole199 ? fieldBox("applicationRaidRegion199", "Choose the specific raid-region seat", regionalRole199, {required:true}) : null,
-      posField,
-      classLeadBox,
-      h("div", { class: "section-title" }, icon("icon-shield"), h("h2", { text: "Backup choices (optional)" })),
-      h("p", { class: "muted small", text: "Other ordinary roles or activities you would take, in order. Leader, High Council and Officer Corps seats cannot be selected as first choices or backups. Historical board records are separate." }),
-      h("div", { class: "field", "data-field": "backups" },
-        h("div", { class: "backups" },
-          h("label", { class: "field" }, h("span", { class: "lab", text: "Second choice" }), backupSels[0]),
-          h("label", { class: "field" }, h("span", { class: "lab", text: "Third choice" }), backupSels[1])),
-        h("span", { class: "err", hidden: true })),
-      h("label", { class: "check field" }, fallback, h("span", { text: "If none of these work out, I still want a place in Olympus as a member." })),
-      boardNote,
-      privateNote,
-      h("div", { class: "rule" }),
-      h("div", { class: "section-title", id: "application-about" }, icon("icon-heal"), h("h2", { text: "About you" })),
+      legacy ? h("div", {class:"field", "data-field":"replaceLegacy"},
+        h("details", null, h("summary",{text:"View your original application"}),applicationSummary(a)),
+        h("label",{class:"check"},replaceLegacy,h("span",{text:"Replace my previous role choices and any board listing with a regular membership application when I save."})),h("span",{class:"err",hidden:true})) : null,
+      h("fieldset",{class:"field",id:"application-choices","data-field":"raidInterest"},
+        h("legend", { class:"lab", text:"How would you like to participate? *" }),
+        h("div",{class:"options"},guildCard,raidCard),pingBox,h("span",{class:"err",hidden:true})),
+      h("div", { class: "section-title", id: "application-about" }, icon("icon-heal"), h("h2", { text: "Your character" })),
+      h("p",{class:"hint",text:"Use the name shown in game. Each part must contain 2 to 12 letters. Accents are welcome."}),
       h("div", { class: "grid two" },
-        fieldBox("character", "Main character", character, { hint: "Optional for now. First and last name, like Fern Melder.", hintBelow: true }),
-        fieldBox("characterLevel", "Current character level (optional)", characterLevel),
+        fieldBox("firstName", "First name", first, {required:true}),
+        fieldBox("lastName", "Last name", last, {required:true}),
+        fieldBox("characterLevel", "Current level (1–60)", characterLevel, {required:true}),
         fieldBox("class", "Class", cls, { required: true }),
         fieldBox("specialization", "Specialization (self-reported, optional)", specialization),
         fieldBox("role", "Role", role, { required: true }),
@@ -4197,7 +4100,6 @@
       h("div", { class: "section-title" }, icon("icon-names"), h("h2", { text: "In your own words" })),
       textFor("experience"),
       textFor("why"),
-      leaderBlock,
       h("div", { class: "rule" }),
       h("div", { class: "section-title" }, icon("icon-pvp"), h("h2", { text: "Extras" })),
       h("div", { class: "grid two" }, textFor("logs", { hintBelow: true }), fieldBox("voice", "Can you use voice chat in raids?", voice, { required: true })),
@@ -4215,16 +4117,23 @@
           h("label", { class: "check" }, ack, h("span", { text: "I understand, and everything above is true." }))),
         h("span", { class: "err", hidden: true })),
       recovery,
-      h("div", { class: "savebar apply-savebar", id: "application-submit" }, h("div", { class: "btn-row" }, submit, h("button", { class: "btn small", type: "button", text: "Back to role choices", onclick: () => jumpToSection(document.getElementById("application-choices")) })), unsaved),
+      h("div", { class: "savebar apply-savebar", id: "application-submit" }, h("div", { class: "btn-row" }, submit, h("button", { class: "btn small", type: "button", text: "Back to membership", onclick: () => jumpToSection(document.getElementById("application-choices")) })), unsaved),
       a && (a.status === "submitted" || a.status === "reviewing")
         ? h("div", { class: "btn-row mt" }, h("button", { class: "btn small", type: "button", text: "Withdraw my application", onclick: withdraw }), h("span", { class: "muted small", text: a.boardAt ? "It comes off the voting board; you can apply again while applications are open." : "You can apply again while applications are open." }))
         : null,
     ]);
     drawRefs();
-    sync();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!liveEditor() || submit.disabled) return;
+      showFieldError(form, null, "");
+      if (legacy && !replaceLegacy.checked) return showFieldError(form,"replaceLegacy","Confirm you want to replace your previous application choices.");
+      if (!guildOnly.checked && !raids.checked) return showFieldError(form,"raidInterest","Choose membership only or membership and raiding.");
+      for (const [key, input] of [["firstName",first],["lastName",last]]) {
+        if (!/^\p{L}{2,12}$/u.test(input.value.trim().normalize("NFC"))) return showFieldError(form,key,"Enter 2 to 12 letters in this part of the name.");
+      }
+      if (!Number.isInteger(Number(characterLevel.value)) || Number(characterLevel.value) < 1 || Number(characterLevel.value) > 60)
+        return showFieldError(form,"characterLevel","Enter your current character level from 1 to 60.");
       if (!ack.checked) return showFieldError(form, "ack", "Tick the box to confirm you read the warning.");
       const mismatch = "This build names another class. Use a build for the selected class.";
       if (wrongBuildClass(legacyBuildInput.value, cls.value)) return showFieldError(form, "talentBuild", mismatch);
@@ -4239,17 +4148,19 @@
         const el = box && box.querySelector("input, textarea");
         if (el && !box.closest("[hidden]")) answers[def.key] = el.value;
       }
-      answers.hours = hours.value;
+      answers.raidInterest = raids.checked;
+      answers.raidPings = raids.checked && raidPings.checked;
       answers.characterLevel = characterLevel.value === "" ? null : Number(characterLevel.value);
       answers.voice = voice.value;
       const filledTalentRows = talentRows.filter(row => row.at30.value.trim() || row.at60.value.trim() || !row.primary && row.name.value.trim());
       if (filledTalentRows.length && !filledTalentRows[0].primary) filledTalentRows.unshift(talentRows[0]);
       answers.specialization = specialization.value;
-      answers.talentBuilds = {version:1,characters:filledTalentRows.map(row => ({character:row.primary ? character.value : row.name.value,class:row.primary ? cls.value : row.classPick.value,build30:row.at30.value.trim(),build60:row.at60.value.trim()}))};
+      answers.talentBuilds = {version:1,characters:filledTalentRows.map(row => ({character:row.primary ? fullName() : row.name.value,class:row.primary ? cls.value : row.classPick.value,build30:row.at30.value.trim(),build60:row.at60.value.trim()}))};
       answers.references = refs.map((r) => ({ kind: r.kind, key: r.key, label: r.label }));
       answers.professions = professions.filter((p) => profs.has(p.key)).map((p) => p.key);
-      const backups = backupSels.map((x) => x.value).filter(Boolean);
-      const body = { editToken, ...(intent199 ? {applicationTrack:intent199.applicationTrack,targetOffice:intent199.targetOffice,boardApplicationIntent:isVoted() && boardOk.checked && boardIntentOk199.checked} : {}), position, classLead: position === "class_lead" ? classLeadSel.value : null, backups, character: character.value, class: cls.value, role: role.value, region: region.value, avail: hexFromBits(bitsFromBlocks(blocks, zone)), availTz: zone, fallback: fallback.checked, board: isVoted() && boardOk.checked, boardPortrait: isVoted() && boardOk.checked && boardPortraitOk.checked, boardTalentBuilds:isVoted() && boardOk.checked && talentSharing.checked, answers, ack: true };
+      const body = {editToken,position:"member",applicationTrack:"member",targetOffice:null,classLead:null,backups:[],
+        character:fullName(),class:cls.value,role:role.value,region:region.value,avail:hexFromBits(bitsFromBlocks(blocks,zone)),
+        availTz:zone,fallback:editingOpen219 && !legacy ? !!a.fallback : false,board:false,answers,ack:true};
       submit.disabled = true;
       try {
         const out = await api("PUT", "/api/application", body, applicationWriteOptions(editorProof, liveEditor));
@@ -4266,8 +4177,6 @@
           showApplicationConflict();
           return;
         }
-        // Put to the vote since this page was opened: the refusal brings the current list, and the box appears to tick.
-        if (err.data && Array.isArray(err.data.noVote) && S.settings) { S.settings.noVote = err.data.noVote; sync(); }
         showFieldError(form, err.data && err.data.field, err.message);
       } finally {
         if (liveEditor()) submit.disabled = !recovery.hidden;
@@ -4284,25 +4193,12 @@
         render();
       } catch (err) { if (liveApplication()) toast(err.message, "bad"); }
     }
-    const lost = a && !editingOpen219 ? choicesOf(a).filter(appointedTo) : [];
-    const lostNote = lost.length
-      ? noticeBox("info", "icon-shield", h("p", null, h("strong", null, appointedText(lost), " "),
-          appointedTo(firstChoiceKey(a))
-            ? "Choose another first choice below to save your application again; until then it still counts for your other choices."
-            : "It is off your backup choices below; saving keeps that, and your other choices stand either way."))
-      : null;
-    add(main, frame("Your application", status,
-      h("p", { class: "muted", text: "Fields marked * are required. You can come back and change your answers until the leadership decides." }),
-      editingOpen219 ? h("div",{class:"application-edit219"},h("button",{type:"button",class:"btn",text:"Edit application",onclick:()=>{scrollToSection(form);character.focus();}}),h("p",{class:"small",text:"Save changes updates this application in place. Your original submission time and existing review history stay on record."}),!s.applicationsOpen ? h("p",{class:"small",text:"New admissions are paused; your existing open application remains editable."}) : null,oldReserved201 || ans.applicationTrack === "patron" && !royalWritsVisible200() ? h("p",{class:"small",text:"You may correct this historical application or explicitly choose an eligible ordinary track. Keeping its original reserved or paused track does not reopen admissions or grant a seat."}) : null) : null,
-      oldReserved201 && explicitOrdinary201 ? noticeBox("info","pos-member",h("p",{text:"You explicitly chose an ordinary role. Saving will replace the reserved first/backup choices in your old application; the original record stays unchanged until then."})) : null,
-      oldReserved201 && editingOpen219 || ans.applicationTrack === "patron" && editingOpen219 ? applicationBoardPrivacy210(a) : null,
-      editingOpen219 ? applicationBadges199(ans) : null,
-      ans.applicationTrack === "patron" && !royalWritsVisible200() ? h("p",{text:"Patron applications are paused for new applicants; you can edit your existing open application."}) : null,
-      lostNote,
+    add(main, frame("Apply to OLYMPUS PRIME", status,
+      h("p", {text:"This is a regular guild membership application. Raiding is optional. You can change your answers until officers decide."}),
+      h("p", {class:"muted small",text:"Required fields are marked *. When a reviewer changes your status, Olympus will mention you in Discord. Sign in here for the result."}),
+      editingOpen219 && !s.applicationsOpen ? h("p",{text:"New applications are paused. You can still edit your current application."}) : null,
+      legacy ? applicationBoardPrivacy210(a) : null,
       form));
-    // Picked on the Roles page: show that card (the page would otherwise open at the top, the pick out of sight).
-    const pickedCard = picked && positionBoxes.find((c) => c.querySelector("input").value === picked);
-    if (pickedCard) setTimeout(() => { pickedCard.scrollIntoView({ block: "center" }); pickedCard.querySelector("input").focus({ preventScroll: true }); }, 0);
   };
   /** Professions with their icons, as a line: "Alchemy, Herbalism, Cooking". */
   const profList = (list) => h("span", { class: "prof-list" }, list.map((p, i) => [i ? ", " : null, h("span", { class: "prof-tag" }, h("img", { src: art(p.icon), alt: "", width: "20", height: "20" }), p.label)]));
@@ -4317,6 +4213,8 @@
     row("Otherwise", a.fallback ? "Still wants a place as a member" : "");
     row("Main character", a.character);
     row("Character level", ans.characterLevel ? String(ans.characterLevel) : "");
+    row("Raiding", ans.raidInterest === true ? "Interested" : ans.raidInterest === false ? "Guild membership only" : "");
+    if (typeof ans.raidPings === "boolean") row("New raid alerts", ans.raidPings === true ? "On" : "Off");
     row("Class", clsLabel(a.class));
     row("Specialization", meta.applicationSpecs219?.[a.class]?.find(spec => spec.key === ans.specialization)?.label || "");
     row("Role", h("span", { class: "cls" }, roleIcon(a.role), " ", labelOf(meta.roles, a.role)));
@@ -4368,528 +4266,106 @@
     }));
   }
 
-  // ---------------------------------------------------------------- vote: the board, and write-ins
-  const V = { role: "", offset: 0, cls: "", fit: "", todo: false, summary: null, actor: null, actorRevision: -1 };
-  const boardRoleCounts = new WeakMap(); // Counts only, scoped to the displayed role; never candidate data.
-  const boardShells = new WeakMap(); // Mounted navigation only; each selected role still gets a fresh admitted read.
-  const boardCount = value => Number.isSafeInteger(value) && value >= 0;
-  const boardObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
-  const boardUnavailable = "Your access to this board could not be confirmed.";
-  async function readBoard(path, live) {
-    let active = true, timer;
-    const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => { active = false; reject(new ApiError(0, { error: "board_read_timeout" })); }, 10000);
-    });
-    try { return await Promise.race([api("GET", path, undefined, { live: () => active && live() }), deadline]); }
-    finally { active = false; clearTimeout(timer); }
-  }
-  function boardReadFailure(box, subject, error, retry) {
-    clear(box);
-    const limited = error.status === 429;
-    const refused = error.status === 401 || error.status === 403 || error.status === 409 && error.data?.error === "reload";
-    const detail = limited ? " Too many pages in one minute. Wait a moment, then carry on."
-      : error.data?.error === "board_read_timeout" ? " The read took too long." : "";
-    add(box, [errorLine(subject + " could not be checked." + detail),
-      limited || refused ? null : h("button", { class: "btn small", type: "button", text: "Retry " + subject.toLowerCase(),
-        onclick: event => { if (event.currentTarget.isConnected) retry(); } })]);
-  }
-  function clearBoardRole(box) {
-    delete box.dataset.boardFresh;
-    boardRoleCounts.delete(box);
-    box.setAttribute("aria-busy", "false");
-    clear(box);
-  }
-  function refuseBoardRole(box, content) {
-    box.dataset.boardRequest = "refused";
-    clearBoardRole(box);
-    box.appendChild(errorLine(boardUnavailable));
-    // Keep the nomination draft and its leave guard while refusing further actions on this role.
-    for (const control of content.querySelectorAll("button,input,select,textarea")) control.disabled = true;
-  }
-  ROUTES.vote = async function vote(main, parts) {
-    const selectedTrack199 = track199(dec(parts[0] || ""));
-    const savedOpen219 = S.application && ["submitted","reviewing"].includes(S.application.status);
-    const savedIntent219 = S.application?.answers || {};
-    const savedTrackRoute219 = savedOpen219 && selectedTrack199?.id === savedIntent219.applicationTrack
-      && (dec(parts[1] || "") === "new" || dec(parts[1] || "") === savedIntent219.targetOffice);
-    if (parts.length === 2 && savedTrackRoute219) {
-      clear(main); boardShells.delete(main); main.dataset.applicationTrack199 = "true";
-      S.applicationIntent199 = null; ROUTES.apply(main); return;
-    }
-    if (parts.length > 1 && selectedTrack199 && (reservedIntent201({applicationTrack:selectedTrack199.id,targetOffice:dec(parts[1] || "")}))) {
-      clear(main); boardShells.delete(main); main.dataset.applicationTrack199 = "true";
-      S.applicationIntent199 = null; S.pick = "";
-      add(main, [frame("Reserved seat — no applications",null,h("p",{text:reservedNotice201})),
-        applicationTrackChooser228(dec(parts[1] || ""), false)]);
+  // PRIME membership, raid interest and retained Raider applications share
+  // one inbox. Votes are reversible, a decision requires separate confirmation.
+  ROUTES.vote = async function vote(main,parts) {
+    if (!S.user?.canVote) return;
+    const actor=S.user, route=currentRoute(), rev=decisionActorRevision;
+    const live=()=>main.isConnected && actor===S.user && !S.denied && S.signedIn && rev===decisionActorRevision && currentRoute()===route;
+    const [lane,id]=parts;
+    const item=id && /^\d{17,20}$/.test(id) && ["member","raider"].includes(lane);
+    const path="/api/raider-applications?board=1"+(item?"&lane="+lane+"&applicant="+id:"");
+    const feedback=h("p",{role:"status",class:"muted",text:"Checking officer access…"}), content=h("div");
+    add(main,frame("Application review",item && h("a",{href:"#/vote",class:"btn small",text:"All applications"}),feedback,content));
+    const fail=e=>{
+      if(!live())return;
+      content.replaceChildren();
+      feedback.textContent=explain(e,"Reopen the queue to check the current application.");
+      add(content,h("button",{type:"button",class:"btn small",text:"Check current access",onclick:()=>render()}));
+    };
+    const label=r=>r.character || "Character name unavailable";
+    if(!item) {
+      const rows=h("div",{class:"inbox370"}), list=[];
+      const filter=h("select",{"aria-label":"Application type"},["All applications","Guild only","Interested in raids","Earlier Raider applications"].map((v,i)=>h("option",{value:String(i),text:v})));
+      const query=h("input",{type:"search","aria-label":"Filter loaded applications",placeholder:"Character or class"});
+      const more=h("button",{type:"button",class:"btn small",text:"Show more",hidden:true});
+      function draw() {
+        const term=query.value.trim().toLowerCase();
+        const visible=list.filter(x=>[true,!x.raiding,!!x.raiding,x.lane==="raider"][Number(filter.value)] &&
+          [x.character,x.class].some(v=>!term||String(v||"").toLowerCase().includes(term)));
+        feedback.textContent=list.length ? `${visible.length} of ${list.length} loaded · Vote or record a final decision. Keep applications private.` : "No applications awaiting your review.";
+        rows.replaceChildren(...visible.map(r=>h("a",{class:"reviewRow370",href:"#/vote/"+r.lane+"/"+r.id},
+          h("strong",{text:label(r)}),h("span",{text:[r.level?"Level "+r.level:"",labelOf(M().classes||[],r.class)].filter(Boolean).join(" · ")}),
+          h("span",{class:"badge",text:r.lane==="raider"?"Raider trial":r.raiding?"Guild + raids":"Membership"}),
+          h("span",{text:r.status==="reviewing"?"Under review":"Submitted"}))));
+      }
+      async function load(after) {
+        more.disabled=true;
+        try {
+          const data=await api("GET",path+(after?"&after="+encodeURIComponent(after):""),undefined,{live});
+          if(!live())return;
+          list.push(...data.items);
+          more.hidden=!data.next;
+          more.onclick=()=>load(data.next);
+          more.disabled=false;
+          draw();
+        } catch(e){fail(e);}
+      }
+      query.oninput=filter.onchange=draw;
+      add(content,[h("div",{class:"btn-row"},query,filter),rows,more]);
+      await load("");
       return;
     }
-    if (parts.length > 1) {
-      clear(main); boardShells.delete(main); main.dataset.applicationTrack199 = "true";
-      if (!selectedTrack199 || parts.length !== 2) {add(main, frame("Application track unavailable", null, h("a", {href:"#/apply",text:"Choose a supported application track"}))); return;}
-      const selectedOffice199 = dec(parts[1]), needsOffice199 = ["officer","high_council"].includes(selectedTrack199.id), exactOffice199 = selectedOffice199 !== "new", office = office199(selectedOffice199);
-      if ((needsOffice199 || exactOffice199) && (!office || !office.applicationEligible || office.applicationTrack !== selectedTrack199.id)) {
-        add(main, frame("Application track unavailable", null, h("p", {text:"Choose a currently supported office and its matching application track."}), h("a", {href:"#/apply",text:"Choose your application track"}))); return;
-      }
-      S.applicationIntent199 = {applicationTrack:selectedTrack199.id,targetOffice:exactOffice199 ? selectedOffice199 : null};
-      ROUTES.apply(main); return;
-    }
-    const meta = M();
-    const s = S.settings || {};
-    const closed = !s.votingOpen;
-    const actor = S.user, actorRevision = decisionActorRevision, route = currentRoute();
-    if (V.actor !== actor || V.actorRevision !== actorRevision) {
-      V.actor = actor; V.actorRevision = actorRevision; V.summary = null; boardSummaryRead = null;
-    }
-    if (main.dataset.applicationTrack199) { clear(main); delete main.dataset.applicationTrack199; boardShells.delete(main); }
-    const settingsKey = JSON.stringify([s.votingOpen, s.noVote, s.appointed, s.royalWritsOn === true]);
-    let shell = boardShells.get(main);
-    if (shell && (shell.settingsKey !== settingsKey || shell.actor !== actor || shell.actorRevision !== actorRevision)) { clear(main); shell = null; boardShells.delete(main); }
-    // The Worker already caches these counts for 30 seconds. Reuse them while moving between roles, but always
-    // read the selected role afresh: a changed appointment, membership or voting switch still refuses at the server.
-    const cached = boardSummaryRead && nowMs() >= boardSummaryRead.at && nowMs() - boardSummaryRead.at < 30000;
-    const summary = cached ? boardSummaryRead.data : V.summary || { roles: [] };
-    V.summary = summary;
-    const counts = Object.assign(Object.create(null), Object.fromEntries(summary.roles.map((r) => [r.key, r])));
-    const progressRows = new Map();
-    const wanted = dec(parts[0] || "");
-    if (wanted && meta.ballots.some((b) => b.key === wanted)) { if (wanted !== V.role) { V.offset = 0; } V.role = wanted; }
-    if (!V.role || !meta.ballots.some((b) => b.key === V.role)) {
-      // Only roles this page knows: a board added after it was opened has no ballot here.
-      const busiest = summary.roles.filter((r) => votedKey(r.key) && meta.ballots.some((b) => b.key === r.key)).sort((x, y) => y.applicants - x.applicants)[0];
-      V.role = busiest && busiest.applicants ? busiest.key : "officer";
-      V.offset = 0;
-    }
-    const role = V.role; // the role this page shows: everything below uses it, never V.role again
-    const unknownBallot = parts.length === 1 && wanted && !meta.ballots.some((b) => b.key === wanted); // CL2-105
-    const ballot = meta.ballots.find((b) => b.key === role);
-    // Another role is another address, so "Leave without saving?" can still keep this page as it is; the route sets
-    // V.role (and starts at the first page) only once the address has changed.
-    const go = (key) => { location.hash = "#/vote/" + encodeURIComponent(key); };
-    const item = (b) => {
-      const c = counts[b.key];
-      const who = appointedTo(b.key);
-      const quiet = noVoteFor(b.key);
-      // votable: the applicants this voter can vote on (not themself); "3/5" is their progress through those. An
-      // appointed role shows the game's ready tick instead, and one without a public vote the party leader's crown.
-      const a = h("a", { class: "role-item" + (who ? " appointed" : quiet ? " novote" : ""), href: "#/vote/" + encodeURIComponent(b.key), "aria-current": b.key === role ? "page" : false },
-        posIcon(b.key), h("span", { text: b.group === "class" ? b.label.replace(" Class Lead", "") : b.label }),
-        who
-          ? h("span", { class: "n", title: appointmentLabel(who), "data-appointment-title": b.key }, h("img", { class: "tick", src: art("ready"), alt: "appointed", width: "16", height: "16" }))
-          : quiet
-            ? h("span", { class: "n", title: "No public vote: the leadership chooses" }, crown("no public vote"))
-            : h("span", { class: "n" + (c?.votable && c.voted >= c.votable ? " done" : ""), text: c?.votable ? `${c.voted}/${c.votable}` : "—", title: c ? progressTitle(c) : "Count unavailable" }));
-      progressRows.set(b.key, a);
-      return a;
-    };
-    // Evergreen 12 Nov 2026 (CL2-034): the board lists its ballots under the same six catalogue groups, in the same family
-    // order, as Roles and Organization; class leads are listed alphabetically.
-    const ballotGroups = (() => {
-      const directory = roleDirectory203(), catalogue = catalogGroups1112(directory);
-      const lead = meta.ballots.filter((b) => b.group === "leadership"), classes = meta.ballots.filter((b) => b.group === "class").sort(byDisplayLabel);
-      if (!catalogue) return [{ label: "Leadership", ballots: lead }, { label: "Class leads", ballots: classes }];
-      const familyIndex = new Map(directory.families.map((family, index) => [family.key, index]));
-      const familyFor = (b) => directory.families.find((family) => family.key === directory.keyToFamily[b.key]);
-      // REV-GOV-5 (12 Nov 2026): the nine class leads follow their family's general ballot (Class Head, Class Leadership)
-      // instead of closing the group; with no such ballot in the group they still close it.
-      const placed = catalogue.map((group) => {
-        const ballots = lead.filter((b) => familyFor(b)?.group === group.key).sort((a, b) => familyIndex.get(familyFor(a).key) - familyIndex.get(familyFor(b).key));
-        const mine = classes.filter((b) => (familyFor(b)?.group || "raid") === group.key), home = mine.length ? familyFor(mine[0])?.key : null;
-        const after = home ? ballots.map((b) => familyFor(b)?.key).lastIndexOf(home) : -1;
-        ballots.splice(after < 0 ? ballots.length : after + 1, 0, ...mine);
-        return { label: group.label, ballots };
-      });
-      const rest = lead.filter((b) => !familyFor(b));
-      return [...placed, ...(rest.length ? [{ label: "Other roles", ballots: rest }] : [])].filter((group) => group.ballots.length);
-    })();
-    const roleList = shell ? shell.roleList : h("nav", { class: "role-list", "aria-label": "Roles" },
-      h("p", { class: "role-list-hint small muted", text: "Scroll this list for every role." }),
-      ballotGroups.map((group) => [h("div", { class: "group-label", text: group.label }), group.ballots.map(item)]));
-    if (shell) for (const b of meta.ballots) {
-      const link = roleList.querySelector(`a[href="#/vote/${encodeURIComponent(b.key)}"]`);
-      if (b.key === role) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-      progressRows.set(b.key, link);
-    }
-    const pickText = (b) => (appointedTo(b.key) ? `${b.label} (appointed)` : noVoteFor(b.key) ? `${b.label} (no public vote)` : counts[b.key] ? `${b.label} (${counts[b.key].applicants})` : b.label);
-    const rolePick = shell ? shell.rolePick : h("select", { class: "role-pick", "aria-label": "Role" },
-      ballotGroups.map((group) => h("optgroup", { label: group.label }, group.ballots.map((b) => h("option", { value: b.key, text: pickText(b), selected: b.key === role })))));
-    if (!shell) rolePick.addEventListener("change", () => { const key = rolePick.value; rolePick.value = V.role; go(key); });
-    rolePick.value = role;
-    const boardBox = h("div", { class: "board-results", "aria-busy": "true" },
-      counts[role] && counts[role].applicants === 0 ? h("p", { class: "muted", "data-board-last-empty": true, text: "No applications at the last check." }) : null,
-      h("p", { class: "muted small", role: "status", text: "Checking applications…" }));
-    const summaryStatus = shell ? shell.summaryStatus : h("div", { class: "muted tiny board-summary-status" });
-    clear(summaryStatus);
-    const holder = appointedTo(role);
-    const quiet = !holder && noVoteFor(role);
-    const guideFamily = roleDirectory203()?.keyToFamily[role];
-    const content = h("div", { class: "board-role-content" },
-      unknownBallot ? addressNotice(`No ballot matches this address, so the ${ballot.label} board is shown. Choose a role from the list.`) : null,
-      rolePick,
-      h("section", { class: "frame" },
-        h("div", { class: "plaque" }, h("h2", null, posIcon(role, "s"), " ", ballot.label),
-          holder ? h("span", { class: "aside", text: "Appointed" })
-            : quiet ? h("span", { class: "aside", text: "No public vote" })
-            : h("span", { class: "aside", id: "role-applicants", text: counts[role] ? plural(counts[role].applicants, "applicant") : "Applicant count unavailable" })),
-        roleAbout(role), (() => {
-          const directory = roleDirectory203(), family = directory?.families.find((row) => row.key === guideFamily) || null, office = office199(role) || office199(family?.primaryKey);
-          return seeAlso1112({ family, officeKey: office?.key || "", titles: office?.codexTitles || [], slot: Number.isInteger(office?.nativeSlot) ? office.nativeSlot : null, omit: ["vote"] });
-        })(),
-        holder
-          ? appointedNote(ballot, holder)
-          : quiet
-            ? noVoteNote(ballot)
-            : [closed ? noticeBox("warn", "icon-warning", h("p", { text: "Voting is closed right now. Your votes are kept as they are." })) : null, boardBox]),
-      holder || quiet ? null : writeIns(ballot, closed));
-    const anyQuiet = meta.ballots.some((b) => noVoteFor(b.key));
-    // Owner's question of 15 Nov 2026: the vote page lists every current High Council portfolio with its holder. A portfolio
-    // is a High Council catalogue record whose label is its own Council portfolio and that is not a display alias (co_gm and
-    // treasurer reach theirs through appointedTo); the holder is the website appointment record only, never a rank or a
-    // Discord role.
-    const councilHolders = () => {
-      const directory = roleDirectory203(), order = directory ? councilFamilyOrder228(directory) : null;
-      const seats = offices199().filter((row) => row.tier === "high_council" && !row.aliasOf && row.label === row.councilSeat);
-      if (order) seats.sort((a, b) => (order.get(directory.keyToFamily[a.key]) ?? order.size) - (order.get(directory.keyToFamily[b.key]) ?? order.size));
-      return seats.length ? frame("High Council portfolios", null, h("dl", { class: "kv council-holders" }, seats.map((row) => {
-        const who = appointedTo(row.key);
-        // The Roles catalogue's guard (officeAssignmentPanel): a malformed or ID-like old value is never shown.
-        const shown = typeof who === "string" && who.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(who) && !/^[0-9]{17,20}$/.test(who.trim()) ? who : "Name withheld";
-        return [h("dt", { text: row.label }), h("dd", { "data-council-holder": row.key }, who ? appointmentLabelNode(row.key, shown, false, true) : h("span", { class: "muted", text: "No website appointment recorded." }))];
-      }))) : null;
-    };
-    if (shell) shell.content.replaceWith(content);
-    else add(main, [
-      h("section", { class: "frame" },
-        h("div", { class: "plaque" }, h("h2", { text: "Leadership applications board" })), // .210: seats are reserved appointments, not elections
-        h("p", { text: "Choose a role, read its retained applications and record a view for or against a candidate. Leadership seats are filled by appointment; these views inform the leadership review." }),
-        h("p", {class:"muted small",text:reservedNotice201}),
-        h("p", {class:"small"}, h("a", {href:"#/roles",text:"Search the Roles directory"}), " · ", h("a", {href:"#/apply",text:"Open application tracks"})),
-        h("details", { class: "voting-help" }, h("summary", { text: "How the board works" }),
-          h("p", null, "Leadership applicants are on this board under each voted role they chose, first choice or backup, with their answers. Vote ", h("b", { text: "for" }), " the people you want in a role and ", h("b", { text: "against" }), " the ones you do not; click again to take a vote back. You can change your mind until voting closes."),
-          anyQuiet ? h("p", { class: "muted small" }, "Roles marked with the crown ", crown(), " are chosen by the guild's leadership without a public vote: they have no board and no write-ins.") : null),
-        summaryStatus,
-        noticeBox("ok", "icon-shield", h("p", null, h("strong", { text: "Your votes are private. " }), "Nobody sees how anyone voted or how many votes anyone has, except the guild's leadership. Every voter sees the applicants in a different order, so nobody is first for everyone."))),
-      h("div", { class: "board-layout" }, roleList, content),
-      councilHolders(),
-      writsPanel199("vote"),
-    ]);
-    boardShells.set(main, { settingsKey, roleList, rolePick, summaryStatus, content, actor, actorRevision });
-    // A prior role's response must be inert even though its surrounding page remains mounted.
-    const live = () => main.parentNode === app && boardShells.get(main)?.content === content
-      && S.signedIn && !S.denied && S.user === actor && decisionActorRevision === actorRevision && currentRoute() === route;
-    const paintCounts = () => {
-      for (const b of meta.ballots) {
-        const n = progressRows.get(b.key).querySelector(".n"), c = counts[b.key];
-        if (n && !appointedTo(b.key) && !noVoteFor(b.key)) {
-          n.textContent = c?.votable ? `${c.voted}/${c.votable}` : "—";
-          n.title = c ? progressTitle(c) : "Count unavailable";
-          n.classList.toggle("done", !!c?.votable && c.voted >= c.votable);
-        }
-      }
-      for (const option of rolePick.querySelectorAll("option")) {
-        const b = meta.ballots.find(value => value.key === option.getAttribute("value"));
-        if (b) option.textContent = pickText(b);
-      }
-      if (counts[role]) showRoleProgress(counts[role]);
-      else {
-        const aside = content.querySelector("#role-applicants");
-        if (aside) aside.textContent = "Applicant count unavailable";
-      }
-    };
-    const refuse = () => {
-      V.summary = null; boardSummaryRead = null;
-      for (const key of Object.keys(counts)) delete counts[key];
-      paintCounts();
-      clear(summaryStatus);
-      summaryStatus.appendChild(errorLine(boardUnavailable));
-      refuseBoardRole(boardBox, content);
-    };
-    const refreshCounts = async () => {
-      if (!live()) return;
-      clear(summaryStatus);
-      summaryStatus.appendChild(h("p", { role: "status", text: "Refreshing role counts…" }));
-      try {
-        const current = () => live() && boardBox.dataset.boardRequest !== "refused";
-        const next = await readBoard("/api/board", current);
-        if (!current()) return;
-        if (!Array.isArray(next?.roles) || !next.roles.every(r => boardObject(r) && typeof r.key === "string" && [r.applicants, r.votable, r.voted].every(boardCount))) throw new Error();
-        // A selected-role response is authoritative for that role, even if the summary arrives later.
-        const freshRole = boardBox.dataset.boardFresh === role && boardRoleCounts.get(boardBox);
-        if (freshRole) {
-          const row = next.roles.find(value => value.key === role);
-          if (row) Object.assign(row, freshRole);
-        }
-        V.summary = next;
-        boardSummaryRead = { data: next, at: nowMs() };
-        for (const row of next.roles) counts[row.key] = row;
-        paintCounts();
-        clear(summaryStatus);
-      } catch (error) {
-        if (!live() || boardBox.dataset.boardRequest === "refused") return;
-        if (error.status === 401 || error.status === 403) {
-          refuse();
-          return;
-        }
-        boardReadFailure(summaryStatus, "Role counts", error, refreshCounts);
-        if (Object.keys(counts).length) summaryStatus.appendChild(h("p", { text: "Previously checked counts may still be shown." }));
-      }
-    };
-    await Promise.all([cached ? null : refreshCounts(), !holder && !quiet ? drawBoard(boardBox, closed, role, live, refuse) : null]);
-  };
-  /** Above a role's board: what the role is, with its time, responsibilities and expectations one click away. */
-  function roleAbout(key) {
-    const p = positionOf(key);
-    if (!p || !p.info) return null;
-    const guide = M().roleGuides201?.[key] || M().roleGuides201?.[p.key];
-    return h("div", { class: "role-about" },
-      h("p", { class: "muted", text: guide?.definition || p.info.about }),
-      h("details", null, h("summary", { text: "Time, responsibilities and expectations" }), guide ? guideBody201(guide,p,{includeDefinition:false}) : roleInfo(p, { about: false })));
-  }
-  const appointedNote = (ballot, holder) => noticeBox("ok", "icon-shield",
-    h("p", null, h("strong", null, appointmentLabelNode(ballot.key, holder, false, true), " "), `${ballot.label} is filled by appointment rather than by the board, so there is nothing to vote on or write in here.`));
-  /** Historical no-vote records remain readable; current reserved seats accept no applications. */
-  function noVoteNote(ballot) {
-    const a = S.application;
-    const mine = a && a.status !== "withdrawn" && choicesOf(a).includes(ballot.key);
-    return noticeBox("info", "icon-shield",
-      h("p", null, h("strong", { text: "No public vote. " }), reservedKey201(ballot.key) ? `${ballot.label} is a reserved appointment. Historical applications remain readable by leadership; there is no current application, public ballot or write-in invitation here.` : `${ballot.label} is reviewed by the guild's leadership without a public ballot or write-in.`),
-      h("p", null, reservedKey201(ballot.key) ? reservedNotice201 + (mine ? " Your historical application remains on record." : "") : mine ? "It is one of your choices: the leadership has your application." : S.settings && S.settings.applicationsOpen === false ? "Applications are closed right now." : ["Interested? ", h("a", { href: "#/apply", onclick: () => { S.pick = ballot.key; }, text: "Apply for it" }), ", as your first choice or a backup."]));
-  }
-  const progressTitle = (c) => (c.votable ? `${plural(c.votable, "applicant")} to vote on, ${c.voted} done` : c.applicants ? "Only you so far" : "Nobody yet");
-  /** The role's numbers wherever the page shows them: its row in the role list, the plaque, the picker, the line. */
-  function showRoleProgress(r) {
-    // Closed roles keep their appointment tick or no-vote crown and dedicated picker label.
-    if (appointedTo(r.key) || noVoteFor(r.key)) return;
-    const n = document.querySelector('.role-item[aria-current="page"] .n');
-    if (n) { n.textContent = r.votable ? `${r.voted}/${r.votable}` : "—"; n.title = progressTitle(r); n.classList.toggle("done", !!r.votable && r.voted >= r.votable); }
-    const line = document.getElementById("voted-count");
-    if (line) line.textContent = r.votable ? `You have voted on ${r.voted} of ${r.votable}.` : "You are the only applicant for this role so far.";
-    const aside = document.getElementById("role-applicants");
-    if (aside) aside.textContent = plural(r.applicants, "applicant");
-    const opt = document.querySelector(`.role-pick option[value="${CSS.escape(r.key)}"]`);
-    if (opt) opt.textContent = `${labelOf(M().ballots, r.key)} (${r.applicants})`;
-  }
-  async function drawBoard(box, closed, role, onPage, refuse) {
-    if (!onPage() || !box.isConnected || box.dataset.boardRequest === "refused") return;
-    const meta = M();
-    const request = String(Number(box.dataset.boardRequest || 0) + 1);
-    box.dataset.boardRequest = request;
-    const live = () => onPage() && box.isConnected && box.dataset.boardRequest === request;
-    const reload = () => drawBoard(box, closed, role, onPage, refuse);
-    const filtersAtRead = { offset: V.offset, class: V.cls, fit: V.fit, todo: V.todo };
-    box.setAttribute("aria-busy", "true");
-    if (request !== "1") clear(box).appendChild(h("p", { class: "muted small", role: "status", text: "Checking applications…" }));
-    let data, cards;
     try {
-      data = await readBoard(`/api/board/${encodeURIComponent(role)}?` + qs(filtersAtRead), live);
-      if (!live()) return;
-      if (data?.role?.key !== role || typeof data.votingOpen !== "boolean"
-        || ![data.total, data.votable, data.voted, data.matching, data.offset, data.pageSize].every(boardCount) || !data.pageSize
-        || !Array.isArray(data.candidates) || data.candidates.length > data.pageSize
-        || !data.candidates.every(c => boardObject(c) && typeof c.id === "string" && typeof c.label === "string" && boardObject(c.answers))) throw new Error();
-      cards = data.candidates.map(c => candidateCard(c, data.role, closed || !data.votingOpen, box));
-    } catch (err) {
-      if (!live()) return;
-      const why = err.data?.error;
-      // Preserve the dedicated role closures and their existing admission path.
-      if (err.status === 409 && (why === "no_vote" || why === "appointed") && S.settings) {
-        if (why === "no_vote") S.settings.noVote = [...new Set([...(S.settings.noVote || []), role])];
-        else S.settings.appointed = Object.assign({}, S.settings.appointed, { [role]: err.data.appointed || "the leadership" });
-        render();
-        return;
-      }
-      if (err.status === 401 || err.status === 403) {
-        refuse();
-        return;
-      }
-      clearBoardRole(box);
-      boardReadFailure(box, "Applications", err, () => {
-        if (live()) reload();
-      });
-      return;
-    }
-    if (!live()) return;
-    box.setAttribute("aria-busy", "false");
-    // A prior counts refusal can disable the persistent mobile chooser. Only a
-    // fresh admitted role response restores that navigation control; it grants
-    // no authority to a previously refused write form.
-    const rolePick = box.closest(".board-role-content")?.querySelector(".role-pick");
-    if (rolePick) rolePick.disabled = false;
-    box.dataset.boardFresh = role;
-    boardRoleCounts.set(box, { applicants: data.total, votable: data.votable, voted: data.voted });
-    // The Worker keeps the all-roles summary for half a minute; this role's own numbers are fresh, so they win.
-    const sum = V.summary && V.summary.roles.find((x) => x.key === role);
-    if (sum) Object.assign(sum, boardRoleCounts.get(box));
-    showRoleProgress({ key: role, ...boardRoleCounts.get(box) });
-    const clsSel = h("select", null, h("option", { value: "", text: "Any class" }), [...meta.classes].sort(byDisplayLabel).map((c) => h("option", { value: c.key, text: c.label, selected: V.cls === c.key })));
-    const fitSel = h("select", null, [["", "Any raid evenings"], ["na", "NA raid evenings (3+ a week)"], ["eu", "EU raid evenings (3+ a week)"]].map(([k, t]) => h("option", { value: k, text: t, selected: V.fit === k })));
-    const todo = h("input", { type: "checkbox", checked: V.todo });
-    const refilter = () => {
-      if (!live() || !clsSel.isConnected) return;
-      V.cls = clsSel.value; V.fit = fitSel.value; V.todo = todo.checked; V.offset = 0;
-      reload();
-    };
-    clsSel.addEventListener("change", refilter);
-    fitSel.addEventListener("change", refilter);
-    todo.addEventListener("change", refilter);
-    const filters = h("div", { class: "board-filters" },
-      h("label", { class: "field" }, h("span", { class: "sr", text: "Class" }), clsSel),
-      h("label", { class: "field" }, h("span", { class: "sr", text: "Raid evenings" }), fitSel),
-      h("label", { class: "check" }, todo, h("span", { text: "Only ones I have not voted on" })));
-    const empty = !data.total
-      ? h("p", { class: "muted", text: "No historical applications are listed for this role. Nominations do not open a reserved seat or appoint anyone; current Officer Corps and High Council applications are closed." })
-      : !data.matching ? h("p", { class: "muted", text: V.todo ? "You have voted on everyone here who matches. Nice." : "Nobody matches these filters." }) : null;
-    const pager = data.matching > data.pageSize
-      ? h("div", { class: "pager" },
-          h("span", { class: "muted small", text: `${data.offset + 1}–${data.offset + data.candidates.length} of ${data.matching}` }),
-          h("div", { class: "btn-row" },
-            h("button", { class: "btn small", type: "button", text: "Previous", disabled: data.offset === 0, onclick: () => {
-              if (!live()) return;
-              V.offset = Math.max(0, data.offset - data.pageSize);
-              reload().then(() => { if (onPage()) scrollToSection(box); });
-            } }),
-            h("button", { class: "btn small", type: "button", text: "Next", disabled: data.offset + data.candidates.length >= data.matching, onclick: () => {
-              if (!live()) return;
-              // With "only ones I have not voted on", whoever was voted on here has left that list: the next page starts
-              // right after the ones on this page still without a vote, or it would skip as many people.
-              V.offset = V.todo ? data.offset + data.candidates.filter((x) => !x.myVote).length : data.offset + data.pageSize;
-              reload().then(() => { if (onPage()) scrollToSection(box); });
-            } })))
-      : null;
-    clear(box);
-    add(box, [
-      data.total ? filters : null,
-      data.total ? h("p", { class: "muted small", id: "voted-count", text: data.votable ? `You have voted on ${data.voted} of ${data.votable}.` : "You are the only applicant for this role so far." }) : null,
-      empty,
-      h("div", { class: "stack" }, cards),
-      pager,
-    ]);
-  }
-  function candidateCard(c, role, closed, box) {
-    const meta = M();
-    let mine = c.myVote || 0;
-    const forBtn = h("button", { class: "vote for", type: "button", "aria-pressed": mine === 1 ? "true" : "false", disabled: c.self || closed, title: c.self ? "This is you" : "Vote for" }, h("img", { src: art("vote-for"), alt: "" }), h("span", { text: "For" }));
-    const againstBtn = h("button", { class: "vote against", type: "button", "aria-pressed": mine === -1 ? "true" : "false", disabled: c.self || closed, title: c.self ? "This is you" : "Vote against" }, h("img", { src: art("vote-against"), alt: "" }), h("span", { text: "Against" }));
-    const cast = async (want) => {
-      const next = mine === want ? 0 : want;
-      forBtn.disabled = againstBtn.disabled = true;
-      try {
-        await api("PUT", "/api/board/vote", { candidate: c.id, role: role.key, vote: next });
-        const before = mine;
-        mine = next;
-        c.myVote = next; // read by the pager (see drawBoard)
-        forBtn.setAttribute("aria-pressed", mine === 1 ? "true" : "false");
-        againstBtn.setAttribute("aria-pressed", mine === -1 ? "true" : "false");
-        if (!before && next) S.boardVotes = (S.boardVotes || 0) + 1;
-        if (before && !next) S.boardVotes = Math.max(0, (S.boardVotes || 0) - 1);
-        const counts = boardRoleCounts.get(box);
-        if (counts && box.isConnected) {
-          counts.voted += (!before && next ? 1 : 0) - (before && !next ? 1 : 0);
-          const summary = V.summary && V.summary.roles.find((x) => x.key === role.key);
-          if (summary) Object.assign(summary, counts);
-          showRoleProgress({ key: role.key, ...counts });
+      const r=await api("GET",path,undefined,{live});
+      if(!live())return;
+      feedback.textContent=lane==="raider"?"Raider trial application":"PRIME membership application";
+      const details=h("dl",{class:"reviewAnswers370"});
+      for(const field of r.fields)add(details,[h("dt",{text:field.label}),h("dd",{text:field.value})]);
+      const tally=h("p",{role:"status"}), ballots=h("div",{class:"btn-row"}), action=h("div",{class:"btn-row"});
+      let pending=false;
+      const lock=busy=>{pending=busy;for(const b of content.querySelectorAll("button"))b.disabled=busy;};
+      const save=async fields=>api("PUT",path,{applicant:id,revision:r.revision,...fields},{live,headers:{"X-Olympus-Reviewer":actor.id}});
+      function showVotes({tally:t,votingOpen}) {
+        tally.textContent=`${t.support} support · ${t.oppose} oppose · ${t.mine===1?"You support":t.mine===-1?"You oppose":"You have not voted"}`;
+        ballots.replaceChildren();
+        if(!votingOpen){add(ballots,h("span",{text:"Voting is paused."}));return;}
+        for(const [vote,text] of [[1,"Support"],[-1,"Oppose"],[0,"Clear my vote"]]){
+          if(vote===0&&!t.mine)continue;
+          add(ballots,h("button",{class:"btn small",type:"button",text,"aria-pressed":String(vote===t.mine),onclick:async()=>{
+            if(!live()||pending||t.mine===vote)return;
+            lock(true);
+            try {const result=await save({vote});if(live()){lock(false);showVotes(result);}}
+            catch(e){fail(e);}
+          }}));
         }
-      } catch (err) {
-        toast(err.message, "bad");
-      } finally {
-        forBtn.disabled = againstBtn.disabled = false;
       }
-    };
-    forBtn.addEventListener("click", () => cast(1));
-    againstBtn.addEventListener("click", () => cast(-1));
-    const answers = h("div", { class: "parchment answers clamped" });
-    for (const q of meta.questions.filter((x) => x.board)) {
-      if (!c.answers[q.key]) continue;
-      add(answers, [h("h4", { text: q.label }), h("div", { class: "text", text: c.answers[q.key] })]);
-    }
-    if(Array.isArray(c.talentBuilds) && c.talentBuilds.length) add(answers,[h("h4",{text:"Shared declared character builds"}),talentBuildLinks(c.talentBuilds),h("p",{class:"muted small",text:"Self-reported character names; shared separately by this applicant. Not roster verification."})]);
-    const more = h("button", { class: "link small", type: "button", text: "Read the whole application" });
-    more.addEventListener("click", () => { const open = answers.classList.toggle("clamped"); more.textContent = open ? "Read the whole application" : "Show less"; });
-    return h("article", { class: "card cand" },
-      h("div", { class: "cand-head" },
-        discordAvatar(c, { class: "avatar", width: "44", height: "44", loading: "lazy" }),
-        h("div", null,
-          h("div", { class: "cand-name" }, c.label, " ", c.self ? h("span", { class: "badge", text: "you" }) : null, " ", h("span", { class: "badge " + (c.choice === 1 ? "green" : "muted"), text: c.choice === 1 ? "First choice" : "Backup choice" })),
-          h("div", { class: "cand-meta" },
-            c.class ? clsLabel(c.class) : null,
-            c.role ? h("span", { text: labelOf(meta.roles, c.role) }) : null,
-            c.region ? h("span", { text: labelOf(meta.regions, c.region) }) : null,
-            fitView(c.fit))),
-        h("div", { class: "votes" }, forBtn, againstBtn)),
-      applicationBadges199(c.applicationIntent),
-      answers.firstChild ? answers : null,
-      answers.firstChild ? h("div", null, more) : null);
-  }
-  /** Write-in nominations for one role: people who should be considered, applied or not. */
-  function writeIns(ballot, closed) {
-    const meta = M();
-    const picks = new Map(); // `${ballot}|${slot}` -> pick, for every role: the whole set is saved at once
-    for (const v of S.votes || []) picks.set(`${v.ballot}|${v.slot}`, { kind: v.kind, key: v.key, label: v.label, reason: v.reason || "", avatarUrl: null });
-    const unsaved = h("span", { class: "dirty", hidden: true, text: "Unsaved changes" });
-    const save = h("button", { class: "btn", type: "button", text: "Save nominations", disabled: closed });
-    const box = h("div");
-    const compact = () => {
-      const kept = [];
-      for (let slot = 1; slot <= ballot.seats; slot++) { const p = picks.get(`${ballot.key}|${slot}`); if (p) kept.push(p); picks.delete(`${ballot.key}|${slot}`); }
-      kept.forEach((p, i) => picks.set(`${ballot.key}|${i + 1}`, p));
-    };
-    const draw = () => {
-      clear(box);
-      for (let slot = 1; slot <= ballot.seats; slot++) {
-        const key = `${ballot.key}|${slot}`;
-        const p = picks.get(key);
-        const slotBox = h("div", { class: "slot" }, ballot.seats > 1 ? h("div", { class: "slot-n", text: slot === 1 ? "First choice" : `Choice ${slot}` }) : null);
-        if (p) {
-          const reason = h("input", { type: "text", maxlength: String(meta.limits.reason), placeholder: "Why them? (optional)", value: p.reason || "", disabled: closed, "aria-label": `Why ${p.label}` });
-          reason.addEventListener("input", () => { p.reason = reason.value; setDirty("writeins", true, unsaved); });
-          slotBox.appendChild(personRow(p, { note: reason, onRemove: closed ? null : () => { picks.delete(key); compact(); draw(); setDirty("writeins", true, unsaved); } }));
-        } else if (!closed) {
-          const firstFree = [...Array(ballot.seats).keys()].map((i) => i + 1).find((n) => !picks.has(`${ballot.key}|${n}`));
-          if (slot !== firstFree) continue;
-          slotBox.appendChild(picker({
-            label: `Nominate for ${ballot.label}`,
-            onPick: (np) => { picks.set(key, Object.assign({ reason: "" }, np)); draw(); setDirty("writeins", true, unsaved); },
-            exclude: (it) => [...picks.entries()].some(([k, v]) => k.startsWith(ballot.key + "|") && v.kind === it.kind && v.key === it.key),
-          }));
-        } else if (slot === 1) slotBox.appendChild(h("p", { class: "muted small", text: "No write-in." }));
-        box.appendChild(slotBox);
+      for(const [status,text] of [["accepted",lane==="raider"?"Accept for trial":"Accept"],["declined","Decline"]]){
+        add(action,h("button",{class:"btn",type:"button",text,onclick:async()=>{
+          if(!live()||pending)return;
+          if(!await confirmBox(text+" "+label(r)+"?","This records the final decision and sends an application update in Discord. It does not assign a guild rank.",text,{danger:status==="declined"})||!live()||pending)return;
+          lock(true);
+          try {
+            const result=await save({status});
+            if(!live())return;
+            if(result.id!==id||result.status!==status)throw Error("Recheck the decision.");
+            content.replaceChildren(h("a",{href:"#/vote",class:"btn",text:"Review next application"}));
+            feedback.textContent=statusText(status)+approvalNotice358(result);
+          } catch(e){fail(e);}
+        }}));
       }
-    };
-    save.addEventListener("click", async () => {
-      const votes = [...picks.entries()].map(([k, p]) => { const [b, slot] = k.split("|"); return { ballot: b, slot: Number(slot), kind: p.kind, key: p.key, label: p.label, reason: p.reason || "" }; });
-      save.disabled = true;
-      try {
-        const out = await api("PUT", "/api/votes", { votes });
-        S.votes = out.votes;
-        setDirty("writeins", false, unsaved);
-        // The Worker ignores write-ins for a role appointed or taken off the vote since this page was opened.
-        const mine = (list) => list.filter((v) => v.ballot === ballot.key).map((v) => `${v.slot}|${v.kind}|${v.key}`).sort().join();
-        if (mine(votes) !== mine(out.votes)) {
-          toast(`${ballot.label} is no longer voted on, so your write-ins for it were not saved.`, "bad");
-          try { S.settings = (await api("GET", "/api/public")).settings; } catch { /* the page is drawn again either way */ }
-          return render();
-        }
-        toast("Nominations saved. Only the guild's leadership sees them.", "good");
-      } catch (err) {
-        toast(err.message, "bad");
-      } finally {
-        save.disabled = closed;
-      }
-    });
-    draw();
-    return h("section", { class: "frame" },
-      h("div", { class: "plaque" }, h("h3", { text: `Write someone in for ${ballot.label}` }), h("span", { class: "aside", text: ballot.seats > 1 ? `up to ${ballot.seats}` : "one pick" })),
-      h("p", { class: "muted small", text: "A nomination is a recommendation for leadership review, not an application or appointment. Reserved seats remain closed to applications. Pick a person from Asmongold's Discord, or type their name if they are not on Discord; an eligible member sees the nomination next time they sign in, never its author. You cannot nominate yourself." }),
-      box,
-      h("div", { class: "btn-row mt" }, save, unsaved));
-  }
+      add(content,[h("h2",{text:label(r)}),r.level&&h("p",{text:"Level "+r.level}),details,
+        h("h3",{text:"Officer vote"}),tally,ballots,h("h3",{class:"mt",text:"Final decision"}),
+        h("p",{class:"muted small",text:"Voting leaves the application open. A final decision closes it for all reviewers."}),action]);
+      showVotes(r);
+    }catch(e){fail(e);}
+  };
 
   // ---------------------------------------------------------------- roles: what each one involves (.44; member-site gate since .154)
   ROUTES.roles = function roles(main, parts) {
     const want = dec(parts[0] || "");
     const target = want === "class_lead" ? offices199().find(row => row.group === "class")?.key || want : want;
-    const directory = applicationRoleDirectory201(next => {
-      location.hash = `#/vote/${next.applicationTrack}/${encodeURIComponent(next.targetOffice || "new")}`;
-    }, {targetOffice:target}, {showCharacters:true});
+    const directory = applicationRoleDirectory201(null, {targetOffice:target}, {showCharacters:true});
     const rosettaRow = /^rosetta-rank-(?:[1-9]|10)$/.test(target); // CL2-035: a Rosetta row is a link target
     add(main, [hierarchyPanel199(), rosettaPanel199(target === "rosetta-stone" || rosettaRow), directory, writsPanel199("roles"),
       h("details", {class:"card technical-profile199"}, h("summary", {text:"Technical & Historical Profile Notes"}),
@@ -5421,7 +4897,7 @@
     const [appsOpen, appsOpenRow] = box(s.applicationsOpen, "Applications are open");
     const [votingOpen, votingOpenRow] = box(s.votingOpen, "Voting is open (the board and write-in nominations)");
     // .115 (Viktor's item A, 2 Oct 2026): the members' News page is off until an administrator switches it on here (site-news.ts)
-    const [newsBox, newsRow] = box(!!s.newsOn, "Town Crier: guild members and site administrators can read the dispatches", "Off: the page is hidden, no notice can be posted or changed and the figures stop; notices already posted keep their time and can still be deleted under Admin → News.");
+    const [newsBox, newsRow] = box(!!s.newsOn, "News for signed-in site members", "Off: the page is hidden, no notice can be posted or changed and the figures stop; notices already posted keep their time and can still be deleted under Admin → News.");
     newsBox.id = "news-on";
     const [loginAnimation, loginAnimationRow] = box(s.loginAnimation === true, "Use the optional animated login background", "Off by default: keeps the previously approved still image. On: uses the existing client-model render, not publisher video; reduced-motion and data-saving fallbacks still apply.");
     loginAnimation.id = "login-animation";
@@ -6434,7 +5910,7 @@
     const text = h("textarea", { rows: "6", maxlength: String(limits.bodyMax || 2000) });
     const daysSel = h("select", null, dayList.map((n) => h("option", { value: String(n), text: plural(n, "day"), selected: n === (limits.defaultDays || 30) })));
     const formTitle = h("h2", { text: "New notice" });
-    const submit = h("button", { class: "btn", type: "button", text: "Post notice" });
+    const submit = h("button", { class: "btn", type: "button", text: d.canAnnounceForever ? "Post and notify @everyone" : "Post notice" });
     const stopEdit = h("button", { class: "btn small", type: "button", text: "Cancel editing", hidden: true });
     const editStatus = h("div", { class: "muted small", role: "status", "data-news-edit-status": "true" });
     const err = errorLine(""); err.hidden = true;
@@ -6481,8 +5957,13 @@
     const send = async (payload) => {
       const out = await api("POST", endpoint, payload);
       if (!out || !out.notice || out.notice.id !== payload.id) throw new ApiError(200, { error: "unreadable_answer" }); // the answer is THIS operation's notice before anything is shown as posted
-      toast(out.replay ? "This notice was already posted from this page." : "Posted.", "good");
-      await again();
+      const status=!payload.announceForever ? "Saved on the website." : out.replay ? "Already saved. Check #announcements for the original delivery. No repeat ping was sent." :
+        out.discord==="pinged" ? "Posted on the website and notified @everyone in Olympus Forever." :
+        out.discord==="posted" ? "Posted on the website and in Discord, but Discord did not confirm the @everyone mention." :
+        out.discord==="held" ? "Posted on the website. Discord could not publish to #announcements. Check the bot’s channel access." :
+        "Saved on the website. Check #announcements before following up. Delivery could not be confirmed.";
+      toast(status,out.discord==="pinged"?"good":"warn");
+      await again(out.discord==="pinged"?"":status);
     };
     const refusedCreate = async (ex) => {
       // this page's operation is spent (its notice was deleted or ran out, another notice holds the id, or the id is too old to
@@ -6492,7 +5973,10 @@
       fail(ex, "The notice could not be posted.");
     };
     const create = async () => {
-      const payload = { id: opId, title: title.value.trim(), body: text.value, days: Number(daysSel.value) };
+      if (!currentEditor() || locked || frozen || !d.newsOn) return;
+      const payload = { id: opId, title: title.value.trim(), body: text.value, days: Number(daysSel.value), ...(d.canAnnounceForever?{announceForever:true}:{}) };
+      if (!payload.title || !payload.body.trim()) { fail(new Error(), "Enter a headline and the announcement text."); return; }
+      if (d.canAnnounceForever && !await confirmBox("Notify @everyone in Olympus Forever?", "Post “"+payload.title+"” on the website and send its headline and link to #announcements. The Discord headline will stay there after the website notice expires.", "Post and notify") || !currentEditor() || locked || frozen || editing) return;
       lock(true);
       try { await send(payload); } catch (ex) {
         if (!uncertain(ex)) { await refusedCreate(ex); return; }
@@ -6503,7 +5987,7 @@
           check: async () => {
             try {
               const l = await api("GET", endpoint);
-              if (l && Array.isArray(l.notices) && l.notices.some((x) => x.id === opId)) { toast("It was stored.", "good"); await again(); return "found"; }
+              if (l && Array.isArray(l.notices) && l.notices.some((x) => x.id === opId)) { toast("Saved on the site. Check #announcements before following up.", "warn"); await again(); return "found"; }
               // This list contains live notices only. Absence does not prove that the operation was never stored:
               // its deleted/expired notice may still have a tombstone. Keep the frozen operation and its retry.
               return "unproven";
@@ -6573,7 +6057,7 @@
       h("p", { class: "muted small", text: `Posted ${fmtDateTime(n.postedAt)}${n.editedAt ? ` · changed ${fmtDateTime(n.editedAt)}` : ""} · shown until ${fmtDateTime(n.until)} · revision ${n.revision}` }),
       h("div", { class: "btn-row" },
         h("button", { class: "btn small", type: "button", text: "Edit", "data-news-edit-id": n.id, disabled: !d.newsOn, onclick: edit(n) }),
-        h("button", { class: "btn small danger", type: "button", text: "Delete", onclick: remove(n) })), newsWebhookControls(n)));
+        h("button", { class: "btn small danger", type: "button", text: "Delete", onclick: remove(n) })), d.canUseWebhook ? newsWebhookControls(n) : null));
     add(form, [
       fieldBox("news-title", "Title", title, { required: true, hint: `Up to ${limits.titleMax || 80} characters.` }),
       fieldBox("news-body", "Text", text, { required: true, hint: `Up to ${limits.bodyMax || 2000} characters. A blank line starts a new paragraph.` }),
@@ -6584,14 +6068,14 @@
     add(body, [
       message ? noticeBox("warn", "icon-warning", h("p", { text: message })) : null,
       frame("News", h("span", { class: "badge " + (d.newsOn ? "green" : "muted"), text: d.newsOn ? "on" : "off" }),
-        h("p", { class: "muted small", text: "The Town Crier is visible to guild members and site administrators. It covers notices, room in OLYMPUS PRIME, guild counts, upcoming events, leadership directory changes and Forever milestones. Site updates are visible only to the owner. Switch it in Admin → Settings." }),
+        h("p", { class: "muted small", text: "Signed-in server members can read new announcements. Guild notices and activity figures stay in the member view. Staff can change availability in Admin → Settings." }),
         d.newsOn ? null : noticeBox("info", "icon-clock", h("p", { text: "News is switched off (Admin → Settings); notices cannot be posted while it is off." })),
         kv([["Shown now", `${notices.length} of ${limits.liveMax || 20}`], ["Past their time, awaiting the cleanup", String(d.awaitingCleanup || 0)], ["Operation records kept (120 days each)", String(d.operationRecords || 0)]])),
       frame("Notices shown now", null, list.length ? list : h("p", { class: "muted small", text: "No notice is shown right now." })),
-      frame("Retained Discord cross-posts", null, retainedNewsWebhookControls()),
+      d.canUseWebhook ? frame("Retained Discord cross-posts", null, retainedNewsWebhookControls()) : null,
       frame(formTitle, null,
         editStatus,
-        h("p", { class: "muted small", text: "Write for the whole guild; do not name members. A notice is deleted when its time is up, at most 90 days after posting." }),
+        h("p", { class: "muted small", text: !d.canAnnounceForever ? "This office can post a guild notice on the website." : "New posts are visible to all signed-in members and notify @everyone in Olympus Forever’s #announcements. Only the headline and a link go to Discord. Keep personal details out. Edits and deletions affect the website only." }),
         h("div", { class: "btn-row" }, brief),
         h("p", { class: "muted small", text: "The Daily Brief starter fills a blank new notice. Replace its prompts with your own text and check dates and sources before posting." }),
         form),
@@ -6826,7 +6310,7 @@
           a ? h("button", { class: "btn", type: "button", text: "Save note", onclick: () => setStatus(a.status) }) : null),
         h("div", { class: "rule" }),
         h("div", { class: "btn-row" }, denyBtn, deleteBtn), decisionWindow, decisionNotice, reload),
-      frame("On the voting board", h("span", { class: "aside", text: `They voted on ${plural(d.boardVotesCast || 0, "applicant")}` }),
+      frame("Previous leadership ballots", h("span", { class: "aside", text: `They voted on ${plural(d.boardVotesCast || 0, "applicant")}` }),
         boardRows.length
           ? h("div", null, h("p", { class: "table-scroll-hint small muted", text: "Scroll sideways to see every voting column." }), h("div", { class: "table-wrap" }, h("table", { class: "data admin-application-board" },
               h("thead", null, h("tr", null, h("th", { text: "Role" }), h("th", { text: "Their choice" }), h("th", { class: "num", text: "For" }), h("th", { class: "num", text: "Against" }), h("th", { text: "" }))),
@@ -6839,7 +6323,7 @@
                 tr.addEventListener("click", (event) => { if (event.target instanceof Element && event.target.closest("a")) return; location.hash = `#/admin/votes/${encodeURIComponent(b.role)}`; });
                 return tr;
               })))))
-          : h("p", { class: "muted small", text: a && choicesOf(a).some(noVoteFor) ? "Not on the board: the leadership roles chosen have no public vote." : "Not on the board: no leadership role chosen." }),
+          : h("p", { class: "muted small", text: a && choicesOf(a).some(noVoteFor) ? "Not on the board: the leadership roles chosen have no public vote." : "No previous leadership ballot. Current membership votes appear under Vote." }),
         a && !a.boardAt && (a.status === "submitted" || a.status === "reviewing") && choicesOf(a).some(votedKey)
           ? h("p", { class: "muted small", text: "Their application is not on the board: they have not agreed to it (it was saved before the board covered one of its roles)." }) : null,
         h("p", { class: "muted small", text: "Counts from voters who are not denied and still in the server." })),
@@ -7317,6 +6801,8 @@
   // not merely when the feature is switched on. My profile stays listed: its page explains how to qualify.
   const COMMUNITY_SECTIONS = [
     { key: "", label: "Overview", href: "#/community", visible: () => anyCommunity() || can("armyRead") },
+    { key: "rosters", label: "Guild rosters", href: "#/guild-rosters", visible: () => can("applicantWrite"), icon: "icon-friends",
+      description: "Find a character, browse ranks and compare guild rosters." },
     { key: "profile", label: "My profile", href: "#/community/profile", visible: () => feat("directory"), icon: "pos-member",
       description: "Choose whether to show your detailed profile in Member profiles and share any Workshop offers you add. The Discord member list has its own visibility control." },
     { key: "trial", label: "My trial", href: "#/community/trial", visible: () => feat("trials") && can("applicantWrite"), icon: "icon-shield",
@@ -7327,22 +6813,22 @@
       description: "Current holders of an Olympus membership or rank role in Discord. Shows names, portraits and permitted public roles, plus verified characters for eligible website accounts." },
     { key: "workshop", label: "Crafters & Artisans", href: "#/community/workshop", visible: () => feat("crafting") && communityReader(), icon: "pos-professions",
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
-    { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && communityReader(), icon: "icon-clock",
-      description: "Plan a Forever raid, find a roster place and open your team’s signup calendar." },
+    { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && can("armyRead"), icon: "icon-clock",
+      description: "Browse Olympus Forever raid dates and open places. Verified guild members can sign up." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "icon-friends",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",
       description: () => `Guild events, your answers${feat("attendance") ? " and what the organizers recorded afterwards" : ""}. For guild members and site administrators.` },
     { key: "leadership", label: "Leadership", href: "#/community/leadership", visible: () => anyCommunity() && communityReader(), icon: "pos-guild_master",
       description: "The Guild Master and officers of each Olympus guild, I to X. For guild members and site administrators." },
-    { key: "news", label: "Town Crier", href: "#/news", visible: () => newsOn() && communityReader(), icon: "icon-launch",
-      description: "Notices from the site's administrators, whether OLYMPUS PRIME has room, the guild in figures and what is coming up. For guild members and site administrators." },
+    { key: "news", label: "News", href: "#/news", visible: () => newsOn() && can("applicantWrite"), icon: "icon-launch",
+      description: "Read guild announcements and see what’s coming up in Olympus." },
     { key: "army", label: "Army", href: "#/community/army", visible: () => can("armyRead"), icon: "icon-friends",
       description: "Read guild snapshots shared for signed-in Olympus members by authorized reporters. These unverified figures count characters, not people." },
     { key: "census", label: "Census preview", href: "#/community/census", visible: () => feat("census") && can("confirmedGuildData"), icon: "icon-friends",
       description: "Paste an optional addon export to inspect unsigned guild observations. Private preview only; nothing is saved." },
   ];
-  const visibleCommunitySections = () => COMMUNITY_SECTIONS.filter(section => section.visible());
+  const visibleCommunitySections = () => COMMUNITY_SECTIONS.filter(section => !["trial","leadership","army","census"].includes(section.key) && section.visible());
   const communitySection = key => COMMUNITY_SECTIONS.find(section => section.key === key);
   // RC-272 (round 3, 12 Nov 2026): on a phone the current section can start off-screen in the scrolling row, so the row
   // is scrolled sideways until its link is fully visible. Only the row's own scrollLeft moves: the page never jumps.
@@ -7461,16 +6947,15 @@
     const editing = parts[0] === "edit";
     add(main, writsPanel199("news"));
     add(main, frame(communitySection("news").label, null,
-      h("p", { text: "Guild announcements and the Lead Correspondent's dispatches." }),
+      h("p", { text: "Announcements from High Council and the Olympus news team." }),
       h("div", { class: "btn-row" }, h("a", { class: "btn small", href: "#/news", text: "Read dispatches" }),
         S.user && S.user.canEditTownCrier ? h("a", { class: "btn small", href: "#/news/edit", text: "Edit dispatches" }) : null)));
     const body = h("div", { class: "stack mt" }); main.appendChild(body);
     if (editing) {
-      if (!S.user || !S.user.canEditTownCrier) { add(body, noticeBox("warn", "icon-shield", h("p", { text: "Editing requires the current Lead Correspondent appointment or site administrator authority." }))); return; }
+      if (!S.user || !S.user.canEditTownCrier) { add(body, noticeBox("warn", "icon-shield", h("p", { text: "Editing requires High Council, the Lead Correspondent appointment or site administrator access." }))); return; }
       return adminNews(body, "", "/api/news/editor");
     }
     if (parts.length) { add(body, h("p", { text: "There is no such Town Crier page." })); return; }
-    if (!communityReader()) { add(body, standingNotice()); return; }
     if (!newsOn()) { add(body, h("p", { text: "Town Crier dispatches are switched off." })); return; }
     return communityNews(body);
   };
@@ -7480,13 +6965,29 @@
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const armyReaderOnly = (sub === "army" || !anyCommunity() && sub === "") && can("armyRead");
-    const accessLabel = !communityReader() ? armyReaderOnly ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
-    add(main, frame("Community", h("span", { class: "badge " + (communityReader() || armyReaderOnly ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
+    const basicReader = (sub === "army" || sub === "raid-planner" || (sub === "calendar" && parts[1] === "new") || sub === "") && can("armyRead");
+    const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
+    add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
     main.appendChild(body);
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
+    if (sub === "raid-planner" && feat("events") && can("armyRead")) {
+      const user = S.user, context = COM(), route = currentRoute();
+      const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
+      try {
+        const { renderRaidPlanner } = await import("/static/raid-planner.js");
+        if (live()) await renderRaidPlanner(body, { h, api, live, eventCard, readFailureLine, canUseTools: can("confirmedGuildData"),
+          attendanceEnabled: feat("attendance"), scheduleOnly: !communityReader(), focusRaid: parts[1] });
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "The raid planner could not open.", () => render()));
+      }
+      return;
+    }
+    if (sub === "calendar" && parts[1] === "new" && feat("events") && can("armyRead")) {
+      body.classList.add("calendar-view");
+      return organizerNewEvent(body, parts[2] === "raid");
+    }
     // .96: the own trial and the own dues are the account's (applicantWrite), not a confirmed character's: the API's rule
     if (sub === "trial" && feat("trials")) return communityTrial(body);
     if (sub === "dues" && feat("contributions")) return communityDues(body);
@@ -7502,17 +7003,6 @@
         h("p", { class: "muted small", text: "Use My profile to list your professions and any recipes you wish to offer. Unticking the box hides your detailed profile and Workshop offers. The Discord member list has a separate visibility control. You can remove individual offers in My profile. Recipe ownership, rarity and skill are self-reported; confirm them before trading." })), writsPanel199("community/workshop"), craftingPanel(true)]); return;
     }
     if (sub === "profile" && feat("directory")) { if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; } return communityProfile(body); }
-    if (sub === "raid-planner" && feat("events")) {
-      const user = S.user, context = COM(), route = currentRoute();
-      const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
-      try {
-        const { renderRaidPlanner } = await import("/static/raid-planner.js");
-        if (live()) await renderRaidPlanner(body, { h, api, live, eventCard, readFailureLine, canUseTools: can("confirmedGuildData"), attendanceEnabled: feat("attendance") });
-      } catch (err) {
-        if (live()) add(body, readFailureBox(err, "The raid planner could not open.", () => render()));
-      }
-      return;
-    }
     if (sub === "raid-teams" && feat("events")) {
       if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; }
       const user = S.user, route = currentRoute();
@@ -7528,7 +7018,6 @@
     if (sub === "calendar" && feat("events")) {
       if (body && body.classList) body.classList.add("calendar-view"); // round 5: the calendar pages' phone target sizes (app.css, community .96 block)
       // .98: the organizer's pages live beside the member's (the Worker decides who may write; the page shows the refusal)
-      if (parts[1] === "new") return organizerNewEvent(body);
       if (parts[1] && parts[2] === "edit") return organizerEditEvent(body, parts[1]);
       if (parts[1] && parts[2] === "attendance" && feat("attendance")) return organizerAttendance(body, parts[1]);
       if (parts[1] && parts[2] === "discord") return organizerEventDiscord(body, parts[1]);
@@ -7813,7 +7302,7 @@
   async function communityNews(body) {
     let d;
     try {
-      d = await api("GET", "/api/news");
+      d = await api("GET", communityReader() ? "/api/news" : "/api/news?view=announcements");
     } catch (e) {
       if (e && (e.status === 403 || e.status === 503)) refreshCommunity(); // .100 (F5): the shell follows what the Worker admits now
       add(body, readFailureBox(e, "The Town Crier could not be read.", () => { if (!body.isConnected) return; clear(body); communityNews(body); }));
@@ -7842,6 +7331,10 @@
     windowSel.addEventListener("change", filterNotices);
     reset.addEventListener("click", () => { query.value = ""; windowSel.value = "all"; filterNotices(); query.focus(); });
     filterNotices();
+    if (!communityReader() || !("figures" in d)) {
+      add(body,frame("Current announcements",null,h("div",{class:"filters"},fieldBox("news-search","Search notices",query),fieldBox("news-window","Posted",windowSel),reset),resultCount,results));
+      return;
+    }
     const f = d.figures;
     const moved = (w) => (w ? `${w.joined} joined, ${w.left} left` : "not enough history yet");
     const pair = (w) => [["Last day", w.day], ["Last 7 days", w.week]];
@@ -7860,9 +7353,9 @@
     const launchAt = d.beta && d.beta.launchAt; // Olympus invite scheduling only; never Blizzard’s global launch.
     add(body, [
       frame("Notices", null,
-        sourceStrip("Olympus administrators", "Dates below belong to each notice; a page refresh does not renew them"),
+        sourceStrip("Olympus news team", "Dates belong to each notice"),
         // CL2-141 (Evergreen 12 Nov 2026): notices come from the administrators and the Lead Correspondent (office_50).
-        h("p", { class: "muted small" }, "From the site's administrators and the Lead Correspondent", appointedTo("office_50") ? [" (", appointmentLabelNode("office_50", appointedTo("office_50"), true), ")"] : null, ", for the whole guild. Each notice is shown for a set time and then deleted."),
+        h("p", { class: "muted small" }, "From High Council, site administrators and the Lead Correspondent", appointedTo("office_50") ? [" (", appointmentLabelNode("office_50", appointedTo("office_50"), true), ")"] : null, ", for the whole guild. Each notice is shown for a set time and then deleted."),
         h("div", { class: "filters" }, fieldBox("news-search", "Search notices", query), fieldBox("news-window", "Posted", windowSel), reset),
         h("p", { class: "muted small", text: "Search title and text in current notices. Time filters use the original posting time; older notices may already have expired." }),
         resultCount, results),
@@ -7881,7 +7374,7 @@
         : null,
       frame("Leadership directory", null, h("p", null,
         d.leadership && d.leadership.updatedAt ? `Last changed ${fmtDay(d.leadership.updatedAt)}. ` : "Not changed yet. ",
-        h("a", { href: "#/community/leadership", text: "Open Community → Leadership" }))),
+        h("a", { href: "#/guild-rosters", text: "Open guild rosters" }))),
       // Evergreen Stage 2, 4 Nov 2026: every line here holds on either side of the launch. The notice moves from the
       // launch countdown to the first raids and retires after 9 December; the guild's own invite date is a plain label.
       frame("Forever milestones", null,
@@ -8345,7 +7838,13 @@
     const range = h("span", { class: "muted small" });
     let cursor = null, generation = 0; // .102 (F96-1): every load is bound to the window it asked for; a reply to a window the viewer has left is discarded
     // Calendar round 5 (owner ruling, 13 Nov 2026): officers schedule events too. The list answers canCreate; the create write proves the role again.
-    const scheduleLink = h("a", { class: "btn small", href: "#/community/calendar/new", text: "Schedule an event", hidden: !can("organizer") });
+    const scheduleLink = h("a", { class: "btn small", href: "#/community/calendar/new", text: "Schedule an event", hidden: true });
+    const scheduleRaid = h("a", { class: "btn small", href: "#/community/calendar/new/raid", text: "Schedule a raid", hidden: true });
+    api("GET", "/api/community/raid-schedule?access=1", undefined, {live: () => body.isConnected}).then(access => {
+      if (!body.isConnected) return;
+      scheduleLink.hidden = !access.canScheduleEvent;
+      scheduleRaid.hidden = !access.canScheduleRaid;
+    }).catch(() => {});
     const load = async (restart) => {
       const gen = ++generation;
       const win = { from, to };
@@ -8356,7 +7855,6 @@
         const params = cursor ? `cursor=${encodeURIComponent(cursor)}` : `from=${encodeURIComponent(isoOf(win.from))}&to=${encodeURIComponent(isoOf(win.to))}`;
         const data = await api("GET", `/api/community/events?${params}`);
         if (gen !== generation) return; // Earlier or Later was pressed meanwhile: these rows belong to the window that was left
-        if (data.canCreate === true) scheduleLink.hidden = false;
         for (const e of data.events) list.appendChild(eventCard(e, true));
         cursor = data.nextCursor;
         more.hidden = !cursor;
@@ -8371,7 +7869,7 @@
     more.addEventListener("click", () => load(false));
     const shift = (d) => { from += d; to += d; load(true); };
     const showWindow = (past) => { const at = nowSec(); from = past ? at - 31 * DAY : at; to = past ? at : at + 31 * DAY; load(true); };
-    add(body, frame("Calendar", h("div", { class: "btn-row" }, can("confirmedGuildData") && h("a", { class: "btn small", href: "#/community/raid-teams", text: "Raid teams" }), h("button", { class: "btn small", type: "button", text: "Upcoming events", onclick: () => showWindow(false) }), h("button", { class: "btn small", type: "button", text: "Recent history", onclick: () => showWindow(true) }), h("button", { class: "btn small", type: "button", text: "Earlier", onclick: () => shift(-31 * DAY) }), range, h("button", { class: "btn small", type: "button", text: "Later", onclick: () => shift(31 * DAY) }), scheduleLink),
+    add(body, frame("Calendar", h("div", { class: "btn-row" }, can("confirmedGuildData") && h("a", { class: "btn small", href: "#/community/raid-teams", text: "Raid teams" }), h("button", { class: "btn small", type: "button", text: "Upcoming events", onclick: () => showWindow(false) }), h("button", { class: "btn small", type: "button", text: "Recent history", onclick: () => showWindow(true) }), h("button", { class: "btn small", type: "button", text: "Earlier", onclick: () => shift(-31 * DAY) }), range, h("button", { class: "btn small", type: "button", text: "Later", onclick: () => shift(31 * DAY) }), scheduleLink, scheduleRaid),
       h("p", { class: "muted small", text: "Guild events as the organizers scheduled them, with the answers of confirmed members. Open an event to answer. Times are shown in your own time zone." }),
       status, list, h("div", { class: "btn-row" }, more)));
     if (feat("attendance")) add(body, myAttendancePanel());
@@ -9215,33 +8713,42 @@
     });
     return form;
   }
-  async function organizerNewEvent(body) {
-    // Round 5: an officer who is not a listed organizer gets the form when the calendar list says canCreate (no extra provider call there).
-    let allowed = can("organizer");
-    if (!allowed && can("confirmedGuildData")) { try { const d = await api("GET", "/api/community/events"); allowed = !!d && d.canCreate === true; } catch { allowed = false; } }
-    if (!body.isConnected) return;
-    if (!allowed) { add(body, frame("Schedule an event", null, noticeBox("info", "icon-shield", h("p", { text: ORGANIZER_ERRORS.not_creator })))); return; }
+  async function organizerNewEvent(body, raid) {
+    const title = raid ? "Schedule a raid" : "Schedule an event";
+    const user = S.user, route = currentRoute();
+    const live = () => body.isConnected && S.signedIn && S.user === user && currentRoute() === route;
+    let access;
+    try { access = await api("GET", "/api/community/raid-schedule?access=1", undefined, {live}); }
+    catch (err) { if (live()) add(body, readFailureBox(err, "Scheduling access could not be confirmed.", () => render())); return; }
+    if (!live()) return;
+    if (!access?.viewer || !(raid ? access.canScheduleRaid : access.canScheduleEvent)) {
+      add(body, frame(title, null, noticeBox("info", "icon-shield", h("p", { text: "Check your current organizer role in Discord, then reopen the planner." }),
+        h("a", {href:"#/community/raid-planner",text:"Raid planner"}))));
+      return;
+    }
     const opId = b64url(16); // fixed for this form: a retry after a lost answer replays the same creation (the event's id is this id)
+    const destination = communityReader() ? eventHref(opId) : "#/community/raid-planner" + (raid ? "/" + opId : "");
     const pending = h("div");
     let frozen = null; // .103: the exact payload whose answer was lost
     const schedule = async (payload) => {
-      const out = await api("POST", "/api/community/events", payload);
+      const out = await api("POST", "/api/community/events", payload, {live});
+      if (!live()) return;
       if (eventWithheld(out)) { // .108: a valid withheld receipt: the event (its id IS this form's operation) is stored but cannot be shown now; the form is spent
         frozen = payload; clear(pending); lock(true); setDirty("community-event", false); // .109: stored; leaving the spent form asks nothing
         pending.appendChild(noticeBox("info", "icon-shield", h("p", { text: "This form's event is stored. It cannot be shown to you right now; open it from the calendar later." }), h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(payload.opId), text: "Open the event" }))));
         receiptBar("Scheduled. ", `The event was stored, but it cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). It stands; a retry from this form would be answered, never doubled.`);
         return;
       }
-      if (!out || !out.event || out.event.id !== payload.opId) throw new ApiError(200, { error: "unreadable_answer" }); // .104 (F100-1); .107 (group 1): the event IS this form's operation
+      if (out?.scheduledId !== payload.opId && out?.event?.id !== payload.opId) throw new ApiError(200, { error: "unreadable_answer" });
       toast(out.replay ? "This event was already scheduled from this form." : "Scheduled.", "good");
       setDirty("community-event", false); // .109: stored; the navigation asks nothing
-      location.hash = eventHref(out.event.id);
+      location.hash = destination;
     };
     let form;
     const lock = (on) => { for (const el of form.querySelectorAll("input, textarea, select, button")) el.disabled = on; };
     form = eventForm(null, async (v) => {
       if (frozen) return; // an unresolved lost answer: only the two buttons act
-      const payload = { opId, title: v.title, details: v.details, startsAt: v.startsAt, durationMin: v.durationMin };
+      const payload = { opId, viewer: access.viewer, kind: raid ? "raid" : "event", title: v.title, details: v.details, startsAt: v.startsAt, durationMin: v.durationMin };
       if (v.capacity !== null) payload.capacity = v.capacity;
       if (v.roleTargets) payload.roleTargets = v.roleTargets;
       try { await schedule(payload); } catch (ex) {
@@ -9249,12 +8756,21 @@
         frozen = payload;
         lostAnswer({ pending, lock, what: "The event",
           retry: async () => { try { await schedule(frozen); return "done"; } catch (ex2) { if (uncertain(ex2)) return "lost"; frozen = null; clear(pending); lock(false); toast(explain(ex2, "The event could not be scheduled."), "bad"); return "done"; } },
-          check: async () => { try { const d = await api("GET", `/api/community/event?id=${encodeURIComponent(opId)}`); if (d && d.event && d.event.id === opId) { /* .108: the event read is THIS form's event */ toast("It was stored.", "good"); setDirty("community-event", false); location.hash = eventHref(d.event.id); return "found"; } frozen = null; return "absent"; } catch (ex2) { if (codeOf(ex2) === "event_not_found") { frozen = null; return "absent"; } return "lost"; } } });
+          check: async () => {
+            try {
+              const d = await api("GET", "/api/community/raid-schedule?receipt=" + encodeURIComponent(opId), undefined, {live});
+              if (!live() || typeof d?.stored !== "boolean") return "lost";
+              if (d.stored) { toast("It was stored.", "good"); setDirty("community-event", false); location.hash = destination; return "found"; }
+              frozen = null; return "absent";
+            } catch { return "lost"; }
+          } });
         return "pending"; // .109: the form stays marked unsaved while the lost answer waits
       }
     });
-    add(body, frame("Schedule an event", h("a", { class: "btn small", href: "#/community/calendar", text: "Calendar" }),
-      h("p", { class: "muted small", text: "Confirmed members see it in the calendar and answer there. You can change or cancel it later; attendance is recorded after the start." }), form, pending));
+    add(body, frame(title, h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
+      h("p", { class: "muted small", text: raid
+        ? "All signed-in members can see the raid title, time and available places. Keep private information out of the title. Verified guild members can respond in the calendar."
+        : "This date appears on the guild calendar. Choose Schedule a raid in the planner to include it in upcoming raids." }), form, pending));
   }
   async function organizerEditEvent(body, id) {
     const holder = h("div", { class: "stack" });

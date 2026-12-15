@@ -166,23 +166,36 @@ export function spriteSheets(resources,book,intro){
 
 // The shelf used to fetch every CSS landscape before any guide was opened.
 // Observe only the cards near the viewport and use the same queue as the book.
-export function guideArtwork(resources,signal){
+export function guideArtwork(resources,signal,book){
+  function paint(property,url){
+    // A landscape only affects banners. Avoid invalidating style on every
+    // cell in a multi-thousand-row guide when this texture finishes loading.
+    if(book)for(const node of book.querySelectorAll(".volBanner"))node.style.setProperty(property,'url("'+url+'")');
+  }
   const observer=new IntersectionObserver(changes=>{
     for(const {target,isIntersecting} of changes){
       if(!isIntersecting||!target.isConnected||signal.aborted)continue;
       observer.unobserve(target);
       for(const img of target.querySelectorAll("img[data-art]")){
-        resources.picture(img.dataset.art,url=>{if(img.isConnected)img.src=url;});
+        resources.picture(img.dataset.art,url=>{
+          if(!img.isConnected)return;
+          img.src=url;
+          if(img.classList.contains("guideBackdrop359"))paint("--vol-scene",url);
+        });
       }
       if(target.dataset.course?.startsWith("profession/")){
         resources.picture("/static/wow/rock.jpg",url=>{
-          if(target.isConnected)target.style.setProperty("--vol-rock",'url("'+url+'")');
+          if(!target.isConnected)return;
+          target.style.setProperty("--vol-rock",'url("'+url+'")');
+          paint("--vol-rock",url);
         });
       }
       const landscape=getComputedStyle(target).getPropertyValue("--guide-landscape");
       const path=/url\(["']?([^"')]+)["']?\)/.exec(landscape)?.[1];
       if(path)resources.picture(path.startsWith(location.origin+"/")?path.slice(location.origin.length):path,url=>{
-        if(target.isConnected)target.style.setProperty("--vol-painted",'url("'+url+'")');
+        if(!target.isConnected)return;
+        target.style.setProperty("--vol-painted",'url("'+url+'")');
+        paint("--vol-scene",url);
       });
     }
   },{rootMargin:"240px"});

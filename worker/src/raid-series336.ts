@@ -13,6 +13,7 @@ import {checkedSeatPolicy335,saveSeatSnapshot335} from './raid-seat-policy335';
 import {parseTargets333} from './raid-signup-details333';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+import {alertDue370,advanceAlerts370} from './raid-alerts370';
 import {forumDue342,advanceForum342} from './raid-forum342';
 import {opsDue343,advanceOps343} from './raid-background343';
 import {cancelQueued343,prepareSeriesPost343,type Publication343} from './raid-recurring343';
@@ -30,7 +31,7 @@ type Origin={actor:string;signature:string;profile:string;birth:string;version:n
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') LIMIT 1').first();
+ return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') LIMIT 1').first();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};
@@ -157,7 +158,10 @@ export async function advanceSeries336(env:Env){
  try{await advanceForum342(env);}catch(error){console.error('raid_forum_schedule_held',errorRef(error));}
  // Persist date generation ahead of potentially slow role and voice checks.
  try{return await advanceNextDate343(env);}
- finally{try{await advanceOps343(env);}catch(error){console.error('raid_ops_held',errorRef(error));}}
+ finally{
+   try{await advanceOps343(env);}catch(error){console.error('raid_ops_held',errorRef(error));}
+   try{await advanceAlerts370(env);}catch(error){console.error('raid_alerts_held',errorRef(error));}
+ }
 }
 async function advanceNextDate343(env:Env){
  const raw=await env.DB.prepare('SELECT key,value,updated_at at FROM site_settings WHERE '+dueSeries+' ORDER BY updated_at,key LIMIT 1').first<Raw>();

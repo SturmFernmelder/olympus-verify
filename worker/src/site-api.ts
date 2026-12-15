@@ -1,6 +1,7 @@
+import { portalAuthority370 } from './portal-authority370';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { APPLICATION_SPECS_219 } from './application-specs219';
-import { isRaiderReviewer, primeReviewWebsite, raiderReviewWebsite } from './prime-application-review';
+import { primeReviewWebsite, raiderReviewWebsite } from './prime-application-review';
 import {captureBetaRoleDispatch,type BetaRoleDispatch} from './beta-reset-policy';
 import {assertOriginalSiteSessionRead,type OriginalSiteSession} from './privacy-site-session-incarnation';
 import { requestServingErasure, erasureRequestStatus, privacyBoundSiteEnv,readErasureProof } from './privacy-serving-authority';
@@ -209,6 +210,7 @@ export async function handleApi(request: Request, env: Env, path: string, waitUn
     if (rateLimitAt193280.limited) return apiJson({ error: "slow_down", message: "Too many pages in one minute. Wait a moment, then carry on." }, 429,rateLimitHeaders280(rateLimitAt193280));
     const gone = await stillMember(env, user);
     if (gone) return gone;
+    if (!(await portalAuthority370(env,user.discord_id)).officer) return apiJson({error:"forbidden"},403);
     let role = "";
     try {
       role = path === "/api/board" ? "" : decodeURIComponent(path.slice("/api/board/".length));
@@ -251,6 +253,7 @@ export async function handleApi(request: Request, env: Env, path: string, waitUn
   if(m==='POST'&&['/api/news/editor/webhook/publish','/api/news/editor/webhook/revoke','/api/news/editor/webhook/reconcile'].includes(path))return handleTownCrierWebhook(request,env,[path.slice('/api/news/editor/webhook/'.length)],user,body);
   if (m === "PUT" && path === "/api/application") return saveApplication(env, user, body);
   if (m === "DELETE" && path === "/api/application") return withdrawApplication(env, user, editorProof === null ? undefined : body.editToken ?? null);
+  if ((vote || (m === "PUT" && path === "/api/votes")) && !(await portalAuthority370(env,user.discord_id)).officer) return apiJson({error:"forbidden"},403);
   if (m === "PUT" && path === "/api/votes") return saveVotes(env, user, body);
   if (vote) return saveBoardVote(env, user, body);
   if (m === "PUT" && path === "/api/friends") return saveFriends(env, user, body);
@@ -270,7 +273,6 @@ export function publicUser(env: Env, u: SiteUser, admin: boolean) {
     accountCreated: u.account_created,
     serverJoined: u.server_joined,
     isAdmin: admin,
-    canReviewRaiderApplications: !u.denied && u.in_server === 1 && isRaiderReviewer(env, u.discord_id),
   };
 }
 
@@ -352,6 +354,7 @@ async function meReadsInOriginalOrder(env: Env, user: SiteUser, reads: D1Prepare
  * authority reads (site-appointed-identities.ts) keep their own captured predicates and are not merged into the batch. */
 export async function meDataWithState(env: Env, user: SiteUser, settings?: SiteSettings, ruleset?: RulesetSnapshot, originalOrder = false) {
   const id = user.discord_id;
+  const roleRead = !user.denied && user.in_server === 1 ? portalAuthority370(env,id) : null;
   const known = settings && ruleset ? { settings, ruleset } : null;
   const reads = [
     env.DB.prepare("SELECT * FROM site_applications WHERE discord_id = ?1").bind(id),
@@ -393,13 +396,15 @@ export async function meDataWithState(env: Env, user: SiteUser, settings?: SiteS
   const boardVotes = board.filter((r) => boardOpenFor(s, r.rk)).reduce((n, r) => n + r.n, 0);
   const hold = rows<{ old_name: string; new_name: string; decided_at: number }>(6)[0] ?? null;
   const admin = isSiteAdmin(env, id);
+  const portal = await roleRead;
   const dto = {
     signedIn: true,
     inServer: user.in_server === 1,
     now: now(),
     user: { ...publicUser(env, user, admin),
       canUseStreamShield: !user.denied && streamShield,
-      canEditTownCrier: !user.denied && townCrier },
+      canVote: !!portal?.officer,
+      canEditTownCrier: !user.denied && (townCrier || !!portal?.council) },
     denied: !!user.denied,
     deniedText: user.denied ? DENIED_TEXT : undefined,
     settings: generalSettingsDto(s),
@@ -496,14 +501,9 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
   const leading = officeLeadership199 || isLeadership(position) || backups.some((k) => choiceOf(k)?.leadership);
   const voted = [first, ...backups].some((k) => choiceOf(k)?.leadership && !isNoVote({ noVote }, k));
 
-  let character: string | null = null;
-  let charKey: string | null = null;
-  if (cleanText(body.character, 40)) {
-    const c = parseCharacterName(body.character);
-    if ("error" in c) return fail("character", c.error);
-    character = c.name;
-    charKey = c.key;
-  }
+  const name = parseCharacterName(body.character);
+  if ("error" in name) return fail("firstName", name.error);
+  const character = name.name, charKey = name.key;
   const cls = String(body.class ?? "");
   if (!CLASS_KEY_SET.has(cls) && cls !== "undecided") return fail("class", "Choose the class you plan to play, or “undecided”.");
   const role = String(body.role ?? "");
@@ -519,12 +519,13 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
 
   const raw = (body.answers ?? {}) as Record<string, unknown>;
   const answers: Record<string, unknown> = {};
-  if (raw.characterLevel != null) {
-    const level = raw.characterLevel;
-    if (!character) return fail('character', 'Enter the character name that goes with this level.');
-    if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > 60) return fail('characterLevel', 'Enter a character level from 1 to 60.');
-    answers.characterLevel = level;
-  }
+  const level = raw.characterLevel;
+  if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > 60) return fail('characterLevel', 'Enter a character level from 1 to 60.');
+  if (typeof raw.raidInterest !== 'boolean' || typeof raw.raidPings !== 'boolean' || raw.raidPings && !raw.raidInterest)
+    return fail('raidInterest', 'Choose guild membership only or guild membership and raiding. Raid alerts are optional.');
+  answers.characterLevel = level;
+  answers.raidInterest = raw.raidInterest;
+  answers.raidPings = raw.raidPings;
   if (intent199) {
     answers.applicationTrack = intent199.applicationTrack;
     answers.targetOffice = intent199.targetOffice;
@@ -633,10 +634,32 @@ export function validateApplication(body: Record<string, unknown>, selfId: strin
   };
 }
 
+// The signed-in applicant may control future alerts after acceptance. Only
+// these two fields can change. Preserve the exact decision and review dates.
+async function saveRaidAlerts370(env:Env,user:{discord_id:string},body:Record<string,unknown>) {
+  if (body.raidAlertsOnly !== true || typeof body.raidPings !== 'boolean' || Object.keys(body).sort().join(',') !== 'editToken,raidAlertsOnly,raidPings')
+    return bad(fail('raidPings','Change only your raid notification preference.'));
+  const current = () => env.DB.prepare('SELECT * FROM site_applications WHERE discord_id=?1').bind(user.discord_id).first<AppRow>();
+  const stale = () => apiJson({error:'application_changed',message:'Open your application again to check the current alert setting.'},409);
+  const a = await current();
+  if (!a || a.status !== 'accepted' || !await matchesApplicationEditToken219(a,body.editToken)) return stale();
+  if (parseAnswers(a.answers).raidPings === body.raidPings) return apiJson({ok:true,application:await ownApplicationOut219(a)});
+  const result = await env.DB.prepare(
+    "UPDATE site_applications SET answers = json_set(answers, '$.raidPings',json(?4),'$.raidPingsAt',CASE WHEN ?4='true' THEN unixepoch() END) " +
+    "WHERE discord_id=?1 AND answers=?2 AND updated_at=?3 AND status='accepted' AND json_valid(answers) AND json_type(answers)='object' " +
+    "AND NOT EXISTS (SELECT 1 FROM json_each(site_applications.answers) WHERE key IN ('raidPings','raidPingsAt') GROUP BY key HAVING COUNT(*)>1)"
+  ).bind(user.discord_id,a.answers,a.updated_at,JSON.stringify(body.raidPings)).run();
+  if (result.meta.changes!==1) return stale();
+  const row=await current();
+  if (!row || row.status!=='accepted' || parseAnswers(row.answers).raidPings!==body.raidPings) return stale();
+  return apiJson({ok:true,application:await ownApplicationOut219(row)});
+}
+
 export interface ApplicationWriteReceipt {
   commit(statement: D1PreparedStatement, audit: 'site.application_submitted' | 'site.application_updated' | 'site.application_withdrawn'): Promise<D1Result>;
 }
 export async function saveApplication(env: Env, user: {discord_id:string}, body: Record<string, unknown>, receipt?: ApplicationWriteReceipt): Promise<Response> {
+  if (!receipt && Object.hasOwn(body, 'raidAlertsOnly')) return saveRaidAlerts370(env,user,body);
   if (Object.hasOwn(body, 'consentOnly')) return withdrawApplicationBoardConsent(env, user, body);
   const s = await loadSettings(env);
   const existing = await env.DB.prepare("SELECT * FROM site_applications WHERE discord_id = ?1").bind(user.discord_id).first<AppRow>();
@@ -647,19 +670,14 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
   }
   const previousAnswers = existing ? parseAnswers(existing.answers) : {};
   const sentAnswers199 = body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers) ? body.answers as Record<string, unknown> : {};
-  // A legacy editor may retain intent privately; it cannot preserve board sharing without a fresh boolean below.
-  if (!Object.hasOwn(body, 'applicationTrack') && !Object.hasOwn(body, 'targetOffice') && !Object.hasOwn(sentAnswers199, 'applicationTrack') && !Object.hasOwn(sentAnswers199, 'targetOffice') && previousAnswers.applicationTrack !== undefined) {
-    body.applicationTrack = previousAnswers.applicationTrack;
-    body.targetOffice = previousAnswers.targetOffice;
-  }
+  // .370. Raiding is a preference on a regular Member application. Old
+  // tabs, role links and forged form bodies cannot reopen other tracks.
+  if (body.position !== 'member' || body.applicationTrack !== 'member' || body.targetOffice != null ||
+      body.classLead != null || body.backups != null && (!Array.isArray(body.backups) || body.backups.length) ||
+      sentAnswers199.applicationTrack != null && sentAnswers199.applicationTrack !== 'member' || sentAnswers199.targetOffice != null ||
+      body.board === true) return apiJson({error:'membership_only',field:'raidInterest',
+        message:'Apply for regular membership only. Select raiding if you want to participate in raids.'},403);
   const retainedChoices = editingOpen && existing ? choicesOf(existing) : [];
-  const sameReservedChoices = editingOpen && existing && currentPosition(String(body.position ?? ''), String(body.region ?? '')) === currentPosition(existing.position, existing.region)
-    && (body.classLead ?? null) === existing.class_lead
-    && JSON.stringify(Array.isArray(body.backups) ? body.backups : []) === JSON.stringify([existing.backup1, existing.backup2].filter(Boolean))
-    && (body.applicationTrack ?? sentAnswers199.applicationTrack ?? null) === (previousAnswers.applicationTrack ?? null)
-    && (body.targetOffice ?? sentAnswers199.targetOffice ?? null) === (previousAnswers.targetOffice ?? null);
-  const reserved = reservedApplication201(body), retainingReserved = !!reserved && !!sameReservedChoices;
-  if (reserved && !retainingReserved) return apiJson(reserved, 403);
   // A pre-.219 tab must reload before editing an existing record. An absent
   // token cannot prove which answers the applicant actually opened.
   if (existing && !Object.hasOwn(body,'editToken')) return apiJson({error:'stale_application',message:'Reload your application before editing it. Your saved answers remain unchanged.'},409);
@@ -672,13 +690,7 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
     if (retainedChoices.some(choice => isAppointed({appointed:{[key]:value}},choice))) delete validationAppointed[key];
   }
   if (editingOpen && typeof previousAnswers.targetOffice === 'string') delete validationAppointed[previousAnswers.targetOffice];
-  // An existing reserved record may correct its answers without becoming a new
-  // leadership application. New/rearranged reserved requests still refuse.
-  const validationBody: Record<string, unknown> & { answers: Record<string, unknown> } = { ...body, answers: { ...sentAnswers199 } };
-  if (retainingReserved) {
-    delete validationBody.applicationTrack; delete validationBody.targetOffice;
-    delete validationBody.answers.applicationTrack; delete validationBody.answers.targetOffice;
-  }
+  const validationBody = { ...body, answers: { ...sentAnswers199 } };
   // Filled retained seats are not on the current voting board. The editor
   // must never invent new publication consent just to correct private answers.
   const validationNoVote = [...new Set([...s.noVote, ...retainedChoices.filter(key => isAppointed(s,key))])];
@@ -694,23 +706,8 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
     professions?: string[];
     [APPLICATION_OPENING_ANSWER_KEY]?: string;
   };
-  if (retainingReserved) {
-    if (typeof previousAnswers.applicationTrack === 'string') answers.applicationTrack = previousAnswers.applicationTrack;
-    answers.targetOffice = typeof previousAnswers.targetOffice === 'string' ? previousAnswers.targetOffice : null;
-    (answers as Record<string, unknown>).boardApplicationIntentOptIn = a.board && body.boardApplicationIntent === true;
-    a.answers = JSON.stringify(answers);
-  }
-  // Recheck normalized choices as well as raw aliases. This also fails closed
-  // if a later vocabulary addition introduces another leadership position.
-  const resolvedReserved = reservedApplication201({ ...answers, position: a.position, backups: [a.backup1, a.backup2].filter(Boolean) });
-  if (resolvedReserved && !retainingReserved) return apiJson(resolvedReserved, 403);
-  if (!retainingReserved && (isLeadership(a.position) || [a.backup1, a.backup2].some(key => key && choiceOf(key)?.leadership))) {
-    return apiJson({ error: 'reserved_seat', field: 'position', message: 'Leadership roles are reserved seats filled by appointment. You cannot apply for them. Your existing application is unchanged.' }, 403);
-  }
-  const retainingPatron = editingOpen && previousAnswers.applicationTrack === 'patron' && answers.applicationTrack === 'patron';
-  if (answers.applicationTrack === 'patron' && !s.royalWritsOn && !retainingPatron) {
-    return apiJson({ error: 'royal_writs_paused', field: 'applicationTrack', message: 'Royal Writs and Patron applications are paused. Your existing application is unchanged; other application tracks remain available.' }, 403);
-  }
+  if (a.position !== 'member' || a.backup1 || a.backup2 || answers.applicationTrack !== 'member' || answers.targetOffice != null)
+    return apiJson({error:'membership_only',message:'Apply for regular membership only.'},403);
   let changed = false;
   if (answers.references?.length) {
     answers.references = await trustedLabels(env, answers.references);
@@ -718,8 +715,12 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
   }
   // A page from before .45 sends no professions at all (the form always sends a list, empty or not): keep the stored ones.
   const sent = (body.answers ?? {}) as Record<string, unknown>;
-  if (sent.characterLevel === undefined && existing && a.char_key === existing.char_key && previousAnswers.characterLevel !== undefined) {
-    (answers as Record<string, unknown>).characterLevel = previousAnswers.characterLevel;
+  if (sent.raidPings === true) {
+    // A newly opted-in account never receives older dates. Keep the first
+    // consent timestamp through unrelated edits in the same application.
+    const since = previousAnswers.raidPingsAt;
+    (answers as Record<string, unknown>).raidPingsAt = editingOpen && previousAnswers.raidPings === true &&
+      typeof since === 'number' && Number.isSafeInteger(since) && since > 0 ? since : now();
     changed = true;
   }
   if (!existing && receipt) {
@@ -758,7 +759,7 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
        status = CASE WHEN site_applications.status = 'withdrawn' THEN 'submitted' ELSE site_applications.status END
      WHERE site_applications.status NOT IN ('accepted','declined') AND ${existing ? applicationEditWhere219(21, 'site_applications.') : '0'}`,
   )
-    .bind(user.discord_id, a.position, a.class_lead, a.backup1, a.backup2, a.fallback, a.character, a.char_key, a.class, a.role, a.region, a.avail, a.avail_tz, a.fit_na, a.fit_eu, a.board ? 1 : 0, a.answers, t, answers.applicationTrack ?? '', retainingPatron ? 1 : 0, ...expectedValues, existing ? 1 : 0);
+    .bind(user.discord_id, a.position, a.class_lead, a.backup1, a.backup2, a.fallback, a.character, a.char_key, a.class, a.role, a.region, a.avail, a.avail_tz, a.fit_na, a.fit_eu, a.board ? 1 : 0, a.answers, t, answers.applicationTrack ?? '', 0, ...expectedValues, existing ? 1 : 0);
   const saved = receipt ? await receipt.commit(statement,existing ? 'site.application_updated' : 'site.application_submitted') : await statement.run();
   // .114 (Codex, log 19:56 UTC): a decision that landed while this save was being prepared (the read above, the reference
   // labels) wins: the decided application is not overwritten with answers nobody reviewed, and the member is told so.
@@ -772,7 +773,7 @@ export async function saveApplication(env: Env, user: {discord_id:string}, body:
     if (current?.status === 'accepted' || current?.status === 'declined') return apiJson({ error: "decided", message: "Your application has already been decided, so it can no longer be changed." }, 409);
     if (editingOpen) return apiJson({ error: 'application_changed', message: 'Your saved application changed while this edit was pending. Reload it before saving again; your original submission and review history remain intact.' }, 409);
     if (current && !['1', 'true'].includes(current.applications_open)) return apiJson({ error: "closed", message: "Applications are closed right now. Your existing application is unchanged." }, 403);
-    if (answers.applicationTrack === 'patron' && current?.royal_writs_on !== '1') return apiJson({ error: 'royal_writs_paused', field: 'applicationTrack', message: 'Royal Writs and Patron applications are paused. Your existing application is unchanged; other application tracks remain available.' }, 403);
+
     return apiJson({ error: 'application_changed', message: 'Application availability changed while this save was pending. Nothing was saved. Reload the page before editing again.' }, 409);
   }
   forgetBoardCounts(); // this isolate's cached board counts: the applicant sees their own change at once

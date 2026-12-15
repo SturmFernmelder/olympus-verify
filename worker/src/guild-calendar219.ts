@@ -13,7 +13,7 @@ import { scanLimit } from './community-directory';
 import { calendarRoom, EVENT_RETENTION_S, historyStatement, opHash, parseField, rsvpStatements, timeOf } from './community-events';
 import { isoToSeconds, secondsToIso } from './community-time';
 import {sign} from './site-core';
-import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaffNow219, type GuildActor219 } from './guild-command-authority219';
+import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaffNow219, guildCalendarRolesNow219, type GuildActor219 } from './guild-command-authority219';
 import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOICES_219, type RsvpChoice219 } from './guild-calendar-metadata219';
 import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 
@@ -87,7 +87,11 @@ export function calendarStartUtc219(value:string):string {
 type EventSource219={slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number};
 type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true}|{slot:string;value:string}|{event:string;revision:number}}|{source:ProfileSource349};
 export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:EventRequest219):Promise<CalendarEvent219> {
- if(!communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
+ // The basic /raid schedule command and hub modal are also open to verified
+ // Forever planners. A setup copy, template or poll keeps its own authority.
+ if(!communityFeatures(env).has('events')||!(request ? await guildStaffNow219(env,a) :
+   await currentGuildActor219(env,a) && (await guildCalendarRolesNow219(env,a.id,a.guild)).scheduleRaid && await currentGuildActor219(env,a)))
+   throw Error('Only a currently verified Raid Leader, Officer, High Councillor or site Admin can schedule events.');
  const at=now(),title=parseField('title',v.title,at) as string,details=parseField('details',v.details??'',at) as string;
  if(typeof v.starts!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(v.starts))throw Error('Include Z or a UTC offset in the start time.');
  const startsAt=parseField('startsAt',calendarStartUtc219(v.starts),at) as number;

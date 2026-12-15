@@ -14,6 +14,7 @@ async function checkDirectory() {
   const source=load('./native-rank-schemes').qualifiedNativeSnapshotSource(guild,realm);
   const inserted=await fixtureRun('INSERT INTO roster_snapshots(exported_at,received_at,source,member_count,complete,trusted) VALUES(?,?,?,1,1,1)',now,now,source);
   await fixtureRun('INSERT INTO roster_members(snapshot_id,name_key,name,rank,level,class,guid) VALUES(?,?,?,?,?,?,?)',inserted.lastInsertRowid,'test paladin','Test Paladin','Member',40,'PALADIN','Player-1-0001');
+  await fixtureRun('UPDATE roster_members SET last_online=? WHERE snapshot_id=?',3600,inserted.lastInsertRowid);
   let officer=false;
   originalTestFetch=async(url,init)=>{
     if (String(url)!=='https://discord.com/api/v10/guilds/'+discordGuild+'/members/'+MEMBER||init.method!=='GET') throw Error('Unexpected local fixture URL');
@@ -42,9 +43,22 @@ async function checkDirectory() {
   check('officer guidance identifies the guild, realm, signing observer and complete roster',output().textContent.includes('exact in-game guild and realm')&&
     output().textContent.includes('signing observer')&&output().textContent.includes('complete roster export'),output().textContent);
   select(guild);
-  await waitFor(()=>output().textContent.includes('PALADIN'),'officer PRIME roster');
-  check('returning to PRIME restores the officer roster and removes the branch instructions',output().textContent.includes('PALADIN')&&
+  await waitFor(()=>byText(output(),'td','Paladin'),'officer PRIME roster');
+  check('returning to PRIME restores the officer roster and removes the branch instructions',byText(output(),'td','Paladin')&&
     output().textContent.includes('Test Paladin')&&!output().textContent.includes('public key'));
+  check('officer details include verification, absence and first observation',output().textContent.includes('Unverified')&&output().textContent.includes('1h')&&output().textContent.includes('Name first seen'));
+  const ranks=choose().closest('form').querySelector('select[aria-label="Guild rank"]');
+  check('the rank filter counts visible names',ranks.querySelectorAll('option').some(x=>x.textContent==='Member (1)'));
+  const classes=choose().closest('form').querySelector('select[aria-label="Character class"]');
+  classes.value='MAGE';fire(classes,'change');
+  await waitFor(()=>output().textContent.includes('No matching characters'),'empty officer class filter');
+  check('an unmatched class keeps the total and removes unrelated rows',output().textContent.includes('0 of 1 listed')&&!output().textContent.includes('Test Paladin'));
+  byText(choose().closest('form'),'button','Clear filters').click();
+  await waitFor(()=>byText(output(),'td','Paladin'),'class filter reset');
+  check('clearing filters preserves officer view',details().checked&&output().textContent.includes('Unverified'));
+  details().checked=false;fire(details(),'change');
+  await waitFor(()=>output().textContent.includes('Test Paladin'),'basic roster restored');
+  check('leaving officer details clears private history',!output().textContent.includes('Unverified')&&!output().textContent.includes('Name first seen'));
   await fixtureRun('UPDATE roster_snapshots SET trusted=0 WHERE id=?',inserted.lastInsertRowid);
   select('Olympus II');
   await waitFor(()=>option(guild)?.textContent.includes('Awaiting roster'),'updated source health');

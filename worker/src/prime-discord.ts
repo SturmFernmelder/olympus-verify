@@ -76,7 +76,10 @@ async function review(env: Env, actor: string, action: string): Promise<Response
   const decision = /^(accepted|declined):(\d{17,20}):([a-f0-9]{32})$/.exec(action);
   if (decision && decision[2] !== actor) {
     const result = await decidePrimeReview(env, actor, decision[2], decision[3], decision[1] as "accepted"|"declined", "discord");
-    return reply("Application " + result.status + ". The applicant can see the decision in Discord or on the website.",
+    const notice = result.notice === "posted" ? "Discord posted a private-update prompt." :
+      result.notice === "unknown" ? "Discord delivery is uncertain. Check #olympus-notices before following up." :
+      "No Discord ping was confirmed. The result is available in My application.";
+    return reply("Application " + result.status + ". " + notice,
       {components: [row(button("Open queue", "queue"))]});
   }
   return reply("Open the moderator queue to review a current application.");
@@ -137,7 +140,7 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
     if (i.channel_id !== channels.applicant) return reply("Use the buttons in <#" + channels.applicant + ">.");
     // Discord requires a modal to be the initial response. Only defer stages
     // that finish with a private message, including the shared website write.
-    const privateResult = i.type === 5 && /^form:(submit|save-profile|save-builds):/.test(action)
+    const privateResult = i.type === 5 && /^form:(submit|submit-raid|submit-alerts|save-profile|save-builds):/.test(action)
       || i.type === 3 && (action === "status" || action.startsWith("form:confirm-withdraw:"));
     if (privateResult && defer) return deferred(env, i, defer, () => handlePrimeDiscordIntake(env, i));
     return handlePrimeDiscordIntake(env, i);

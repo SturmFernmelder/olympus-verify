@@ -94,7 +94,7 @@ export function hub(catalog,h,icon,user,resources,signal){
 export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,initialTips,pending,loadTips,resources,practiceContext,signal}){
   const tips=initialTips.cards||[];
   if(volume.slug!==t.slug||!Array.isArray(volume.sections))throw Error("Invalid topic");
-  const groups=new Map();
+  const groups=new Map(),plates=[];
   const entries=[];
   const jump=h("select",{"aria-label":"Jump to section"});
   const top=h("h1",{tabindex:-1,text:t.title});
@@ -121,7 +121,7 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   const retryText=h("span",{role:"status",text:"Loading game details…"});
   const retry=h("button",{type:"button",class:"btn small",text:"Retry game details",disabled:true,hidden:true});
   const warning=h("div",{class:"volRetry",hidden:!!tips.length},retryText,retry);
-  const book=h("div",{class:"volBook"},toolbar,h("div",{class:"volMeta"},status,hints,switcher),warning);
+  const book=h("div",{class:"volBook","data-guide":t.kind},toolbar,h("div",{class:"volMeta"},status,hints,switcher),warning);
   hints.hidden=switcher.hidden=!tips.length;
   ids.onchange=()=>{for(const root of [book,intro])root.classList.toggle("volShowIds",ids.checked);};
   // The site header wraps independently of the guide (officer menus,
@@ -140,7 +140,8 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   signal?.addEventListener("abort",()=>resize.disconnect(),{once:true});
   const empty=h("p",{role:"status",class:"card",hidden:true,text:"No matching sections. Clear the search or try a shorter name."});
   const ordered=[...volume.sections,...practice].sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group));
-  guideArtwork(resources,signal)([intro]);
+  if(t.kind==="class"&&spec(t))intro.dataset.spec=t.slug.slice(6).replace("/","-");
+  guideArtwork(resources,signal,book)([intro]);
   const sheets=spriteSheets(resources,book,intro);
   function bind(cards){
     const details=tooltips(book,cards,h,signal,intro,sheets);
@@ -155,6 +156,18 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
     if(reference){
       details.annotate(reference);
       groups.get("Game data & notes").text+=" "+fold(reference.textContent);
+    }
+    // Keep every chapter in place. The illustration strips sample only
+    // resolved records in the following chapters and reuse the tooltip atlas.
+    for(const group of groups.values()){
+      const seen=new Set();
+      for(let i=0;i<group.entries.length;i+=6){
+        const batch=group.entries.slice(i,i+6);
+        const plate=details.illustrate(batch,seen);
+        if(!plate)continue;
+        group.node.insertBefore(plate,batch[0].node);
+        plates.push(plate);
+      }
     }
     if(practiceContext)practiceContext.annotate=details.annotate;
     hints.hidden=switcher.hidden=false;
@@ -226,6 +239,7 @@ export function reader({catalog,t,volume,h,icon,practice=[],start,overview,tail,
   }
   function filter(){
     const q=fold(query.value);
+    for(const plate of plates)plate.hidden=!!q;
     let total=0,first=null;
     const options=[h("option",{value:"",selected:true,disabled:true,text:"Jump to section"})];
     for(const group of groups.values()){
