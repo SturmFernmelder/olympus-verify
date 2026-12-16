@@ -10,6 +10,8 @@ import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-co
 import {safeDiscordText219} from './guild-utilities219';
 import {weeklyRaidStarts316} from './raid-team-calendar316';
 import {canonicalZone316} from './raid-team-times316';
+import {effective348} from './raid-preferences348';
+import {localLabel380} from './raid-zones380';
 import {signupLead332,scheduledCutoff341} from './raid-signup-deadline332';
 import {checkedSeatPolicy335,seatPolicyLabel335,type SeatPolicy335} from './raid-seat-policy335';
 import {parseTargets333} from './raid-signup-details333';
@@ -241,7 +243,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
     const info=starts?['Starts '+fields.start+' · '+utc(starts),'Signups close '+utc(starts-setup.lead*60)+'.',
       'This creates one guild calendar event. It sends no post, reminder or invitation.']:
       [(saved?'Replace '+saved.record.name+' in slot '+n:'Save slot '+n)+' for one year. No raid is created.'];
-    return {title:'Review · '+label,lines:[...info,...description(draft),'Only your latest preview can be confirmed. Expires '+utc(expiry)+'.'],
+    return {title:'Review · '+label,discordStarts:starts??undefined,lines:[...info,...description(draft),'Only your latest preview can be confirmed. Expires '+utc(expiry)+'.'],
       actions:[{label,value:verb+':'+n+':'+expiry+':'+await signature(verb,expiry,raw)},back]};
   }
 
@@ -270,7 +272,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
     const event=await createCalendar219(env,a,{...setup,starts:secondsToIso(draft.record.starts)},{source:{
       profile:recordKey,saved:saved.raw,draftKey,draft:draft.raw,number:n,anchor:e.id,revision:e.revision,
       lead:setup.lead,composition:setup.composition}});
-    return {title:'Scheduled guild raid',lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
+    return {title:'Scheduled guild raid',discordStarts:event.starts_at,lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
       'Find it in the calendar or choose Open event by ID from /raid hub. No signup post or reminder was sent.'],copy:event.id,actions:[back]};
   }catch{
     throw new OpsInput343('Creation could not be confirmed. Check /raid list for the same title and start before scheduling again.');
@@ -357,8 +359,9 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   if(!source)throw quickInvalid();
   const setup=source.setup;
   if(value==='start:'+n){
+    const zone=(await effective348(env,a)).zone;
     return {title:quickTitle,lines:[...instructions354,source.name+' · '+setup.minutes+' min · '+(setup.capacity??'no cap')],
-      copy:utc(Math.max(e.starts_at,now())+7*86400)+' slot='+choice(n)+' | '+setup.title,actions:[back],form:true};
+      copy:localLabel380(Math.max(e.starts_at,now())+7*86400,zone)+' '+zone+' slot='+choice(n)+' | '+setup.title,actions:[back],form:true};
   }
   const signQuick=(raw:string)=>sign(env.COOKIE_SECRET,'raid-quick354',JSON.stringify([a.guild,a.birth,a.generation,a.version,...args,n,source.key,source.raw,raw]));
   if(request){
@@ -376,7 +379,7 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
       ' ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?1')
       .bind(...args,draftKey,raw,retain)]);
     if(write?.meta.changes!==1)throw stale();
-    return {title:'Review one new guild raid',lines:[source.name+' · '+request.start+' · '+utc(starts),
+    return {title:'Review one new guild raid',discordStarts:starts,lines:[source.name+' · '+request.start+' · '+utc(starts),
       'Signups close '+utc(starts-60*data.lead),...description(record).slice(1),
       'No existing response, series, post or reminder is copied. Confirm only your latest preview within three minutes.'],
       actions:[{label:'Create one guild raid',value:'create:'+n+':'+await signQuick(raw)},back]};
@@ -389,7 +392,7 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     const event=await createCalendar219(env,a,{...data,starts:secondsToIso(record.starts)},{source:{
       profile:source.key,saved:source.raw||draft,draftKey,draft,number:n,anchor:e.id,revision:e.revision,
       lead:data.lead,composition:data.composition,shared:choices[n-11]}});
-    return {title:'Scheduled guild raid',lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
+    return {title:'Scheduled guild raid',discordStarts:event.starts_at,lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
       'Open this calendar event by ID. No signup post or reminder was sent.'],copy:event.id,actions:[back]};
   }catch{throw new OpsInput343('Check /raid list for this title and time before trying again. The raid could not be confirmed.');}
 }

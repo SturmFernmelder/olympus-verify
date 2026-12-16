@@ -228,7 +228,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const fields=value==='form'?modalFields(i,t.form?.fields.map(f=>f[0])??[],4000):{};
    const nav=row(button('Raid operations',cid(a,'raidops',ev)),back);
    const v=await operations343(env,a,ev,t.key,value,fields).catch(err=>{
-     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,shortcuts:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined};
+     if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,shortcuts:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined,discordStarts:undefined};
      throw err;
    });
    const rows:HubRow222[]=[];
@@ -242,7 +242,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(v.shortcuts?.length)rows.push(row(...v.shortcuts.map(x=>button(x.label,cid(a,'opsview',ev,x.page)))));
    if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
    rows.push(nav);
-   const description=v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
+   const description=(v.discordStarts?'<t:'+v.discordStarts+':F>\n':'')+v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
    if(description.length>4096)throw Error('Narrow the result and retry.');
    const embeds:GuildEmbed219[]=[{title:v.title,color:0xe5b358,description}];
    if(v.card)embeds.push({title:v.card.title,color:v.card.color,description:v.card.lines.join('\n'),

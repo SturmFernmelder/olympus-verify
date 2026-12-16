@@ -8,6 +8,7 @@ export interface OpsForm343 {
 export interface OpsView343 {
   title:string;
   lines:string[];
+  discordStarts?:number;
   actions?:{label:string;value:string}[];
   form?:boolean;
   copy?:string;

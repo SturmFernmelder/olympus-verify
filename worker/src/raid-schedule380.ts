@@ -121,7 +121,8 @@ async function picker(env:Env,a:GuildActor219,s:Scope,zone:string,query='',page=
   const card:GuildEmbed219={...raidTheme357(raidIcon357()),color:palette357.gold,
     title:s.revision?'Edit a raid · local time':'Schedule a raid · local time',
     description:(index<0?'Choose a supported time zone below.':'**'+zoneTag(zone)+'** · '+localLabel380(now(),zone)+' now\nUse this zone once or save it for future raids.')+
-      '\n'+(zones.length?zones.length+' zones · Page '+(page+1)+' of '+count:'No matching zones. Search for a city such as Chicago or London.'),fields};
+      '\n'+(zones.length?zones.length+' zones · Page '+(page+1)+' of '+count:'No matching zones. Search for a city such as Chicago or London.')+
+      '\nDraft expires <t:'+s.until+':R>.',fields};
   const parts:HubRow222[]=[],nav:HubRow222['components']=[];
   const list=(action:Action,n:number)=>control(env,a,s,action,n,snapshot(card));
   if(zones.length)parts.push(row({type:3,custom_id:await list('zv',page),placeholder:'Choose a time zone',min_values:1,max_values:1,
@@ -203,21 +204,29 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   const e=await authorize(env,a,scope);
   zone=canonicalZone316(zone);
   const choices=instants(fields.starts,zone);
-  if(!choices.length)return {content:'That time does not exist in '+zone+' because the clock moves forward. Choose another local time in /raid hub.'};
-  if(!choices.some(at=>allowed(at,e)))throw dateError();
   const v=input(fields,e),fold=choices.length>1;
+  const details=[{name:'Minutes',value:String(v.minutes),inline:true},
+    {name:'Seats',value:String(v.capacity??'Uncapped'),inline:true},
+    ...(v.details?[{name:'Preparation notes',value:escapeText(v.details)}]:[])];
+  const title={name:'Raid title',value:escapeText(v.title)};
+  if(!choices.some(at=>allowed(at,e))){
+    const reason=!choices.length?'The clocks skip that time in '+zone+'.':dateError().message;
+    if(/(Z|[+-]\d\d:\d\d)$/.test(String(fields.starts)))throw dateError();
+    return picker(env,a,scope,zone,'',0,reason+' Check your zone, then choose Use zone to edit the date and time.',
+      [title,{name:'Local start',value:String(fields.starts),inline:true},...details]);
+  }
   const time=choices.map((at,j)=>(fold?(j?'**Later**':'**Earlier**')+' · ':'')+'<t:'+at+':F> · '+
     secondsToIso(at).slice(0,19).replace('T',' ')+' UTC'+(allowed(at,e)?'':' · unavailable')).join('\n');
   const card:GuildEmbed219={...raidTheme357(raidIcon357(v.title)),color:palette357.gold,
     title:e?'Review changes to your raid':'Review your raid',
     description:(fold?'This hour repeats. Choose which occurrence to schedule.\n':'Discord shows the start in each viewer’s time zone.\n')+
       time+'\n'+(e?'Editing cancels an armed reminder. A new start requires fresh replies.':'Only confirmation adds this raid to the guild calendar. No announcement or reminder is sent.'),
-    fields:[{name:'Raid title',value:escapeText(v.title)},
+    footer:{text:'Confirm only after checking the date, time zone and roster size.'},
+    fields:[title,
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
       {name:'Time zone',value:zone,inline:true},
-      {name:'Minutes',value:String(v.minutes),inline:true},
-      {name:'Seats',value:String(v.capacity??'Uncapped'),inline:true},
-      ...(v.details?[{name:'Preparation notes',value:escapeText(v.details)}]:[])]};
+      ...details]};
+  card.description+='\nDraft expires <t:'+scope.until+':R>.';
   const buttons:HubRow222['components']=[];
   for(const [j,at] of choices.entries()){
     if(allowed(at,e))buttons.push(button(fold?(j?'Confirm later':'Confirm earlier'):(e?'Confirm edit':'Confirm raid'),

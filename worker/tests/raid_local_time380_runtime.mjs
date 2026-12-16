@@ -156,6 +156,10 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     const skipped=await change(day(gap)+(london?' 01:30':' 02:30'));
     check('a non-existent spring time offers no confirmation or edit',
       !button(skipped,/^Confirm/)&&(await dates())[0].revision===1);
+    const correction=rows(await modal(skipped,open));
+    check('a skipped time retains the organizer’s title and wall clock for correction',
+      correction.find(f=>f.custom_id==='title')?.value===fields.title&&
+      correction.find(f=>f.custom_id==='starts')?.value===day(gap)+(london?' 01:30':' 02:30'));
     const fold=await change(day(first)+' 01:30');
     check('the repeated local hour offers two different native timestamps and two explicit choices',
       stamp(fold,first)&&stamp(fold,second)&&!!button(fold,/^Confirm earlier/)&&!!button(fold,/^Confirm later/));
