@@ -1,5 +1,5 @@
 import {raidHub222,raidModal222} from '../src/raid-hub222';
-import {extraRaidButton330} from '../src/raid-extra330';
+import {extraRaidButton330,presetQuestionModal338} from '../src/raid-extra330';
 import {signupButton333} from '../src/raid-signup-ui333';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {mentionListSql} from '../src/community-event-reminders';
@@ -29,8 +29,13 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  const id=scheduled.content.split(' · ').at(-1),event={id,revision:1};
  const disabled=await submit(organizer,limits,'Automatic seat limits…',{rules:'OFF'});
  const copy=await submit(organizer,home,'Copy raid setup…',{event:id});
- const copied=await submit(organizer,copy,'Schedule with this setup…',{...fields,title:'Copy of native last seat'},'800000000000009336');
+ const setup=await presetQuestionModal338(env,{type:3,guild_id:organizer.guild,data:{component_type:2,custom_id:find(copy,'Schedule with this setup…').custom_id}},organizer);
+ const local=setup.data.components.map(r=>r.components[0]);
+ check('copy form shows the current time zone and accepts a wall clock',local.find(f=>f.custom_id==='zone')?.value&&local.every(f=>f.label.length<=45));
+ const when=new Date(Date.parse(fields.starts)+345*60000).toISOString().slice(0,16).replace('T',' ');
+ const copied=await submit(organizer,copy,'Schedule with this setup…',{...fields,starts:when,zone:'Asia/Kathmandu',title:'Copy of native last seat'},'800000000000009336');
  const copiedId=copied.content.split(' · ').at(-1);
+ check('a copied setup honors the submitted quarter-hour zone',await db.prepare('SELECT starts_at FROM community_events WHERE id=?').bind(copiedId).first('starts_at')===Math.floor(Date.parse(fields.starts)/60000)*60);
  const snapshots=await db.prepare("SELECT event_id,json_extract(fields,'$[1]') policy FROM community_event_changes WHERE event_id IN(?,?) AND json_extract(fields,'$[0]')='seatPolicy335' ORDER BY event_id").bind(id,copiedId).all();
  check('changing the template leaves the event and its independently scheduled copy on the same archived policy',
    snapshots.results.length===2&&snapshots.results[0].policy===snapshots.results[1].policy&&copy.content.includes('priest/holy')&&!disabled.content.includes('priest/holy'));

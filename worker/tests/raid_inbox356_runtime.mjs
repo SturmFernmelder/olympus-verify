@@ -71,7 +71,7 @@ export async function checkInbox356(env,check,o,r,api,officerCookie,regularCooki
     check('a private creation shortcut switches between the signed-in planner and the Discord form independently of inbox consent',
       site.links?.length===1&&site.links[0].url==='https://'+env.SITE_HOST+'/?to=community%2Fraid-planner'&&
       !has(site,text.welcome)&&!has(site,'Read notes')&&has(privateAgain,'How to use the private form')&&
-      (await menu(o,'inbox')).some(c=>c.label?.startsWith('Schedule an event'))&&
+      (await menu(o,'inbox')).some(c=>c.type===2&&c.custom_id?.split(':')[3]==='create')&&
       !has(await inbox(),'Prefer signed-in')&&await held(()=>inbox('guide')));
     const reset=pick(await notes('reset:welcome'),'Save notes');
     const mine=await copy(o.id),theirs=await copy(r.id);

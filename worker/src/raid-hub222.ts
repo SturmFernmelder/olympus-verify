@@ -45,6 +45,7 @@ import {operations343,tools343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 import {confirmSeat374,pendingSeats374} from './raid-offers374';
 import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirmation374';
+import {beginRaid380,continueRaid380,isSchedule380} from './raid-schedule380';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
 export type HubRow222={type:1;components:(Button222|Select222)[]};
@@ -76,7 +77,7 @@ function modalFields(i:Interaction,keys:readonly string[],limit=500){
 /** Modals must be the initial response, rather than a deferred edit. Opening a
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:string):unknown|null {
- if(i.type!==3||isConfirm374(i))return null;
+ if(i.type!==3||isConfirm374(i)||isSchedule380(i))return null;
  if(i.data?.custom_id?.startsWith('r222:creator354:'))return null;
  if(isQuestion338(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
@@ -88,6 +89,7 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
  if(isTeamControl(i))return raidTeamModal330(i,a);
  if(isExtraRaid330(i))return extraRaidModal330(i,a);
  const p=parsed(i,a);
+ if(a.guild===OLYMPUS_FOREVER_ID&&(p.action==='create'||p.action==='edit'))return null;
  const definitions:Record<string,{title:string;fields:[string,string,number,boolean][]}>={
   create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Roster size, 1–100 (optional)',3,false],['details','Preparation notes (guild-visible)',500,false]]},
   find:{title:'Find a guild raid',fields:[['id','Title, date, size, role target or event ID',80,true]]},
@@ -140,6 +142,7 @@ async function searchResults357(env:Env,a:GuildActor219,query:string):Promise<Hu
    description:(more?'Narrow the search or enter the exact event ID.\n':'')+help}],components};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isSchedule380(i))return continueRaid380(env,a,i);
  if(isPoint339(i))return pointsHub339(env,a,i);
  if(isQuestion338(i))return questionHub338(env,a,i);
  if(isSeries336(i))return seriesHub336(env,a,i);
@@ -180,10 +183,15 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    row(button('Onyxia',cid(a,'onyxia')),button('Molten Core',cid(a,'mc')),button('Blackwing Lair',cid(a,'bwl'))),
    row(...pages,button('Raid hub',cid(a,'hub')))]};
  }
+ if(a.guild===OLYMPUS_FOREVER_ID&&i.type===3&&i.data?.component_type===2){
+  if(p.action==='create'&&p.id==='-'&&!p.revision)return beginRaid380(env,a,p.until);
+  if(p.action==='edit'&&p.id!=='-'&&p.revision)return beginRaid380(env,a,p.until,p);
+ }
  const host=destination(env)!.host,roles=await guildCalendarRolesNow219(env,a.id,a.guild);
  if(!await currentGuildActor219(env,a))throw Error('Current guild eligibility could not be confirmed.');
  const staff=roles.officer;
  let note='',event:CalendarEvent219|undefined;
+ // Keep accepting already opened ISO forms for their remaining Discord lifetime.
  if(i.type===5&&p.action==='save'){
   const f=modalFields(i,['title','starts','minutes','capacity','details']);
   if(!/^[0-9]{2,3}$/.test(f.minutes!)||(f.capacity&&!/^[0-9]{1,3}$/.test(f.capacity)))throw Error('Use whole numbers for minutes and roster size.');
@@ -230,7 +238,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      if(match)rows.push(row(button(option.label,cid({...a,deadline:Number(match[2])},match[1]==='yes'?'ry':'rn',ev,p.page,match[3]),1)));
    }
    if(v.definition)rows.push(row(button(v.definition.title,cid(a,'opsform',ev,p.page),1)));
-   if(t.key==='inbox'&&v.actions?.some(x=>x.value==='guide'))rows.push(row(button('Schedule an event…',cid(a,'create'),1)));
+   if(t.key==='inbox'&&v.actions?.some(x=>x.value==='guide'))rows.push(row(button('Schedule a raid…',cid(a,'create'),1)));
    if(v.shortcuts?.length)rows.push(row(...v.shortcuts.map(x=>button(x.label,cid(a,'opsview',ev,x.page)))));
    if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
    rows.push(nav);
@@ -480,7 +488,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const nav:Button222[]=[button('Find raid or ID…',cid(a,'find'),1),button(history?'Upcoming raids':'Raid history',cid(a,history?'hub':'history'))];
   if(p.page>1)nav.push(button('Previous events',cid(a,view,undefined,p.page-1)));
   if(events.length>5&&p.page<100)nav.push(button('More events',cid(a,view,undefined,p.page+1)));
-  if(roles.scheduleRaid)nav.push(button(staff?'Schedule an event…':'Schedule a raid…',cid(a,'create'),1));components.push(row(...nav));
+  if(roles.scheduleRaid)nav.push(button(staff&&a.guild!==OLYMPUS_FOREVER_ID?'Schedule an event…':'Schedule a raid…',cid(a,'create'),1));components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
   if(a.guild===OLYMPUS_FOREVER_ID){

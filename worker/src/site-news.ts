@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".380", date: "2026-12-16", lines: [
+    "Use /raid hub in Olympus Forever to choose a city or time zone and schedule a raid in local time. You can save a personal default and preview the time Discord will show you.",
+    "When the clocks change, Olympus asks which repeated hour you mean and flags times that do not exist. Each raider sees the start in their own Discord time zone."
+  ]},
   {build: ".379", date: "2026-12-15", lines: [
       "Veteran review shows ready promotions first, followed by Knight+ candidates awaiting eligibility and current Veterans who have Knight+ in Discord.",
       "Watcher 0.6.60 checks standing automatically. Olympus Verify 0.6.67 loads the results at login or reload. Sync when the roster expires.",

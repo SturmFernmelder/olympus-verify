@@ -113,12 +113,13 @@ export async function handlePrimeInteraction(env: Env, i: Interaction, defer?: D
   const action = i.data!.custom_id!.slice("primeapp:".length);
   if(i.type===3 && i.data?.custom_id===nextStepsButton358)
     return reply((await approvalSteps358(env,i))||"No current next steps are available for this account. Check your application on the Olympus site or ask an officer privately.");
-  if(i.type===3 && (action==='setup-raids'||action==='setup-posting'||action.startsWith('bans:'))){
+  if(i.type===3 && (action==='setup-raids'||action==='setup-raid-time'||action==='setup-posting'||action.startsWith('bans:'))){
     if(!defer || action.startsWith('setup-')&&!discordCommandOwner225(env,id,i.guild_id))return reply("Only the configured owner can set up raid operations.");
     const guild=i.guild_id;
     return deferred(env,i,defer,async()=>{
       if(action==='setup-posting')return reply(await (await import('./forever-raid-posting')).enableRaidPosting(env,id,guild));
       if(action==='setup-raids')return reply((await (await import('./forever-raid-registration')).registerForeverRaidCommands(env,id,guild)).message);
+      if(action==='setup-raid-time')return reply((await (await import('./forever-raid-registration')).updateForeverRaidTimeHints380(env,id,guild)).message);
       return (await import('./federated-bans')).moderationPanel(env,id,action.slice(5),i.data?.values);
     });
   }

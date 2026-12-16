@@ -81,6 +81,20 @@ async function read(env:Env,a:GuildActor219){
   return {key,base,mine,server,own:own.retain&&own.retain>now()?own:{}};
 }
 export {defaults as preferenceDefaults354,parse as parsePreferences354};
+/** Change only this organizer's zone. Never restore expired settings or overwrite a concurrent edit. */
+export async function saveRaidZone380(env:Env,a:GuildActor219,zone:string,until:number):Promise<boolean>{
+  if(a.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(until)||until<=now()||until>a.deadline)return false;
+  const canonical=canonicalZone316(zone);
+  const r=await read(env,a);
+  const saved=JSON.stringify({...r.own,zone:canonical,nonce:randomToken(),retain:now()+365*86400});
+  const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
+    SELECT ?1,?2,?3,unixepoch() WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?4
+      AND (?5 IS NULL OR ?5>unixepoch()) AND ?6>unixepoch()
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+      WHERE site_settings.updated_by IS excluded.updated_by AND site_settings.value=?4`)
+    .bind(r.key,saved,a.id,r.mine,r.own.retain??null,until)]);
+  return result?.meta.changes===1;
+}
 export async function effective348(env:Env,a:GuildActor219,e?:CalendarEvent219):Promise<Pref>{
   const r=await read(env,a),lang=e?(await override355(env,e)).lang:undefined;
   return {...defaults,...r.server,...(lang?{lang}:{}),...r.own};
