@@ -2175,7 +2175,9 @@ class Watcher:
         desktop_context=self._desktop_standing325.context
         if desktop_context!=previous:
             self._promotion_observations.next_refresh=0
-        if self._desktop_standing325.context is None:
+        # A fully signed Member cohort has no desktop targets but still
+        # needs the matching authenticated roster for its standing badges.
+        if desktop is None:
             self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
         if source and signed and self._standing_native323:
             stamp, names = self._standing_native323
