@@ -78,6 +78,7 @@ local ACTION_FILTERS = {
 local NEXT_STEP = {
   verified="For a rank change, select the character and read Promotion. For current Discord access, the member can use My status in #olympus-verify.",
   whisper_unknown="Review the original whisper in Officer Recovery. Ask the member to check My status in #olympus-verify. Do not resend it.",
+  expired_mail="The old mail proof has expired. Check My status in #olympus-verify. If still unlinked with no request pending, use Get my code and whisper the new code from this character.",
   prejoin_held="Ask the member to check My status in #olympus-verify. If still unlinked, use Get my code and whisper the new code from this character.",
   whisper_held="Check My status in #olympus-verify and ask an officer to review the original. Sync will not retry a held request.",
   server_pending="Ask the member to check My status in #olympus-verify. There is no matching local whisper to export.",

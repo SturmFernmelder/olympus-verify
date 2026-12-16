@@ -244,6 +244,16 @@ class DurableIntake242Tests(unittest.TestCase):
         self.assertEqual([[e["id"] for e in p["entries"]] for _,_,p,_ in w.worker.calls],
                          [["a"*32], ["b"*32], ["c"*32]])
 
+    def test_native_mail_has_a_separate_budget_and_preserves_same_ticket_conflicts(self):
+        now = int(time.time())
+        first = dict(body=dict(type="verify", source="mail", code="ABCDEFG", mailProof242={}))
+        other = dict(body=dict(type="verify", source="mail", code="BCDEFGH", mailProof242={}))
+        whisper = self._native("a"*32,"ABCDEFG",now-30)
+        role = original("role","role")
+        self.assertEqual(intake242._isolate_whispers([first,other],now),[first])
+        self.assertEqual(intake242._isolate_whispers([role,first,other],now),[role])
+        self.assertEqual(intake242._isolate_whispers([first,other,whisper],now),[first,whisper])
+
     def test_whispers_keep_conflicts_and_late_groups_intact(self):
         now = int(time.time())
         first = self._native("a"*32,"ABCDEFG",now-30,False)

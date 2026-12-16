@@ -358,6 +358,22 @@ function V.NewVerificationObservation(source, sender, senderGuid, lineId)
   if not d.observations[id] then d.observations[id]={id=id,observedAt=time()} end
   return clone(d.observations[id])
 end
+-- .378: a blank client realm is usable only under the current roster's
+-- enrolled PRIME GM binding. Mail never supplies a sender GUID.
+local function verificationMailScope()
+  local guildName,_,slot=call(GetGuildInfo,"player")
+  local realm=text(call(GetRealmName),128)
+  local collector=guid(call(UnitGUID,"player"))
+  if not collector or not text(guildName,128) or guildName=="" then return end
+  if realm=="" then
+    if cfg.membershipOnly~=true or guildName~="OLYMPUS PRIME" or slot~=0 then return end
+    local guild,scoped,observer=call(API.Roster and API.Roster.CurrentScope)
+    if guild~=guildName or observer~=collector then return end
+    realm=text(scoped,128)
+  end
+  if not realm or not realm:find("%S") then return end
+  return guildName,realm,collector
+end
 function V.CaptureVerification(source, sender, code, senderGuid, membership, locallyValid, observation)
   if source=="whisper" and not observation then observation=V.NewVerificationObservation(source,sender,senderGuid) end
   local observed=type(observation)=="table" and text(observation.id,32) and #observation.id==32 and observation.id:match("^%x+$")
@@ -367,6 +383,9 @@ function V.CaptureVerification(source, sender, code, senderGuid, membership, loc
   local guildName, scopeRealm
   if source == "whisper" and membership and API.Roster and API.Roster.CurrentScope then
     guildName, scopeRealm = API.Roster.CurrentScope()
+  elseif source=="mail" then
+    guildName,scopeRealm=verificationMailScope()
+    if not scopeRealm then return end
   end
   return V.Queue({type="verify",character=sender,guid=guid(senderGuid),code=code,source=source,guild=guildName,realm=scopeRealm,
     nativeMembership=membership,locallyValid=locallyValid==true,guidSource=senderGuid and "native-whisper-event" or "unavailable",
@@ -661,29 +680,39 @@ function V.ScanMailbox()
         end
         local available,why=capacity243(d)
         if not mail and not available then admissionHeld243(d,why);state.mailBusy=false;return end
+        local newInstance=mail==nil
         mail=mail or {};d.mail[fingerprint]=mail
         if contentKey then d.mailActive[contentKey]=fingerprint end
         if contentKey and (identities[contentKey] or 0)>1 then mail.ambiguous=true end
         unique=unique and not mail.ambiguous
         if h.money>0 or h.hasItems then mail.hadValue=true end
-        local createdHere=false
-        if not mail.verifyId and unique then
-          local beforeCreation=state.creationSerial243 or 0
-          mail.observation=mail.observation or V.NewVerificationObservation("mail",h.sender,nil)
-          API.CaptureMailCode242(h.sender,token,mail.observation)
-          local verify=V.CaptureVerification("mail",h.sender,H.strictCode(token) or token,nil,nil,false,mail.observation)
-          mail.verifyId=verify and verify.id;mail.firstSeen=time()
-          local made=state.lastCreated243
-          createdHere=verify and made and made.row==verify and made.serial>beforeCreation and d.entries[verify.id]==verify
-        end
-        local captured=d.entries[mail.verifyId]
-        if captured and not captured.mailProof242 and not createdHere then mail.proofHeld243=true end
-        if captured and createdHere and not captured.mailProof242 and V.IsAuthorizedWatcher() then
-          local at=mail.observation and mail.observation.observedAt or captured.observedAt;local guildName=call(GetGuildInfo,"player");local realm=call(GetRealmName);local collector=guid(call(UnitGUID,"player"))
-          if guildName and realm and collector then
-            local proof={version=242,sender=h.sender,code=captured.code,observedAt=at,guild=guildName,realm=realm,collectorGuid=collector,fingerprint=fingerprint}
-            proof.mac=H.hmacSha256hex(cfg.secret,table.concat({"mail-origin","242",norm(h.sender),captured.code,tostring(at),guildName,realm,collector,fingerprint},"|")):sub(1,32)
-            captured.mailProof242=proof
+        -- Never give an earlier observation a new time, scope or signature.
+        -- A distinct mail after confirmed absence gets a new instance above.
+        if newInstance and unique then
+          local guildName,realm,collector=verificationMailScope()
+          local beforeCreation,signed=state.creationSerial243 or 0,false
+          mail.observation=V.NewVerificationObservation("mail",h.sender,nil)
+          mail.firstSeen=time()
+          if realm and mail.observation then
+            API.CaptureMailCode242(h.sender,token,mail.observation)
+            local captured=V.CaptureVerification("mail",h.sender,token,nil,nil,false,mail.observation)
+            mail.verifyId=captured and captured.id
+            local made=state.lastCreated243
+            local guildNow,realmNow,actorNow=verificationMailScope()
+            if captured and made and made.row==captured and made.serial>beforeCreation and d.entries[captured.id]==captured
+              and not captured.mailProof242 and captured.observationId==mail.observation.id and captured.observedAt==mail.observation.observedAt
+              and captured.guild==guildName and captured.realm==realm and guildNow==guildName and realmNow==realm
+              and actorNow==collector and V.IsAuthorizedWatcher() then
+              local at=captured.observedAt
+              local proof={version=242,sender=h.sender,code=captured.code,observedAt=at,guild=guildName,realm=realm,collectorGuid=collector,fingerprint=fingerprint}
+              proof.mac=H.hmacSha256hex(cfg.secret,table.concat({"mail-origin","242",norm(h.sender),captured.code,tostring(at),guildName,realm,collector,fingerprint},"|")):sub(1,32)
+              captured.mailProof242=proof
+              signed=true
+            end
+          end
+          if not signed then
+            mail.proofHeld243=true
+            say("Verification mail held. Check the full guild roster. If My status still shows unlinked, ask for a fresh in-game verification whisper.")
           end
         end
         -- A delivered verification receipt never authorizes deleting player mail.

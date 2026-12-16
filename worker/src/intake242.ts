@@ -176,9 +176,13 @@ export async function postIntake242(env:Env,body:{entries?:unknown},origin?:Orig
   }else if(pending||ack){
    const original=originalWatcherIntake285(origin);
    for(const row of companions){
+    if(!Object.hasOwn(row,'nativeMembership')){
+     acknowledgements.push({id:row.id,character:row.character,guid:row.guid,status:'rejected',outcome:'membership-proof-required'});
+     continue;
+    }
     const base={id:row.id,character:row.character,guid:row.guid,originalNoEffect:true};
     // Keep an earlier negative from retrying ahead of a positive awaiting its roster.
-    if(pending?.outcome==='membership_source_pending')deferred.push({...base,outcome:'membership_source_pending'});
+    if(pending?.outcome==='membership_source_pending'||(!pending&&Number(row.observedAt)<=now()-600))deferred.push({...base,outcome:'membership_source_pending'});
     else deferred.push({...base,outcome:'intake_capacity_pending285',bodySHA256:await canonicalIntakeBodySHA285(row)});
    }
    original.check();

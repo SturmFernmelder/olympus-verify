@@ -392,6 +392,11 @@ def _isolate_whispers(batch, now):
 
     native = {key(row) for row in batch if row["body"].get("source") == "whisper"
               and type(row["body"].get("nativeMembership")) is dict and key(row)}
+    # A mail witness can require the same full D1 budget as a whisper.
+    # Isolate the ticket before applying the wire limit, including any
+    # same-code sibling that might contradict its sender.
+    native.update(key(row) for row in batch if row["body"].get("source") == "mail"
+                  and type(row["body"].get("mailProof242")) is dict and key(row))
     if not native:
         return batch[:25]
     selected = key(batch[0])
@@ -490,6 +495,14 @@ def drain(watcher, collect_inputs=True):
     sent = {id(row) for row in batch}
     last = max(i for i, row in enumerate(ordered) if id(row) in sent)
     watcher._intake_cursor280 = (offset + last + 1) % len(items)
+    if len(batch) > 1 and any(row["body"].get("type") == "verify" and row["body"].get("source") == "mail"
+                              and type(row["body"].get("mailProof242")) is dict for row in batch):
+        # Mail has no sender GUID. Never choose between competing originals
+        # on a ticket or send them as independent attempts.
+        for original in batch:
+            original["custodyHold280"] = "mail_ticket_conflict"
+        _save_state(watcher)
+        return
     if len(batch) > 25:
         for original in batch:
             original["custodyHold280"] = "whisper_group_exceeds_transport_limit"

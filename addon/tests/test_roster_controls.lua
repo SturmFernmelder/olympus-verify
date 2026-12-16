@@ -580,6 +580,7 @@ do
     {"pending","verification_review","Check Discord","The response is unconfirmed."},
     {"unverified","prejoin_request","Verify again","Earlier whisper before joining."},
     {"pending","prejoin_held","Verify after joining","Earlier whispers did not confirm guild membership."},
+    {"pending","expired_mail","Mail expired","The old mail proof has expired."},
   }
   r.PendingRevision=function() return revision end
   r.Members=function()
@@ -631,6 +632,11 @@ do
     plain(row.cells.action:GetText())=="Check My status" and plain(row.cells.status:GetText())=="Verify after joining"
     and held:find("My status",1,true) and held:find("Get my code",1,true) and not held:find("Sync",1,true)
     and not w.reminderButton:IsEnabled() and not row.promote:IsShown() and calls==0)
+  revision=6;w.Refresh()
+  check("old mail guidance still blocks reminders, promotion and automatic reuse",
+    plain(row.cells.action:GetText())=="Check My status" and plain(row.cells.status:GetText())=="Mail expired"
+    and plain(w.detailText:GetText()):find("Get my code",1,true) and not w.reminderButton:IsEnabled()
+    and not row.promote:IsShown() and calls==0)
   revision=4;w.Refresh()
   local detail=plain(w.detailText:GetText())
   check("an earlier nonmember request points to a new code after joining without implying delivery",

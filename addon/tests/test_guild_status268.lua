@@ -1059,6 +1059,29 @@ local function holdMarker(f,kind)
   local tag=f.e.OlympusHmac.hmacSha256hex(f.e.OlympusVerifyConfig.secret,payload):sub(1,32)
   f.e.OlympusQueue={whisperReview={[tag]=true}}
 end
+do
+  local f=pendingClient(true,false)
+  local r=f.original
+  r.source,r.guid,r.guidSource,r.nativeMembership,r.realm="mail",nil,"unavailable",nil,""
+  r.mailProof242={realm="",observedAt=r.observedAt}
+  f.advance(86400-1)
+  check("unconfirmed recent mail stays pending without new-code advice",
+    f.status().statusDetail~="expired_mail" and f.status().status=="pending")
+  f.advance(2)
+  local status=f.status()
+  check("a day-old mail-only hold gives safe Discord steps even without a sender GUID",
+    status.statusDetail=="expired_mail" and status.status=="pending" and status.reason:find("My status",1,true)
+    and status.reason:find("Get my code",1,true) and not f.eligible() and not f.send() and #f.calls==0
+    and f.g.SubmissionHolds()[f.member.guid] and r.status=="pending" and not r.serverReceipt and r.realm=="")
+  f.q.unverified.members[1].pending=true;f.reload()
+  check("server pending wins over expired mail",f.status().statusDetail~="expired_mail" and not f.eligible())
+  f.q.unverified.members[1].pending=false;f.reload()
+  f.capture(true);f.advance(10)
+  check("a newer in-guild whisper supersedes expired mail guidance",f.status().statusDetail~="expired_mail" and not f.eligible())
+  f.q.verified.members[2]={guid=f.member.guid,name=f.member.name,status="member"}
+  f.q.unverified.members={};f.reload()
+  check("verified beats old mail even with a pending original",f.status().status=="verified" and not f.send())
+end
 local function earlierWhispers()
   local f=pendingClient(true,false)
   local intake=f.e.OlympusVerifyDB.intake242

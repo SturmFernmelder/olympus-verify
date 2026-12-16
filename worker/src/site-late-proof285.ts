@@ -270,11 +270,14 @@ export async function processNewLateWhisperIntake285(origin:OriginalWatcherIntak
  try{
   const original=originalWatcherIntake285(origin);original.check();
   const rows=snapshotDataArray(original.entries,25,'late_intake_rows'),ids=rows.map(row=>{if(!row||typeof row!=='object'||Array.isArray(row))return '';const d=Object.getOwnPropertyDescriptor(row,'id');return d&&Object.hasOwn(d,'value')&&typeof d.value==='string'&&/^[A-Za-z0-9:._-]{1,128}$/.test(d.value)?d.value:'';});
+  const freshWhisperCount=(at:number)=>original.entries.filter(row=>{
+   const observedAt=Number(row.observedAt??row.requestedAt??row.ts);
+   return row.type==='verify'&&row.source==='whisper'&&Number.isSafeInteger(observedAt)&&observedAt>at-600;
+  }).length;
   if(ids.filter(Boolean).length!==new Set(ids.filter(Boolean)).size){
    // No row-specific receipts can be trusted if two current originals share an ID.
-   // Preserve the separate legacy handling of mixed-age batches.
-   const at=now();
-   if(original.supportsForward285&&original.entries.every(row=>row.type==='verify'&&row.source==='whisper'&&typeof row.observedAt==='number'&&row.observedAt>at-600)){
+   // Preserve the separate legacy handling of a single fresh row.
+   if(original.supportsForward285&&freshWhisperCount(now())>=2){
     selectedIds=Object.freeze(ids.filter(Boolean));original.spend();spent=true;return finish('policy_held','invalid_original_group',0,200);
    }
    unprocessedIds=Object.freeze(ids.filter(Boolean));return finish('not_applicable',null,0,200);
@@ -286,18 +289,24 @@ export async function processNewLateWhisperIntake285(origin:OriginalWatcherIntak
   // This selection only scopes work. It grants no authority to claim a ticket.
   // Every row must be an original authenticated observation of the same sender.
   // An earlier negative can be superseded only by a strictly newer positive.
-  const signedWhisperGroup=async()=>{
+  const signedWhisperGroup=async(allowMissingProof=false)=>{
    original.check();
    const first=checkable[0];
-   if(!original.supportsForward285||!first||checkable.length!==rows.length||!ids.every(Boolean))return fail('invalid_original_group');
+   // An unloaded native roster can yield a well-formed whisper with no proof.
+   // Only a genuinely absent field can get the ordinary proof-required rejection.
+   const absent=allowMissingProof?original.entries.filter(row=>!Object.hasOwn(row,'nativeMembership')).length:0;
+   if(!original.supportsForward285||!first||checkable.length+absent!==rows.length||!ids.every(Boolean))return fail('invalid_original_group');
    const c=capture(original.env),scope=c.launch.scope!;
+   for(const row of original.entries){
+    if(!ordinaryIntakeShape280(row)||row.source!=='whisper'||row.locallyValid!==true||row.guidSource!=='native-whisper-event'
+      ||row.guild!==scope.guild||row.realm!==scope.realm||row.code!==first.code||row.guid!==first.observation.guid||row.character!==first.observation.character
+      ||!first.observation.nameKey||first.observation.character.length>100||typeof row.observedAt!=='number'||row.observedAt>now()+5
+      ||row.bridgeUntrusted!==undefined||row.bridgeSender!==undefined||row.mailProof242!==undefined)return fail('invalid_original_group');
+   }
    let newest=first,lastNegative=0;
    for(const value of checkable){
-    const {row,proof,observation}=value;
-    if(!ordinaryIntakeShape280(row)||row.source!=='whisper'||row.locallyValid!==true||row.guidSource!=='native-whisper-event'
-      ||proof.observedAt!==row.observedAt||row.guild!==scope.guild||row.realm!==scope.realm
-      ||observation.guid!==first.observation.guid||observation.character!==first.observation.character
-      ||!observation.nameKey||observation.character.length>100||row.bridgeUntrusted!==undefined||row.bridgeSender!==undefined||row.mailProof242!==undefined)return fail('invalid_original_group');
+    const {row,proof}=value;
+    if(proof.observedAt!==row.observedAt)return fail('invalid_original_group');
     if(proof.observedAt>newest.proof.observedAt)newest=value;
     if(!proof.member)lastNegative=Math.max(lastNegative,proof.observedAt);
    }
@@ -336,11 +345,16 @@ export async function processNewLateWhisperIntake285(origin:OriginalWatcherIntak
   }
   // The ordinary verifier can need nearly the whole D1 budget for one claim.
   // Never spend that budget twice on related fresh whispers in the same POST.
-  if(!trigger&&rows.length>1&&checkable.length&&original.entries.every(row=>
-   row.type==='verify'&&row.source==='whisper'&&typeof row.code==='string'&&normalizeCodeInput(row.code)===checkable[0]!.code)){
+  // One sibling may have aged into the historical window while awaiting
+  // membership. It cannot send two fresh claims through the legacy branch.
+  const current=freshWhisperCount(classifiedAt);
+  const ordinaryGroup=original.entries.every(row=>row.source==='whisper')&&(!trigger||current===1&&original.entries.every(row=>row.locallyValid===true));
+  if(rows.length>1&&checkable.length&&(current>=2||ordinaryGroup)
+     &&original.entries.every(row=>row.type==='verify'&&typeof row.code==='string'&&normalizeCodeInput(row.code)===checkable[0]!.code)){
    selectedIds=Object.freeze(ids.filter(Boolean));original.spend();spent=true;
    if(alreadyHandled.size)return finish('policy_held','forward_original_retained',0,200);
-   const newest=await signedWhisperGroup();
+   const newest=await signedWhisperGroup(true);
+   if(newest.proof.observedAt<=freshAfter)return finish('policy_held','invalid_original_group',0,200);
    ordinaryWhisperId=ids[newest.index]!;
    unprocessedIds=Object.freeze(ids.filter(id=>id!==ordinaryWhisperId));
    selectedIds=Object.freeze([ordinaryWhisperId]);
