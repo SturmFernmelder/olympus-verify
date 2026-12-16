@@ -6,7 +6,7 @@ export async function checkPlannerLanding340(h,root,check){
   const event=(id,month,day,hour,minutes,extra={})=>({id:id.replace(/ /g,'').padEnd(22,'x'),title:id,startsAt:local(month,day,hour),signupClosesAt:local(month,day,hour),
     durationMin:minutes,status:'scheduled',capacity:10,organizer:{displayName:'Leader'},counts:{accepted:3,yes:4,no:1,tentative:2},mine:null,...extra});
   const past=event('Morning raid',7,2,12,60),overnight=event('Overnight raid',7,16,23,150,{mine:{status:'yes',decision:'accepted',changedSinceRsvp:true},
-    organizer:{displayName:'Ñò Life'},roleTargets:{healer:2,tank:1,damage:7},counts:{accepted:3,yes:4,no:1,tentative:2,byRole:{healer:2,tank:1,damage:1},confirmedByRole:{healer:1,tank:1,damage:1}}}),
+    organizer:{displayName:'Ñò Life'},raidMeta:{leader:'Twilight scout',channel:'Summit hall',source:'Discord'},roleTargets:{healer:2,tank:1,damage:7},counts:{accepted:3,yes:4,no:1,tentative:2,byRole:{healer:2,tank:1,damage:1},confirmedByRole:{healer:1,tank:1,damage:1}}}),
     full=event('Full raid',7,18,10,120,{openInterest:true,isRaid:true,roleTargets:{healer:2},counts:{accepted:10,yes:29,no:0,tentative:1,confirmedByRole:{healer:1,tank:2,damage:7}}}),withdrawn=event('Withdrawn signup',7,21,19,50,{mine:{status:'no'},capacity:null}),
     august=event('August raid',8,1,12,60);
   let active=true,requests=[],scenario='normal',release=null,organizer=false,authorityReads=0,releaseAuthority=null;
@@ -78,6 +78,8 @@ export async function checkPlannerLanding340(h,root,check){
     const filterBy=(label,value)=>{const c=root.querySelector('[aria-label="'+label+'"]');c.value=value;c.dispatchEvent(new Event('change'));};
     const keyIn=key=>search.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}));
     const initialReads=requests.length;
+    search.focus();query('scout summit');
+    check('a scoped planner search can find the leader and meeting room on one raid',cards().join()==='Overnight raid');
     search.focus();query('07/10');
     check('a numeric day cannot match a 10-player cap or a start hour',cards().length===0);
     query('07/16 no life');
@@ -166,6 +168,7 @@ export async function checkPlannerLanding340(h,root,check){
         if(q.get('access')==='1')return {canScheduleEvent:true,canScheduleRaid:true};
         sharedCalls.push(q.get('id')||new RealDate(q.get('from')).getMonth());
         return {raids:[{id:august.id,title:august.title,startsAt:august.startsAt,capacity:20,openPlaces:4,
+          organizer:{displayName:'Hidden creator'},raidMeta:{leader:'Hidden leader',channel:'Hidden meeting room',source:'Private source'},
           endsAt:local(8,1,13),signupClosesAt:august.signupClosesAt}],next:null};
       }});
     check('a homepage raid opens its actual month and date with open places and no roster or organizer disclosure',
@@ -174,6 +177,11 @@ export async function checkPlannerLanding340(h,root,check){
       !root.textContent.includes('Organizer ·') && !root.querySelector('details.planner-tools') && root.scrollWidth<=innerWidth+1);
     check('fresh scheduling authority surfaces both forms without granting roster access',
       !schedule().hidden && !link('Schedule an event').hidden && link('Schedule an event').hash==='#/community/calendar/new');
+    const sharedSearch=root.querySelector('.rp-find input');
+    sharedSearch.value='hidden';sharedSearch.dispatchEvent(new Event('input'));
+    check('a schedule-only view does not render, suggest or search guild-only details',
+      !root.querySelector('.rp-event') && !root.textContent.includes('Hidden') && !root.textContent.includes('Private source') &&
+      !root.querySelector('#rp-suggestions [role=option]') && sharedCalls.length===2);
     scenario='suspended';release=null;const before=mount();await wait(()=>release);
     by('button','Next month').click();await wait(()=>cards().includes('August raid'));release();await before;
     check('a late request from the previous month leaves the selected month intact',cards().join()==='August raid'&&schedule().hidden);

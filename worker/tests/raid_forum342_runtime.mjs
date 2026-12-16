@@ -2,6 +2,10 @@ import {forumOperation342,advanceForum342,forumButton342} from '../src/raid-foru
 import {sign} from '../src/site-core';
 import {advanceSeries336,seriesDue336} from '../src/raid-series336';
 import {handleRaidComponent} from '../src/community-event-buttons';
+import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands219';
+import {raidModal222} from '../src/raid-hub222';
+import {matchesStarter348} from '../src/raid-forum-provider342';
+import {componentsOf} from '../src/community-event-delivery';
 import {OLYMPUS_FOREVER_ID,ASMONGOLD_ID,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
 import {checkForumUi342} from './raid_forum_ui342_runtime.mjs';
 import {checkForumRefresh375} from './raid_forum_refresh375_runtime.mjs';
@@ -177,6 +181,42 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
    const none=await signup(),reply=await click(t,t);
    check('only the verified Forever starter reaches the ordinary RSVP writer and returns a private confirmation',
      !none&&(reply.flags&64)!==0&&await signup()==='yes');
+   const event=await db.prepare('SELECT id,revision,starts_at,duration_min,title FROM community_events WHERE id=?').bind(published).first();
+   const legacy={...msg,components:componentsOf(published,1,'',false,true)};
+   const buttons=msg.components.flatMap(row=>row.components);
+   const press=async(choice,extra={})=>{
+     const button=buttons.find(c=>c.custom_id==='r222:signup381:'+published+':1:'+choice);
+     const i={type:3,guild_id:r.guild,channel_id:t,member:{user:{id:r.id}},message:{id:t,channel_id:t},
+       data:{component_type:2,custom_id:button.custom_id},...extra};
+     if(raidModal222(i,r))throw Error('Role selection must not open a modal');
+     const answer=await executeGuildCommand219(env,r,i);
+     assertGuildAnswer219(answer);
+     return answer;
+   };
+   check('the signup starter has all legacy and role buttons, without exposing any player in the message',
+     msg.components.length===2&&msg.components.every(row=>row.components.length===5)&&
+     ![o.id,r.id,'Private instructions'].some(v=>JSON.stringify(msg).includes(v))&&
+     matchesStarter348(event,t,stats.thread,msg)&&matchesStarter348(event,t,stats.thread,legacy)&&
+     !matchesStarter348(event,t,stats.thread,{...msg,components:msg.components.slice(0,1)}));
+   const readSignup=()=>db.prepare('SELECT raid_role,revision,status FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(published,r.id).first();
+   const initialSignup=await readSignup();
+   let held=0;
+   for(const extra of [{guild_id:ASMONGOLD_ID},{member:{user:{id:o.id}}},{channel_id:o.id},{message:{id:t,channel_id:t,flags:64}}]){
+     try{await press('tank',extra);}catch(err){if(String(err).includes('no longer current'))held++;}
+   }
+   const view=await press('view');
+   check('a mismatched actor, venue or thread cannot RSVP and the private roster shortcut is read only',
+     held===4&&JSON.stringify(await readSignup())===JSON.stringify(initialSignup)&&view.embeds[0].description.includes('<t:'+start+':F>')&&
+     view.components.flatMap(row=>row.components).some(c=>c.label==='View roster'));
+   for(const [choice,role] of [['tank','tank'],['healer','healer'],['melee','damage'],['bench',null],['ranged','damage']]){
+     const result=await press(choice),row=await readSignup();
+     check('role shortcut goes through the real signup writer and private current readback for '+choice,
+       row.status===(choice==='bench'?'tentative':'yes')&&row.raid_role===role&&
+       result.embeds[0].description.toLowerCase().includes(choice));
+   }
+   const after=await fixture();
+   check('responding from a forum starter does not publish a message, update the shared post or ping members',
+     after.posts===stats.posts&&after.edits===stats.edits&&after.unexpected===stats.unexpected);
    await checkForumRefresh375({env,check,api,officerCookie,o,r,fixture,read,queue,makeDue,id:published,thread:t,start});
    await checkForumUi342(env,check,o,r);
  }finally{

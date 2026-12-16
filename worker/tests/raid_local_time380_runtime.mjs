@@ -3,6 +3,7 @@ import {captureGuildActor219} from '../src/guild-command-authority219';
 import {rsvpCalendar219} from '../src/guild-calendar219';
 import {effective348,prefs348} from '../src/raid-preferences348';
 import {raidModal222} from '../src/raid-hub222';
+import {FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
 
 const rows=v=>(v?.components??[]).flatMap(r=>r.components);
 const button=(v,re)=>rows(v).find(c=>c.type===2&&re.test(c.label)&&!c.disabled);
@@ -56,6 +57,12 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
         {flags:64,embeds:v.embeds,id:'800000000000038999',channel_id,...change});
     };
     const click=(...args)=>execute(component(...args));
+    const select=(v,placeholder,value)=>{
+      const c=rows(v).find(b=>b.type!==2&&placeholder.test(b.placeholder));
+      if(!c)throw new TypeError('Missing picker '+placeholder);
+      return execute(input(3,{custom_id:c.custom_id,component_type:c.type,values:[value]},
+        {flags:64,embeds:v.embeds,id:'800000000000038999',channel_id}));
+    };
     const modal=async(v,re)=>{
       let deferred=false;
       const click=component(v,re);
@@ -83,9 +90,9 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
       if(!zones(results)?.includes(zone))throw new TypeError('Search failed for '+query);
       return click(results,zone);
     };
-    return {click,picker,choose,modal,submit,slash};
+    return {click,picker,choose,modal,submit,slash,select};
   }
-  const {click,picker,choose,modal,submit,slash}=controls(env,o);
+  const {click,picker,choose,modal,submit,slash,select}=controls(env,o);
   const confirm=/^Confirm raid/,open=/^Use zone/;
   try{
     const initial=await picker(),more=await click(initial,/^Next/),back=await click(more,/^Previous/);
@@ -102,12 +109,44 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
       prefill.starts===date+' 08:00'&&['title','details','minutes','capacity'].every(k=>prefill[k]===fields[k]));
     check('changing one event zone leaves personal time preferences alone and opens all five fields',
       (await effective348(env,o)).zone==='UTC'&&rows(form).length===5&&rows(form).every(c=>c.label.length<=45));
+    const initialDate=await click(darwin,/^Pick date/),nextDate=await click(initialDate,/^Later dates/);
+    const thisDate=await select(await click(nextDate,/^Earlier dates/),/^Date/,date);
+    const selectedTime=await select(await select(thisDate,/^Hour/,'16'),/^Minute/,'35');
+    const chosenForm=await modal(selectedTime,/^Add raid details/);
+    check('paged civil-date, hour and minute menus fill the local form without losing its details',
+      !await held(()=>select(nextDate,/^Date/,date))&&
+      rows(chosenForm).find(c=>c.custom_id==='starts')?.value===date+' 16:35'&&
+      rows(chosenForm).find(c=>c.custom_id==='details')?.value===fields.details&&
+      stamp(selectedTime,start+8*3600+35*60)&&!(await dates()).length);
     for(const starts of [date+' 25:30',date+' 8:10 AMZ','2000-02-29 00:00']){
       const invalid=await held(()=>submit(form,{...fields,starts}));
       check('invalid or past local time cannot be confirmed: '+starts,
         !button(invalid,/^Confirm/)&&!(await dates()).length);
     }
-    const preview=await submit(form,fields);
+    const plain=await submit(form,fields);
+    const refusedLeader=await select(plain,/^Choose a raid leader/,r.id);
+    const contact=await select(refusedLeader,/^Choose a raid leader/,o.id);
+    const unavailable=await select(contact,/^Choose a voice room/,'800000000000034103');
+    const meeting=await select(unavailable,/^Choose a voice room/,'800000000000034101');
+    const staff=await select(meeting,/^Choose a posting channel/,'1581033163721805924');
+    const notice=await select(staff,/^Choose a posting channel/,FOREVER_RAID_CHANNEL);
+    const forSignup=await select(notice,/^Choose a posting channel/,FOREVER_RAID_SIGNUPS);
+    const read=(draft,name)=>draft.embeds[0].fields.find(f=>f.name===name)?.value;
+    check('meeting-room restrictions, posting choices and command source survive independent private selections',
+      read(refusedLeader,'Raid leader')==='Organizer'&&!JSON.stringify(unavailable).includes('800000000000034103')&&
+      read(forSignup,'Meeting room')==='<#800000000000034101>'&&
+      read(staff,'Posting channel')==='<#1581033163721805924>'&&
+      read(notice,'Posting channel')==='<#'+FOREVER_RAID_CHANNEL+'>'&&read(forSignup,'Posting channel')==='<#'+FOREVER_RAID_SIGNUPS+'>'&&
+      read(forSignup,'From')==='/raid schedule'&&read(alias,'From')==='/event create'&&!(await dates()).length);
+    const over=await submit(await modal(forSignup,/^Role targets/),{tank:'2',healer:'4',damage:'15'});
+    const preview=await submit(await modal(over,/^Role targets/),{tank:'2',healer:'4',damage:'14'});
+    check('leader and target selections stay private and unconfirmed. Over-capacity targets cannot be confirmed',
+      rows(plain).some(c=>c.type===5)&&!button(over,confirm)&&!!button(preview,confirm)&&
+      !!button(await click(over,/^Reset raid options/),confirm)&&!(await dates()).length);
+    const changedTargets=structuredClone(preview);
+    changedTargets.embeds[0].fields.find(f=>f.name==='Role targets').value='3 tanks · 3 healers · 14 damage';
+    check('tampering with the signed role counts cannot create a date',
+      !await held(()=>click(changedTargets,confirm))&&!(await dates()).length);
     check('12-hour Darwin preview resolves to the previous UTC date before any writes',
       stamp(preview,start)&&!!button(preview,confirm)&&!(await dates()).length);
     const wrong=controls(env,r),changed=structuredClone(preview),expired=structuredClone(preview);
@@ -125,6 +164,10 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     const lead=controls(leaderEnv,leader);
     const leadForm=await lead.modal(await lead.picker(),open);
     const offered=await lead.submit(leadForm,{...fields,starts:date+' 20:30'});
+    const delegated=await lead.select(offered,/^Choose a raid leader/,o.id);
+    check('a scheduling-only lead cannot appoint another manager when sharing a date',
+      read(delegated,'Raid leader')==='Organizer'&&delegated.content?.includes('Only an organizer')&&read(delegated,'From')==='/raid hub'&&
+      !rows(delegated).some(c=>c.placeholder?.includes('voice room'))&&!JSON.stringify(delegated).includes('1581033163721805924')&&!(await dates()).length);
     const afterLoss=controls(env,await capture(env));
     check('a Forever-only Raid Leader can preview but cannot save after losing scheduling access',
       !!button(offered,confirm)&&!await held(()=>afterLoss.click(offered,confirm))&&!(await dates()).length);
@@ -132,6 +175,13 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     await held(()=>click(preview,confirm));
     await held(()=>click(direct,confirm));
     const created=await dates(),event=created[0];
+    check('the creator sees a private preview shortcut for the selected signup destination',
+      rows(saved).some(c=>c.custom_id?.endsWith(':forum:'+event.id+':1:1'))&&
+      !rows(saved).some(c=>/:(announce|leadpeek):/.test(c.custom_id)));
+    const targets=JSON.parse(event.role_targets);
+    check('the selected role mix reaches the original calendar record',targets.tank===2&&targets.healer===4&&targets.damage===14);
+    check('the private confirmation includes the creator, original meeting room and source command',
+      [o.id,'800000000000034101','/raid schedule'].every(value=>saved.embeds.some(e=>e.description?.includes(value))));
     check('a second Confirm interaction still leaves a single four-hour date and one native time',
       created.length===1&&event.created_by===o.id&&event.starts_at===start&&event.ends_at===start+14400&&
       event.capacity===20&&event.details===fields.details&&event.revision===1&&stamp(saved,start));
@@ -156,6 +206,10 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     const skipped=await change(day(gap)+(london?' 01:30':' 02:30'));
     check('a non-existent spring time offers no confirmation or edit',
       !button(skipped,/^Confirm/)&&(await dates())[0].revision===1);
+    const skipMenu=await click(skipped,/^Pick date/);
+    const corrected=await select(skipMenu,/^Hour/,'04');
+    check('the calendar disables the next step during a local clock gap and restores it after changing hours',
+      !button(skipMenu,/^Add raid details/)&&!!button(corrected,/^Add raid details/)&&(await dates())[0].revision===1);
     const correction=rows(await modal(skipped,open));
     check('a skipped time retains the organizer’s title and wall clock for correction',
       correction.find(f=>f.custom_id==='title')?.value===fields.title&&

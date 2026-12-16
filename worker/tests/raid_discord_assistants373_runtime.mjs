@@ -18,6 +18,12 @@ export async function checkDiscordAssistants373(env,check,owner,assistant) {
     const card=await raidHub222(env,assistant,{type:3,guild_id:assistant.guild,data:{component_type:2,custom_id}});
     assertGuildAnswer219(card);
     const buttons=card.components.flatMap(row=>row.components);
+    const tools=buttons.find(c=>c.label==='Organizer tools');
+    if(tools){
+      const options=await raidHub222(env,assistant,{type:3,guild_id:assistant.guild,data:{component_type:2,custom_id:tools.custom_id}});
+      assertGuildAnswer219(options);
+      buttons.push(...options.components.flatMap(row=>row.components));
+    }
     return label=>buttons.some(c=>c.label===label);
   };
   const decide=(e,rev,decision,until=assistant.deadline)=>decideRaidSignup307(env,assistant,e,until,owner.id,rev,decision);
@@ -27,6 +33,7 @@ export async function checkDiscordAssistants373(env,check,owner,assistant) {
     await assign(1);
     const granted=await can(first),denied=await can(other);
     check('Discord assistant controls belong only to the assigned raid and grant no global manager or export access',
+      granted('Organizer tools')&&!denied('Organizer tools')&&
       granted('Assignments & waitlist')&&granted('Record attendance')&&granted('Edit event…')&&granted('Announcement')&&
       !granted('One reminder…')&&!denied('Assignments & waitlist')&&!denied('Record attendance')&&
       !await retainedRaidOrganizer331(env,assistant,first,6)&&!await decide(other,0,'accepted')&&

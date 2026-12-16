@@ -69,7 +69,8 @@ const isOpen = (e, at) => e.status === "scheduled" && Date.parse(e.signupClosesA
 function prepare(e) {
   const start = new Date(e.startsAt), end = e.scheduleOnly ? new Date(e.endsAt) : new Date(+start + e.durationMin * 60000);
   const art=raidArt357(e.title);
-  const words = [e.title,art.key,art.label,e.organizer?.displayName, dayName(start), shortDate(start), key(start), start.getDate(),
+  const words = [e.title,art.key,art.label,e.organizer?.displayName,...(e.scheduleOnly?[]:[e.raidMeta?.leader,e.raidMeta?.creator,e.raidMeta?.channel,e.raidMeta?.source]),
+    dayName(start), shortDate(start), key(start), start.getDate(),
     timeText(start), start.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}),
     e.capacity ? e.capacity + " player " + e.capacity : "unlimited",
     ...Object.keys(roles).filter(r => remaining(e,r)).map(r => r === "damage" ? "damage dps" : r)];
@@ -97,9 +98,10 @@ function raidRow(h, item, at) {
       h("div",{class:"rp-meta"}, h("time",{datetime:e.startsAt},h("span",{class:"sr",text:dayName(start)+" "}),when),
         h("span",{class:"rp-phase"+(open && (e.openInterest || left(e)) ? " rp-open" : ""),text:phase})),
       h("h3",null,e.scheduleOnly ? e.title : h("a",{href:link,text:e.title})),
-      h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : "Organizer · " + e.organizer.displayName + " · ") +
+      h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : (e.raidMeta?.leader ? "Leader · "+e.raidMeta.leader : "Organizer · "+e.organizer.displayName) + " · ") +
         (e.capacity === null ? "No player limit" : e.capacity + " players") +
         (e.openInterest && open ? " · Leader selects seats" : "")}),
+      !e.scheduleOnly&&e.raidMeta?.channel?h("span",{class:"rp-host",text:e.raidMeta.channel}):null,
       e.scheduleOnly ? null : h("div",{class:"rp-numbers"},h("strong",{text:c.yes+" Yes"}),h("span",{text:c.tentative+" tentative"}),
         h("span",{text:c.no+" no"}),h("span",{text:c.confirmed==null?(c.accepted||0)+" accepted by organizer":c.confirmed+" confirmed"}),
         c.waitlisted>0?h("span",{text:c.waitlisted+" waitlisted"}):null,
@@ -132,9 +134,13 @@ export async function renderRaidPlanner(body, options) {
   let basicRaid = false;
   const schedule = button("Schedule a raid", () => {
     if (!live()) return;
-    if (createRaid) createRaid();
-    else if (basicRaid) location.hash = "#/community/calendar/new/raid";
+    if (basicRaid) location.hash = "#/community/calendar/new/raid";
+    else if (createRaid) createRaid();
   });
+  const advanced = button("Templates & advanced setup", () => {
+    if(live()&&createRaid)createRaid();
+  });
+  advanced.hidden=true;
   const newEvent = link("Schedule an event", "#/community/calendar/new");
   newEvent.hidden = true;
   newEvent.className = "btn";
@@ -204,7 +210,7 @@ export async function renderRaidPlanner(body, options) {
     h("header",{class:"rp-hero"},h("div",null,h("h2",{text:"Olympus Forever raid planner"}),
       h("p",{text:scheduleOnly ? "Browse the raid schedule here. Verify your guild character to see rosters and sign up." :
         "Sign up for each date. If the raid leader offers a seat, open the raid and confirm before the deadline. Keep existing signups for paired raids."})),
-      h("div",{class:"btn-row"},schedule,newEvent),disclose("Raid links","rp-links"),nav),
+      h("div",{class:"btn-row"},schedule,advanced,newEvent),disclose("Raid links","rp-links"),nav),
     h("div",{class:"rp-layout"},calendar,h("section",{class:"rp-agenda"},filters,
       h("div",{class:"rp-summary"},heading,status,allDays),agenda)));
   body.append(desk);
@@ -218,6 +224,7 @@ export async function renderRaidPlanner(body, options) {
       if (!live()) return;
       basicRaid = access.canScheduleRaid === true;
       schedule.hidden = !createRaid && !basicRaid;
+      advanced.hidden = !createRaid || !basicRaid;
       newEvent.hidden = access.canScheduleEvent !== true;
     } catch (err) {
       if (live()) readFailureLine(permissionStatus,err,"Scheduling access could not be checked.",checkAccess);
@@ -231,6 +238,7 @@ export async function renderRaidPlanner(body, options) {
     if (!live()) return;
     createRaid = typeof open === "function" ? open : null;
     schedule.hidden = !createRaid && !basicRaid;
+    advanced.hidden = !createRaid || !basicRaid;
   } });
 
   let shown=[], index=-1, suggestionsFor=[];
@@ -367,7 +375,10 @@ export async function renderRaidPlanner(body, options) {
         if(!Array.isArray(list))throw Error("Unreadable calendar");
         for(const event of list){
           if(!event||typeof event.id!=="string"||!event.id||ids.has(event.id))throw Error("Inconsistent calendar page");
-          ids.add(event.id);rows.push(prepare(scheduleOnly?{...event,status:"scheduled",scheduleOnly:true}:event));
+          // Keep even an overfilled schedule response out of organizer search and autocomplete.
+          ids.add(event.id);
+          const {id,title,startsAt,endsAt,capacity,openPlaces,openInterest,signupClosesAt}=event;
+          rows.push(prepare(scheduleOnly?{id,title,startsAt,endsAt,capacity,openPlaces,openInterest,signupClosesAt,status:"scheduled",scheduleOnly:true}:event));
         }
         cursor=scheduleOnly?data.next:data.nextCursor;
         if(cursor!==null&&(typeof cursor!=="string"||!cursor||seen.has(cursor)))throw Error("Invalid calendar cursor");

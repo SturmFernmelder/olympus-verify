@@ -1,7 +1,7 @@
 export async function checkRoster357(root, check) {
   const app=document.createElement('div');
   app.id='app';root.replaceChildren(app);
-  const {default:{signupsPanel,eventCard,rsvpForm,raidApplicationSteps374}}=await import('/fixture-event-ui.js');
+  const {default:{signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm}}=await import('/fixture-event-ui.js');
   const e={id:'R'.repeat(22),title:'Raid test',canManage:true,organizer:{displayName:'Fixture lead'},revision:2,signupGeneration:1,
     status:'scheduled',startsAt:new Date(Date.now()+86400000).toISOString(),signupClosesAt:new Date(Date.now()+7200000).toISOString(),
     capacity:10,durationMin:180,counts:{yes:7,no:1,tentative:2,accepted:4,confirmed:2,waitlisted:1,provisional:1,earlier:1,byRole:{tank:1,healer:2,damage:3}},
@@ -91,6 +91,23 @@ export async function checkRoster357(root, check) {
       if(lost)throw Error('response interrupted');
       return Response.json(init.method==='PUT'?{event:{id:e.id,mine:{status:'no'}}}:{confirmed:true});
     };
+    draw({...e,isRaid:true,raidMeta:{creator:'Fixture creator',leader:'Fixture lead',channel:'Example room',source:'Discord',
+      creatorId:'not-a-user',leaderId:'123456789012345678',channelId:'987654321012345678',
+      postId:'222222222222222222',post:'#approved-room'}});
+    check('private raid summary separates source and leadership and validates Discord destinations',
+      ['Fixture creator','Fixture lead','Example room','Discord'].every(label=>app.querySelector('.rc-facts381').textContent.includes(label))&&
+      !!app.querySelector('.rc-facts381 a[href="https://discord.com/users/123456789012345678"]')&&
+      !!app.querySelector('.rc-facts381 a[href="https://discord.com/channels/1578862258392408185/987654321012345678"]')&&
+      !app.querySelector('a[href*="not-a-user"]')&&
+      !!app.querySelector('.rc-links381 a[href="https://discord.com/channels/1578862258392408185/222222222222222222"]')&&
+      app.querySelector('.rc-links381 a').hash==='#/community/calendar/'+e.id+'/roster');
+    const quick=app.querySelector('.rc-pick381 button[data-role="healer"]');
+    quick.click();
+    check('role shortcut prepares a Yes but cannot submit or claim a seat',
+      quick.getAttribute('aria-pressed')==='true' && app.querySelector('#f-rsvp-role').value==='healer' &&
+      app.querySelector('#f-rsvp-status').value==='yes' && requests.length===0 && !writes.length);
+    check('the answer bar stays in flow and the raid summary fits at this width',
+      getComputedStyle(app.querySelector('.rc-reply381 .savebar')).position==='static'&&app.scrollWidth<=innerWidth+1);
     draw(pending);await until(()=>control('Confirm my seat'));
     check('one seat offer shows a local deadline and requires an explicit click',!writes.length&&app.textContent.includes('Confirm by'));
     check('an offered seat cannot be confirmed by the generic RSVP form',!app.querySelector('form'));
@@ -139,6 +156,11 @@ export async function checkRoster357(root, check) {
         parties().length===4&&parties()[0].querySelectorAll(".rg-player").length===5&&board().querySelector(".rg-unplaced").textContent.includes("Player 5")&&
         !board().textContent.includes("Pending offer")&&app.querySelector("tbody").textContent.includes("Pending offer")&&
         parties()[0].querySelector('[data-raider-class="mage"] img').getAttribute("src")==="/static/wow/class-mage.png");
+      const lineup=board().querySelector('.rg-lineup381');
+      check("confirmed role columns show group numbers and real class art without including offers",
+        lineup.querySelectorAll("li").length===6 && !lineup.textContent.includes("Pending offer") &&
+        lineup.querySelector('[data-raider-class="mage"] b').textContent==="G1" &&
+        lineup.querySelector('[data-raider-class="mage"] img').getAttribute('src')==='/static/wow/class-mage.png');
       check("groups fit on this viewport with no horizontal scrolling",board().scrollWidth<=board().clientWidth+1&&
         parties().every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1));
       const saves=[];let reads=0,mode="save";
@@ -176,5 +198,63 @@ export async function checkRoster357(root, check) {
       }
     };
     await group();
+    const saved=[],options=[];
+    let canDelegate=true;
+    window.fetch=async(url,init)=>{
+      if(!String(url).startsWith('/api/'))return before(url,init);
+      const u=new URL(url, location.href);
+      if(init.method!=='GET'||u.pathname!=='/api/community/raid-schedule'||u.searchParams.get('raidOptions')!=='1')
+        throw Error('unexpected raid setup action');
+      const q=u.searchParams.get('q');
+      options.push(q);
+      return Response.json({canDelegate,leaders:q==='Scout'||!canDelegate?[{id:'111111111111111111',name:'Scout'}]:[],
+        posts:[{id:'222222222222222222',name:'#approved-room'}],channels:[{id:'333333333333333333',name:'Meeting room'}]});
+    };
+    const setup=eventForm(null, async v=>{saved.push(v);return 'unchanged';},{raid:true});
+    app.replaceChildren(setup);
+    const field=k=>setup.querySelector('#f-ev-'+k);
+    await until(()=>field('channel').options.length===2);
+    type(field('title'),'Test setup');
+    type(field('leader-query'),'Scout');control('Find leader').click();
+    await until(()=>field('leader').options.length===2);
+    type(field('leader'),'111111111111111111');
+    type(field('post'),'222222222222222222');
+    type(field('channel'),'333333333333333333');
+    type(field('capacity'),'10');
+    for(const [k,n] of [['tank','1'],['healer','2'],['damage','7']]) type(setup.querySelector('[data-role="'+k+'"]'),n);
+    field('zone-search').value='Chicago';field('zone-search').dispatchEvent(new Event('input'));
+    type(field('time-zone'),'America/Chicago');
+    check('creation picks approved destinations and narrows named zones without a write',
+      options.join(',')===',Scout'&&field('time-zone').options.length===3&&field('time-zone').value==='America/Chicago'&&
+      !saved.length&&setup.scrollWidth<=setup.clientWidth+1);
+    type(field('start'),'2027-03-14');type(field('time'),'02:30');
+    setup.requestSubmit();
+    check('a nonexistent local hour cannot schedule a raid',!saved.length&&setup.textContent.includes('does not exist'));
+    type(field('start'),'2027-11-07');type(field('time'),'01:30');
+    setup.requestSubmit();
+    check('clock overlap requires an explicit occurrence',!saved.length&&field('occurrence').options.length===3&&field('occurrence').value==='');
+    type(field('occurrence'),field('occurrence').options[2].value);
+    setup.requestSubmit();
+    await until(()=>saved.length===1);
+    const value=saved[0];
+    check('later Chicago occurrence preserves leader, room, destination and requested role counts',
+      Date.parse(value.startsAt)===Date.parse('2027-11-07T07:30:00Z')&&value.leaderId==='111111111111111111'&&
+      value.postId==='222222222222222222'&&value.channelId==='333333333333333333'&&
+      value.roleTargets.tank===1&&value.roleTargets.healer===2&&value.roleTargets.damage===7);
+    const edit=eventForm({...e,isRaid:true,startsAt:'2027-11-07T07:30:26.000Z'},async v=>{saved.push(v);return 'unchanged';});
+    app.replaceChildren(edit);edit.requestSubmit();
+    await until(()=>saved.length===2);
+    check('editing an existing raid keeps the original seconds and cannot overwrite its creation choices',
+      Date.parse(saved[1].startsAt)===Date.parse('2027-11-07T07:30:26Z')&&
+      !('leaderId' in saved[1])&&!('channelId' in saved[1])&&!('postId' in saved[1])&&options.length===2);
+    canDelegate=false;
+    const limited=eventForm(null,async()=>{throw Error('unexpected save');},{raid:true});
+    app.replaceChildren(limited);
+    await until(()=>limited.querySelector('#f-ev-post').options.length===2);
+    check('a scheduling-only viewer cannot see cohost identities or private staff destinations',
+      limited.querySelector('.rc-search381').hidden && limited.querySelector('[data-field=ev-leader]').hidden &&
+      !limited.textContent.includes('Scout') && !limited.outerHTML.includes('111111111111111111') &&
+      !limited.outerHTML.includes('1581033163721805924') && limited.textContent.includes('Only organizers') &&
+      !limited.querySelector('#f-ev-post').disabled && !limited.querySelector('#f-ev-channel').disabled);
   }finally{window.fetch=before;}
 }

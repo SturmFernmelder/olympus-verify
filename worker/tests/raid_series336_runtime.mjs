@@ -27,7 +27,8 @@ export async function checkSeries336(env,check,owner,member){
  const intake=fields=>db.prepare("INSERT INTO community_event_changes(event_id,action,at,fields) VALUES(?1,'updated',unixepoch(),?2)").bind(id,JSON.stringify(fields));
  const policy={slot:'farm',version:1,limits:[{kind:'role',key:'healer',max:2}]};
  await db.batch([intake(['raidSignupForm338',{questions:['Example raid question?'],emoji:{healer:'💚'}}]),intake(['signupDeadline332',60]),intake(['seatPolicy335',policy]),intake(['compositionTargets333','priest/holy=2',2])]);
- const entry=controls(await event(owner)).find(b=>b.label==='Recurring series'),publicCard=await event(member);
+ const menu=controls(await event(owner)).find(b=>b.label==='Organizer tools');
+ const entry=controls(await click(owner,menu.custom_id)).find(b=>b.label==='Recurring series'),publicCard=await event(member);
  const page=await click(owner,entry.custom_id),start=controls(page).find(b=>b.label==='Start recurring series…');
  let outsider=false;try{await click(member,entry.custom_id.replace(owner.id,member.id));}catch{outsider=true;}
  const made=await submit(owner,start,{zone:'Etc/UTC',next:future(3),weeks:'1'}),btn=controls(made);

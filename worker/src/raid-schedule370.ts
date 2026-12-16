@@ -10,6 +10,7 @@ import { cutoffSql332 } from "./raid-signup-deadline332";
 import { isoToSeconds, secondsToIso } from "./community-time";
 import { consumeRateLimit280, rateLimitHeaders280 } from "./soft-rate-limit280";
 import { schedulingAuthority370 } from "./community-events";
+import { raidOptions381 } from "./raid-meta381";
 
 const eventId = /^[A-Za-z0-9_-]{22}$/;
 const denied = () => apiJson({ error: "schedule_access", message: "Sign in with your current Discord server account." }, 403);
@@ -24,6 +25,11 @@ export async function raidSchedule370(request: Request, env: Env, ctx: Community
   if (rate.limited) return apiJson({ error: "slow_down" }, 429, rateLimitHeaders280(rate));
   const params = new URL(request.url).searchParams;
   const standing = env.DB.prepare("SELECT 1 AS ok WHERE NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?1 AND banned=1)").bind(me);
+  if (params.get("raidOptions")==="1") {
+    const permission=await schedulingAuthority370(env,ctx);
+    if (!permission.raid) return denied();
+    return raidOptions381(env,ctx,params.get("q")??"",permission.roster);
+  }
   if (params.has("receipt")) {
     // Recovery of an uncertain save reveals only whether this account's
     // original form was stored. Never return event or participant data.

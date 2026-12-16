@@ -5,13 +5,16 @@ import {assistant373,assistantSql373} from './raid-assistants373';
 import {browserEventId340,originalWebRaidPlanner340} from './raid-web-authority340';
 import {cutoffSql332,pausedAt341,scheduledCutoff341} from './raid-signup-deadline332';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
+import { currentGroups376 } from './raid-groups376';
 /** Signed Discord calendar adapter. Uses the existing event tables and privacy
  * families, but never calls the browser writer with a fabricated session. */
 import type { Env } from './env';
 import { now } from './db';
-import { DB_NOW, communityFeatures, randomToken } from './community-context';
+import { DB_NOW, communityFeatures, qualifiesSql, randomToken } from './community-context';
+import type {raidOrganizerFence307} from './guild-roster-decisions307';
 import { scanLimit } from './community-directory';
 import { calendarRoom, EVENT_RETENTION_S, historyStatement, opHash, parseField, rsvpStatements, timeOf } from './community-events';
+import { prepareRaidMeta381, raidMetaHistory381 } from './raid-meta381';
 import { isoToSeconds, secondsToIso } from './community-time';
 import {sign} from './site-core';
 import { currentGuildActor219, guildActorBatch219, guildActorFence219, guildStaffNow219, guildCalendarRolesNow219, type GuildActor219 } from './guild-command-authority219';
@@ -28,7 +31,7 @@ export interface CardTotals357 {
   tank:number; healer:number; damage:number;
   my_answer:string|null; my_decision:string|null; my_role:string|null; my_earlier:number|null;
 }
-export interface CalendarEvent219 extends Partial<CardTotals357> { guild_raid?:number;id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
+export interface CalendarEvent219 extends Partial<CardTotals357> { guild_raid?:number;role_targets?:string|null;id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false,card=false):Promise<CalendarEvent219[]> {
@@ -52,7 +55,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
    s.my_answer,s.my_role,s.my_decision,s.my_earlier`:'';
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
-   SELECT id,title,details,starts_at,duration_min,capacity,status,revision,retain_until,created_at,publication_closed,attendance_generation,
+   SELECT id,title,details,starts_at,duration_min,capacity,role_targets,status,revision,retain_until,created_at,publication_closed,attendance_generation,
      (e.op_id=e.id OR e.op_id GLOB 'series336:*') guild_raid
      ,${pausedAt341()} signup_paused_at,${scheduledCutoff341()} signup_deadline,created_by=?3 AS own
      FROM community_events AS e WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
@@ -127,7 +130,8 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  const signupForm=request&&v.signupForm?readForm338(v.signupForm):null;
  // Preserve the existing template and copy inputs for retries across deployments.
  const nonce=randomToken(),endsAt=startsAt+durationMin*60;
- const baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})});
+ const meta=await prepareRaidMeta381(env,a.id,v,request?('webOperation' in request?'Web planner':'Discord planner'):v.source381??'Discord planner',id);
+ const baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})},meta.key);
  const hash=profile?await profile.hash(baseHash,seatPolicy,signupForm):baseHash;
  let sourceSql=preview?' AND ?14>'+DB_NOW:'',sourceArgs:(number|string)[]=preview?[preview.until]:[];
  if(request){
@@ -150,9 +154,11 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
    sourceArgs=[eventId219(source.event),source.revision];
   }
  }
+ if(meta.leaderId){sourceSql+=meta.guard(14+sourceArgs.length,9);sourceArgs.push(meta.leaderId);}
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
+   ...raidMetaHistory381(env,id,a.id,at,nonce,meta),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),
    ...(profile?profile.rows(nonce):[]),
   ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
@@ -201,16 +207,35 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
  return (result[0]?.results[0] as {confirmed_nonce?:string}|undefined)?.confirmed_nonce===nonce;
 }
 export const ROSTER_PAGE_219 = 20;
-export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1):Promise<Record<string,unknown>[]> {
- const out=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} display_name,s.character_name,s.status,s.raid_role,s.decision,s.rsvp_starts_at IS NOT e.starts_at AS earlier,${rsvpPreferenceSql219()} AS preference,
+type Manager381=Awaited<ReturnType<typeof raidOrganizerFence307>>;
+// Private cards only. Both queries bind the viewer at ?5 and the organizer
+// fence at ?6 onwards. Never expose a historical, absent or declined class.
+export function rosterClassSql381(env:Env,a:GuildActor219,manager:Manager381):string {
+ const organizer=manager?'('+manager.sql+') AND '+qualifiesSql('?5')+' AND '+guildActorFence219(env,a,5):'0';
+ return `CASE WHEN e.status='scheduled' AND e.starts_at+60*e.duration_min>unixepoch()
+   AND s.rsvp_starts_at=e.starts_at AND s.status IN ('yes','tentative') AND s.decision IS NOT 'declined'
+   AND (s.discord_id=?5 OR (${organizer})) THEN d.class_name END`;
+}
+export async function calendarRoster219(env:Env,a:GuildActor219,id:string,page=1,event?:CalendarEvent219,manager:Manager381=null):Promise<Record<string,unknown>[]> {
+ const grouped=a.guild===OLYMPUS_FOREVER_ID&&event?.id===id;
+ // Sort before pagination. A damage signup without a current melee/ranged
+ // preference belongs in Flexible. Never infer a role from class or spec.
+ const roleOrder=grouped?`CASE WHEN s.status='no' THEN 5 ELSE CASE COALESCE(preference,s.raid_role)
+    WHEN 'tank' THEN 0 WHEN 'healer' THEN 1 WHEN 'melee' THEN 2 WHEN 'ranged' THEN 3 ELSE 4 END END,`:'';
+ const out=await guildActorBatch219(env,a,[env.DB.prepare(`WITH ${currentGroups376(env)}
+  SELECT ${eventParticipantNameSql226(env,'u')} display_name,g.party,s.character_name,s.status,s.raid_role,s.decision,s.rsvp_starts_at IS NOT e.starts_at AS earlier,${rsvpPreferenceSql219()} AS preference,
+  ${grouped?rosterClassSql381(env,a,manager)+' AS cls,':''}
   own.state attendance,
   own.reason_code,
-  CASE WHEN ?3=1 AND s.discord_id=?4 THEN 1 ELSE 0 END attendance_visible
+  CASE WHEN ?3=1 AND s.discord_id=?5 THEN 1 ELSE 0 END attendance_visible
   FROM community_event_signups s JOIN site_users u ON u.discord_id=s.discord_id JOIN community_events e ON e.id=s.event_id
-  LEFT JOIN community_event_attendance own ON own.event_id=e.id AND own.discord_id=s.discord_id AND s.discord_id=?4 AND ?3=1
+  LEFT JOIN groups376 g ON g.discord_id=s.discord_id
+  ${grouped?'LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id':''}
+  LEFT JOIN community_event_attendance own ON own.event_id=e.id AND own.discord_id=s.discord_id AND s.discord_id=?5 AND ?3=1
     AND own.recorded_at>=e.starts_at AND e.starts_at<=${DB_NOW}
-  WHERE s.event_id=?1 AND ${eventParticipantSql226(env,'s.discord_id')}
-  AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW} ORDER BY s.updated_at,s.discord_id LIMIT ${ROSTER_PAGE_219+1} OFFSET ?2`).bind(eventId219(id),(page-1)*ROSTER_PAGE_219,communityFeatures(env).has('attendance')?1:0,a.id)]);
+  WHERE s.event_id=?1 AND (?4 IS NULL OR e.revision=?4) AND ${eventParticipantSql226(env,'s.discord_id')}
+  AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW} ORDER BY ${roleOrder}s.updated_at,s.discord_id LIMIT ${ROSTER_PAGE_219+1} OFFSET ?2`).bind(
+   eventId219(id),(page-1)*ROSTER_PAGE_219,communityFeatures(env).has('attendance')?1:0,grouped?event.revision:null,a.id,...(grouped&&manager?manager.values:[]))]);
  return out[0]!.results as Record<string,unknown>[];
 }
 export async function attendanceCalendar219(env:Env,a:GuildActor219,id:string,action:string,target:unknown,state:unknown,expected?:Pick<CalendarEvent219,'starts_at'|'revision'>):Promise<boolean> {

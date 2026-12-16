@@ -121,7 +121,11 @@ export function eventArt357(h,box,e) {
   const meta=box.querySelector(".rp-meta");
   if(meta)meta.prepend(badge);
   const row=box.querySelector(".rp-role-strip"),bars=roleBars357(h,e);
-  if(row&&bars)row.after(bars);
+  if(row&&bars){
+    // Complete target bars carry every count already. Keep the plain totals for a partial plan.
+    if(e.isRaid&&bars.children.length===3)row.replaceWith(bars);
+    else row.after(bars);
+  }
 }
 
 export function paintRoster357(h,box,controls,getRows,filter,refresh) {

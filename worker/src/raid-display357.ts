@@ -121,7 +121,8 @@ export function rosterEmbed357(e:CalendarEvent219,url:string,rows:Row[],page:num
      const pick=r.status==='no'?'Absent':nameOf(r.preference??r.raid_role??r.status);
      const choice=pick==='Bench'?'Bench request':roleLabel357(pick);
      const previous=index===5&&r.decision?' · Previously '+(r.decision==='bench'?'waitlisted':nameOf(r.decision).toLowerCase()):'';
-     const line='**'+player+'**'+character+' · '+choice+previous+
+     const party=index===0&&typeof r.party==='number'&&Number.isInteger(r.party)&&r.party>=1&&r.party<=20?' · Group '+r.party:'';
+     const line='**'+player+'**'+character+' · '+choice+party+previous+
        (r.attendance_visible===1&&e.starts_at<=now()?' · Your attendance '+(r.attendance?clean(attendanceLabel339(e.attendance_labels,r.attendance,r.reason_code),25):'unrecorded'):'');
      if(value.length+line.length+1>1024){add();value='';}
      value+=(value?'\n':'')+line;

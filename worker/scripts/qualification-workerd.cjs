@@ -61,6 +61,9 @@ async function run(){
         const schedule370=/^Bot synthetic-schedule370-(officer|council|sub|lead|prime|member|expired|pending)$/.exec(request.headers.get('Authorization')||'');
         if(schedule370){
           assert.equal(u.origin,'https://discord.com');assert.equal(request.method,'GET');
+          // This planner can schedule, but has no readable meeting-room inventory.
+          if(schedule370[1]==='lead'&&['/guilds/1578862258392408185','/guilds/1578862258392408185/channels','/channels/1581033163721805924'].includes(p))
+            return Response.json({message:'No channel inventory'},{status:403});
           const subject=/^\/guilds\/(1578862258392408185|236932545793490944)\/members\/(\d{17,20})$/.exec(p);
           assert.ok(subject);
           const office={officer:'1578862258501460035',council:'1578862258413641928',sub:'1579150288793636955',
@@ -74,6 +77,8 @@ async function run(){
           if(p==='/users/@me')return Response.json({id:'1550176895671341076',bot:true});
           if(p==='/guilds/1578862258392408185')return Response.json({id:'1578862258392408185',owner_id:'800000000000034199',
             roles:[{id:'1578862258392408185',permissions:'1024'},{id:'1552077551839617104',permissions:'1048576'}]});
+          if(p==='/channels/1581033163721805924')return Response.json({id:'1581033163721805924',name:'raid-leads',
+            guild_id:'1578862258392408185',type:0,permission_overwrites:[{id:'800000000000000761',type:1,allow:'65536',deny:'0'}]});
           if(p==='/guilds/1578862258392408185/channels'){
             const row={guild_id:'1578862258392408185',type:2,parent_id:'800000000000034100',permission_overwrites:[]};
             return Response.json([

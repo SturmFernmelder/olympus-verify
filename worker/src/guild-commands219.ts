@@ -6,7 +6,9 @@ import {previewRaid380,scheduleModal380} from './raid-schedule380';
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
-import {calendarEmbed357,eventEmbed357,rosterEmbed357} from './raid-display357';
+import {calendarEmbed357} from './raid-display357';
+import {raidDetail381,raidRoster381} from './raid-cards381';
+import {raidOrganizerFence307} from './guild-roster-decisions307';
 import {offerControl374} from './raid-confirmation374';
 import {readTheme357,roleLabel357} from './raid-theme357';
 import {presetQuestionModal338} from './raid-extra330';
@@ -42,7 +44,7 @@ const page219=(value:unknown)=>{if(value===undefined)return 1;if(!Number.isSafeI
 export function rsvpComponents219(event:Pick<CalendarEvent219,'id'|'revision'>&Partial<Pick<CalendarEvent219,'signup_cutoff'>>,host:string, actor?:GuildActor219):ActionRow[] {
  const choices=event.signup_cutoff!==undefined&&event.signup_cutoff<=now()?['absent']:RSVP_CHOICES_219;
  const buttons=choices.map(choice=>({type:2 as const,style:choice==='absent'?2:3,label:roleLabel357(choice[0]!.toUpperCase()+choice.slice(1)),custom_id:`raid219:rsvp:${event.id}:${event.revision}:${choice}`}));
- return [{type:1,components:buttons.slice(0,4)},{type:1,components:[...buttons.slice(4),actor ? {type:2,style:2,label:'Raid hub',custom_id:['r222',actor.id,actor.deadline,'hub','-',0,1].join(':')} : {type:2,style:5,label:'Open calendar',url:siteMemberLink(host,'community/calendar/'+event.id)}]}];
+ return [{type:1,components:buttons.slice(0,4)},{type:1,components:[...buttons.slice(4),...(actor ? [{type:2 as const,style:2,label:'Raid hub',custom_id:['r222',actor.id,actor.deadline,'hub','-',0,1].join(':')}] : []), {type:2,style:5,label:'Open raid',url:siteMemberLink(host,'community/calendar/'+event.id)}]}];
 }
 export interface Answer219 {content?:string;embeds?:GuildEmbed219[];components?:(ActionRow|HubRow222)[]}
 export function assertGuildAnswer219(answer:Answer219):void {
@@ -80,8 +82,8 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(!['raid','event'].includes(name))return {embeds:[await referenceLookup219(env,a,name)]};
  if(['schedule','create'].includes(sub)){
   if(a.guild===OLYMPUS_FOREVER_ID&&!/(?:Z|[+-]\d\d:\d\d)$/i.test(String(v.starts??'').trim()))return previewRaid380(env,a,i,v);
-  const event=await createCalendar219(env,a,v);
-  return {content:'Raid scheduled. These buttons update your own signup. Use /raid remind to arm a public reminder.',embeds:[eventEmbed357(event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
+  const event=await createCalendar219(env,a,{...v,source381:`/${name} ${sub}`});
+  return {content:'Raid scheduled. These buttons update your own signup. Use /raid remind to arm a public reminder.',embeds:[await raidDetail381(env,a,event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
  }
  if(sub==='list'){
   const events=await readCalendar219(env,a,undefined,page219(v.page),false,true);
@@ -92,13 +94,14 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  }
  const id=eventId219(v.id),event=(await readCalendar219(env,a,id,1,false,sub==='roster'))[0];if(!event)throw Error('This calendar event is unavailable.');
  if(sub==='roster'){
-  const rows=await calendarRoster219(env,a,id,page219(v.page));
+  const manager=a.guild===OLYMPUS_FOREVER_ID?await raidOrganizerFence307(env,a,event,6):null;
+  const rows=await calendarRoster219(env,a,id,page219(v.page),event,manager);
   const rosterUrl=siteMemberLink(host,'community/calendar/'+id+'/roster');
   const components=event.status==='scheduled'&&event.starts_at>now()?rsvpComponents219(event,host,a):[];
   components.push({type:1,components:[{type:2,style:2,label:'Roster assignments & waitlist',custom_id:['r222',a.id,a.deadline,'assign',id,event.revision,1].join(':')}]});
   const offer=await offerControl374(env,a,event);
   if(offer?.control)components.unshift({type:1,components:[offer.control]});
-  return {content:offer?.text,embeds:[rosterEmbed357(event,rosterUrl,rows,page219(v.page))],components};
+  return {content:offer?.text,embeds:[await raidRoster381(env,a,event,rosterUrl,rows,page219(v.page))],components};
  }
  if(sub==='rsvp'){
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));
@@ -142,7 +145,13 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
  const update=privateUpdate(a.id),path=`${API}/webhooks/${env.DISCORD_APP_ID}/${i.token}/messages/@original`;
  defer(async()=>{
   let answer:Answer219;
-  try{answer=await executeGuildCommand219(env,a,i);assertGuildAnswer219(answer);}catch(e){answer={content:e instanceof Error&&e.message.length<=300&&!/https?:|token|secret|SQL|constraint/i.test(e.message)?e.message:'The command could not be confirmed. Check the current result in Discord before repeating the action.'};}
+  try{answer=await executeGuildCommand219(env,a,i);if(i.type===2 && (i.data?.name==='raid'||i.data?.name==='event')){
+    const action=subcommand(i);
+    const trail='<@'+a.id+'> · /'+i.data.name+(action&&/^[a-z0-9_-]{1,32}$/.test(action)?' '+action:'');
+    const text='-# '+trail+(answer.content?'\n'+answer.content:'');
+    if(text.length<=2000)answer={...answer,content:text};
+   }
+   assertGuildAnswer219(answer);}catch(e){answer={content:e instanceof Error&&e.message.length<=300&&!/https?:|token|secret|SQL|constraint/i.test(e.message)?e.message:'The command could not be confirmed. Check the current result in Discord before repeating the action.'};}
   if(!await currentGuildActor219(env,a))answer={content:'Your account or original request changed. Check My status and run a fresh command.'};
   // New interaction required after expiry. No token refresh, background replay,
   // public fallback, follow-up POST or retry is permitted.
