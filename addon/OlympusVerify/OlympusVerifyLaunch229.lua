@@ -473,10 +473,6 @@ local function EnvelopeMac(envelope, macs, memberChecks)
   return CachedMac(envelope,purpose.."|1|"..envelope.id.."|"..table.concat(macs,","))
 end
 
--- .379: hand an unchanged request across an import only in the first half
--- of its ten-minute window. A later export needs time for every page on
--- the new receipt. Never extend the old control, page or promotion intent.
-local CHECKLIST_HANDOFF_SECONDS=300
 local function AllSweepReadsTerminal(envelope,identity,now,memberChecks)
   local data=OlympusInitiateChecks
   if memberChecks then data=OlympusMemberChecks end
@@ -1051,6 +1047,16 @@ local function AlertOfficer()
   if identity and api.Roster and Read(api.Roster.IsEnrolledPrimeGM,identity.guild,identity.realm,identity.rank,identity.guid)==true then return identity end
 end
 local armedHere
+-- A late export needs time for new pages, but a plain reload or a
+-- ready-list import must keep the result being loaded. Neither renews it.
+local function ImportingReadyReview()
+  if armedHere and OlympusVerifyDB and OlympusVerifyDB.primeReadyReview==armedHere then return true end
+  local sync=type(OlympusVerifyAutoSync)=="table" and Read(OlympusVerifyAutoSync.Status)
+  return type(sync)=="table" and sync.requested==false
+end
+local function ChecklistWindow()
+  return ImportingReadyReview() and 599 or 300
+end
 function Q.ArmReadyReview()
   local identity=AlertOfficer()
   if not identity or type(OlympusVerifyDB)~="table" then return false end
@@ -1815,7 +1821,7 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   local observedAt=exportedAt or now
   local reusable=exportedAt and ExactKeys(old,SWEEP_KEYS) and type(prior)=="table" and prior.id==old.id
     and old.version==1 and ArraySize(old.controls,1000)
-    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-CHECKLIST_HANDOFF_SECONDS,now)
+    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-ChecklistWindow(),now)
   -- Importing a result also saves a new full roster. An unrelated login or
   -- row reorder must not replace the request WoW is about to load. Bind the
   -- actor, rank table, and every eligible GUID's exact name and native rank.
@@ -1869,8 +1875,7 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   end
   if reusable and #controls==#old.controls and EnvelopeMac(old,macs,true)==old.mac and prior.proof==inputProof(old) then
     local terminal,allCurrent=AllSweepReadsTerminal(old,identity,now,true)
-    local sync=allCurrent and type(OlympusVerifyAutoSync)=="table" and Read(OlympusVerifyAutoSync.Status)
-    if not terminal or type(sync)=="table" and sync.requested==false then return old,total,held,prior end
+    if not terminal or allCurrent and ImportingReadyReview() then return old,total,held,prior end
   end
   for i,control in ipairs(controls) do
     db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
@@ -2033,7 +2038,7 @@ function Q.PrepareRosterChecks(roster)
   end
   local controls,macs={},{}
   local reusable=ExactKeys(old,SWEEP_KEYS) and old.version==1 and ArraySize(old.controls,50)==math.ceil(#first/20)
-    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-CHECKLIST_HANDOFF_SECONDS,now)
+    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-ChecklistWindow(),now)
   for index=1,#first,20 do
     local ids={}
     for i=index,math.min(index+19,#first) do ids[#ids+1]=first[i] end

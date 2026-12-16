@@ -338,7 +338,10 @@ for _,blank in ipairs({false,true}) do
   check(mode.." old partial checks remain on their original deadline before a new export",
     current.backgroundChecks.checked==20 and current.memberChecks.checked==20
       and current.freshness[f.id].expiresAt==e.NOW+28)
-  e.OlympusVerifyAutoSync={Status=function() return {requested=true} end}
+  e.OlympusVerifyAutoSync={Status=function() return {requested=false} end}
+  check(mode.." plain reload still imports the partial recommendations with 28 seconds left",
+    prepare()==oldInitiates and db.memberPromotionChecks==oldMembers and f.q.Current().freshness[f.id].expiresAt==e.NOW+28)
+  e.OlympusVerifyAutoSync.Status=function() return {requested=true} end
   local initiates=assert(prepare())
   local members=assert(db.memberPromotionChecks)
   check(mode.." a full export with 28 seconds left replaces both partially loaded checklists",
@@ -991,7 +994,16 @@ local function notifications(blank)
     end
   end
   local function poll(safe) f.q.PollInitiateAlerts(function() return safe~=false end) end
-  return f,e,cycle,second,publish,poll,calls
+  return f,e,cycle,second,publish,poll,calls,prepare
+end
+for _,blank in ipairs({false,true}) do
+  local f,e,cycle,_,publish,_,_,prepare=notifications(blank)
+  e.NOW=e.NOW+572
+  e.OlympusVerifyAutoSync.Status=function() return {requested=true} end
+  check("explicit ready-list import preserves the same pre-expiry evidence",
+    f.q.ArmReadyReview() and prepare()==cycle)
+  f.q.CancelReadyReview()
+  check("cancelling ready-list import restores regular renewal",prepare().id~=cycle.id)
 end
 do
   local f,e,cycle,_,publish,poll=notifications(false)
