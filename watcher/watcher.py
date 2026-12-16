@@ -121,7 +121,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.58"
+WATCHER_VERSION = "0.6.59"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -410,11 +410,15 @@ class Worker:
         req.add_header("Authorization", f"Bearer {self.token}")
         req.add_header("Content-Type", "application/json")
         req.add_header("User-Agent", f"olympus-verify-watcher/{WATCHER_VERSION}")
+        # Allow slow membership work to return its original receipt. A timeout
+        # can happen after commit, so this remains a single, isolated attempt.
+        isolated = (method == "POST" and path == intake242.PATH and retries == 1
+                    and getattr(self, "membership_only", False) is True and intake242.isolated_native_whisper(body))
         delay = 2
         for attempt in range(retries):
             started, monotonic_start = time.time(), time.monotonic()
             try:
-                with self.opener.open(req, timeout=20) as res:
+                with self.opener.open(req, timeout=45 if isolated else 20) as res:
                     try:
                         limit = STRICT_DISPLAY_MAX_BYTES if path == STRICT_DISPLAY_PATH else launch_operations229.MAX_BYTES if log_path == "/queue/launch-operations" else None
                         payload = res.read(limit + 1) if limit is not None else res.read()
@@ -491,6 +495,13 @@ class Worker:
                     log(f"worker {method} {log_path} -> {code}")
                     self.last_refusal = code
                     return True, None
+                if isolated:
+                    try:
+                        e.close()
+                    except (OSError, http.client.HTTPException):
+                        pass
+                    log(f"worker {method} {log_path} -> {code}, whisper outcome unknown; not replayed")
+                    break
                 log(f"worker {method} {log_path} -> {code}, retry {attempt + 1}/{retries}")
                 if method == "GET" and log_path == "/health":
                     try:
@@ -505,6 +516,9 @@ class Worker:
                                or isinstance(reason, OSError) and reason.errno in (errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH))
                 self.last_startup_transient280 = (method == "GET" and log_path == "/health"
                     and isinstance(reason, (TimeoutError, ConnectionResetError, ConnectionRefusedError, http.client.RemoteDisconnected)))
+                if isolated:
+                    log(f"worker {method} {log_path} unreachable ({type(e).__name__}), whisper outcome unknown; not replayed")
+                    break
                 log(f"worker {method} {log_path} unreachable ({type(e).__name__}), retry {attempt + 1}/{retries}")
             if not (method == "GET" and log_path == "/health" and attempt+1 == retries):
                 time.sleep(delay)
@@ -728,6 +742,7 @@ class Watcher:
         self.unverified_poll = _seconds(cfg, "unverified_poll_seconds", 1800)
         self._last_unverified_pull = 0.0
         self._next_strict_display_pull = 0.0
+        self._whisper_display_check: tuple[int, int, str, dict[str, str]] | None = None
         self._initiate_priority: tuple[str, int, frozenset[str]] | None = None
         self._pending_handle_notice: set[bytes] = set()
         self._handle_notice_dates = None
@@ -3472,10 +3487,22 @@ class Watcher:
         if not self.membership_only or self._custody_halted:
             return
         at = int(time.time())
-        if at < self._next_strict_display_pull:
-            return
+        followup = at < self._next_strict_display_pull
+        if followup:
+            # Officer Recovery can link a pending whisper independently of our
+            # original POST. Check local state before any extra network read.
+            check = self._whisper_display_check
+            if not check or at < check[0] or at >= check[1] + 600:
+                return
+            _, snapshot_at, scope, unverified = check
+            self._whisper_display_check = (at + 60, snapshot_at, scope, unverified)
+            if (not intake242.unresolved_whisper(self, unverified, scope, snapshot_at, at)
+                    or int(time.time()) >= snapshot_at + 600):
+                return
+        else:
+            self._whisper_display_check = None
+            self._next_strict_display_pull = at + 300
         cadence = min(1800, max(300, self.unverified_poll))
-        self._next_strict_display_pull = at + 300
         ok, response = self.worker.call("GET", STRICT_DISPLAY_PATH, retries=1)
         bindings = []
         bound = ok and isinstance(response,dict) and response.get('protocol')==STRICT_DISPLAY_BOUND
@@ -3516,11 +3543,20 @@ class Watcher:
                 and response['snapshotAt']==self._standing_native323[0]):
             veteran_staging.respond(self,(response['fetchedAt'],set(bindings)))
         if self._write_projection280(path, body, inputs) is not None:
+            self._whisper_display_check = None
             self._publish_standing323()
             self._next_strict_display_pull = at + cadence
             self._check_published_handles(response, int(time.time()))
             scope = hashlib.sha256(('native-scope|1|' + response['guild'] + '|' + response['realm']).encode()).hexdigest()[:16]
             self._initiate_priority = (scope, response['snapshotAt'], frozenset(row['guid'] for row in response['verified']))
+            # Only a validated, successfully written roster can open this
+            # window. Its original snapshot time limits every follow-up.
+            finished = int(time.time())
+            expires = response['snapshotAt'] + 600
+            if (response["protocol"] == STRICT_DISPLAY_PROTOCOL and response["unverified"]
+                    and response["snapshotAt"] <= finished and finished + 60 < expires):
+                self._whisper_display_check = (finished + 60, response["snapshotAt"], scope, {
+                    row["guid"]: codes.normalize_character(row["name"]) for row in response["unverified"]})
             # A link can be visible before the separate Discord name lookup finishes.
             # Read the authentic display again, at most three times per fresh roster.
             snapshot = (response["guild"], response["realm"], response["snapshotAt"])
@@ -3533,7 +3569,8 @@ class Watcher:
                 self._next_strict_display_pull = at + 60
         else:
             self._publish_standing323()
-            self._next_strict_display_pull=at+30
+            if not followup:
+                self._next_strict_display_pull=at+30
 
     def _check_published_handles(self, response: dict, now: int) -> None:
         # Called only after the authenticated display passed validation and the local write.

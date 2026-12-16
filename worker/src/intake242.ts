@@ -62,6 +62,7 @@ export async function postIntake242(env:Env,body:{entries?:unknown},origin?:Orig
  if(!rows||rows.length>25)return json({error:'entries_limit_25'},400);
  const acknowledgements:Record<string,unknown>[]=[],deferred:Record<string,unknown>[]=[],policyHolds:Record<string,unknown>[]=[];let createdAny=false,originalProofLedgerRead=false;
  let ordinaryWhisperId:string|null=null;
+ let companions:readonly Readonly<Record<string,unknown>>[]=[];
  if(origin){
   const original=originalWatcherIntake285(origin);original.check();
   if(original.env!==env||rows!==original.entries)throw Error('original_intake_body_changed');
@@ -69,7 +70,13 @@ export async function postIntake242(env:Env,body:{entries?:unknown},origin?:Orig
   const result=await processNewLateWhisperIntake285(origin),outcome=lateWhisperIntakeOutcome285(result);original.check();
   if(!outcome)throw Error('original_intake_outcome_missing');originalProofLedgerRead=outcome.ledgerRead;
   ordinaryWhisperId=outcome.ordinaryWhisperId;
-  if(outcome.kind==='legacy_mixed'||outcome.kind==='legacy_retained'){
+  if(outcome.kind==='not_applicable'&&ordinaryWhisperId&&outcome.unprocessedIds.length&&rows.length>1){
+   const primary=original.entries.filter(row=>row.id===ordinaryWhisperId);
+   companions=original.entries.filter(row=>row.id!==ordinaryWhisperId);
+   if(primary.length!==1||companions.length!==outcome.unprocessedIds.length||
+      companions.some(row=>!outcome.unprocessedIds.includes(String(row.id))))throw Error('original_intake_group_changed');
+   body={entries:primary};
+  }else if(outcome.kind==='legacy_mixed'||outcome.kind==='legacy_retained'){
    // Unsupported co-batched rows retain their original ordinary verifier. Only
    // the exact late rows skipped above wait; no historical claim was attempted.
    const skipped=new Set(outcome.selectedIds),held=new Set(outcome.heldIds);for(const id of skipped){const entry=rows.find(value=>value&&typeof value==='object'&&(value as Record<string,unknown>).id===id) as Record<string,unknown>|undefined;if(outcome.kind==='legacy_retained')acknowledgements.push({id,character:typeof entry?.character==='string'?entry.character:'',guid:typeof entry?.guid==='string'?entry.guid:'',status:'rejected',outcome:'forward_original_retained'});else if(held.has(id))policyHolds.push({id,outcome:'intake_policy_held'});else if(entry)deferred.push({id,character:typeof entry.character==='string'?entry.character:'',guid:typeof entry.guid==='string'?entry.guid:'',outcome:'membership_source_pending',originalNoEffect:true});}
@@ -123,10 +130,10 @@ export async function postIntake242(env:Env,body:{entries?:unknown},origin?:Orig
     if(e.source==='mail'&&e.mailProof242){const witness=await mailWitness242(env,e,character,String(e.code??''));if(witness){proof=witness.nativeMembership;guid=witness.guid;}}
     const dispatchAt=now();
     if(!Number.isSafeInteger(observedAt)||observedAt<1||observedAt>dispatchAt+5){acknowledgements.push({...base,status:'rejected',outcome:'invalid_source_time'});continue;}
-    // A sole original positive from a capable Watcher can wait one five-second
+    // A selected original positive from a capable Watcher can wait one five-second
     // retry interval. Send the exact no-dispatch receipt before a near-expiry
     // proof can enter a claim whose reply might be lost.
-    if(ordinaryWhisperId===id && observedAt+600-dispatchAt<=5){
+    if(ordinaryWhisperId===id && captureNativeMembershipProof(proof)?.member && observedAt+600-dispatchAt<=5){
      deferred.push({...base,bodySHA256:await canonicalIntakeBodySHA285(e),outcome:'intake_capacity_pending285',originalNoEffect:true});
      continue;
     }
@@ -158,6 +165,24 @@ export async function postIntake242(env:Env,body:{entries?:unknown},origin?:Orig
    }
    acknowledgements.push({...base,status:'rejected',outcome:'unsupported_intake_type'});
   }catch(error){if(error instanceof TitheReceiptPolicyHeld280){policyHolds.push({id,outcome:'intake_policy_held'});continue;}if(error instanceof TitheCollectorPending280){deferred.push(error.original);continue;}console.error('intake242',errorRef(error));/* no ACK for an unknown write/transport outcome */}
+ }
+ if(origin&&companions.length){
+  // Only one dispatch per same-ticket group. A lost or uncertain outcome
+  // quarantines the group together. Never retry a sibling around that fence.
+  const pending=deferred.find(d=>d.id===ordinaryWhisperId);
+  const ack=acknowledgements.find(a=>a.id===ordinaryWhisperId);
+  if(ack?.outcome==='forward_original_retained'){
+   for(const row of companions)policyHolds.push({id:row.id,outcome:'intake_policy_held'});
+  }else if(pending||ack){
+   const original=originalWatcherIntake285(origin);
+   for(const row of companions){
+    const base={id:row.id,character:row.character,guid:row.guid,originalNoEffect:true};
+    // Keep an earlier negative from retrying ahead of a positive awaiting its roster.
+    if(pending?.outcome==='membership_source_pending')deferred.push({...base,outcome:'membership_source_pending'});
+    else deferred.push({...base,outcome:'intake_capacity_pending285',bodySHA256:await canonicalIntakeBodySHA285(row)});
+   }
+   original.check();
+  }
  }
  const response=json({version:242,acknowledgements,deferred,policyHolds});createdRoleRequestResponses280.set(response,createdAny);return response;
 }

@@ -4,7 +4,7 @@ import type {Env} from './env';
 import {originalWatcherIntake285,LATE_FORWARD_SINCE285,canonicalIntakeBodySHA285,type OriginalWatcherIntake285} from './watcher-late-origin285';
 import {ordinaryIntakeShape280} from './tithe-receipt280';
 import {now,linksNotBefore} from './db';
-import {normalizeCharacter,normalizeCodeInput,ticketFor,ticketNonce,codeFor,isValidCode,dayBucket} from './codes';
+import {normalizeCharacter,normalizeCodeInput,ticketFor,ticketNonce,codeFor,isValidCode,isValidTicket,dayBucket} from './codes';
 import {captureLaunchVerification,captureNativeMembershipProof,type NativeMembershipProof} from './launch-verification227';
 import {nativeMembershipSourceMatches} from './native-rank-schemes';
 import {exactDiscordNames,type DiscordNames} from './names';
@@ -270,17 +270,81 @@ export async function processNewLateWhisperIntake285(origin:OriginalWatcherIntak
  try{
   const original=originalWatcherIntake285(origin);original.check();
   const rows=snapshotDataArray(original.entries,25,'late_intake_rows'),ids=rows.map(row=>{if(!row||typeof row!=='object'||Array.isArray(row))return '';const d=Object.getOwnPropertyDescriptor(row,'id');return d&&Object.hasOwn(d,'value')&&typeof d.value==='string'&&/^[A-Za-z0-9:._-]{1,128}$/.test(d.value)?d.value:'';});
-  if(ids.filter(Boolean).length!==new Set(ids.filter(Boolean)).size){unprocessedIds=Object.freeze(ids.filter(Boolean));return finish('not_applicable',null,0,200);}
+  if(ids.filter(Boolean).length!==new Set(ids.filter(Boolean)).size){
+   // No row-specific receipts can be trusted if two current originals share an ID.
+   // Preserve the separate legacy handling of mixed-age batches.
+   const at=now();
+   if(original.supportsForward285&&original.entries.every(row=>row.type==='verify'&&row.source==='whisper'&&typeof row.observedAt==='number'&&row.observedAt>at-600)){
+    selectedIds=Object.freeze(ids.filter(Boolean));original.spend();spent=true;return finish('policy_held','invalid_original_group',0,200);
+   }
+   unprocessedIds=Object.freeze(ids.filter(Boolean));return finish('not_applicable',null,0,200);
+  }
   const nativeRead=async(statements:D1PreparedStatement[])=>{original.check();const result=await original.env.DB.batch(statements);original.check();if(result.length!==statements.length||result.some(r=>r.success!==true))throw new Held('late_intake_read_unconfirmed',true);return result;};
   const checkable=rows.map((raw,index)=>{if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;const row=raw as Record<string,unknown>,proof=captureNativeMembershipProof(row.nativeMembership);if(row.type!=='verify'||typeof row.character!=='string'||!row.character.trim()||typeof row.guid!=='string'||!GUID.test(row.guid)||typeof row.code!=='string'||!proof||proof.observedAt<NEW_INTAKE_NOT_BEFORE285)return null;const code=normalizeCodeInput(row.code);if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6,7}$/.test(code))return null;return {row,index,proof,code,observation:Object.freeze({input:'new-intake' as const,source:'whisper' as const,character:row.character,nameKey:normalizeCharacter(row.character),guid:row.guid,code,nativeMembership:proof})};}).filter((v):v is NonNullable<typeof v>=>v!==null);
   const keyPairs=await Promise.all(checkable.map(async value=>({index:value.index,key:await forwardProofKey285(value.observation)})));original.check();
-  const retained=await retainedForwardKeys285(nativeRead,original.env,[...new Set(keyPairs.map(v=>v.key))].sort());ledgerRead=keyPairs.length>0;const alreadyHandled=new Set(keyPairs.filter(v=>retained.has(v.key)).map(v=>v.index));
+  const lookupKeys=[...new Set(keyPairs.map(v=>v.key))].sort();
+  // This selection only scopes work. It grants no authority to claim a ticket.
+  // Every row must be an original authenticated observation of the same sender.
+  // An earlier negative can be superseded only by a strictly newer positive.
+  const signedWhisperGroup=async()=>{
+   original.check();
+   const first=checkable[0];
+   if(!original.supportsForward285||!first||checkable.length!==rows.length||!ids.every(Boolean))return fail('invalid_original_group');
+   const c=capture(original.env),scope=c.launch.scope!;
+   let newest=first,lastNegative=0;
+   for(const value of checkable){
+    const {row,proof,observation}=value;
+    if(!ordinaryIntakeShape280(row)||row.source!=='whisper'||row.locallyValid!==true||row.guidSource!=='native-whisper-event'
+      ||proof.observedAt!==row.observedAt||row.guild!==scope.guild||row.realm!==scope.realm
+      ||observation.guid!==first.observation.guid||observation.character!==first.observation.character
+      ||!observation.nameKey||observation.character.length>100||row.bridgeUntrusted!==undefined||row.bridgeSender!==undefined||row.mailProof242!==undefined)return fail('invalid_original_group');
+    if(proof.observedAt>newest.proof.observedAt)newest=value;
+    if(!proof.member)lastNegative=Math.max(lastNegative,proof.observedAt);
+   }
+   await verifyObservations(c,{observations:checkable.map(v=>v.observation)});
+   for(const {code,observation,proof} of checkable){
+    const sent=new Date(proof.observedAt*1000);
+    if(!(code.length===7?await isValidTicket(c.secret,code,sent):await isValidCode(c.secret,observation.character,code,sent)))return fail('invalid_original_code');
+   }
+   c.check();original.check();
+   if(checkable.some(v=>v.proof.member)&&lastNegative>=newest.proof.observedAt)return fail('conflicting_membership_observations');
+   return newest;
+  };
+  let retained:ReadonlySet<string>,failedRead=false;
+  try{
+   retained=await retainedForwardKeys285(async statements=>{
+    try{return await nativeRead(statements);}catch(error){failedRead=true;throw error;}
+   },original.env,lookupKeys);
+  }catch(error){
+   if(!failedRead)throw error; // Malformed ledger data must stay held.
+   // The only operation so far was a SELECT. Return exact no-dispatch receipts
+   // only for a validated group. A retry must pass the ledger check anew.
+   // Keep this catch strictly before any wait, intent, refusal or claim.
+   const newest=await signedWhisperGroup();
+   if(!newest.proof.member)throw error;
+   original.spend();spent=true;
+   unprocessedIds=Object.freeze(ids);
+   return finish('known_no_effect','forward_ledger_read_unconfirmed',0,200);
+  }
+  ledgerRead=keyPairs.length>0;const alreadyHandled=new Set(keyPairs.filter(v=>retained.has(v.key)).map(v=>v.index));
   // Ordinary intake expires a proof at age 600. The original signed late path starts at that same second.
   const classifiedAt=now(),freshAfter=classifiedAt-600;
   const candidates=checkable.filter(v=>ordinaryIntakeShape280(v.row)&&v.row.source==='whisper'&&v.proof.observedAt<=classifiedAt+5&&v.row.observedAt===v.proof.observedAt),late=candidates.filter(v=>v.proof.observedAt<=freshAfter),trigger=late[0];
   if(!original.supportsForward285){
    if(alreadyHandled.size){selectedIds=Object.freeze(ids.filter((id,index)=>!!id&&alreadyHandled.has(index)));unprocessedIds=Object.freeze(ids.filter((id,index)=>!!id&&!alreadyHandled.has(index)));original.spend();spent=true;return finish('legacy_retained','forward_original_retained',0,200);}
    unprocessedIds=Object.freeze(ids.filter(Boolean));return finish('not_applicable',null,0,200);
+  }
+  // The ordinary verifier can need nearly the whole D1 budget for one claim.
+  // Never spend that budget twice on related fresh whispers in the same POST.
+  if(!trigger&&rows.length>1&&checkable.length&&original.entries.every(row=>
+   row.type==='verify'&&row.source==='whisper'&&typeof row.code==='string'&&normalizeCodeInput(row.code)===checkable[0]!.code)){
+   selectedIds=Object.freeze(ids.filter(Boolean));original.spend();spent=true;
+   if(alreadyHandled.size)return finish('policy_held','forward_original_retained',0,200);
+   const newest=await signedWhisperGroup();
+   ordinaryWhisperId=ids[newest.index]!;
+   unprocessedIds=Object.freeze(ids.filter(id=>id!==ordinaryWhisperId));
+   selectedIds=Object.freeze([ordinaryWhisperId]);
+   return finish('not_applicable',null,0,200);
   }
   if(alreadyHandled.size){const skipped=new Set([...alreadyHandled,...late.map(v=>v.index)]);selectedIds=Object.freeze(ids.filter((id,index)=>!!id&&skipped.has(index)));heldIds=Object.freeze(ids.filter((id,index)=>!!id&&alreadyHandled.has(index)));unprocessedIds=Object.freeze(ids.filter((id,index)=>!!id&&!skipped.has(index)));original.spend();spent=true;return finish('legacy_mixed','forward_original_retained',0,200);}
   if(!trigger){

@@ -1,6 +1,6 @@
 # Olympus Verify officer addon download
 
-Current package **Olympus Verify 0.6.65** pairs with **Watcher 0.6.58**.
+Current package **Olympus Verify 0.6.65** pairs with **Watcher 0.6.59**.
 
 The unified addon setup page links to `/static/olympus-verify/olympus-verify-0.6.65.zip` and `/static/olympus-verify/version.json`. These are the only two files the Worker serves under `/static/olympus-verify/` (`worker/src/verify-addon-download.ts`). They accept public GET and HEAD on the site host only, need no cookie and never query the database. Any other path under that folder, and either file on another host, answers 404; a method other than GET or HEAD on either file answers 405. The earlier ZIPs still in the folder are kept in Git but never served. Other static files keep their own access rules.
 
