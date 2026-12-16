@@ -10,6 +10,8 @@ import type {HubAnswer222,HubRow222} from './raid-hub222';
 import {safeDiscordText219} from './guild-utilities219';
 import {checkedSeatPolicy335,parseSeatLimits335,seatPolicySql335,seatPolicyLabel335,type SeatPolicy335} from './raid-seat-policy335';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
+import {effective348} from './raid-preferences348';
+import {localChoices380} from './raid-zones380';
 
 import {readForm338,parseForm338,formSql338,currentEmoji338,type Form338} from './raid-signup-form-data338';
 
@@ -62,6 +64,23 @@ function values(i:Interaction,form:Form){
  }
  return out;
 }
+// Setup copies retain their own source revision and template policy. The zone
+// displayed in the modal travels with the input even if preferences change.
+const localSchedule:Form['fields']=[schedule[0]!,['starts','Local start · YYYY-MM-DD 8:00 PM or 20:00',38,true],
+ ['zone','Time zone, e.g. America/Chicago',64,true],schedule[2]!];
+function scheduleValues380(a:GuildActor219,i:Interaction,form:Form){
+ if(a.guild!==OLYMPUS_FOREVER_ID||i.data?.components?.length===schedule.length)return values(i,form);
+ const f=values(i,{...form,fields:localSchedule});
+ const {zone,starts,...rest}=f;
+ const occurrence=/\s+(first|second)$/i.exec(starts!)?.[1].toLowerCase();
+ let times:number[];
+ try{times=localChoices380(starts!.replace(/\s+(first|second)$/i,''),zone!);}
+ catch{throw Error('Use a date and time such as 2026-12-22 8:00 PM and a city zone such as America/Chicago.');}
+ if(!times.length)throw Error('The clocks skip that time. Reopen the setup and enter another time.');
+ if(times.length===2&&!occurrence)throw Error('That time occurs twice. Reopen the setup and add “first” or “second” after the time.');
+ if(times.length===1&&occurrence)throw Error('Use “first” or “second” only when the clock repeats an hour.');
+ return {...rest,starts:new Date(times[occurrence==='second'?1:0]!*1000).toISOString().replace('.000Z','Z')};
+}
 function checked(settings:NumericSettings):NumericSettings{
  const minutes=parseField('durationMin',settings.minutes,now()) as number,capacity=parseField('capacity',settings.capacity,now()) as number|null,
  roleTargets=parseField('roleTargets',settings.roleTargets,now()) as NumericSettings['roleTargets'];
@@ -93,7 +112,17 @@ export async function readRaidTemplate340(env:Env,a:GuildActor219,slot:Slot){
 }
 /** Fill the existing values so editing an icon cannot inadvertently clear the questions. */
 export async function presetQuestionModal338(env:Env,i:Interaction,a:GuildActor219){
- if(i.type!==3||i.data?.component_type!==2||!isExtraRaid330(i)||i.data.custom_id?.split(':')[4]!=='questionnaire')return null;
+ if(i.type!==3||i.data?.component_type!==2||!isExtraRaid330(i))return null;
+ const action=i.data.custom_id?.split(':')[4];
+ if(a.guild===OLYMPUS_FOREVER_ID&&(action==='use'||action==='useevent')){
+   if(i.guild_id!==a.guild||!validForeverInstall(env))throw Error('Open the current Forever organizer tools.');
+   const modal=extraRaidModal330(i,a)!;
+   const zone=(await effective348(env,a)).zone;
+   modal.data.components=localSchedule.map(([custom_id,label,max_length,required])=>
+     ({type:1,components:[{type:4,custom_id,label,max_length,required,style:max_length>100?2:1,...(custom_id==='zone'?{value:zone}:{})}]}));
+   return modal;
+ }
+ if(action!=='questionnaire')return null;
  const p=parse(i,a);
  if(!isSlot(p.ref)||!validForeverInstall(env)||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||
     !communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw Error('Open a current Forever organizer template.');
@@ -141,14 +170,14 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    const direct=p.action==='previewevent',preview=p.action!=='copied';
    if(direct&&(i.type!==3||i.data?.component_type!==2||a.guild!==OLYMPUS_FOREVER_ID||i.guild_id!==a.guild||!validForeverInstall(env)))
      throw Error('Open a guild event in Olympus Forever.');
-   const f:Record<string,string>=direct?{}:values(i,forms[preview?'lookup':'useevent']!),source=p.action==='preview'?f.event!:p.ref;
+   const f:Record<string,string>=direct?{}:preview?values(i,forms.lookup!):scheduleValues380(a,i,forms.useevent!),source=p.action==='preview'?f.event!:p.ref;
    const v=await eventSettings(env,a,source);
    if((direct||!preview)&&v.revision!==p.revision)throw Error('The source event changed. Preview its setup again.');
    if(preview)return {content:'**Copy raid setup**\n'+safeDiscordText219(v.title,80)+'\n'+summary(v.settings)+
      '\nChoose a new title, start and notes. The new raid starts with empty signups and attendance. Signups close at the start. No series, reminders or announcements carry over.',
      components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
    const event=await createCalendar219(env,a,{...f,...v.settings},{interaction:i.id,source:{event:source,revision:v.revision}});
-   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
  }
  if(!isSlot(p.ref))throw Error('Choose one of the three guild template slots.');
  const saved=await readRaidTemplate340(env,a,p.ref);
@@ -177,8 +206,8 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    saved.settings=settings;saved.revision++;note='Saved. ';
  }else if(p.action==='created'){
    if(!saved.settings||!saved.raw||saved.revision!==p.revision)throw Error('The template changed. Open it again.');
-   const f=values(i,forms.use!),event=await createCalendar219(env,a,{...f,...saved.settings},{interaction:i.id,source:{slot:p.ref,value:saved.raw}});
-   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+event.id,components:[home(a)]};
+   const f=scheduleValues380(a,i,forms.use!),event=await createCalendar219(env,a,{...f,...saved.settings},{interaction:i.id,source:{slot:p.ref,value:saved.raw}});
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
  }else if(p.action!=='slot'||i.type!==3)throw Error('Open the current organizer tools.');
  return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings):'This slot is empty.'),
    components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[...(a.guild===OLYMPUS_FOREVER_ID?[button('Automatic seat limits…',id(a,'limits',p.ref,saved.revision)),button('Questions & emoji…',id(a,'questionnaire',p.ref,saved.revision))]:[]),button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};

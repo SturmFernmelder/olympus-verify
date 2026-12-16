@@ -721,7 +721,10 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     }
     // A private form or review can contain applicant answers. Keep the replay
     // claim, but do not copy those answers into the general interaction ledger.
-    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") : codeReplay ?? res;
+    // Zone changes and setup copies can prefill private notes and preferences.
+    const raidPrefill=i.type===3&&/^r222:\d+:\d+:(?:zu:|x330:use(?:event)?:)/.test(i.data?.custom_id??'');
+    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") :
+      raidPrefill ? reply("This interaction was already received. Open a fresh form in /raid hub.") : codeReplay ?? res;
     await storeInteractionResponse(env, i.id, replayResponse).catch((e) => console.error("seen_interactions store failed", errorRef(e)));
     return res;
   }
@@ -888,7 +891,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-15.379 automatic-veteran-checks";
+const BUILD = "2026-12-16.380 local-raid-scheduling";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

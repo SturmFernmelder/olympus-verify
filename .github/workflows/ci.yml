@@ -98,6 +98,7 @@ jobs:
           node tests/federated_historical334_workerd.cjs
           node tests/forever_guild_access_workerd.cjs
           node tests/forever_raid_registration_workerd.cjs
+          node tests/raid_zones380_test.cjs
           node tests/forever_raid_posting_workerd.cjs
           node tests/forever_raid_venue_workerd.cjs
           python3 -m unittest discover -s ../tools/tests -p test_discord_ban_audit.py

@@ -451,3 +451,13 @@ condition = "AND"
 paths = ['''^worker/tests/raid_schedule370_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-schedule370-$''']
+
+# The local-time fixture selects the same in-process Raid Leader response in
+# qualification-workerd.cjs, then withdraws the role before confirmation.
+[[allowlists]]
+description = "Exact Raid Leader selector for the local scheduling permission test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_local_time380_runtime\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-schedule370-lead$''']

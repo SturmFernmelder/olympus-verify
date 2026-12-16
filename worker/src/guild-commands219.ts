@@ -2,6 +2,7 @@
  * explicitly armed one-shot reminder uses the configured public raid channel;
  * local/live registration checks never create a raid or send a test notice. */
 import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-discord';
+import {previewRaid380,scheduleModal380} from './raid-schedule380';
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
 import { isOlympusHub224, olympusHub224, olympusModal224 } from './olympus-hub224';
@@ -78,6 +79,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(name==='workshop')return {embeds:[sub==='order'?workshopOrderDraft221(env,v):await workshopLookup219(env,a,v.query??v.search,page219(v.page))]};
  if(!['raid','event'].includes(name))return {embeds:[await referenceLookup219(env,a,name)]};
  if(['schedule','create'].includes(sub)){
+  if(a.guild===OLYMPUS_FOREVER_ID&&!/(?:Z|[+-]\d\d:\d\d)$/i.test(String(v.starts??'').trim()))return previewRaid380(env,a,i,v);
   const event=await createCalendar219(env,a,v);
   return {content:'Raid scheduled. These buttons update your own signup. Use /raid remind to arm a public reminder.',embeds:[eventEmbed357(event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
  }
@@ -131,7 +133,12 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
  let a:GuildActor219;
  try{a=await captureGuildActor219(env,i,now(),signedAt);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply(isRaidInteraction(i)&&foreverRaidMode(env)?'This raid needs a current PRIME character link and verified Asmongold rank. Check My status in the Asmongold verification channel, then reopen /raid here.':'Verify a character and sign in on the Olympus website first. This command needs a current, eligible site account in this server.');}
  if(rateLimited('gc219:'+a.id,30,60))return i.type===4?json({type:8,data:{choices:[]}}):reply('Too many guild commands in one minute. Wait a moment before trying again.');
- try{if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));const modal=isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?(await presetQuestionModal338(env,i,a))??(await attendanceModal339(env,i,a))??raidModal222(i,a):null;if(modal)return json(modal);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply('This private control expired or changed. Open /olympus or the raid hub again.');}
+ try{
+  if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));
+  const modal=isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?
+    (await presetQuestionModal338(env,i,a))??(a.guild===OLYMPUS_FOREVER_ID?await scheduleModal380(env,i,a):null)??(await attendanceModal339(env,i,a))??raidModal222(i,a):null;
+  if(modal)return json(modal);
+ }catch{return i.type===4?json({type:8,data:{choices:[]}}):reply('This private control expired or changed. Open /olympus or the raid hub again.');}
  const update=privateUpdate(a.id),path=`${API}/webhooks/${env.DISCORD_APP_ID}/${i.token}/messages/@original`;
  defer(async()=>{
   let answer:Answer219;

@@ -4,6 +4,14 @@ Open a guild raid you organize, then **Raid operations** on the website or throu
 
 ## Schedule one raid
 
+In Olympus Forever, open **/raid hub → Schedule a raid…**. Choose a zone from the list or select **Search zones…** and search for a city such as Chicago. Select the result, then **Use zone…**. **Save zone** also updates your personal raid preferences for a year. Changing this setting does not reschedule existing events.
+
+Enter a local start such as `2027-01-08 8:00 PM` or `2027-01-08 20:00`. Check the named zone and the Discord timestamp in the private preview. **Change zone** keeps your wall time and other inputs. If a clock change repeats an hour, pick the earlier or later instant. If the clock skips that time, choose another time. **Confirm raid** adds the date to the calendar. Publication and reminders remain separate.
+
+The direct **/raid schedule** and **/event create** shortcuts also preview local times with your default zone. Existing explicit-offset inputs keep their original behavior. A template or copied setup displays its own editable time zone before submission. For an hour that repeats, append `first` or `second` in that form. Each participant sees the raid through Discord’s local timestamps.
+
+## Quick raid creator
+
 Select **Quick raid creator**. Start blank, choose one of your ten private profiles, or choose a configured shared starter. Review a line such as
 
 ```text
