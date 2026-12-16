@@ -59,7 +59,7 @@ local rowHolds = {
   ["pending-verification"] = {"Verification in progress", "Ask the member to open My status in #olympus-verify. On Fern, click Sync if their original whisper is waiting for export."},
   ["verification-unknown"] = {"Verification unconfirmed", "Ask the member to open My status in #olympus-verify. Match the character shown there to the selected WoW row before checking again."},
   ["unverified-initiate"] = {"Verification required", "Ask the Initiate to use Get my code in #olympus-verify and whisper from this character. An officer can send a reminder from their online row."},
-  ["discord-entitlement-unknown"] = {"Discord role unconfirmed", "Look up the linked account's Knight rank in Discord. Once its role is visible, select this Member and check Veteran eligibility again."},
+  ["discord-entitlement-unknown"] = {"Discord role unconfirmed", "The Watcher rechecks this account’s Knight rank in Discord automatically. Check the desktop list for the new result, then load it at login or reload."},
   ["directive-rank-policy-held"] = {"Promotion policy held", "Compare the guild's current rank names with /olv diagnostics scope. Ask the Guild Master to review the rank setup before checking again."},
 }
 -- A local submission, its delivery receipt and a promotion recommendation

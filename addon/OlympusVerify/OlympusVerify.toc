@@ -2,7 +2,7 @@
 ## Title: Olympus Verify
 ## Notes: Guild roster, promotion checks, inactivity review and Discord verification. /olv opens the officer workspace.
 ## Author: Olympus
-## Version: 0.6.66
+## Version: 0.6.67
 ## OptionalDeps: Olympus
 ## SavedVariables: OlympusVerifyDB
 ## SavedVariablesPerCharacter: OlympusRaidScheduleDB
@@ -12,6 +12,7 @@ Libs\OlympusHmac.lua
 Config.lua
 OlympusQueue.lua
 OlympusVerifyLists.lua
+OlympusKnightStanding.lua
 OlympusVerifyRanks.lua
 OlympusVerifyNativeRankConstants.lua
 OlympusVerifyNativeRanks.lua

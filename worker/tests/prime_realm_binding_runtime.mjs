@@ -29,6 +29,8 @@ function standingEnv(env,token) {
 async function checkDesktopScale(check,env,ctx,call,latest,named) {
   const stamp=named.exportedAt+100, team=[members[0],...Array.from({length:999},(_,i)=>({
     name:'Scale Member '+String(i+1).padStart(4,'0'),guid:'Player-9998-'+String(i+1).padStart(8,'0'),rank:'Member',rankIndex:8}))];
+  for(const row of team.slice(6,11))Object.assign(row,{rank:'Initiate',rankIndex:9});
+  for(const row of team.slice(11,16))Object.assign(row,{rank:'Veteran',rankIndex:6});
   const uploaded=await call({...named,exportedAt:stamp,members:team});
   const snapshot=await latest();
   check('Full route admits one thousand native rows with the enrolled GM',uploaded.status===200&&snapshot.member_count===1000&&snapshot.exported_at===stamp,uploaded);
@@ -56,20 +58,22 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
     current.status===200 && timed.protocol==='launch-roster-display-v4' && timed.verified.length===999 &&
     timed.verified.every(row=>row.verifiedAt===stamp-30 && row.bindingWitness===witnesses.get(row.guid)) &&
     [...timed.unverified,...timed.unknown,...display.verified].every(row=>!('verifiedAt' in row)));
-  check('Genuine strict display produces 999 distinct linked Member witnesses next to 9,000 historical rows',
+  check('Genuine strict display produces 999 distinct linked character witnesses next to 9,000 historical rows',
     response.status===200&&history.n===9000&&witnesses.size===999&&new Set(witnesses.values()).size===999);
-  const targets=team.slice(1,6).map(({guid})=>({guid,bindingWitness:witnesses.get(guid)}));
-  const counter=countingD1(db);
-  counter.start();
-  const view=await worker.fetch(new Request('https://verify.example/queue/desktop-standing?keyVersion=desktop-standing-v1',
-    {method:'POST',headers,body:JSON.stringify({actorGuid:team[0].guid,snapshotAt:stamp,targets})}),{...app,DB:counter.native},ctx);
-  const report=await view.json(), log=counter.stop();
-  check('Five actual status reads in a 1,000-member roster retain positional output and never issue a native action',
-    view.status===200&&JSON.stringify(report.results)===JSON.stringify(Array(5).fill('non-knight'))&&
-    Object.keys(report).sort().join(',')==='observedAt,results,snapshotAt',report);
-  const plans=await fullScans(db,log,['characters','roster_members']);
-  check('At maximum batch size '+log.length+' physical D1 statements include '+plans.explained+' link/roster checks with zero whole-history table scans',
-    log.length>0&&log.length<100&&plans.explained>=7&&plans.scans.length===0,plans);
+  for(const [kind,start] of [['members',1],['initiates',6],['veterans',11]]) {
+    const targets=team.slice(start,start+5).map(({guid})=>({guid,bindingWitness:witnesses.get(guid)}));
+    const counter=countingD1(db);
+    counter.start();
+    const view=await worker.fetch(new Request('https://verify.example/queue/desktop-standing?keyVersion=desktop-standing-v1',
+      {method:'POST',headers,body:JSON.stringify({kind,actorGuid:team[0].guid,snapshotAt:stamp,targets})}),{...app,DB:counter.native},ctx);
+    const report=await view.json(), log=counter.stop();
+    check('Five '+kind+' status reads in a 1,000-member roster retain positional output and never issue a native action',
+      view.status===200&&JSON.stringify(report.results)===JSON.stringify(Array(5).fill('non-knight'))&&
+      Object.keys(report).sort().join(',')==='observedAt,results,snapshotAt',report);
+    const plans=await fullScans(db,log,['characters','roster_members']);
+    check('At maximum batch size for '+kind+', '+log.length+' physical D1 statements include '+plans.explained+' link/roster checks with zero whole-history table scans',
+      log.length>0&&log.length<100&&plans.explained>=7&&plans.scans.length===0,plans);
+  }
   // Construct the tie directly in the fixture: the normal ingestion path prevents
   // creating two different snapshots from the same replayed upload.
   await writer.batch([
@@ -79,7 +83,7 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
       SELECT snapshot_id+1,name_key,name,guid,rank,rank_index FROM roster_members WHERE snapshot_id=?1`).bind(snapshot.id),
   ]);
   const sameClock=await worker.fetch(new Request('https://verify.example/queue/desktop-standing?keyVersion=desktop-standing-v1',
-    {method:'POST',headers,body:JSON.stringify({actorGuid:team[0].guid,snapshotAt:stamp,targets:[targets[0]]})}),app,ctx);
+    {method:'POST',headers,body:JSON.stringify({actorGuid:team[0].guid,snapshotAt:stamp,targets:[{guid:team[1].guid,bindingWitness:witnesses.get(team[1].guid)}]})}),app,ctx);
   const replacement=await sameClock.json();
   check('A different current snapshot with the same clock, character and account retires the original witness before Discord',
     sameClock.status===200&&replacement.results?.length===1&&replacement.results[0]==='unavailable',replacement);
@@ -161,6 +165,39 @@ async function checkDesktopStanding(check,env,db,snapshot,ctx) {
       check('Desktop scope rejects native clock offset '+offset+' without issuing a lookup',refused.status===409,refused);
     }
     Date.now=realClock;
+    env.DISCORD_BOT_TOKEN='synthetic-member-lookup-desktop-kinds';
+    const currentRows=(await display()).rows;
+    const lane=(kind,people)=>({...request(currentRows,people),kind});
+    const veteran=lane('veterans',[subject]);
+    for(const kind of ['veteran','Veterans','all','',null,3,{},['members','veterans']]) {
+      check('Desktop refuses unsupported rank filter '+JSON.stringify(kind),(await call({...veteran,kind})).status===400);
+    }
+    check('Only the request can select the rank, never an individual target',
+      (await call({...veteran,targets:[{...veteran.targets[0],kind:'members'}]})).status===400);
+    check('An extra action field cannot turn a standing read into an order',(await call({...veteran,action:'promote'})).status===400);
+    const initiates=await call(lane('initiates',[members[2],members[3],subject]));
+    check('Eligible Initiates can read Knight standing and an out-of-rank Member stays unavailable',
+      result(initiates,['non-knight','knight','unavailable']),initiates);
+    const missing=await call({...lane('initiates',[members[4]]),targets:[{guid:members[4].guid,bindingWitness:currentRows.get(members[3].guid)}]});
+    check('An unverified Initiate cannot borrow a verified player’s witness',result(missing,['unavailable']),missing);
+    const setRank=(rank,slot)=>db.prepare('UPDATE roster_members SET rank=?1,rank_index=?2 WHERE snapshot_id=?3 AND guid=?4').bind(rank,slot,snapshot.id,subject.guid).run();
+    for(const [rank,slot] of [['Member',8],['Member',6],['Veteran',7]]) {
+      await setRank(rank,slot);
+      const wrong=await call(veteran);
+      check('A Veteran read rejects a mismatched native rank or slot '+rank+'/'+slot,result(wrong,['unavailable']),wrong);
+    }
+    await setRank('Veteran',6);
+    const valid=await call(veteran);
+    check('A verified Veteran reads present Knight standing without a promotion intent',result(valid,['knight']),valid);
+    check('A current Veteran cannot use the default Member filter',result(await call(request(currentRows)),['unavailable']));
+    check('Only the enrolled guild master may read Veteran standing',(await call({...veteran,actorGuid:members[3].guid})).status===409);
+    await db.prepare('UPDATE members SET banned=1 WHERE discord_id=?1').bind('800000000000000015').run();
+    check('A banned Veteran receives no standing read',result(await call(veteran),['unavailable']));
+    await db.prepare('UPDATE members SET banned=0 WHERE discord_id=?1').bind('800000000000000015').run();
+    env.DISCORD_BOT_TOKEN='synthetic-member-lookup-desktop-rank-race';
+    const race=await call({...request((await display()).rows),kind:'veterans'});
+    check('A rank change during Discord I/O invalidates the Veteran result',result(race,['unavailable']),race);
+    await setRank('Member',8);
     env.DISCORD_BOT_TOKEN='synthetic-member-lookup-desktop-position';
     const composite=request((await display()).rows,[subject,sibling]);
     composite.targets[0].bindingWitness=composite.targets[1].bindingWitness;
@@ -228,6 +265,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     check('Background check requires officer Watcher authentication', (await observe(job,'invalid')).status===401);
     check('Background selection rejects an unsigned target',(await observe({...job,guids:[members[6].guid]})).status===400);
     check('Background selection rejects forged source authority',(await observe({...job,control:{...control,mac:'0'.repeat(32)}})).status===409);
+    check('The desktop Veteran kind cannot enter the signed promotion protocol',(await observe({...job,kind:'veterans'})).status===400);
     check('Background observation cannot cross the original rank lane',(await observe({...job,kind:'members'})).status===400);
     const single={...job,guids:[members[3].guid]};
     for(const [kind,status] of [
@@ -604,6 +642,11 @@ export default {async fetch(request,bindings,ctx) {
       const subject=path.startsWith('/fixture-unlink-veteran/')?members[5]:members[3];
       await writer.prepare('UPDATE characters SET guid=NULL WHERE name_key=?1').bind(subject.name.toLowerCase()).run();
       return new Response(null,{status:204});
+    }
+    if(path.startsWith('/fixture-demote-veteran/')){
+      const writer=createPrivacyWriteAdmissionDatabase(db,'writer',layout,EPOCH);
+      const result=await writer.prepare("UPDATE roster_members SET rank='Member',rank_index=8 WHERE guid=?1 AND rank='Veteran' AND snapshot_id=(SELECT MAX(id) FROM roster_snapshots)").bind(members[5].guid).run();
+      return new Response(null,{status:result.meta.changes===1?204:409});
     }
     if(path.startsWith('/fixture-advance/')){
       const writer=createPrivacyWriteAdmissionDatabase(db,'writer',layout,EPOCH);

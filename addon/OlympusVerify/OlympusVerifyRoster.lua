@@ -291,7 +291,55 @@ end
 function Desk.pendingRevision()
   if type(R.PendingRevision)=="function" then return R.PendingRevision() end
 end
+-- Dated Discord observations are for display only. In particular an existing
+-- Veteran may also be Knight+ without that having caused their promotion.
+function Desk.indexStanding()
+  cache.standing=nil
+  local s=OlympusKnightStanding
+  if type(s)~="table" or s.version~=1 or type(s.rows)~="table" or #s.rows>1000 then return end
+  local index,count={},0
+  for i,row in pairs(s.rows) do
+    count=count+1
+    if count>1000 or type(i)~="number" or i<1 or i%1~=0 or i>#s.rows or type(row)~="table"
+      or type(row.guid)~="string" or not row.guid:match("^Player%-%d+%-%x+$") or index[row.guid]
+      or type(row.name)~="string" or row.name=="" or type(row.observedAt)~="number" or row.observedAt%1~=0
+      or type(row.expiresAt)~="number" or row.expiresAt%1~=0
+      or (row.status~="knight" and row.status~="non-knight" and row.status~="not-in-discord-server")
+      or (row.rank~="Member" and row.rank~="Veteran" and row.rank~="Initiate") then return end
+    index[row.guid]=row
+  end
+  if count==#s.rows then cache.standing={file=s,byGuid=index} end
+end
+function Desk.currentStanding(now)
+  local s,q=OlympusKnightStanding,cache.source
+  if not cache.standing or cache.standing.file~=s or type(q)~="table" or cache.error or cache.stale
+    or q.guild~=s.guild or q.realm~=s.realm or s.snapshotAt~=cache.snapshot
+    or type(s.snapshotAt)~="number" or s.snapshotAt%1~=0 or s.snapshotAt>now or s.snapshotAt+600<=now
+    or not R.CurrentScope or not R.IsEnrolledPrimeGM then return end
+  local guild,realm=R.CurrentScope()
+  local ok,name,_,slot=pcall(GetGuildInfo,"player")
+  local actor=UnitGUID("player")
+  if ok and name==guild and slot==0 and guild==s.guild and realm==s.realm and actor==s.actorGuid
+    and R.IsEnrolledPrimeGM(guild,realm,slot,actor) then return cache.standing.byGuid end
+end
+function Desk.standingFor(m,index,now)
+  local row=index and index[m.guid]
+  if not row or m.status~="verified" or m.historicalLinked or m.snapshotAt~=cache.snapshot
+    or row.name~=m.name and row.name~=m.full or row.rank~=m.rank
+    or row.observedAt<cache.snapshot or row.observedAt>now or row.expiresAt<=now
+    or row.status=="knight" and now>=row.observedAt+300 then return end
+  return row
+end
+function Desk.standingText(m)
+  local row=m.knightStanding
+  if not row then return end
+  local current=row.status=="knight" and "Knight+" or row.status=="non-knight" and "Below Knight" or "Outside Asmongold Discord"
+  local info=m.rank=="Veteran" and "Current standing only. Original promotion reason unknown."
+    or "Only a fresh promotion check can authorize a rank change."
+  return current.." on Discord · checked "..Age(row.observedAt).." ago. "..info
+end
 local function Reload()
+  Desk.indexStanding()
   Desk.inactiveRows=nil
   local list, info = R.Members()
   -- The native Guild column and this fallback window share the same GUID/freshness rules.
@@ -446,8 +494,13 @@ local function Visible(log)
   local candidates, why = PromotionCandidates()
   local filtered = {}
   local multi=view.multi
+  local at=time()
+  local standing=Desk.currentStanding(at)
   for _, m in ipairs(list) do
     local action=ActionFor(m)
+    m.knightStanding=Desk.standingFor(m,standing,at)
+    m.veteranOffer=m.status=="verified" and action.targetName=="Veteran"
+      and (action.state=="guild_veteran" or Eligible(m,candidates))
     local function readiness(k)
       local kind=ACTION_FILTERS[k][1]
       return kind=="all" or kind=="ready" and Eligible(m,candidates)
@@ -471,6 +524,9 @@ local function Visible(log)
       or m.rankIndex==9 and (m.status=="verified" and not m.historicalLinked or action.verificationHold)
     local readyInitiate=Desk.shortcut~="ready" or m.rankIndex==9 and m.status=="verified"
       and not m.historicalLinked and Eligible(m,candidates)
+    if Desk.shortcut=="veteran" then
+      promotionRow=m.veteranOffer or m.knightStanding and m.knightStanding.status=="knight"
+    end
     if promotionRow and readyInitiate and (not view.initiates or m.rankIndex == 9) and matches
       and (not multi.rank or multi.rank[m.rank]) and (not multi.class or multi.class[m.class])
       and (not view.inactiveDays or m.online==false and type(m.days)=="number" and m.days>=view.inactiveDays)
@@ -490,7 +546,9 @@ local function Visible(log)
     for _,m in ipairs(filtered) do
       local r=reminders and reminders[m.guid]
       m.reminderSort=r and select(2,ReminderResult(r))
-      m.actionSort=ACTION_ORDER[ActionFor(m).state] or 99
+      if Desk.shortcut=="veteran" then
+        m.actionSort=m.veteranOffer and 1 or m.rank=="Veteran" and 3 or 2
+      else m.actionSort=ACTION_ORDER[ActionFor(m).state] or 99 end
     end
   end
   return R.Sort(filtered,view.sort,view.desc,view.secondary,view.secondaryDesc),candidates,why,reminders
@@ -686,7 +744,7 @@ local function DetailLines(m)
     Clean(m.statusReason or m.verification and m.verification.reason or "No current verification evidence is available."),
     "Server list queried: "..Stamp(m.statusAt).." ("..Age(m.statusAt).."); native roster observed: "..Stamp(m.snapshotAt).." ("..Age(m.snapshotAt)..")",
     "Native GUID: "..Clean(m.guid or "unavailable")..(m.discord and " | Known Discord: @"..Clean(m.discord) or " | No current Discord name supplied"),
-    "Promotion readiness: "..Clean(action.label or action.state)..". "..Clean(action.reason or diagnostics.reason),
+    Desk.standingText(m) or ("Promotion readiness: "..Clean(action.label or action.state)..". "..Clean(action.reason or diagnostics.reason)),
     action.historical and ("Dated discovery target: "..Clean(action.historicalTargetName)..". This historical row does not renew action freshness.") or "No supported promotion was recorded in the dated discovery for this GUID.",
     action.verificationHold and "Promotion needs a separate current eligibility check after verification."
       or "Next step: "..(NEXT_STEP[m.statusDetail] or NEXT_STEP[m.status] or NEXT_STEP.unknown),
@@ -736,6 +794,7 @@ local function ShowDetail(m, visible, log)
     elseif not action.verificationHold then
       lines[#lines+1]=NEXT_STEP[m.statusDetail] or NEXT_STEP[m.status] or NEXT_STEP.unknown
     end
+    if Desk.preset~="inactive" and m.knightStanding then lines[#lines+1]=Desk.standingText(m) end
     if m.status=="verified" and not m.discord then lines[#lines+1]="Discord handle unavailable. Sync loads the latest available Watcher file." end
     if Desk.preset~="inactive" and action.reason and (m.rankIndex==9 or action.state=="ready" or action.state=="pending") then
       lines[#lines+1]=Clean(action.reason)
@@ -946,6 +1005,7 @@ function W.Refresh(scrolling)
     W.selectEligible:SetEnabled(lanes.eligible)
     W.modeButton:SetShown(Desk.preset=="inactive")
     W.checkAllVeteransButton:SetShown(Desk.preset~="inactive")
+    SetButtonText(W.checkAllVeteransButton,(Desk.shortcut=="veteran" and GOLD or WHITE).."Veteran review|r")
     SetButtonText(W.readyInitiatesButton,(Desk.shortcut=="ready" and GOLD or WHITE).."Ready Initiates|r")
     SetButtonText(W.inactiveInitiatesButton,(Desk.shortcut=="week" and GOLD or WHITE).."Inactive Initiates (7d+)|r")
     SetButtonText(W.modeButton,Desk.mode=="reminded" and "1-hour warnings v" or Desk.mode=="initiate7" and "Initiates 7d+ v" or "Level policy v")
@@ -993,16 +1053,27 @@ function W.Refresh(scrolling)
       r.cells.seen:SetText(seenText(m))
       r.cells.sourceAge:SetText(GREY..Age(m.snapshotAt).."|r")
       local action=ActionFor(m)
-      local check=diagnostics.current and diagnostics.current.identity and diagnostics.current.identity.primeInitiates
-        and (action.state=="check" and m.rankIndex==8 and m.rank=="Member" or action.state=="recheck")
+      local check=action.state=="recheck" and diagnostics.current and diagnostics.current.identity and diagnostics.current.identity.primeInitiates
+      if m.knightStanding and m.knightStanding.status=="knight" then
+        r.cells.status:SetText(GREEN.."Verified · Knight+|r")
+      end
       r.cells.action:SetText((check or Eligible(m,candidates)) and "" or (action.state=="guild_veteran" and GOLD or GREY)..trunc(action.label or action.state,28).."|r")
+      if m.knightStanding and not check and not Eligible(m,candidates) and not m.veteranOffer then
+        local value=m.knightStanding.status
+        if m.rank=="Veteran" then
+          r.cells.action:SetText(value=="knight" and GOLD.."Veteran · Knight+|r" or GREY.."Already Veteran|r")
+        elseif action.state=="check" or action.state=="checking" then
+          r.cells.action:SetText(value=="knight" and GOLD.."Knight+ · awaiting check|r"
+            or value=="non-knight" and GREY.."Below Knight|r" or GREY.."Outside Discord|r")
+        end
+      end
       if Desk.preset=="inactive" then
         local evidence=Desk.inactiveRows and Desk.inactiveRows[m.guid]
         r.cells.action:SetText(evidence and evidence.deadline and ("Due "..date("%d %b %H:%M",evidence.deadline)) or evidence and evidence.days and evidence.need and
           string.format("%dd offline / %dd required",evidence.days,evidence.need) or "Eligible for review")
       end
       r.check:SetShown(Desk.preset~="inactive" and check==true)
-      if check then SetButtonText(r.check,action.state=="recheck" and "Recheck next step" or "Recheck Veteran") end
+      if check then SetButtonText(r.check,"Recheck next step") end
       r.promote.member = m
       SetButtonText(r.promote,action.targetName and ("Promote to "..(action.nextRank or action.targetName)) or "Promote")
       r.promote:SetShown(Desk.preset~="inactive" and Eligible(m, candidates))
@@ -1127,6 +1198,15 @@ function W.Refresh(scrolling)
       W.sourceExplanation=Desk.inactiveReason or Desk.mode=="reminded" and "Use Sync after the deadline and reload the Watcher list. Check replies in Whisper history first. Select names to review, then click Remove for each."
         or "WoW's complete native roster supplies the days offline. The Removal column shows the selected policy threshold. Members with a protected note are excluded."
       actionInfo:SetText(GREY..W.sourceExplanation.."|r")
+    elseif Desk.shortcut=="veteran" then
+      local offers,pending,existing=0,0,0
+      for _,m in ipairs(list) do
+        if m.veteranOffer then offers=offers+1 elseif m.rank=="Veteran" then existing=existing+1 else pending=pending+1 end
+      end
+      queueSummary:SetText(offers.." ready for Veteran   ·   "..pending.." Knight+ awaiting eligibility   ·   "..existing.." current Veterans with Knight+")
+      if #list==0 then
+        W.emptyMessage:SetText("No current matches. Checks run automatically. Load the next Watcher list at login or reload. Sync if the roster is over 10 minutes old.")
+      end
     elseif Desk.shortcut=="ready" and #list==0 then
       local empty=not diagnostics.queueAvailable and "Promotion checks are unavailable. Open the guild roster, let offline members load, then click Sync while idle."
         or "No verified Initiates are ready in this view. Open View > Promotions to see pending checks and each member's next step."
@@ -1424,14 +1504,9 @@ function Layout.AddDeskControls(copy)
     end)
   end,"Removal policy","Choose level-based limits, seven days offline or overdue one-hour warnings. Protected ranks and hold notes stay excluded.")
   W.modeButton:SetPoint("LEFT",W.removalQueue,"RIGHT",6,0);W.modeButton:Hide()
-  W.checkAllVeteransButton=Button(tray,"Recheck Veterans",150,24,function()
-    if InCombatLockdown()~=false then return end
-    local launch=OlympusLaunch229
-    if not launch or type(launch.CheckAllVeterans)~="function" then Say("Veteran eligibility checks are unavailable. Open Sync to check your addon version.");return end
-    local _,message=launch.CheckAllVeterans()
-    if type(message)=="string" and message~="" then Say(message) end
-    W.Refresh()
-  end,"Refresh Veteran eligibility","Sync already requests these Discord rank checks for the roster. Use this to request another check when needed.")
+  W.checkAllVeteransButton=Button(tray,"Veteran review",150,24,function()
+    if Desk.shortcut=="veteran" then W.ShowRoster() else W.Show(nil,nil,"veteran") end
+  end,"Veteran review","Show ready Veteran recommendations first, then verified Knight+ candidates and current Veterans with Knight+. Checks run automatically. Click again to return to Members.")
   W.checkAllVeteransButton:SetPoint("LEFT",W.veteranQueue,"RIGHT",8,0)
 
 
@@ -1941,7 +2016,7 @@ function W.Show(text,inactive,promotions)
   if OlympusVerifyWorkspace and not OlympusVerifyWorkspace.Activate("roster") then return end
   if W.activity then W.activity:Hide() end
   local preset=inactive and "inactive" or promotions and "promotions" or "roster"
-  local shortcut=inactive=="reminded" and "reminded" or inactive=="week" and "week" or promotions=="ready" and "ready" or nil
+  local shortcut=inactive=="reminded" and "reminded" or inactive=="week" and "week" or promotions=="ready" and "ready" or promotions=="veteran" and "veteran" or nil
   if not Desk.initialized or preset~=Desk.preset or shortcut~=Desk.shortcut or shortcut then
     if Desk.initialized and not Desk.shortcut then
       local old={};for key,value in pairs(view) do old[key]=value end
@@ -1970,7 +2045,7 @@ function W.Show(text,inactive,promotions)
     end
     Desk.initialized=true;search:SetText(view.text or "")
   end
-  local title=shortcut=="reminded" and "Overdue verification warnings" or shortcut=="ready" and "Verified Initiates ready to promote" or shortcut=="week" and "Inactive Initiates eligible for removal (7+ days)"
+  local title=shortcut=="veteran" and "Veteran review" or shortcut=="reminded" and "Overdue verification warnings" or shortcut=="ready" and "Verified Initiates ready to promote" or shortcut=="week" and "Inactive Initiates eligible for removal (7+ days)"
     or inactive and "Inactive members" or promotions and "Promotions" or "Guild members"
   W.pageTitle:SetText(GOLD..title.."|r")
   if OlympusVerifyWorkspace then OlympusVerifyWorkspace.Highlight(preset) end
@@ -1990,7 +2065,7 @@ function W.ShowPromotions(readyOnly)
   W.Show(nil,nil,readyOnly and "ready" or "general")
 end
 function W.ReturnToRoster()
-  W.Show(nil,Desk.shortcut=="reminded" and "reminded" or Desk.shortcut=="week" and "week" or Desk.preset=="inactive",Desk.shortcut=="ready" and "ready" or Desk.preset=="promotions")
+  W.Show(nil,Desk.shortcut=="reminded" and "reminded" or Desk.shortcut=="week" and "week" or Desk.preset=="inactive",Desk.shortcut=="ready" and "ready" or Desk.shortcut=="veteran" and "veteran" or Desk.preset=="promotions")
 end
 function W.ShowReadyInitiates() W.ShowPromotions(true) end
 function W.ShowInactiveInitiates()

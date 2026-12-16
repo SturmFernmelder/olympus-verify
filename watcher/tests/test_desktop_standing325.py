@@ -112,7 +112,9 @@ class DesktopTests(unittest.TestCase):
         self.fixture.start()
         # A genuine strict-v3 response may arrive after the handle / action window.
         self.f.at+=701
-        order=self.display()
+        # The original 452-account case has no binding witnesses for its
+        # other ranks. Witnessed Initiates now receive their own reads.
+        order=self.display(owner={row['guid']: None for row in members if row['rank']=='Initiate'})
         self.assertEqual(len(self.w._desktop_standing325.context[-1]),452)
         actual=set()
         w=self.w

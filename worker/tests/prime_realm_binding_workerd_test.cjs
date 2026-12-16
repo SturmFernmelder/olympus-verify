@@ -45,9 +45,16 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
                 if(status==='absent')return Response.json({code:10007},{status:404});
                 return Response.json({user:{id},roles:status==='knight'?['1299841745550311535']:[]});
               }
+              case 'desktop-kinds':
+                assert.match(id,/^80000000000000001[235]$/);
+                return Response.json({user:{id},roles:id.endsWith('12')?[]:['1299841745550311535']});
+              case 'desktop-rank-race':
+                assert.equal(id,'800000000000000015');
+                assert.equal((await mf.dispatchFetch('http://fixture.invalid/fixture-demote-veteran/'+scenario)).status,204);
+                return Response.json({user:{id},roles:['1299841745550311535']});
               case 'desktop-auth': return Response.json({code:0},{status:401});
               case 'desktop-scale':
-                assert.match(id,/^82000000000000000[1-5]$/);
+                assert.match(id,/^8200000000000000(?:0[1-9]|1[0-5])$/);
                 return Response.json({user:{id},roles:[]});
               case 'desktop-limit': return Response.json({retry_after:65},{status:429,headers:{'Retry-After':'65'}});
               case 'desktop-ambiguous': return new Response(null,{status:404});
@@ -120,7 +127,8 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
           'GET /api/v10/guilds/236932545793490944/members/8000000000000000'+id));
         const standingCases=['absent','bare404','guild404','other404','forbidden','unauthorized','bad-code',
           'bad-json','bad-utf8','oversized','html','wrong-id','malformed-roles','unavailable','found','absent'];
-        assert.deepEqual(standingReads,productionPin?[]:desktopScale?[1,2,3,4,5].map(n=>'desktop-scale:0'+n):[...Array(4).fill('desktop-cycle:15'),
+        assert.deepEqual(standingReads,productionPin?[]:desktopScale?Array.from({length:15},(_,n)=>'desktop-scale:'+String(n+1).padStart(2,'0')):[...Array(4).fill('desktop-cycle:15'),
+          'desktop-kinds:12','desktop-kinds:13','desktop-kinds:15','desktop-rank-race:15',
           'desktop-position:16','desktop-auth:15','desktop-limit:15','desktop-ambiguous:15','desktop-race:15',...standingCases.map(value=>value+':13'),
           'forbidden:12','unlink:13','absent:15','bare404:15','other404:15','cursor:15','cursor:16','cursor:16','unlink-veteran:15',
           ...Array(6).fill('recurring:15')]);

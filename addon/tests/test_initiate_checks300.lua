@@ -168,6 +168,18 @@ for _,blank in ipairs({false,true}) do
   _,summary=readiness()
   check(mode.." Veteran-only desk distinguishes completed negative results from waiting",summary.state=="no_recommendation"
     and summary.memberChecks.checked==41 and summary.memberChecks.pending==0 and summary.reason:find("Veteran",1,true))
+  local negativeFile=completed[1]
+  local staged=publish(first,positive)
+  e.OlympusVerifyAutoSync={Status=function() return {requested=false} end}
+  initiates=assert(prepare())
+  check(mode.." plain reload keeps the control while the game still sees a previous negative",db.memberPromotionChecks==sweep)
+  completed[1]=staged
+  local _,imported=readiness()
+  check(mode.." an updated Knight result imports on its own unchanged control",imported.byGuid[positive].state=="guild_veteran"
+    and not f.click(positive) and f.promote==0)
+  completed[1]=negativeFile
+  e.OlympusVerifyAutoSync=nil
+  db.primeInitiateChecks=nil
   completed[1].completed=false;completed[1].stoppedReason="native-roster-changed-or-expired"
   _,summary=readiness()
   check(mode.." Veteran-only desk reports a held page separately",summary.state=="held" and summary.memberChecks.held==20
@@ -262,6 +274,7 @@ do
   e.NOW=e.NOW+1;prepare()
   check("importing unseen Veteran results keeps the exact pending signed reads",db.memberPromotionChecks==start)
   e.OlympusMemberChecks=terminal
+  e.OlympusVerifyAutoSync={Status=function() return {requested=true} end}
   e.NOW=e.NOW+1;prepare()
   local changed=db.memberPromotionChecks
   check("immediate Sync after loaded negatives checks Discord again on unchanged native facts",
@@ -274,10 +287,15 @@ do
   db.memberPromotionInputs.proof="untrusted";prepare()
   check("an altered subject handoff cannot retain an old request",db.memberPromotionChecks.id~=replaced.id)
   replaced=db.memberPromotionChecks
-  e.NOW=e.NOW+599;prepare()
-  check("an outstanding identical Member sweep stays loadable at its original age of 599 seconds",db.memberPromotionChecks==replaced)
+  e.NOW=e.NOW+300;prepare()
+  check("an unfinished Member sweep remains importable through five minutes",db.memberPromotionChecks==replaced)
   e.NOW=e.NOW+1;prepare()
-  check("an outstanding Member sweep cannot extend its original ten-minute deadline",db.memberPromotionChecks.id~=replaced.id)
+  check("an unfinished Member sweep rotates at 301 seconds without extending its old deadline",
+    db.memberPromotionChecks.id~=replaced.id and db.memberPromotionChecks.controls[1].observedAt==e.NOW
+      and replaced.controls[1].observedAt==e.NOW-301)
+  replaced=db.memberPromotionChecks
+  e.NOW=e.NOW+599;prepare()
+  check("one second of remaining Member authority cannot consume the new export",db.memberPromotionChecks.id~=replaced.id)
   local exported=db.roster.exportedAt
   e.NOW=e.NOW+2
   e.OlympusVerifyAPI.AutoSyncFacts=function() return {strict=true,sweepDigest=string.rep("a",64),exportedAt=exported} end
@@ -288,6 +306,76 @@ do
   f.q.PrepareRosterChecks(nil)
   check("a failed complete export clears automatic checks while preserving manual evidence",not db.memberPromotionChecks
     and not db.memberPromotionInputs and db.launchControl==f.discovery and f.promote==0 and not f.syncs)
+end
+-- .379: a still-unanswered page with only 28 seconds left must not turn
+-- the next full export into an almost-expired check. The following import
+-- must then match the Watcher's staged recommendations *without* another Sync.
+for _,blank in ipairs({false,true}) do
+  local f,e,prepare=client(572,blank)
+  local mode=blank and "bound blank realm" or "observed realm"
+  local profile=e.OlympusVerifyNativeRankConstants.profiles[2]
+  for i,name in ipairs(profile.names) do f.names[i]=name end
+  for i=3,518 do e.ROSTER[i].rankIndex=profile.member end
+  f.emit("GUILD_ROSTER_UPDATE")
+  local db=e.OlympusVerifyDB
+  local oldInitiates=assert(prepare())
+  local oldMembers=assert(db.memberPromotionChecks)
+  local function result(batch,who,final)
+    local previous=e.OlympusLaunchSelected
+    local data,page=D.publish(e,{control=batch.controls[1],guild=f.guild,realm=f.realm,total=#e.ROSTER,
+      specs={{name=who.name,guid=who.guid,start=who.rankIndex,final=final}},ttl=600,snapshotAt=batch.controls[1].observedAt})
+    e.OlympusLaunchSelected=previous
+    page.rankNames,page.rankSchemeDigest,page.rankProfile={unpack(profile.names)},profile.digest,profile.profile
+    local row=page.promotions[1]
+    row.intent.rankProfile,row.intent.rankSchemeDigest=profile.profile,profile.digest
+    if final==profile.veteran then row.targetName,row.reason,row.intent.reason="Veteran","knight-veteran","knight-veteran" end
+    return {version=1,id=batch.id,records={data}}
+  end
+  e.OlympusMemberChecks=result(oldMembers,e.ROSTER[3],profile.veteran)
+  e.OlympusInitiateChecks=result(oldInitiates,e.ROSTER[2],profile.member)
+  e.NOW=e.NOW+572
+  local current=f.q.Current()
+  check(mode.." old partial checks remain on their original deadline before a new export",
+    current.backgroundChecks.checked==20 and current.memberChecks.checked==20
+      and current.freshness[f.id].expiresAt==e.NOW+28)
+  e.OlympusVerifyAutoSync={Status=function() return {requested=true} end}
+  local initiates=assert(prepare())
+  local members=assert(db.memberPromotionChecks)
+  check(mode.." a full export with 28 seconds left replaces both partially loaded checklists",
+    members.id~=oldMembers.id and initiates.id~=oldInitiates.id and #members.controls==26 and #initiates.controls==3)
+  for _,batch in ipairs({members,initiates}) do
+    for _,control in ipairs(batch.controls) do assert(control.observedAt==db.roster.exportedAt) end
+  end
+  current=f.q.Current()
+  check(mode.." new controls cover all 516 Members and 56 Initiates without inheriting an old positive",
+    current.memberChecks.pending==516 and current.backgroundChecks.pending==56 and not current.promotionByGuid[f.id]
+      and not f.click(f.id) and f.promote==0)
+  local stagedMembers=result(members,e.ROSTER[3],profile.veteran)
+  local stagedInitiates=result(initiates,e.ROSTER[2],profile.member)
+  e.NOW=e.NOW+45
+  e.OlympusVerifyAutoSync.Status=function() return {requested=false} end
+  f.content="b"
+  check(mode.." the importing reload keeps both pending controls despite unrelated activity",
+    prepare()==initiates and db.memberPromotionChecks==members and db.launchControl==f.discovery)
+  e.OlympusInitiateChecks,e.OlympusMemberChecks=stagedInitiates,stagedMembers
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyLaunch229.lua")),e)("OlympusVerify")
+  f.q=e.OlympusLaunch229;f.emit("GUILD_ROSTER_UPDATE")
+  current=f.q.Current()
+  local member=e.ROSTER[3].guid
+  check(mode.." the reloaded module accepts both staged recommendations at their exact dates",
+    current.promotionByGuid[member].targetSlot==profile.veteran and current.promotionByGuid[f.id].targetSlot==profile.member
+      and current.freshness[member].controlId==members.controls[1].id
+      and current.freshness[f.id].controlId==initiates.controls[1].id
+      and current.freshness[f.id].expiresAt==initiates.controls[1].observedAt+600
+      and not f.syncs and not f.click(member) and f.promote==0)
+  if blank then
+    check("only an individual officer click advances the Initiate after import",f.click(f.id) and f.promote==1
+      and not f.click(f.id) and f.promote==1)
+  else
+    e.NOW=initiates.controls[1].observedAt+600;f.emit("GUILD_ROSTER_UPDATE")
+    check("the imported result expires on its original clock without triggering a promotion",
+      not f.click(f.id) and not f.click(member) and f.promote==0 and not f.syncs)
+  end
 end
 for _,problem in ipairs({"offline rows hidden","rank table changed","native GUID missing","no Members","global custody conflict","combat"}) do
   local f,e,prepare=client(2,true)
@@ -784,17 +872,18 @@ for _,changed in ipairs({false,true}) do
   local cycle=prepare()
   local first=record(cycle.controls[1],92,true)
   e.OlympusInitiateChecks={version=1,id=cycle.id,records={first}}
-  e.NOW=e.NOW+350
+  e.NOW=e.NOW+300
   if changed then
     f.content="b"
-    check("50-page late import keeps the signed issue time across unrelated native changes",
+    check("50-page import keeps the signed issue time across unrelated native changes at five minutes",
       prepare()==cycle and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad and f.q.Current().backgroundChecks.checked==20)
     check("50-page changed native handoff cannot be spent twice",prepare().id~=cycle.id and f.q.Current().backgroundChecks.checked==0)
   else
-    check("a fresh 50-page cycle can use one import at age 350s",prepare()==cycle and not e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad)
-    check("late import preserves its first page's expiry and pending groups",f.q.Current().backgroundChecks.checked==20
+    check("a fresh 50-page cycle can import at 300 seconds",prepare()==cycle and e.OlympusVerifyDB.primeInitiateInputs.awaitingLoad)
+    check("import preserves its first page's expiry and pending groups",f.q.Current().backgroundChecks.checked==20
       and f.q.Current().backgroundChecks.pending==979 and first.page.expiresAt==cycle.controls[1].observedAt+600)
-    check("350s reuse cannot become a recurring extension",prepare().id~=cycle.id)
+    e.NOW=e.NOW+50
+    check("a 350-second-old unfinished cycle rotates even with identical content",prepare().id~=cycle.id)
   end
 end
 for _,age in ipairs({301,600}) do
