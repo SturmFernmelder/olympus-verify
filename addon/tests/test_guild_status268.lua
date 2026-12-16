@@ -225,10 +225,10 @@ do
     return label:GetStringWidth() <= label:GetWidth() and label:GetWidth()+16 <= b.promote:GetWidth()
       and label:GetStringHeight()<=b.promote:GetHeight() and label._wrap==false
   end
-  check("Check Veteran fits on one line inside the red native Guild action",b.promote:GetText()=="Check Veteran" and fitsAction())
+  check("Auto check fits on one line inside the red native Guild action",b.promote:GetText()=="Auto check" and not b.promote:IsEnabled() and fitsAction())
   local defaultWidth=f.column:GetWidth()
   for _,font in ipairs(e.FONTS) do
-    if font._parent==f.column and font:GetText()=="Check Veteran" or font==label then font:SetFont("large-ui-font",16) end
+    if font._parent==f.column and font:GetText()=="Auto check" or font==label then font:SetFont("large-ui-font",16) end
   end
   f.tick()
   check("wider UI font expands the shared action column and preserves both Discord fields",fitsAction() and f.column:GetWidth()>defaultWidth
@@ -237,22 +237,21 @@ do
   check("narrow window swaps the entire action column for Verify members",not f.column:IsShown() and f.fallback:IsShown())
   f.host:SetWidth(600);f.tick()
   check("resizing the actual guild panel restores the fully fitting action",f.column:IsShown() and not f.fallback:IsShown()
-    and b.promote:GetText()=="Check Veteran" and fitsAction() and f.promotions==0 and f.syncs==0)
+    and b.promote:GetText()=="Auto check" and not b.promote:IsEnabled() and fitsAction() and f.promotions==0 and f.syncs==0)
 end
 do
   local f=guildUI(nil,true)
   local wide,narrow
   for _,b in ipairs(f.e.FRAMES) do
-    if b:GetText()=="Check all for Veteran" then
+    if b:GetText()=="Veteran review" then
       if b._parent==f.column then wide=b elseif b._parent==f.fallback then narrow=b end
     end
   end
   local requested=0
-  f.launch.CheckAllVeterans=function(...)
-    assert(select("#",...)==0,"per-row selection must not restrict a full check")
+  f.e.OlympusVerifyRoster={Show=function(_,_,mode)
+    assert(mode=="veteran","review must not request another Sync")
     requested=requested+1
-    return true,"Synthetic request queued"
-  end
+  end}
   local function fits(b) return b:GetFontString():GetStringWidth()+16 <= b:GetWidth() end
   check("Guild tab shows a dedicated fully fitting bulk check above the per-character actions",wide:IsVisible()
     and fits(wide) and not narrow:IsVisible() and wide~=f.buttons()[1].promote)
@@ -260,7 +259,7 @@ do
   check("the Guild bulk action describes scope, Sync, and individual promotion clicks",table.concat(f.tooltipLines," "):find("including offline Members",1,true)
     and table.concat(f.tooltipLines," "):find("Each rank change requires your click",1,true))
   wide:Click();narrow:Click()
-  check("the visible wide button requests the all-Member read exactly once",requested==1 and f.promotions==0)
+  check("the visible wide button opens the Veteran review without sending requests",requested==1 and f.promotions==0)
   f.e.UIParent:SetSize(1000,750);f.tick()
   narrow:Click();wide:Click()
   check("on a compact screen the same fully fitting bulk command is separate from Verify members",not wide:IsVisible() and narrow:IsVisible()

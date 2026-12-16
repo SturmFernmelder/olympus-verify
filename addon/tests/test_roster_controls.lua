@@ -714,8 +714,9 @@ do
   local bulkChecks=0
   e.OlympusLaunch229.CheckAllVeterans=function(...) assert(select("#",...)==0);bulkChecks=bulkChecks+1;return true,"Check requested." end
   w.checkAllVeteransButton:Click()
-  check("one Veteran check covers the full roster without promoting or selecting filtered rows",bulkChecks==1
-    and w.view.text=="no matching name" and not w.memberQueue:IsEnabled() and not w.veteranQueue:IsEnabled() and f.attempts==0 and f.reloads==0)
+  check("Veteran review opens without a check, filter, promotion, or reload",bulkChecks==0
+    and w.view.text=="" and w.pageTitle:GetText():find("Veteran review",1,true)
+    and not w.memberQueue:IsEnabled() and not w.veteranQueue:IsEnabled() and f.attempts==0 and f.reloads==0)
   w.readyInitiatesButton:Click()
   local readyNames={}
   for _,m in ipairs(w.Visible()) do readyNames[m.name]=true end

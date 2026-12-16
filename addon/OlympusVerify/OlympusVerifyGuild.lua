@@ -8,7 +8,7 @@ OlympusVerifyGuild = G
 local MAX_MEMBERS, LIST_AGE, MAX_ROWS = 1000, 3600, 60
 local NAV_GUTTER, SCREEN_MARGIN = 48, 8
 local STATUS_WIDTH, NAME_WIDTH = 100, 112
-local CHECK_VETERAN = "Check Veteran"
+local CHECK_VETERAN = "Auto check"
 local ACTION_MIN_WIDTH, ACTION_PADDING = 104, 20
 local REMINDER = [[Hi! Olympus shows this character as unverified. To avoid guild removal, join Asmongold's official Discord at discord.gg/Asmongold. Open #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT to acknowledge.]]
 local FOLLOWUP = [[Reminder: Olympus shows you as unverified. Verify within 1 hour or face guild removal. Open Asmongold's official Discord (discord.gg/Asmongold), go to #olympus-verify (not #verified), click "Get my code" and whisper me "!verify YOURCODE". Reply GOT IT.]]
@@ -1051,7 +1051,7 @@ local function PromotionControl(input,result,ready,detail,bound,current)
     if bound and detail and detail.state=="guild_veteran" then return "Via roster",false,nil end
     if bound and detail and detail.state=="check" and result.status=="verified" and current and current.identity
       and current.identity.primeInitiates and type(launch.Select)=="function" and CheckCustodyClear(launch,input.guid,current,input.rankIndex,input.name) then
-      return CHECK_VETERAN,true,"check"
+      return CHECK_VETERAN,false,nil
     end
     if bound and detail and detail.state=="recheck" and type(launch.Select)=="function" and type(launch.PromotionStatus)=="function" then
       local ok,status=pcall(launch.PromotionStatus,input.guid,current,input.rankIndex)
@@ -1101,22 +1101,19 @@ end
 
 local function VeteranCheckButton(parent, host)
   local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
-  b:SetText("Check all for Veteran")
+  b:SetText("Veteran review")
   local label=b:GetFontString()
   local textWidth=label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
   SizeAction(b,math.max(150,math.ceil(textWidth)+ACTION_PADDING))
   b:SetHeight(22)
   b:SetScript("OnClick",function(self)
     if not self:IsVisible() or Combat() or Gamepad() or Preview() or not GuildListShown(host) then return end
-    local launch=OlympusLaunch229
-    if not launch or type(launch.CheckAllVeterans)~="function" then Say("Reload the current Olympus Verify addon to check Veteran eligibility."); return end
-    local _,message=launch.CheckAllVeterans()
-    if message then Say(message) end
+    if OlympusVerifyRoster and OlympusVerifyRoster.Show then OlympusVerifyRoster.Show(nil,nil,"veteran") end
   end)
   b:SetScript("OnEnter",function(self)
     if not GameTooltip then return end
-    GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText("Check all for Veteran")
-    GameTooltip:AddLine("Sync checks current Members, including offline Members, and eligible next steps. Use this button for a manual refresh. Open Promotions in /olv to review loaded results. Each rank change requires your click.",1,1,1,true)
+    GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText("Veteran review")
+    GameTooltip:AddLine("Review the latest automatic Discord checks, including offline Members, verified Initiates and current Veterans with Knight+. Each rank change requires your click.",1,1,1,true)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)

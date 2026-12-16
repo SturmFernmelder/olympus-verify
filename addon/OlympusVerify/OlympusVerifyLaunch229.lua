@@ -479,14 +479,16 @@ local function AllSweepReadsTerminal(envelope,identity,now,memberChecks)
   local count=#envelope.controls
   if not ExactKeys(data,SWEEP_RESULT_KEYS) or data.version~=1 or data.id~=envelope.id
     or ArraySize(data.records,count)~=count then return false end
+  local allCurrent=true
   for i,record in ipairs(data.records) do
     if type(record)~="table" or record.running~=false then return false end
     local selection=SelectedCurrent(identity,now,envelope.controls[i],record,memberChecks and "members" or true)
     if not selection then return false end
     if not selection.completed and not (record.completed==false and SELECT_HOLDS[record.stoppedReason]
       and selection.state=="held" and selection.code==record.stoppedReason) then return false end
+    if not selection.completed or now>=selection.page.expiresAt then allCurrent=false end
   end
-  return true
+  return true,allCurrent
 end
 
 local function BackgroundChecks(identity,now,memberChecks)
@@ -1045,6 +1047,16 @@ local function AlertOfficer()
   if identity and api.Roster and Read(api.Roster.IsEnrolledPrimeGM,identity.guild,identity.realm,identity.rank,identity.guid)==true then return identity end
 end
 local armedHere
+-- A late export needs time for new pages, but a plain reload or a
+-- ready-list import must keep the result being loaded. Neither renews it.
+local function ImportingReadyReview()
+  if armedHere and OlympusVerifyDB and OlympusVerifyDB.primeReadyReview==armedHere then return true end
+  local sync=type(OlympusVerifyAutoSync)=="table" and Read(OlympusVerifyAutoSync.Status)
+  return type(sync)=="table" and sync.requested==false
+end
+local function ChecklistWindow()
+  return ImportingReadyReview() and 599 or 300
+end
 function Q.ArmReadyReview()
   local identity=AlertOfficer()
   if not identity or type(OlympusVerifyDB)~="table" then return false end
@@ -1809,7 +1821,7 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
   local observedAt=exportedAt or now
   local reusable=exportedAt and ExactKeys(old,SWEEP_KEYS) and type(prior)=="table" and prior.id==old.id
     and old.version==1 and ArraySize(old.controls,1000)
-    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-599,now)
+    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-ChecklistWindow(),now)
   -- Importing a result also saves a new full roster. An unrelated login or
   -- row reorder must not replace the request WoW is about to load. Bind the
   -- actor, rank table, and every eligible GUID's exact name and native rank.
@@ -1854,16 +1866,16 @@ local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
     local id=steps[index]
     if id then addPage({id},continuations[id]) end
   end
-  -- A completed negative may change on Discord alone. As soon as those
-  -- results have actually loaded, the next sync must ask again. Until then,
-  -- keep the exact pending reads loadable within their original deadline.
+  -- A completed negative may change on Discord alone. An explicit Sync
+  -- requests new reads after loaded results. A plain /reload may itself
+  -- be importing a newer result staged by the Watcher on the same control.
   local subjectDigest=subjects and H.sha256hex(table.concat(subjects,"|"))
   local function inputProof(envelope)
     return H.hmacSha256hex(cfg.secret,"member-promotion-subjects|1|"..envelope.mac.."|"..subjectDigest):sub(1,32)
   end
-  if reusable and #controls==#old.controls and EnvelopeMac(old,macs,true)==old.mac
-    and prior.proof==inputProof(old) and not AllSweepReadsTerminal(old,identity,now,true) then
-    return old,total,held,prior
+  if reusable and #controls==#old.controls and EnvelopeMac(old,macs,true)==old.mac and prior.proof==inputProof(old) then
+    local terminal,allCurrent=AllSweepReadsTerminal(old,identity,now,true)
+    if not terminal or allCurrent and ImportingReadyReview() then return old,total,held,prior end
   end
   for i,control in ipairs(controls) do
     db.launchSequence=Number(db.launchSequence,0,999999999) and db.launchSequence+1 or 1
@@ -2026,7 +2038,7 @@ function Q.PrepareRosterChecks(roster)
   end
   local controls,macs={},{}
   local reusable=ExactKeys(old,SWEEP_KEYS) and old.version==1 and ArraySize(old.controls,50)==math.ceil(#first/20)
-    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-599,now)
+    and type(old.controls[1])=="table" and old.id==old.controls[1].id and Number(old.controls[1].observedAt,now-ChecklistWindow(),now)
   for index=1,#first,20 do
     local ids={}
     for i=index,math.min(index+19,#first) do ids[#ids+1]=first[i] end
@@ -2048,9 +2060,8 @@ function Q.PrepareRosterChecks(roster)
       -- Records predating this proof rotate once. A changed-source import spends
       -- its one handoff and keeps both the original control and deadline.
       local awaiting=priorInputs.awaitingLoad==true and not AllSweepReadsTerminal(old,identity,now)
-      local routine=sameNative and now-old.controls[1].observedAt<=300
-      if routine or awaiting then
-        priorInputs.awaitingLoad=routine and awaiting
+      if sameNative or awaiting then
+        priorInputs.awaitingLoad=sameNative and awaiting
         db.primeInitiateChecks,db.primeInitiateInputs=old,priorInputs
         return
       end

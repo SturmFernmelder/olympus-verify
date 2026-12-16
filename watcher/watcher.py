@@ -121,7 +121,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.59"
+WATCHER_VERSION = "0.6.60"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -698,6 +698,7 @@ class Watcher:
         self.initiate_checks_file = self.queue_file.with_name("OlympusInitiateChecks.lua")
         self.member_checks_file = self.queue_file.with_name("OlympusMemberChecks.lua")
         self.promotion_standing_file = self.queue_file.with_name("OlympusPromotionStanding.lua")
+        self.knight_standing_file = self.queue_file.with_name("OlympusKnightStanding.lua")
         self.worker = Worker(cfg["worker_url"], cfg["watcher_token"])
         self.secret = cfg["verify_secret"]
         self.officer = cfg.get("officer_character", "")
@@ -757,6 +758,9 @@ class Watcher:
         self._promotion_observations = promotion_observations322.ObservationQueue(self.state.d, self._save_state280, log, lambda: time.time())
         self._desktop_standing325=desktop_standing.DesktopStanding(self.state.d,self._save_state280,self._promotion_resume.key)
         self._desktop_native325=None
+        self._standing_ranks379 = {}
+        self._desktop_subjects379 = {}
+        self._knight_publish_due379 = None
         self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
         self._observed_sv322 = None
         self._observation_scope322 = None
@@ -2012,10 +2016,12 @@ class Watcher:
             return None
 
     def _load_observation_inputs322(self, snapshot, witness, source):
-        publish_due = self._standing_retry_at323 is not None and time.time() >= self._standing_retry_at323
+        publish_due = any(deadline is not None and time.time() >= deadline
+                          for deadline in (self._standing_retry_at323, self._knight_publish_due379))
         if not source:
             self._promotion_observations.reset_member_source()
             self._desktop_native325=None
+            self._standing_ranks379 = {}
             self._observation_scope322 = None
             self._observation_envelopes322 = {}
             self._observed_sv322 = None
@@ -2042,6 +2048,7 @@ class Watcher:
         self._standing_native323 = (r['exportedAt'], {row.get('guid'):codes.normalize_character(row['name'])
             for row in r['members'] if counts[row.get('guid')]==1 and row.get('rank')=='Member'})
         self._desktop_native325=None
+        self._standing_ranks379 = {}
         if (r.get('nativeGuild')=='OLYMPUS PRIME' and (bound or r.get('nativeRealm')==PRIME_REALM_LABEL)
                 and source['officer']==codes.normalize_character('Fern Melder')
                 and hashlib.sha256(('prime-guild-master|1|'+source['officerGuid']).encode()).hexdigest()==PRIME_GUILD_MASTER_PIN
@@ -2052,6 +2059,10 @@ class Watcher:
                     and [m.get('guid') for m in r['members'] if m['rankIndex']==0]==[source['officerGuid']]):
                 self._desktop_native325=self._promotion_resume.key('desktop-native-v1|'+source['scopeHash']+'|'
                     +source['officerGuid']+'|'+str(r['exportedAt'])+'|'+source['rosterDigest'])
+                # Keep the signed Member promotion lane above strictly separate
+                # from this wider set of display-only Discord observations.
+                self._standing_ranks379 = {m['guid']:(m['name'],m['rank']) for m in r['members']
+                                           if m['rank'] in desktop_standing.KINDS}
         for members, field in ((False, 'primeInitiateChecks'), (True, 'memberPromotionChecks')):
             envelope = db.get(field)
             if not isinstance(envelope, dict):
@@ -2086,7 +2097,7 @@ class Watcher:
         if (not native or self._custody_halted
                 or not self._standing_native323 or not self._observation_scope322):
             return None
-        stamp,names=self._standing_native323
+        stamp=self._standing_native323[0]
         if not stamp<=now<stamp+promotion_observations322.LIFETIME or self.state.d.get('roster_sent')!=stamp:
             return None
         # The local watermark identifies the export but never proves admission.
@@ -2112,9 +2123,18 @@ class Watcher:
                 or epoch!=stamp or not epoch<=fetched<=min(epoch+3600,now+5) or not bindings
                 or len(set(bindings.values()))!=len(bindings)):
             return None
-        targets={g:(bindings[g],i) for i,(g,(name,_)) in enumerate(verified.items())
-                 if g in bindings and names.get(g)==codes.normalize_character(name)
-                 and (g not in owners or owners[g][1] not in (None,bindings[g]))}
+        subjects = {}
+        targets = {}
+        for i,(guid,(name,_)) in enumerate(verified.items()):
+            native_row = self._standing_ranks379.get(guid)
+            if (not native_row or guid not in bindings
+                    or codes.normalize_character(native_row[0]) != codes.normalize_character(name)):
+                continue
+            subjects[i] = (guid, name, native_row[1])
+            kind = desktop_standing.KINDS[native_row[1]]
+            if kind != 'members' or guid not in owners or owners[guid][1] not in (None, bindings[guid]):
+                targets[guid] = (bindings[guid], i, kind)
+        self._desktop_subjects379 = subjects
         self._desktop_display_key325=key
         self._desktop_inputs325=(native,epoch,self._observation_scope322[1],display.digest,targets)
         return self._desktop_inputs325
@@ -2133,6 +2153,7 @@ class Watcher:
         signed=self._signed_standing_source325()
         deadlines=[until for until,_ in signed.values()]
         previous=self._desktop_standing325.context
+        desktop = None
         if self._desktop_native325:
             try:
                 desktop=self._desktop_source325(now,signed) if self._observed_sv322==self._launch_savedvars_witness() else None
@@ -2146,6 +2167,7 @@ class Watcher:
                     if not desktop and self._standing_native323 and now<self._standing_native323[0]+promotion_observations322.LIFETIME:
                         deadlines.append(time.time()+30)
             except (savedvars_source280.SourceUnavailable,KeyError,TypeError,ValueError):
+                desktop = None
                 self._desktop_standing325.clear()
                 deadlines.append(time.time()+30)
         else:
@@ -2153,7 +2175,9 @@ class Watcher:
         desktop_context=self._desktop_standing325.context
         if desktop_context!=previous:
             self._promotion_observations.next_refresh=0
-        if self._desktop_standing325.context is None:
+        # A fully signed Member cohort has no desktop targets but still
+        # needs the matching authenticated roster for its standing badges.
+        if desktop is None:
             self._desktop_display325=self._desktop_display_key325=self._desktop_inputs325=None
         if source and signed and self._standing_native323:
             stamp, names = self._standing_native323
@@ -2190,6 +2214,31 @@ class Watcher:
                 payload['rows']=sorted([*payload['rows'],*(dict(row,desktopOnly=True) for row in desktop_payload['rows'])],
                                        key=lambda row:row['verifiedIndex'])
         self._standing_retry_at323=min(deadlines,default=None)
+        knight, self._knight_publish_due379 = desktop_standing.knight_display(
+            payload, desktop, self._desktop_subjects379, 'OLYMPUS PRIME', PRIME_REALM_LABEL, now)
+        if knight is not None:
+            current = self._desktop_display325
+            revision = (current.data['OlympusVerifyLists'].get('revision')
+                        if current and current.digest == desktop[3] else None)
+            if isinstance(revision, str) and re.fullmatch('[0-9a-f]{32}', revision):
+                knight['revision'] = revision
+            else:
+                knight = None
+        if desktop is None:
+            self._desktop_subjects379 = {}
+        write_knight = True
+        if knight is None:
+            try:
+                self.knight_standing_file.lstat()
+            except FileNotFoundError:
+                write_knight = False
+            except OSError:
+                write_knight = False
+                self._knight_publish_due379 = time.time()+5
+        if write_knight:
+            body = 'OlympusKnightStanding=' + launch_operations229._lua(knight) + '\n'
+            if self._write_projection280(self.knight_standing_file,body,knight) is None:
+                self._knight_publish_due379 = time.time()+5
         if payload is None:
             try:
                 self.promotion_standing_file.lstat()
@@ -3529,7 +3578,9 @@ class Watcher:
         if bound:
             encoded=json.dumps(bindings,separators=(',',':'))
             revision=self._promotion_resume.key('standing-display-revision|'+hashlib.sha256(body.encode()).hexdigest()+'|'+encoded)
-            body += '-- Officer roster revision '+revision[:32]+'\n'
+            # A reload can fall between the two atomic file replacements.
+            # Bind the read-only badge to this exact list, including account changes.
+            body = body.replace('  guild = ', '  revision = "' + revision[:32] + '",\n  guild = ', 1)
             digest=hashlib.sha256(body.encode()).hexdigest()
             inputs=(response,revision)
             receipt=dict(digest=digest,bindings=bindings,expiresAt=response['fetchedAt']+promotion_observations322.LIFETIME,

@@ -101,11 +101,16 @@ async function originalTargets(env:Env,job:Job,originalSource:string,slot:number
   }));
 }
 
-type DisplayRequest = {actorGuid:string;snapshotAt:number;witnesses:Map<string,string>};
+// The Veteran lane is observation-only. It must never become a signed selection kind.
+type DisplayRequest = {kind:Kind|'veterans';actorGuid:string;snapshotAt:number;witnesses:Map<string,string>};
 
 export function desktopStanding(env:Env,input:unknown):Promise<Response> | Response {
   const invalid=()=>apiJson({error:'invalid_observation_request'},400);
-  if (!object(input) || Object.keys(input).sort().join(',')!=='actorGuid,snapshotAt,targets' ||
+  if (!object(input)) return invalid();
+  const explicit=Object.hasOwn(input,'kind');
+  const kind=explicit ? input.kind : 'members';
+  if ((kind!=='members' && kind!=='initiates' && kind!=='veterans') ||
+      Object.keys(input).sort().join(',')!==(explicit ? 'actorGuid,kind,snapshotAt,targets' : 'actorGuid,snapshotAt,targets') ||
       !positive(input.snapshotAt) || typeof input.actorGuid!=='string' || !GUID.test(input.actorGuid) ||
       !Array.isArray(input.targets) || !input.targets.length || input.targets.length>5) return invalid();
   const witnesses=new Map<string,string>();
@@ -117,7 +122,7 @@ export function desktopStanding(env:Env,input:unknown):Promise<Response> | Respo
     witnesses.set(target.guid,target.bindingWitness);
     previous=target.guid;
   }
-  return readStanding(env,{actorGuid:input.actorGuid,snapshotAt:input.snapshotAt,witnesses},true,true);
+  return readStanding(env,{kind,actorGuid:input.actorGuid,snapshotAt:input.snapshotAt,witnesses},true,true);
 }
 
 export async function promotionObservations(env:Env,input:unknown,detailed=false,standingBindings=false):Promise<Response> {
@@ -127,11 +132,10 @@ export async function promotionObservations(env:Env,input:unknown,detailed=false
 }
 
 async function readStanding(env:Env,source:Job|DisplayRequest,detailed:boolean,standingBindings:boolean):Promise<Response> {
-  const {snapshotAt}=source;
+  const {kind,snapshotAt}=source;
   const signedSelection='control' in source;
   const actor=signedSelection ? source.control.guid : source.actorGuid;
   const guids=signedSelection ? source.guids : [...source.witnesses.keys()];
-  const kind=signedSelection ? source.kind : 'members';
   const issued=signedSelection ? source.control.observedAt : snapshotAt;
   const launch=captureLaunchVerification(env),policy=captureCanonicalRankConfig233(env),provider=roleConfiguration229(env);
   const profile=policy.policy?.profile;
@@ -149,7 +153,8 @@ async function readStanding(env:Env,source:Job|DisplayRequest,detailed:boolean,s
   const current=()=>launch.current() && policy.current() && provider.current() && lineage.current() && env.VERIFY_SECRET===secret &&
     linksNotBefore(env)===cutoff && now()>=snapshotAt && now()<Math.min(snapshotAt,issued)+DAY;
   if (!current()) return denied();
-  const slot=kind==='initiates' ? scheme.initiate : scheme.member,rank=kind==='initiates'?'Initiate':'Member';
+  const [slot,rank]=kind==='initiates' ? [scheme.initiate,'Initiate'] as const
+    : kind==='veterans' ? [scheme.veteran,'Veteran'] as const : [scheme.member,'Member'] as const;
   const originalGuids=signedSelection ? await originalTargets(env,source,qualifiedNativeSnapshotSource(launch.scope.guild,launch.scope.realm,scheme),slot,rank) : null;
   if (signedSelection && !originalGuids || !current()) return denied();
   // The later trusted snapshot may have reported the real realm after the original blank-realm ACK, or vice versa.

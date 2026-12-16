@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".379", date: "2026-12-15", lines: [
+      "Veteran review shows ready promotions first, followed by Knight+ candidates awaiting eligibility and current Veterans who have Knight+ in Discord.",
+      "Watcher 0.6.60 checks standing automatically. Olympus Verify 0.6.67 loads the results at login or reload. Sync when the roster expires.",
+      "Every promotion still requires a fresh recommendation and an officer click. A current Discord rank cannot establish why someone was promoted.",
+  ]},
   {build: ".378", date: "2026-12-15", lines: [
       "When a character whispers the same code more than once, Olympus checks matching signed reports together and processes one eligible request at a time.",
       "Olympus Verify 0.6.66 can use the enrolled guild master's roster to check new verification mail when WoW leaves the realm blank. Expired mail now points to My status in Discord.",

@@ -298,6 +298,53 @@ local function selectedFixture()
   f.selectedCount=function() return granted end
   return f,e,q,row
 end
+for _,kind in ipairs({"Veteran","Member","Initiate"}) do
+  local f,e,q,row=selectedFixture()
+  row.rankIndex,row.rank=kind=="Veteran" and 6 or kind=="Member" and 8 or 9,kind
+  assert(f.export()==2)
+  local realm="CAMWOW US2 Realm 3 PvE"
+  e.OlympusVerifyLists={version=2,guild=f.guild,realm=realm,
+    verified={fetchedAt=e.NOW,snapshotAt=e.NOW,members={{name=row.name,guid=row.guid,status="member",username="sample"}}},
+    unverified={fetchedAt=e.NOW,snapshotAt=e.NOW,members={}},unknown={fetchedAt=e.NOW,snapshotAt=e.NOW,members={}}}
+  local stamp={guid=row.guid,name=row.name,rank=kind,status="knight",observedAt=e.NOW,expiresAt=e.NOW+300}
+  local s={version=1,actorGuid=e.UnitGUID("player"),guild=f.guild,realm=realm,snapshotAt=e.NOW,rows={stamp}}
+  s.revision=string.rep("a",32)
+  e.OlympusVerifyLists.revision=s.revision
+  e.OlympusKnightStanding=s
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyGuild.lua")),e)("OlympusVerify")
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyRoster.lua")),e)("OlympusVerify")
+  local desk=e.OlympusVerifyRoster
+  local function visible()
+    desk.Show(nil,nil,"veteran")
+    return #desk.Visible()
+  end
+  check(kind.." current Knight+ is visible, separate from promotion authority",visible()==1
+    and desk.rows[1].cells.status:GetText():find("Knight+",1,true) and not desk.rows[1].promote:IsShown() and not f.syncs)
+  if kind=="Veteran" then
+    check("existing Veteran has standing without a new rank action",desk.rows[1].cells.action:GetText():find("Veteran · Knight+",1,true))
+  end
+  local isSecret=e.issecretvalue
+  e.issecretvalue=function(value) return value==s.actorGuid end
+  check("unreadable actor hides standing "..kind,visible()==0)
+  e.issecretvalue=isSecret
+  e.OlympusVerifyLists.revision=string.rep("b",32)
+  check("newer display supersedes same-roster standing "..kind,visible()==0)
+  e.OlympusVerifyLists.revision=s.revision
+  s.actorGuid="Player-1-00001111"
+  check("wrong observer cannot display "..kind,visible()==0)
+  s.actorGuid=e.UnitGUID("player");s.rows[2]=stamp
+  check("duplicate standing held "..kind,visible()==0)
+  s.rows[2]=nil;stamp.name="Reused Name"
+  check("name mismatch held "..kind,visible()==0)
+  stamp.name=row.name;stamp.rank="Alt"
+  check("changed native rank held "..kind,visible()==0)
+  stamp.rank=kind;s.snapshotAt=e.NOW-1
+  check("other snapshot held "..kind,visible()==0)
+  s.snapshotAt=e.NOW;stamp.status="non-knight"
+  check("standing below Knight excluded "..kind,visible()==0)
+  stamp.status="knight";e.NOW=e.NOW+300
+  check("expired Knight standing disappears "..kind,visible()==0 and not f.syncs)
+end
 do
   local f,e,q,row=selectedFixture()
   row.rankIndex,row.rank=8,"Member"
@@ -310,8 +357,8 @@ do
   desk.Show()
   local deskRow
   for _,view in ipairs(desk.rows) do if view.member and view.member.guid==row.guid then deskRow=view end end
-  check("verified Member has an officer desk check button before a Knight read",deskRow and deskRow.check:IsShown() and not deskRow.promote:IsShown())
-  if deskRow and deskRow.check:IsShown() then deskRow.check:Click() end
+  check("a verified Member waits for automatic checks without a promotion or recheck button",deskRow and not deskRow.check:IsShown() and not deskRow.promote:IsShown())
+  q.Select(row.guid)
   check("attended blank-realm Member check accepts one exact native Member",f.syncs==1)
   if e.OlympusVerifyDB.launchControl then
     local c=e.OlympusVerifyDB.launchControl

@@ -11,6 +11,33 @@ from promotion_observations322 import LIFETIME, STANDINGS
 PATH = '/queue/desktop-standing?keyVersion=desktop-standing-v1'
 STATE = 'desktopStanding325'
 STATUS = STANDINGS | {'retry','unavailable'}
+RANKS = {'initiates': 'Initiate', 'members': 'Member', 'veterans': 'Veteran'}
+KINDS = {rank: kind for kind, rank in RANKS.items()}
+
+
+def knight_display(payload, source, subjects, guild, realm, now):
+    """Display only. Derive no recommendation from a role or the character's current rank."""
+    if not source or not payload:
+        return None, None
+    _, epoch, actor, digest, _ = source
+    if payload['displaySha256'] != digest or not epoch <= now < epoch + 600:
+        return None, None
+    rows = []
+    deadline = epoch + 600
+    for entry in payload['rows']:
+        subject = subjects.get(entry['verifiedIndex'])
+        if (not subject or subject[2] != RANKS.get(entry['kind']) or entry.get('characterOnly')
+                or entry['standing'] not in STANDINGS or not epoch <= entry['checkedAt'] < entry['expiresAt']
+                or now >= entry['expiresAt']):
+            continue
+        if entry['checkedAt'] > now:
+            deadline = min(deadline, entry['checkedAt'])
+            continue
+        guid, name, rank = subject
+        deadline = min(deadline, entry['expiresAt'])
+        rows.append(dict(guid=guid, name=name, rank=rank, observedAt=entry['checkedAt'],
+                         expiresAt=min(epoch + 600, entry['expiresAt']), status=entry['standing']))
+    return dict(version=1, guild=guild, realm=realm, actorGuid=actor, snapshotAt=epoch, rows=rows), deadline
 
 
 class DesktopStanding:
@@ -47,7 +74,7 @@ class DesktopStanding:
         self._save({})
 
     def bind(self,source,epoch,actor,digest,targets):
-        """Targets map a current native Member GUID to its strict private witness and display ordinal."""
+        """Each target binds its verified account, display ordinal and attested native rank."""
         context=(source,epoch,actor,digest,targets)
         if context==self.context:
             return
@@ -56,7 +83,7 @@ class DesktopStanding:
         if (not isinstance(book,dict) or book.get('source')!=source or book.get('epoch')!=epoch
                 or not isinstance(record.get('tag'),str) or not hmac.compare_digest(record['tag'],self._tag(book))):
             book={'source':source,'epoch':epoch,'subjects':{},'next':0}
-        live={w for w,_ in targets.values()}
+        live={w for w,_,_ in targets.values()}
         # An unrelated change in display order or fetchedAt cannot starve the
         # last members. Changed or erased bindings retire immediately.
         book={**book,'subjects':{w:r for w,r in book['subjects'].items() if w in live}}
@@ -73,14 +100,14 @@ class DesktopStanding:
             return None,None
         rows=[]
         next_visibility=None
-        for witness,index in targets.values():
+        for witness,index,kind in targets.values():
             row=self.book['subjects'].get(witness,{})
             if row.get('status') not in STANDINGS or now>=row['due']:
                 continue
             if row['at']>now:
                 next_visibility=min(next_visibility or row['at'],row['at'])
                 continue
-            entry=dict(verifiedIndex=index,kind='members',standing=row['status'],checkedAt=row['at'],
+            entry=dict(verifiedIndex=index,kind=kind,standing=row['status'],checkedAt=row['at'],
                        expiresAt=min(epoch+LIFETIME,row['due']))
             # The viewer also independently applies its ten-minute handle limit.
             if now>=epoch+600:
@@ -113,23 +140,33 @@ class DesktopStanding:
         if self.book.get('refused') or rate.cooldown_until(now):
             return False
         records=self.book['subjects']
-        candidates=sorted((records.get(w,{}).get('due',0),g,w) for g,(w,_) in targets.items())
-        selected=[(g,w) for due,g,w in candidates[:5] if due<=now]
-        if not selected:
+        candidates=sorted((records.get(w,{}).get('due',0),k,g,w) for g,(w,_,k) in targets.items())
+        if not candidates or candidates[0][0]>now:
             self.due=candidates[0][0] if candidates else epoch+LIFETIME
             return False
+        # The Worker checks one exact native rank per request. Alternate
+        # equal-deadline cohorts without adding an extra request to a turn.
+        kinds=list(RANKS)
+        if self.book.get('lastKind') in kinds:
+            start=kinds.index(self.book['lastKind'])+1
+            kinds=kinds[start:]+kinds[:start]
+        earliest={k for due,k,_,_ in candidates if due==candidates[0][0]}
+        kind=next(k for k in kinds if k in earliest)
+        selected=[(g,w) for due,k,g,w in candidates if due<=now and k==kind][:5]
         if not current():
             self.clear()
             return True
         selected.sort()
         # Reserve this slice before I/O. Even a stopped process yields to the
         # next untouched subjects when it restarts, without applying a result.
-        book={**self.book,'subjects':records.copy(),'next':now+5}
+        book={**self.book,'subjects':records.copy(),'next':now+5,'lastKind':kind}
         for _,w in selected:
             prior=records.get(w,{})
             book['subjects'][w]={**prior,'status':'retry','due':now+30}
         self._save(book)
         body=dict(actorGuid=actor,snapshotAt=epoch,targets=[dict(guid=g,bindingWitness=w) for g,w in selected])
+        if kind!='members':
+            body['kind']=kind
         ok,reply=call('POST',PATH,body,retries=1)
         end=math.ceil(clock())
         valid=ok and self._valid(reply,epoch,len(selected),now,end)

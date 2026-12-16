@@ -12,6 +12,7 @@ import unicodedata
 
 import launch_operations229 as launch
 import savedvars_source280
+from desktop_standing import RANKS
 
 
 DISPLAY = "OlympusVerifyLists"
@@ -20,6 +21,7 @@ REVIEW, CHECKING, WAITING, HELD, STALE = "Review in WoW", "Checking", "Awaiting 
 VERIFIED_MEMBERS = "Verified members"
 VETERAN_STANDING = "Veteran standing"
 VETERAN_CANDIDATES = "Veteran candidates"
+VETERANS_WITH_KNIGHT = "Veteran · Knight+"
 STANDING_FILE = "OlympusPromotionStanding"
 MEMBER_CHECKS = "OlympusMemberChecks"
 STANDING_LABELS = {
@@ -63,6 +65,7 @@ class Row:
     change: str = ""
     changed_at: int = 0
     staged_until: int = 0
+    rank: str = "Member"
 
 
 @dataclass(frozen=True)
@@ -262,7 +265,8 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
         index = entry["verifiedIndex"]
         checked, expires = timestamp(entry["checkedAt"]), timestamp(entry["expiresAt"])
         if (type(index) is not int or not 0 <= index < len(verified) or index in seen
-                or entry["kind"] != "members" or entry["standing"] not in STANDING_LABELS
+                or entry["kind"] not in RANKS or entry["kind"] != "members" and not desktop_only
+                or entry["standing"] not in STANDING_LABELS
                 or not snapshot <= checked <= now or not checked < expires <= checked + 86400):
             raise ValueError
         status = entry["standing"]
@@ -277,10 +281,15 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
         if now < expires:
             guid, (name, handle) = verified[index]
             label, qualifies = STANDING_LABELS[status]
-            if status == "not-in-discord-server":
+            rank = RANKS[entry["kind"]]
+            if rank == "Veteran":
+                next_step = "Already Veteran"
+            elif status == "not-in-discord-server":
                 next_step = "Await Discord rejoin"
             elif status == "non-knight":
-                next_step = "Await Knight rank"
+                next_step = "Review for Member" if rank == "Initiate" else "Await Knight rank"
+            elif rank == "Initiate" and not character_only and now < snapshot + 600:
+                next_step = "Review Initiate"
             elif deadline and now < deadline and deadline <= (staged or {}).get((guid, name), 0):
                 next_step = "Reload to review"
             elif desktop_only or character_only or now >= snapshot + 600:
@@ -294,12 +303,12 @@ def veteran_view(standing, digest, members, snapshot, realm, now, staged=None):
                 change = "Previously " + STANDING_LABELS[previous][0].lower()
             rows.append(Row(name, handle if not character_only and now < snapshot + 600 else "",
                             label, qualifies, checked, next_step, change, change_time,
-                            min(deadline, expires) if next_step == "Reload to review" else 0))
+                            min(deadline, expires) if next_step == "Reload to review" else 0, rank))
     if desktop_rows and desktop_rows == len(seen):
         raise ValueError  # A page of desktop observations uses the top-level marker.
     rows.sort(key=lambda row: row.name.casefold())
-    return View("Select a Member for the next step. Each promotion requires an officer click in WoW."
-                if rows else "Waiting for the Watcher to check verified Members’ Discord standing.",
+    return View("Select a character for the next step. Each promotion requires an officer click in WoW."
+                if rows else "Waiting for the Watcher to check Discord standing.",
                 tuple(rows), snapshot, realm=realm)
 
 
@@ -404,10 +413,21 @@ def filtered(rows, query, state):
                  and (query in row.name.casefold() or query in row.discord.casefold()))
 
 
+def knight_filter(rows, state):
+    if state not in (VETERAN_CANDIDATES, VETERANS_WITH_KNIGHT):
+        return rows
+    current = state == VETERANS_WITH_KNIGHT
+    return tuple(sorted((row for row in rows if row.target == "Yes" and (row.rank == "Veteran") == current),
+                        key=lambda row: (row.next_step != "Reload to review", row.checked, row.name.casefold())))
+
+
 def veteran_guidance(row):
     instructions = {
         "Reload to review": "After a safe reload, check Promotions. For Veteran via Guild, select the character in WoW’s Guild roster and choose Veteran directly. Do not promote through Alt.",
-        "Sync when idle": "The Member met the Discord requirement. To promote, use Sync in WoW while safely idle to send a fresh signed checklist. When the viewer says Reload to review, open the named promotion in WoW.",
+        "Sync when idle": "The character met the Discord requirement. Use Sync in WoW while safely idle for a fresh signed checklist. Only a current promotion check can authorize an officer click.",
+        "Already Veteran": "The roster already lists Veteran. The observed Discord role does not explain who changed the rank or why.",
+        "Review Initiate": "Check this character in Ready Initiates in WoW. A signed recommendation is required. If it says Veteran via Guild, choose Veteran directly in the Guild roster.",
+        "Review for Member": "Check Ready Initiates in WoW for a signed Member recommendation. The Watcher will keep checking Discord standing.",
         "Await promotion check": "The Knight requirement was met. Wait for “Reload to review” here. If no current promotion check arrives, use Sync in WoW when safely idle.",
         "Await Discord rejoin": "The Watcher will recheck their Discord membership automatically. Veteran requires a Knight-or-higher Discord role.",
         "Await Knight rank": "The Member is in Discord and was below Knight at the last check. The Watcher will recheck their roles automatically.",
@@ -441,18 +461,18 @@ def show(root, directory, clock=time.time):
     ttk.Label(bar, text="Character or Discord").grid(row=0, column=0, padx=(0, 6))
     ttk.Entry(bar, textvariable=query).grid(row=0, column=1, sticky="ew")
     ttk.Label(bar, text="Show").grid(row=0, column=2, padx=(12, 6))
-    ttk.Combobox(bar, state="readonly", width=17, textvariable=state,
+    ttk.Combobox(bar, state="readonly", width=20, textvariable=state,
                  values=("All", REVIEW, CHECKING, WAITING, HELD, STALE, VERIFIED_MEMBERS, VETERAN_STANDING,
-                         VETERAN_CANDIDATES)).grid(row=0, column=3)
+                         VETERAN_CANDIDATES, VETERANS_WITH_KNIGHT)).grid(row=0, column=3)
     basic = ("name", "discord", "state", "target", "checked")
-    tree = ttk.Treeview(body, columns=(*basic, "step"), displaycolumns=basic, show="headings")
+    tree = ttk.Treeview(body, columns=(*basic, "rank", "step"), displaycolumns=basic, show="headings")
     tree.grid(row=2, column=0, sticky="nsew")
     scroll = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
     scroll.grid(row=2, column=1, sticky="ns")
     tree.configure(yscrollcommand=scroll.set)
     for key, label, width in (("name", "Character", 160), ("discord", "Discord", 135),
                               ("state", "Check", 150), ("target", "Recommended rank", 115),
-                              ("checked", "Last checked", 125), ("step", "Next step", 160)):
+                              ("checked", "Last checked", 125), ("rank", "WoW rank", 84), ("step", "Next step", 160)):
         tree.heading(key, text=label)
         tree.column(key, width=width, minwidth=70)
     detail = ttk.Label(body, textvariable=message, justify="left", wraplength=870)
@@ -461,7 +481,7 @@ def show(root, directory, clock=time.time):
     files, current, shown = Files(directory), View(""), None
 
     def selected_detail(*_):
-        if state.get() not in (VETERAN_STANDING, VETERAN_CANDIDATES) or not shown:
+        if state.get() not in (VETERAN_STANDING, VETERAN_CANDIDATES, VETERANS_WITH_KNIGHT) or not shown:
             return
         selection = tree.selection()
         if selection:
@@ -470,17 +490,17 @@ def show(root, directory, clock=time.time):
     def draw(*_):
         nonlocal shown
         members = state.get() == VERIFIED_MEMBERS
-        veteran = state.get() in (VETERAN_STANDING, VETERAN_CANDIDATES)
+        veteran = state.get() in (VETERAN_STANDING, VETERAN_CANDIDATES, VETERANS_WITH_KNIGHT)
         tree.heading("target", text="Meets Knight rule?" if veteran else "Recommended rank")
         tree.heading("state", text="Discord standing" if veteran else "Check")
-        tree.configure(displaycolumns=(*basic, "step") if veteran else basic)
+        tree.configure(displaycolumns=(*basic, "rank", "step") if veteran else basic)
         visible = filtered(current.rows, query.get(), "All" if members or veteran else state.get())
-        if state.get() == VETERAN_CANDIDATES:
-            visible = tuple(sorted((row for row in visible if row.target == "Yes"),
-                                   key=lambda row: (row.next_step != "Reload to review", row.checked, row.name.casefold())))
+        visible = knight_filter(visible, state.get())
         if not visible and current.rows:
             if state.get() == VETERAN_CANDIDATES:
-                message.set("No checked Member matches this search with a Knight-or-higher Discord role.")
+                message.set("No checked Member or Initiate matches this search with a Knight-or-higher Discord role.")
+            elif state.get() == VETERANS_WITH_KNIGHT:
+                message.set("No current Veteran with a confirmed Knight-or-higher Discord role matches this search.")
             elif veteran:
                 message.set("No confirmed Veteran check matches this search. The Watcher retries unfinished checks automatically.")
             elif members:
@@ -501,7 +521,8 @@ def show(root, directory, clock=time.time):
         for row in visible:
             checked = datetime.fromtimestamp(row.checked).strftime("%b %d %H:%M:%S" if veteran else "%H:%M:%S") if row.checked else "—"
             state_label = f"{row.state} · rejoined" if row.change == "Rejoined Discord" else row.state
-            iid = tree.insert("", "end", values=(row.name, row.discord or "—", state_label, row.target or "—", checked, row.next_step))
+            iid = tree.insert("", "end", values=(row.name, row.discord or "—", state_label, row.target or "—", checked,
+                                                  row.rank if veteran else "", row.next_step))
             if veteran and row.name == selected_name:
                 tree.selection_set(iid)
         selected_detail()
@@ -510,18 +531,19 @@ def show(root, directory, clock=time.time):
         nonlocal current
         now = int(clock())
         members = state.get() == VERIFIED_MEMBERS
-        veteran = state.get() in (VETERAN_STANDING, VETERAN_CANDIDATES)
+        veteran = state.get() in (VETERAN_STANDING, VETERAN_CANDIDATES, VETERANS_WITH_KNIGHT)
         current = files.get(now, verified_members=members, veteran_standing=veteran)
         if current.snapshot:
             age = now - current.snapshot
             prefix = f"OLYMPUS PRIME · {current.realm} · roster {age // 60}m {age % 60}s ago"
             if veteran:
-                checked = current.rows
+                checked = knight_filter(current.rows, state.get())
                 if state.get() == VETERAN_CANDIDATES:
-                    checked = tuple(row for row in checked if row.target == "Yes")
-                    count = f"{len(checked)} Knight-or-higher Members"
+                    count = f"{len(checked)} Knight+ Members and Initiates"
+                elif state.get() == VETERANS_WITH_KNIGHT:
+                    count = f"{len(checked)} current Veterans with Knight+"
                 else:
-                    count = f"{len(checked)} Members with dated Discord checks"
+                    count = f"{len(checked)} characters with dated Discord checks"
                 if checked:
                     oldest = datetime.fromtimestamp(min(row.checked for row in checked)).strftime("%b %d %H:%M:%S")
                     count += f" · oldest check {oldest}"

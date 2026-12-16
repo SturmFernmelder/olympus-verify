@@ -35,7 +35,8 @@ def lua(value):
         return "true" if value else "false"
     if value is None:
         return "nil"
-    return json.dumps(value)
+    # SavedVariables contains literal UTF-8 names, not JSON Unicode escapes.
+    return json.dumps(value, ensure_ascii=False)
 
 
 class VerificationSourceWitness280Tests(unittest.TestCase):

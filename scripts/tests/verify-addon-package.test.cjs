@@ -26,7 +26,7 @@ check('archive allowlist contains exactly the permitted public files', () => {
   assert.deepEqual(pack.FILES, expected); assert.deepEqual(manifest.files.map(row => row.path), expected.map(file => 'OlympusVerify/' + file));
 });
 check('every public TOC dependency is shipped', () => {
-  const localOnly = new Set(['Config.lua','OlympusQueue.lua','OlympusVerifyLists.lua','OlympusLaunchQueue.lua','OlympusLaunchSelected.lua','OlympusInitiateChecks.lua','OlympusMemberChecks.lua']);
+  const localOnly = new Set(['Config.lua','OlympusQueue.lua','OlympusVerifyLists.lua','OlympusLaunchQueue.lua','OlympusLaunchSelected.lua','OlympusInitiateChecks.lua','OlympusMemberChecks.lua','OlympusKnightStanding.lua']);
   const declarations = get(pack.SOURCE + 'OlympusVerify.toc').toString('utf8').split(/\r?\n/)
     .map(line => line.trim().replace(/\\/g, '/')).filter(line => line && !line.startsWith('#'));
   for (const file of declarations) assert(localOnly.has(file) || expected.includes(file), 'Missing public TOC dependency: ' + file);
@@ -60,7 +60,7 @@ check('packager never requests configuration, SavedVariables or exchange inputs'
   const seen = []; pack.prepare(file => { seen.push(file); return get(file); });
   assert.deepEqual(seen, [...expected.map(file => pack.SOURCE + file), 'scripts/build-verify-addon.cjs']);
   assert(!manifest.files.some(row => /(?:^|\/)(?:Config\.lua|OlympusQueue\.lua|OlympusLaunchQueue\.lua|OlympusLaunchSelected\.lua|OlympusVerifyLists\.lua|SavedVariables)$/.test(row.path)));
-  for (const file of ['OlympusLaunchSelected.lua','OlympusInitiateChecks.lua','OlympusMemberChecks.lua']) {
+  for (const file of ['OlympusLaunchSelected.lua','OlympusInitiateChecks.lua','OlympusMemberChecks.lua','OlympusKnightStanding.lua']) {
     assert(manifest.localFilesExcluded.includes(file));
     assert(!manifest.files.some(row => row.path === 'OlympusVerify/' + file));
   }
