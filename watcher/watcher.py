@@ -2214,6 +2214,14 @@ class Watcher:
         self._standing_retry_at323=min(deadlines,default=None)
         knight, self._knight_publish_due379 = desktop_standing.knight_display(
             payload, desktop, self._desktop_subjects379, 'OLYMPUS PRIME', PRIME_REALM_LABEL, now)
+        if knight is not None:
+            current = self._desktop_display325
+            revision = (current.data['OlympusVerifyLists'].get('revision')
+                        if current and current.digest == desktop[3] else None)
+            if isinstance(revision, str) and re.fullmatch('[0-9a-f]{32}', revision):
+                knight['revision'] = revision
+            else:
+                knight = None
         if desktop is None:
             self._desktop_subjects379 = {}
         write_knight = True
@@ -3568,7 +3576,9 @@ class Watcher:
         if bound:
             encoded=json.dumps(bindings,separators=(',',':'))
             revision=self._promotion_resume.key('standing-display-revision|'+hashlib.sha256(body.encode()).hexdigest()+'|'+encoded)
-            body += '-- Officer roster revision '+revision[:32]+'\n'
+            # A reload can fall between the two atomic file replacements.
+            # Bind the read-only badge to this exact list, including account changes.
+            body = body.replace('  guild = ', '  revision = "' + revision[:32] + '",\n  guild = ', 1)
             digest=hashlib.sha256(body.encode()).hexdigest()
             inputs=(response,revision)
             receipt=dict(digest=digest,bindings=bindings,expiresAt=response['fetchedAt']+promotion_observations322.LIFETIME,

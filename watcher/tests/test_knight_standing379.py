@@ -69,7 +69,10 @@ class KnightStanding379(unittest.TestCase):
                 self.w.check_savedvars()
         self.assertEqual([kind for kind,_ in self.calls[:3]], ['initiates', 'members', 'veterans'])
         data = self.read()
-        self.assertEqual(set(data), {'version','actorGuid','guild','realm','snapshotAt','rows'})
+        self.assertEqual(set(data), {'version','actorGuid','guild','realm','snapshotAt','rows','revision'})
+        strict = watcher.savedvars.parse_file(self.w.strict_display_file)['OlympusVerifyLists']
+        self.assertRegex(data['revision'], r'^[0-9a-f]{32}$')
+        self.assertEqual(data['revision'], strict['revision'])
         self.assertEqual((data['snapshotAt'], data['actorGuid'], data['guild'], data['realm'], data['version']),
                          (self.epoch, self.roster['nativeScopeBinding']['observerGuid'],
                           'OLYMPUS PRIME', watcher.PRIME_REALM_LABEL, 1))

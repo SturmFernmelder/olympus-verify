@@ -313,14 +313,19 @@ end
 function Desk.currentStanding(now)
   local s,q=OlympusKnightStanding,cache.source
   if not cache.standing or cache.standing.file~=s or type(q)~="table" or cache.error or cache.stale
+    or type(s.revision)~="string" or #s.revision~=32 or not s.revision:match("^[0-9a-f]+$") or s.revision~=q.revision
     or q.guild~=s.guild or q.realm~=s.realm or s.snapshotAt~=cache.snapshot
     or type(s.snapshotAt)~="number" or s.snapshotAt%1~=0 or s.snapshotAt>now or s.snapshotAt+600<=now
     or not R.CurrentScope or not R.IsEnrolledPrimeGM then return end
-  local guild,realm=R.CurrentScope()
-  local ok,name,_,slot=pcall(GetGuildInfo,"player")
-  local actor=UnitGUID("player")
-  if ok and name==guild and slot==0 and guild==s.guild and realm==s.realm and actor==s.actorGuid
-    and R.IsEnrolledPrimeGM(guild,realm,slot,actor) then return cache.standing.byGuid end
+  local ok,matched=pcall(function()
+    local name,_,slot=GetGuildInfo("player")
+    local actor=UnitGUID("player")
+    if type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(slot) or issecretvalue(actor)) then return false end
+    local guild,realm=R.CurrentScope()
+    return name==guild and slot==0 and guild==s.guild and realm==s.realm and actor==s.actorGuid
+      and R.IsEnrolledPrimeGM(guild,realm,slot,actor)
+  end)
+  if ok and matched then return cache.standing.byGuid end
 end
 function Desk.standingFor(m,index,now)
   local row=index and index[m.guid]
@@ -1203,7 +1208,7 @@ function W.Refresh(scrolling)
       for _,m in ipairs(list) do
         if m.veteranOffer then offers=offers+1 elseif m.rank=="Veteran" then existing=existing+1 else pending=pending+1 end
       end
-      queueSummary:SetText(offers.." ready for Veteran   ·   "..pending.." Knight+ awaiting eligibility   ·   "..existing.." current Veterans with Knight+")
+      queueSummary:SetText(offers.." ready for review   ·   "..pending.." Knight+ awaiting eligibility   ·   "..existing.." current Veterans with Knight+")
       if #list==0 then
         W.emptyMessage:SetText("No current matches. Checks run automatically. Load the next Watcher list at login or reload. Sync if the roster is over 10 minutes old.")
       end
@@ -1506,7 +1511,7 @@ function Layout.AddDeskControls(copy)
   W.modeButton:SetPoint("LEFT",W.removalQueue,"RIGHT",6,0);W.modeButton:Hide()
   W.checkAllVeteransButton=Button(tray,"Veteran review",150,24,function()
     if Desk.shortcut=="veteran" then W.ShowRoster() else W.Show(nil,nil,"veteran") end
-  end,"Veteran review","Show ready Veteran recommendations first, then verified Knight+ candidates and current Veterans with Knight+. Checks run automatically. Click again to return to Members.")
+  end,"Veteran review","Checks run automatically. Ready recommendations come first. Promote Initiates to Member first. For Members, choose Veteran in Guild. Current Veterans with Knight+ are listed last. Click again to return to Members.")
   W.checkAllVeteransButton:SetPoint("LEFT",W.veteranQueue,"RIGHT",8,0)
 
 

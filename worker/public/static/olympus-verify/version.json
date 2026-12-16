@@ -9,8 +9,8 @@
   },
   "archive": {
     "path": "/static/olympus-verify/olympus-verify-0.6.67.zip",
-    "bytes": 1047110,
-    "sha256": "fc8aeca8ae5c34a00a7a79513ed765580c80ae96e7239362a98bc58f550ed2db"
+    "bytes": 1047466,
+    "sha256": "261324a989ac30f66648619209abe8db61f8c294e5f7ec89b9f5086e3d684163"
   },
   "files": [
     {
@@ -120,8 +120,8 @@
     },
     {
       "path": "OlympusVerify/OlympusVerifyRoster.lua",
-      "bytes": 123090,
-      "sha256": "85b9e80513770cf39a83531491b3b5e356ed686296ab38023b5633881386ed4c"
+      "bytes": 123446,
+      "sha256": "ac4b92dcfbb522b0df4d2d2bd383134b058d696c3a2eb190f74305f5aff1a3cc"
     },
     {
       "path": "OlympusVerify/OlympusVerifyRosterModel.lua",

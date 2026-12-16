@@ -308,6 +308,8 @@ for _,kind in ipairs({"Veteran","Member","Initiate"}) do
     unverified={fetchedAt=e.NOW,snapshotAt=e.NOW,members={}},unknown={fetchedAt=e.NOW,snapshotAt=e.NOW,members={}}}
   local stamp={guid=row.guid,name=row.name,rank=kind,status="knight",observedAt=e.NOW,expiresAt=e.NOW+300}
   local s={version=1,actorGuid=e.UnitGUID("player"),guild=f.guild,realm=realm,snapshotAt=e.NOW,rows={stamp}}
+  s.revision=string.rep("a",32)
+  e.OlympusVerifyLists.revision=s.revision
   e.OlympusKnightStanding=s
   setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyGuild.lua")),e)("OlympusVerify")
   setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyRoster.lua")),e)("OlympusVerify")
@@ -321,6 +323,13 @@ for _,kind in ipairs({"Veteran","Member","Initiate"}) do
   if kind=="Veteran" then
     check("existing Veteran has standing without a new rank action",desk.rows[1].cells.action:GetText():find("Veteran · Knight+",1,true))
   end
+  local isSecret=e.issecretvalue
+  e.issecretvalue=function(value) return value==s.actorGuid end
+  check("unreadable actor hides standing "..kind,visible()==0)
+  e.issecretvalue=isSecret
+  e.OlympusVerifyLists.revision=string.rep("b",32)
+  check("newer display supersedes same-roster standing "..kind,visible()==0)
+  e.OlympusVerifyLists.revision=s.revision
   s.actorGuid="Player-1-00001111"
   check("wrong observer cannot display "..kind,visible()==0)
   s.actorGuid=e.UnitGUID("player");s.rows[2]=stamp
