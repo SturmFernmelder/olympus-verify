@@ -11,6 +11,7 @@ import savedvars
 import savedvars_source280
 import intake_schema280
 import local_correspondence280 as local_privacy280
+import native_membership227
 PATH = "/ingest/intake242"
 SOURCE_VERSION = "0.6.25"
 
@@ -362,6 +363,21 @@ def _schedule_ordinary_retry(watcher, original, receipt, at):
                            "metadata": {**metadata, "receipt": dict(receipt)}}
 
 
+def isolated_native_whisper(payload):
+    """Transport timeout selector only. Never evidence of delivery or eligibility."""
+    if (type(payload) is not dict or payload.get("transportCapability") != "late-whisper-capacity285-v1"
+            or type(payload.get("entries")) is not list or not 1 <= len(payload["entries"]) <= 25):
+        return False
+    ticket = None
+    for body in payload["entries"]:
+        if (type(body) is not dict or body.get("type") != "verify" or body.get("source") != "whisper"
+                or type(body.get("nativeMembership")) is not dict or type(body.get("code")) is not str
+                or codes.strict_code(body["code"]) != body["code"] or ticket and ticket != body["code"]):
+            return False
+        ticket = body["code"]
+    return True
+
+
 def _isolate_whispers(batch, now):
     """One native whisper ticket per POST, before the attempted bit is set.
 
@@ -376,6 +392,11 @@ def _isolate_whispers(batch, now):
 
     native = {key(row) for row in batch if row["body"].get("source") == "whisper"
               and type(row["body"].get("nativeMembership")) is dict and key(row)}
+    # A mail witness can require the same full D1 budget as a whisper.
+    # Isolate the ticket before applying the wire limit, including any
+    # same-code sibling that might contradict its sender.
+    native.update(key(row) for row in batch if row["body"].get("source") == "mail"
+                  and type(row["body"].get("mailProof242")) is dict and key(row))
     if not native:
         return batch[:25]
     selected = key(batch[0])
@@ -474,6 +495,14 @@ def drain(watcher, collect_inputs=True):
     sent = {id(row) for row in batch}
     last = max(i for i, row in enumerate(ordered) if id(row) in sent)
     watcher._intake_cursor280 = (offset + last + 1) % len(items)
+    if len(batch) > 1 and any(row["body"].get("type") == "verify" and row["body"].get("source") == "mail"
+                              and type(row["body"].get("mailProof242")) is dict for row in batch):
+        # Mail has no sender GUID. Never choose between competing originals
+        # on a ticket or send them as independent attempts.
+        for original in batch:
+            original["custodyHold280"] = "mail_ticket_conflict"
+        _save_state(watcher)
+        return
     if len(batch) > 25:
         for original in batch:
             original["custodyHold280"] = "whisper_group_exceeds_transport_limit"
@@ -548,18 +577,12 @@ def drain(watcher, collect_inputs=True):
     if membership_changed:
         watcher.wake_strict_display()
 
-def _whisper_hold(watcher, eid, original, source, at):
-    """Display only. No terminal receipt, proof, retry or stored state change."""
+def _matching_whisper(eid, original, source, at):
+    """Match an attempted original to the still-pending observation on disk."""
     _, unavailable, intake = source
     if (unavailable or type(intake) is not dict or type(original) is not dict
             or original.get("attempted") is not True or original.get("sourceConflict")
             or original.get("custodyHold280") or "receipt" in original):
-        return None
-    if original.get("state") == "outcome_unknown" and not original.get("policyHold"):
-        reason = "unknown"
-    elif original.get("state") == "pending" and original.get("policyHold") == "server_intake_policy_held":
-        reason = "held"
-    else:
         return None
     body = original.get("body")
     if (type(body) is not dict or body.get("type") != "verify" or body.get("source") != "whisper"
@@ -569,7 +592,7 @@ def _whisper_hold(watcher, eid, original, source, at):
     observed, proof = body.get("observedAt"), body.get("nativeMembership")
     if (type(observed) is not int or not at - 7 * 86400 < observed <= at + 5
             or type(proof) is not dict or proof.get("observedAt") != observed
-            or type(proof.get("member")) is not bool or (reason == "unknown" and not proof["member"])
+            or type(proof.get("member")) is not bool
             or type(proof.get("mac")) is not str or not re.fullmatch("[a-f0-9]{32}", proof["mac"])):
         return None
     # Only project the identical, still-pending local request. Never expose
@@ -578,6 +601,54 @@ def _whisper_hold(watcher, eid, original, source, at):
     saved = entries.get(eid) if type(entries) is dict else None
     if (type(saved) is not dict or saved.get("status") != "pending" or "serverReceipt" in saved
             or _canonical_body(saved) != (body, original.get("sha256"))):
+        return None
+    return body
+
+
+def unresolved_whisper(watcher, unverified, scope, snapshot_at, at):
+    """A reason for a fresh display GET only. Never refresh the original proof or POST."""
+    ledger = watcher.state.d.get("intake242")
+    if not unverified or type(ledger) is not dict:
+        return False
+    source = None
+    for eid, original in ledger.items():
+        if (type(original) is not dict or original.get("state") not in ("pending", "outcome_unknown")
+                or original.get("policyHold") not in (None, "server_intake_policy_held")):
+            continue
+        body = original.get("body")
+        if (type(body) is not dict or not codes.is_guid(body.get("guid")) or body["guid"] not in unverified
+                or body.get("source") != "whisper" or body.get("guidSource") != "native-whisper-event"
+                or body.get("bridgeUntrusted") or body.get("bridgeSender")
+                or intake_schema280.policy_error(body, watcher.secret, watcher.officer)
+                or codes.normalize_character(body["character"]) != unverified[body["guid"]]):
+            continue
+        if source is None:
+            source = _privacy_source280(watcher)
+        if _privacy_row_denied280(watcher, original, source) or not _matching_whisper(eid, original, source, at):
+            continue
+        proof = body["nativeMembership"]
+        # Officer Recovery can resolve a held pre-join observation only
+        # against a strictly later roster. The negative remains negative.
+        if not proof["member"] and not (original["state"] == "pending"
+                and original.get("policyHold") == "server_intake_policy_held" and proof["observedAt"] < snapshot_at):
+            continue
+        if (proof["scopeHash"] == scope and hmac.compare_digest(proof["mac"],
+                native_membership227.membership_mac(watcher.secret, body["character"], body["guid"], body["code"], proof))):
+            return True
+    return False
+
+
+def _whisper_hold(watcher, eid, original, source, at):
+    """Display only. No terminal receipt, proof, retry or stored state change."""
+    body = _matching_whisper(eid, original, source, at)
+    if not body:
+        return None
+    observed, proof = body["observedAt"], body["nativeMembership"]
+    if original.get("state") == "outcome_unknown" and not original.get("policyHold") and proof["member"]:
+        reason = "unknown"
+    elif original.get("state") == "pending" and original.get("policyHold") == "server_intake_policy_held":
+        reason = "held"
+    else:
         return None
     message = "|".join(("whisper-review-v1", eid, body["guid"], str(observed),
                         "1" if proof["member"] else "0", proof["mac"], reason))

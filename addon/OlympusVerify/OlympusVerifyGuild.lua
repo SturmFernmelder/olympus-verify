@@ -712,6 +712,17 @@ SubmissionDetail=function(result)
   if now-at>=600 then
     return mark("refresh_verification","Open the full guild roster and click Sync. Load the refreshed Watcher list before checking this earlier request.")
   end
+  -- Mail has no native sender GUID. An expired observation can explain a
+  -- hold on the unique matching name, never authorize a retry or a guild action.
+  local mail=group.latest
+  if mail and mail.source=="mail" and not mail.guid and mail.locallyValid==true
+    and not group.tied and not group.laterTerminal and not group.conflict
+    and next(group.pending)==group.latestId and not next(group.pending,group.latestId)
+    and mail.id==group.latestId and mail.serverReceipt==nil and mail.observedAt<=at-86400
+    and result.status=="unverified" and negative and negative.pending==false
+    and not sourceIndex.reviewNames[WatcherKey(result.name)] then
+    return mark("expired_mail","The old mail proof has expired. Check My status in #olympus-verify. If still unlinked with no request pending, use Get my code and whisper the new code from this character.")
+  end
   if group.prejoin==nil then group.prejoin=BeforeJoining(group,nativeGuids[result.guid],q,now) end
   if group.prejoin and negative and negative.pending==false and not sourceIndex.reviewNames[WatcherKey(result.name)] then
     return mark("prejoin_request","The earlier whisper did not confirm guild membership. Check My status in #olympus-verify. If unlinked, use Get my code and whisper the new code from this character now.")

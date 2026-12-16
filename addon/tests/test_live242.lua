@@ -205,6 +205,72 @@ do
 end
 
 do
+  local function blankMail()
+    local x=fixture();local e=x.e;local h=e.OlympusHmac
+    e.OlympusVerifyConfig.membershipOnly=true
+    e.GetGuildInfo=function() return "OLYMPUS PRIME","Guild Master",0 end
+    e.GetRealmName=function() return "" end
+    e.OlympusVerifyAPI.Roster={CurrentScope=function() return "OLYMPUS PRIME","Bound Realm",e.UnitGUID("player") end}
+    local code=h.codeFor(e.OlympusVerifyConfig.secret,"Realm Sender",h.utcDay(e.NOW))
+    x.inbox={{sender="Realm Sender",subject="Scope",body="!verify "..code}}
+    return x
+  end
+  local x=blankMail();x.event("MAIL_SHOW")
+  local _,row=next(x.rows());local proof=row and row.mailProof242
+  check("blank native mail realm uses the current PRIME roster observer for both row and proof",
+    rowCount(x)==1 and row.locallyValid and not row.guid and row.realm=="Bound Realm" and proof
+      and proof.realm==row.realm and proof.guild==row.guild and proof.collectorGuid==x.e.UnitGUID("player"))
+  local h=x.e.OlympusHmac
+  check("new mail signature binds the actual scoped row and original observation",proof
+    and proof.observedAt==row.observedAt and proof.mac==h.hmacSha256hex(x.e.OlympusVerifyConfig.secret,
+      table.concat({"mail-origin","242",h.normalizeCharacter(row.character),row.code,tostring(row.observedAt),
+        row.guild,row.realm,proof.collectorGuid,proof.fingerprint},"|")):sub(1,32))
+  local kept=copy268(row);x.e.GetRealmName=function() return "Different Realm" end
+  x.event("MAIL_INBOX_UPDATE")
+  check("a changed native realm cannot rewrite a signed mail observation",rowCount(x)==1 and same268(row,kept))
+
+  local old=blankMail()
+  local message=old.inbox[1]
+  local fingerprint=h.sha256hex(table.concat({message.sender,message.subject,message.body,message.body:match("!verify (%w+)")},"|"))
+  local history={firstSeen=old.e.NOW-60}
+  old.e.OlympusVerifyDB.intake242.mail={[fingerprint]=history}
+  old.event("MAIL_SHOW")
+  check("an earlier mail record without an observation never becomes a new signed claim",
+    rowCount(old)==0 and history.firstSeen==old.e.NOW-60 and not history.observation)
+
+  for _,kind in ipairs({"missing","expired","foreign","empty","other guild","non-GM"}) do
+    local y=blankMail();local e=y.e;local roster=e.OlympusVerifyAPI.Roster;local current=roster.CurrentScope
+    if kind=="missing" then roster.CurrentScope=nil
+    elseif kind=="expired" then roster.CurrentScope=function() return "OLYMPUS PRIME" end
+    elseif kind=="foreign" then roster.CurrentScope=function() return "OLYMPUS PRIME","Bound Realm",e.UnitGUID("target") end
+    elseif kind=="empty" then roster.CurrentScope=function() return "OLYMPUS PRIME","",e.UnitGUID("player") end
+    elseif kind=="other guild" then roster.CurrentScope=function() return "OTHER","Bound Realm",e.UnitGUID("player") end
+    elseif kind=="non-GM" then e.GetGuildInfo=function() return "OLYMPUS PRIME","Officer",1 end end
+    y.event("MAIL_SHOW")
+    local _,held=next(e.OlympusVerifyDB.intake242.mail)
+    local original=copy268(held)
+    check("blank mail realm stays local with "..kind.." binding",rowCount(y)==0 and held and held.proofHeld243 and held.observation)
+    roster.CurrentScope=current;e.GetRealmName=function() return "Bound Realm" end
+    e.NOW=e.NOW+60;reloadLive627(y);y.event("MAIL_SHOW")
+    check("no re-signing "..kind.." held mail after a later roster or reload",rowCount(y)==0
+      and same268(held,original) and y.takes==0 and y.deletes==0)
+  end
+
+  local y=blankMail();local api=y.e.OlympusVerifyAPI;local capture=api.CaptureMailCode242
+  api.CaptureMailCode242=function(...)
+    capture(...)
+    y.e.GetRealmName=function() return "Changed During Capture" end
+  end
+  y.event("MAIL_SHOW")
+  local _,unsigned=next(y.rows())
+  check("scope drift during a mail capture cannot sign or rebind its original",unsigned and unsigned.realm=="Bound Realm" and not unsigned.mailProof242)
+  local before=copy268(unsigned)
+  y.e.GetRealmName=function() return "Bound Realm" end
+  y.event("MAIL_INBOX_UPDATE")
+  check("a later matching scope never upgrades that original",rowCount(y)==1 and same268(unsigned,before))
+end
+
+do
   local x=fixture();local h=x.e.OlympusHmac;local code=h.codeFor(x.e.OlympusVerifyConfig.secret,"Value Sender",h.utcDay(x.e.NOW))
   x.inbox={{sender="Value Sender",subject="!verify "..code,body="Donation",money=500,items={}}};x.event("MAIL_SHOW")
   local verify;for _,r in pairs(x.rows()) do if r.type=="verify"then verify=r end end

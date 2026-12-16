@@ -73,6 +73,7 @@ local requestSteps = {
   awaiting_verification = {"Wait for the Watcher", "Check the desktop Watcher. When the result appears, /reload while idle to load it here. Keep the original request."},
   refresh_verification = {"Refresh with Sync", "Open the full guild roster and click Sync once while idle. Load the new Watcher list before deciding whether to request another code."},
   verification_review = {"Review original request", "Ask the member to check My status in #olympus-verify. Check /olv status and review the original request before sending any reminder."},
+  expired_mail = {"Check My status", "The old mail proof has expired. Check My status in #olympus-verify. If still unlinked with no request pending, use Get my code and whisper the new code from this character."},
   prejoin_held = {"Check My status", "Earlier whispers did not confirm guild membership. Ask the member to open My status in #olympus-verify. If still unlinked, use Get my code and whisper the new code from this character."},
   prejoin_request = {"Get a fresh code", "The earlier whisper did not show guild membership. Ask the member to open My status in #olympus-verify. If still unlinked, use Get my code and whisper a fresh code from this character now that it is on the roster."},
   pending = {"Verification in progress", "Ask the member to check My status in #olympus-verify. Wait for a verified result before reviewing promotion."},

@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),cp=require('node:child_process');
 const {build}=require('esbuild'),{Miniflare,Log,LogLevel,convertV4MiniflareOptions}=require('miniflare');
 const args=process.argv.slice(2),opt=k=>{const i=args.indexOf(k);return i<0?null:args[i+1];},root=path.join(__dirname,'..');if(!opt('--out'))throw Error('--out required');const out=path.resolve(opt('--out'));if(fs.existsSync(out))throw Error('fresh output required');fs.mkdirSync(out,{recursive:true});
-const KINDS=["main","member-false","member-false-equal","member-false-later","named","named-next-day","duplicate32","nonce-reuse","bad-mac","altered-time","before-created","at-expiry","old-age","before-cutoff","consumed","conflict","renamed","duplicate-guid","existing-link","foreign-guid","banned","mail","actor-race","generation-race","source-race","credential-race","inherited-blocking","inventory-change","lost-reply","full-route","named-future-day","named-created-code-next-day","future-auto","future-capacity","future-conflict-fresh","future-mail-group","future-guid-group","future-bad-mac","future-old-boundary","future-generation-race","future-source-race","future-auth-race","future-lost-reply","future-queue-lost-reply","future-consumed","future-before-created","future-at-expiry","future-invalid-signed-day","future-roster-stale","future-roster-incomplete","future-guid-absent","future-already-linked","future-screening","future-blocking-role","future-privacy-held","future-banned","future-foreign-guid","future-old-client","future-age-positive","future-wait-expired","future-mixed-mail-live","future-mixed-bridge-live","future-intent-restore","future-intent-lost-reply","future-refusal-lost-reply","future-refusal-restore","future-conflict-legacy-restore","future-legacy-refusal-race","future-linked-fresh-duplicate","future-linked-fresh-alt","future-linked-fresh-relink","future-linked-fresh-proof","future-origin-fallback","future-fractional-fallback","future-first-wait-old","future-first-wait-429","future-wait-batch25","future-duplicate-id-fresh","foreign-name","same-account-target-history","future-foreign-name","future-same-account-target-history","future-target-race","future-existing-refusal-restore","own-member-reproof","own-member-clock-race","own-member-preview-race","own-member-duplicate-guid","own-member-different-guid","own-member-alias","own-member-left","own-member-retired","own-member-consumed","own-member-lost-reply","future-own-member-reproof","future-own-holder-race","future-current-steward-ticket","future-current-steward-verified-name","future-current-steward-negative","future-current-steward-negative-edge","future-current-steward-banned-edge","future-current-steward-foreign-edge","future-current-steward-expired","future-current-steward-lost","future-current-steward-duplicate","future-current-steward-early","future-current-steward-edge","future-current-steward-named-edge","future-age-edge599","future-age-edge600","future-age-edge601","future-age-edge600-legacy","future-age-edge599-crossing","future-age-edge594-d1","future-age-edge594","future-age-edge595","future-age-edge599-legacy","future-age-edge599-negative","future-age-edge599-mixed","future-age-edge599-mail","future-current-steward-roster-ahead","future-current-steward-proof-ahead"],kinds=opt('--only')?opt('--only').split(','):KINDS;if(kinds.some(k=>!KINDS.includes(k)))throw Error('unknown fixture case');
+const KINDS=["main","member-false","member-false-equal","member-false-later","named","named-next-day","duplicate32","nonce-reuse","bad-mac","altered-time","before-created","at-expiry","old-age","before-cutoff","consumed","conflict","renamed","duplicate-guid","existing-link","foreign-guid","banned","mail","actor-race","generation-race","source-race","credential-race","inherited-blocking","inventory-change","lost-reply","full-route","named-future-day","named-created-code-next-day","future-auto","future-capacity","future-conflict-fresh","future-mail-group","future-guid-group","future-bad-mac","future-old-boundary","future-generation-race","future-source-race","future-auth-race","future-lost-reply","future-queue-lost-reply","future-consumed","future-before-created","future-at-expiry","future-invalid-signed-day","future-roster-stale","future-roster-incomplete","future-guid-absent","future-already-linked","future-screening","future-blocking-role","future-privacy-held","future-banned","future-foreign-guid","future-old-client","future-age-positive","future-wait-expired","future-mixed-mail-live","future-mixed-bridge-live","future-intent-restore","future-intent-lost-reply","future-refusal-lost-reply","future-refusal-restore","future-conflict-legacy-restore","future-legacy-refusal-race","future-linked-fresh-duplicate","future-linked-fresh-alt","future-linked-fresh-relink","future-linked-fresh-proof","future-origin-fallback","future-fractional-fallback","future-first-wait-old","future-first-wait-429","future-wait-batch25","future-duplicate-id-fresh","foreign-name","same-account-target-history","future-foreign-name","future-same-account-target-history","future-target-race","future-existing-refusal-restore","own-member-reproof","own-member-clock-race","own-member-preview-race","own-member-duplicate-guid","own-member-different-guid","own-member-alias","own-member-left","own-member-retired","own-member-consumed","own-member-lost-reply","future-own-member-reproof","future-own-holder-race","future-current-steward-ticket","future-current-steward-verified-name","future-current-steward-negative","future-current-steward-negative-edge","future-current-steward-banned-edge","future-current-steward-foreign-edge","future-current-steward-expired","future-current-steward-lost","future-current-steward-duplicate","future-current-steward-early","future-current-steward-edge","future-current-steward-named-edge","future-age-edge599","future-age-edge600","future-age-edge601","future-age-edge600-legacy","future-age-edge599-crossing","future-age-edge594-d1","future-age-edge594","future-age-edge595","future-age-edge599-legacy","future-age-edge599-negative","future-age-edge599-mixed","future-age-edge599-mail","future-current-steward-roster-ahead","future-current-steward-proof-ahead","future-current-steward-ledger-retry","future-current-steward-ledger-group","future-current-steward-ledger-bad-mac","future-current-steward-ledger-conflict","future-current-steward-ledger-legacy","future-current-steward-ledger-wrong-scope","future-current-steward-ledger-bad-shape","future-current-steward-ledger-retained","future-ledger-delayed","future-current-steward-joined","future-current-steward-pair-lost","future-current-steward-pair-conflict","future-current-steward-pair-invalid","future-current-steward-pair-tied","future-current-steward-pair-retained","future-current-steward-pair-roster","future-current-steward-pair-batch25","future-current-steward-pair-retention-race","future-current-steward-ledger-malformed","future-current-steward-pair-duplicate-id","future-current-steward-crossing-joined","future-current-steward-crossing-reversed","future-current-steward-crossing-duplicate","future-current-steward-crossing-lost","future-current-steward-crossing-conflict","future-current-steward-crossing-retained","future-current-steward-crossing-invalid","future-current-steward-crossing-single","future-current-steward-crossing-bare","future-current-steward-crossing-roster","future-current-steward-crossing-missing","future-current-steward-crossing-malformed"],kinds=opt('--only')?opt('--only').split(','):KINDS;if(kinds.some(k=>!KINDS.includes(k)))throw Error('unknown fixture case');
 const lateOverride=opt('--late-source')?path.resolve(opt('--late-source')):null,lateTarget=path.join(root,'src','site-late-proof285.ts');
 const H=b=>crypto.createHash('sha256').update(b).digest('hex'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),checks=[],http=[],calls=new Map();const check=(name,pass,observed)=>{checks.push({name,pass:!!pass,observed});console.log((pass?'PASS ':'FAIL ')+name+(observed?' '+JSON.stringify(observed):''));};
 const driverBefore=H(fs.readFileSync(__filename));let activeCase=null,deliveredNamesWake=false;
@@ -41,7 +41,75 @@ const driverBefore=H(fs.readFileSync(__filename));let activeCase=null,deliveredN
      r.invocations.reduce((n,v)=>n+v.jobs,0)===r.backgroundJobs,{invocations:r.invocations});
    const selected=r.submittedIDs[0],acks=r.result.body.acknowledgements??[],deferred=r.result.body.deferred??[],linked=['future-auto','future-capacity','future-age-positive','future-intent-restore','future-already-linked','future-same-account-target-history','future-own-member-reproof'].includes(kind),ordinaryPeer=['future-mixed-mail-live','future-mixed-bridge-live'].includes(kind)||kind.startsWith('future-linked-fresh-'),fallback=['future-origin-fallback','future-fractional-fallback','future-duplicate-id-fresh'].includes(kind);
    check(kind+' original signed observations and old role receipts are immutable',r.inputUnchanged&&r.before.receipts.every(old=>same(old,r.after.receipts.find(x=>x.id===old.id))));
-   if(kind.startsWith('future-age-edge')){
+   if(kind.startsWith('future-current-steward-crossing-')){
+    const positive='new-'+kind;
+    if(kind.endsWith('bare')){
+     check('fresh bare whisper cannot strand an older signed positive',
+      same(r.before,r.after)&&r.neutralCount===0&&acks.length===1&&acks[0].id===positive&&acks[0].status==='rejected'
+      &&acks[0].outcome==='membership-proof-required'&&deferred.length===1&&deferred[0].id==='earlier-645'
+      &&deferred[0].originalNoEffect===true&&deferred[0].outcome==='membership_source_pending');
+    }else if(kind.endsWith('lost')){
+     check('mixed ages and a lost commit cannot restart an undispatched sibling',
+      r.lost&&r.after.characters.length===1&&r.neutralCount===1&&r.after.pending[0].consumed_at!==null&&!acks.length&&!deferred.length);
+    }else if(kind.endsWith('roster')){
+     check('mixed ages waiting on the roster retain the same source retry delay',
+      same(r.before,r.after)&&!acks.length&&deferred.length===r.submittedIDs.length&&r.submittedIDs.every(id=>
+       deferred.some(d=>d.id===id&&d.outcome==='membership_source_pending'&&d.originalNoEffect===true)));
+    }else if(/-(conflict|retained|invalid|malformed)$/.test(kind)){
+     check(kind+' no dispatch, mutation or retry on conflicting, retained or malformed evidence',
+      same(r.before,r.after)&&!acks.length&&!deferred.length&&r.neutralCount===0&&r.submittedIDs.every(id=>r.result.body.policyHolds.some(h=>h.id===id)));
+    }else{
+     check(kind+' only the newest fresh signed positive consumes the ticket',
+      acks.some(a=>a.id===positive&&a.status==='done'&&a.outcome==='member')&&r.after.characters.length===1&&r.neutralCount===1
+      &&r.after.pending[0].consumed_source==='whisper'&&!r.after.audits.length&&!r.forwardRows.length&&!r.waitRows.length);
+     check(kind+' each original ID keeps its own outcome and earlier proof requirements',
+      acks.length+deferred.length===r.submittedIDs.length&&r.expectedBodyHashes.every(({id,sha256})=>
+       id===positive||kind.endsWith('missing')&&acks.some(a=>a.id===id&&a.status==='rejected'&&a.outcome==='membership-proof-required')
+       ||!kind.endsWith('missing')&&deferred.some(d=>d.id===id&&d.originalNoEffect===true&&(id==='earlier-645'
+         ?d.outcome==='membership_source_pending':d.outcome==='intake_capacity_pending285'&&d.bodySHA256===sha256))));
+    }
+   }else if(kind==='future-current-steward-joined'||kind==='future-current-steward-pair-batch25'){
+    check(kind+' later signed positive wins over same-sender pre-join negatives and consumes exactly once',
+     acks.length===1&&acks[0].id===r.submittedIDs.at(-1)&&acks[0].status==='done'&&acks[0].outcome==='member'&&r.neutralCount===1&&r.after.characters.length===1
+     &&r.after.pending[0].consumed_at!==null&&deferred.length===r.submittedIDs.length-1&&r.expectedBodyHashes.slice(0,-1).every(({id,sha256})=>
+       deferred.some(d=>d.id===id&&d.bodySHA256===sha256&&d.originalNoEffect===true&&d.outcome==='intake_capacity_pending285')));
+   }else if(kind==='future-current-steward-pair-lost'){
+    check('lost commit response never retries a sibling or reports success',r.lost&&r.after.characters.length===1&&r.neutralCount===1&&r.after.pending[0].consumed_at!==null
+     &&!acks.length&&!deferred.length&&!r.result.body.policyHolds.length);
+   }else if(kind==='future-current-steward-pair-roster'){
+    check('an earlier negative cannot retry ahead of a positive waiting on fresh membership',same(r.before,r.after)&&!acks.length&&deferred.length===2
+     &&r.submittedIDs.every(id=>deferred.some(d=>d.id===id&&d.outcome==='membership_source_pending'&&d.originalNoEffect===true)));
+   }else if(kind==='future-current-steward-pair-retention-race'){
+    check('retention between selection and dispatch never defers a peer around the fence',
+      same(r.before,r.after)&&r.historicalLedger&&r.neutralCount===0&&acks.length===1&&acks[0].outcome==='forward_original_retained'
+      &&!deferred.length&&r.result.body.policyHolds.some(h=>h.id===selected));
+   }else if(kind.startsWith('future-current-steward-pair-')){
+    check(kind+' conflicting, retained or malformed group cannot select, mutate or defer',same(r.before,r.after)&&!acks.length&&!deferred.length&&r.neutralCount===0
+     &&r.submittedIDs.every(id=>r.result.body.policyHolds.some(h=>h.id===id&&h.outcome==='intake_policy_held')));
+   }else if(kind.startsWith('future-current-steward-ledger-')||kind==='future-ledger-delayed'){
+    const retry=r.ledgerRetry;
+    check(kind+' lost retained-proof SELECT leaves all requests, links and receipts untouched',
+     r.ledgerReadLosses>0&&same(r.before,r.after)&&acks.length===0&&!r.forwardRows.length&&!r.waitRows.length&&r.invocations[0].jobs===0);
+    if(['future-current-steward-ledger-retry','future-current-steward-ledger-group','future-current-steward-ledger-retained','future-ledger-delayed'].includes(kind)){
+     check(kind+' capable original receives one exact no-dispatch receipt per related observation',
+      deferred.length===r.submittedIDs.length&&r.expectedBodyHashes.every(({id,sha256})=>deferred.some(d=>
+       d.id===id&&d.bodySHA256===sha256&&d.originalNoEffect===true&&d.outcome==='intake_capacity_pending285'))&&retry?.status===200);
+     if(kind==='future-current-steward-ledger-group'){
+      const peer=retry?.companion;
+      check('the untouched positive advances on its own exact receipt without a second claim',retry?.body.acknowledgements.length===1&&retry.body.deferred.length===1
+       &&peer?.status===200&&!peer.body.deferred.length&&peer.body.acknowledgements.length===1&&peer.body.acknowledgements[0].id===r.submittedIDs[1]
+       &&peer.body.acknowledgements[0].outcome==='already_verified'&&same(retry.snapshot.characters,peer.snapshot.characters)&&same(retry.snapshot.pending,peer.snapshot.pending));
+     }
+     if(kind==='future-current-steward-ledger-retained'){
+      check('the retry rechecks retained decisions and cannot override one',retry?.body.policyHolds?.some(h=>h.id===selected)
+       &&!retry.body.acknowledgements.length&&!retry.body.deferred.length&&same(retry.snapshot,r.before)&&r.neutralCount===0);
+     }else{
+      check(kind+' original then creates exactly one link after a successful lookup',
+       retry?.body.acknowledgements.some(a=>a.id===selected&&a.status==='done'&&a.outcome==='member')&&retry.snapshot.characters.length===1
+       &&retry.snapshot.pending[0].consumed_at!==null&&r.neutralCount===1&&retry.snapshot.receipts.length>r.before.receipts.length);
+     }
+    }else check(kind+' no deferral for an unsupported, conflicting or untrusted request',!deferred.length&&!retry&&r.neutralCount===0);
+   }else if(kind.startsWith('future-age-edge')){
     const age=Number(kind.slice('future-age-edge'.length,'future-age-edge'.length+3)),legacy=kind.endsWith('-legacy');
     check('signed proof has the exact requested age at admission',r.boundaryAt-r.originalObservedAt===age&&r.gateFacts.signatureValid&&r.gateFacts.signedWithinOriginalWindow);
     if(['future-age-edge594-d1','future-age-edge595','future-age-edge599'].includes(kind)){
@@ -139,7 +207,7 @@ const driverBefore=H(fs.readFileSync(__filename));let activeCase=null,deliveredN
    if(kind==='future-capacity')check('one claim leaves all24other original rows source-known unprocessed including financial evidence',r.submittedIDs.length===25&&acks.length===1&&deferred.length===24&&deferred.every(d=>d.id!==selected&&Object.keys(d).sort().join(',')===['id','character','guid','bodySHA256','outcome','originalNoEffect'].sort().join(',')&&d.originalNoEffect===true&&d.outcome==='intake_capacity_pending285'&&r.expectedBodyHashes.find(e=>e.id===d.id)?.sha256===d.bodySHA256));
    if(kind==='future-old-boundary')check('pre-boundary stored observations remain on unchanged expired live path',r.originalObservedAt<r.fixedBoundary&&acks.some(a=>a.id===selected&&a.status==='rejected'&&a.outcome==='source_expired'));
    if(['future-generation-race','future-source-race','future-auth-race'].includes(kind))check(kind+' actual provider-await authority mutation ran',r.mutated===true);
-   const roleWake=linked||kind==='future-age-edge600'||kind==='future-age-edge601'||['future-age-edge594-d1','future-age-edge595','future-age-edge599'].includes(kind);
+   const roleWake=linked||kind==='future-ledger-delayed'||kind==='future-age-edge600'||kind==='future-age-edge601'||['future-age-edge594-d1','future-age-edge595','future-age-edge599'].includes(kind);
    const intakeJobs=r.invocations.filter(v=>v.label!=='signed requests continuation').reduce((n,v)=>n+v.jobs,0);
    check(kind+' only a confirmed new durable role request schedules work on the original intake',
     r.roleRequestCount===(roleWake||kind==='future-queue-lost-reply'?1:0)&&intakeJobs===Number(roleWake),

@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
+import io
 import json
 from pathlib import Path
 import sys
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import watcher
 import intake242
 import intake_schema280
+import native_membership227
 
 SECRET = "test-key"
 
@@ -88,6 +90,142 @@ class DurableIntake242Tests(unittest.TestCase):
         record["sha256"] = intake242._canonical_body(record["body"])[1]
         return record
 
+    def test_longer_timeout_only_for_one_membership_whisper_ticket(self):
+        worker = watcher.Worker("https://fixture.invalid", "fixture")
+        now = int(time.time())
+        first = self._native("a"*32, "ABCDEFG", now-5, False)["body"]
+        second = self._native("b"*32, "ABCDEFG", now)["body"]
+        other = self._native("c"*32, "BCDEFGH", now)["body"]
+        for mode, retries, path, entries, timeout in (
+                (True, 1, intake242.PATH, [first, second], 45),
+                (True, 1, intake242.PATH, [second], 45),
+                (True, 1, intake242.PATH, [second, other], 20),
+                (True, 1, intake242.PATH, [original()["body"]], 20),
+                (True, 1, intake242.PATH, [second]*26, 20),
+                (True, 1, "/ingest/verify", [second], 20),
+                (True, 3, intake242.PATH, [second], 20),
+                (False, 1, intake242.PATH, [second], 20)):
+            worker.membership_only = mode
+            payload = dict(entries=entries, transportCapability="late-whisper-capacity285-v1")
+            with patch.object(worker.opener, "open", return_value=io.BytesIO(b'{}')) as send:
+                self.assertEqual(worker.call("POST", path, payload, retries=retries), (True, {}))
+                self.assertEqual(send.call_count, 1)
+                self.assertEqual(send.call_args.kwargs["timeout"], timeout)
+
+    def test_isolated_whisper_timeout_is_uncertain_without_replay_or_final_backoff(self):
+        row = self._native("a"*32, "ABCDEFG", int(time.time()))
+        w = self.watcher({"a"*32: row}, [])
+        w.worker.membership_only = True
+        del w.worker.call
+        with patch.object(w.worker.opener, "open", side_effect=TimeoutError("private")) as send, \
+                patch.object(watcher.time, "sleep") as sleep, patch.object(watcher, "log") as log:
+            intake242.drain(w, False)
+            intake242.drain(w, False)
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(send.call_args.kwargs["timeout"], 45)
+            sleep.assert_not_called()
+            self.assertNotIn("private", str(log.call_args_list))
+            self.assertNotIn("ABCDEFG", str(log.call_args_list))
+            self.assertEqual(row["state"], "outcome_unknown")
+            self.assertNotIn("receipt", row)
+
+    def _display_followup(self, *, member=True, state="outcome_unknown", scope=None, tamper=False, age=7200):
+        now = int(time.time())
+        rows = {}
+        for char, positive in (("a", False), ("b", member)):
+            eid = char*32
+            row = self._native(eid, "ABCDEFG", now-age-(char == "a"), positive)
+            proof = row["body"]["nativeMembership"]
+            proof["scopeHash"] = scope or hashlib.sha256(b"native-scope|1|OLYMPUS PRIME|Fixture Realm").hexdigest()[:16]
+            proof["mac"] = "0"*32 if tamper else native_membership227.membership_mac(
+                SECRET, "First Last", "Player-1-ABCD", "ABCDEFG", proof)
+            row.update(state=state, attempted=True, sha256=intake242._canonical_body(row["body"])[1])
+            rows[eid] = row
+        w = self.watcher(rows, [])
+        w.membership_only = True
+        w.strict_display_file.parent.mkdir(parents=True, exist_ok=True)
+        self.write(w, {key:dict(row["body"], status="pending") for key,row in rows.items()})
+        return w, now
+
+    def _read_display(self, w, snapshot, offsets, *, guid="Player-1-ABCD", name="First Last", resolves=None):
+        calls = []
+        def read(method, path, retries):
+            self.assertEqual((method, path, retries), ("GET", watcher.STRICT_DISPLAY_PATH, 1))
+            calls.append(offset)
+            linked = resolves is not None and offset >= resolves
+            return True, dict(protocol=watcher.STRICT_DISPLAY_BOUND, fetchedAt=snapshot+offset,
+                snapshotAt=snapshot, guild="OLYMPUS PRIME", realm="Fixture Realm", unknown=[],
+                verified=[dict(guid=guid, name=name, status="member", username="fixture_member", displayName=None,
+                               bindingWitness="f"*64, verifiedAt=snapshot+offset)] if linked else [],
+                unverified=[] if linked else [dict(guid=guid, name=name, pending=False)])
+        w.worker.call = read
+        for offset in offsets:
+            with patch.object(watcher.time, "time", return_value=snapshot+offset):
+                w.pull_strict_display()
+        return calls
+
+    def test_recovery_updates_display_without_replay_or_overwriting_unknown_history(self):
+        for state in ("pending", "outcome_unknown"):
+            w, now = self._display_followup(state=state)
+            before = copy.deepcopy(w.state.d["intake242"])
+            calls = self._read_display(w, now, [0, 10, 59, 60, 119, 120, 180, 300, 540], resolves=120)
+            self.assertEqual(calls, [0, 60, 120])
+            self.assertEqual(w.state.d["intake242"], before)
+            text = w.strict_display_file.read_text("utf-8")
+            self.assertIn('username = "fixture_member"', text)
+            self.assertIn(f"snapshotAt = {now},", text)
+            self.assertNotIn("ABCDEFG", text)
+            self.assertNotIn("f"*64, text)
+
+    def test_failed_extra_read_keeps_ordinary_cadence_and_stops_at_original_expiry(self):
+        for first, expected in ((0, [120]), (480, [])):
+            w, now = self._display_followup()
+            self.assertEqual(self._read_display(w, now, [first]), [first])
+            deadline = w._next_strict_display_pull
+            original = w.strict_display_file.read_bytes()
+            with patch.object(w.worker, "call", return_value=(False, "network")) as transport, \
+                    patch.object(watcher.time, "time", return_value=now+first+60):
+                w.pull_strict_display()
+                transport.assert_called_once_with("GET", watcher.STRICT_DISPLAY_PATH, retries=1)
+            self.assertEqual(w._next_strict_display_pull, deadline)
+            self.assertEqual(w.strict_display_file.read_bytes(), original)
+            self.assertEqual(self._read_display(w, now, [first+61, first+119, first+120], resolves=120), expected)
+
+    def test_only_a_later_roster_rechecks_a_server_held_negative_without_replaying(self):
+        for age, expected in ((7200, [0, 60]), (1, [0, 60]), (0, [0]), (-1, [0])):
+            w, now = self._display_followup(member=False, state="pending", age=age)
+            ledger = w.state.d["intake242"]
+            del ledger["a"*32]
+            row = ledger["b"*32]
+            row["policyHold"] = "server_intake_policy_held"
+            self.write(w, {"b"*32: dict(row["body"], status="pending")})
+            before = copy.deepcopy(ledger)
+            self.assertEqual(self._read_display(w, now, [0, 60, 120], resolves=60), expected)
+            self.assertEqual(ledger, before)
+            self.assertEqual("fixture_member" in w.strict_display_file.read_text("utf-8"), age > 0)
+
+    def test_display_followup_expires_on_original_snapshot_even_if_poll_delayed(self):
+        w, now = self._display_followup()
+        self.assertEqual(self._read_display(w, now, [0, 60, 120, 180, 600, 605, 1200]), [0, 60, 120, 180])
+        w, now = self._display_followup()
+        self.assertEqual(self._read_display(w, now, [539, 599, 600, 659]), [539, 599])
+
+    def test_no_extra_read_without_matching_positive_pending_evidence(self):
+        for opts in (dict(member=False), dict(scope="f"*16), dict(tamper=True), dict(age=7*86400), dict(state="done")):
+            w, now = self._display_followup(**opts)
+            self.assertEqual(self._read_display(w, now, [0, 60, 120]), [0], opts)
+        for opts in (dict(name="Another Name"), dict(guid="Player-1-BBBB")):
+            w, now = self._display_followup()
+            self.assertEqual(self._read_display(w, now, [0, 60, 120], **opts), [0], opts)
+        w, now = self._display_followup()
+        self.assertEqual(self._read_display(w, now, [0]), [0])
+        self.write(w, {})
+        self.assertEqual(self._read_display(w, now, [60, 120]), [])
+        w, now = self._display_followup()
+        self.assertEqual(self._read_display(w, now, [0]), [0])
+        w._local_correspondence_blocked280 = frozenset({"b"*32})
+        self.assertEqual(self._read_display(w, now, [60, 120]), [])
+
     def test_slow_whisper_cannot_spend_other_tickets_or_require_a_new_sync(self):
         now = int(time.time())
         rows = {char*32:self._native(char*32, char.upper()+"BCDEFG", now) for char in "abc"}
@@ -105,6 +243,16 @@ class DurableIntake242Tests(unittest.TestCase):
         self.assertEqual(third["state"], "outcome_unknown")
         self.assertEqual([[e["id"] for e in p["entries"]] for _,_,p,_ in w.worker.calls],
                          [["a"*32], ["b"*32], ["c"*32]])
+
+    def test_native_mail_has_a_separate_budget_and_preserves_same_ticket_conflicts(self):
+        now = int(time.time())
+        first = dict(body=dict(type="verify", source="mail", code="ABCDEFG", mailProof242={}))
+        other = dict(body=dict(type="verify", source="mail", code="BCDEFGH", mailProof242={}))
+        whisper = self._native("a"*32,"ABCDEFG",now-30)
+        role = original("role","role")
+        self.assertEqual(intake242._isolate_whispers([first,other],now),[first])
+        self.assertEqual(intake242._isolate_whispers([role,first,other],now),[role])
+        self.assertEqual(intake242._isolate_whispers([first,other,whisper],now),[first,whisper])
 
     def test_whispers_keep_conflicts_and_late_groups_intact(self):
         now = int(time.time())

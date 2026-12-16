@@ -90,6 +90,7 @@ do
     {"whisper_unknown","pending","Check Officer Recovery","Do not resend"},
     {"whisper_held","pending","Review held request","Sync will not retry"},
     {"server_pending","pending","Check Discord status","My status"},
+    {"expired_mail","pending","Check My status","Get my code"},
     {"prejoin_held","pending","Check My status","Get my code"},
     {"prejoin_request","unverified","Get a fresh code","Get my code"},
   }) do

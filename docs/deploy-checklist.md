@@ -9427,3 +9427,10 @@ Qualify as for .366, including the actual enUS 1.60.1.71346 projections. No sche
 * Check an unverified Initiate during an unfinished background promotion scan, an earlier pre-join hold with later signed refusals, a stale list, a newer unknown in-guild whisper and a fresh verified override. Keep all existing promotion, removal and reminder restrictions.
 * No database, identity, role, network or scheduling changes. Back up D1 and check the local restore before deploying. Verify the empty-note readback and compare existing event and signup records.
 * Roll back the Worker and the public package together to .376 if needed. Restore only the prior public addon files on the officer client. Leave Watcher state, outstanding claims and live signups untouched.
+
+## .378 · Whisper verification and recovered links · 15 December 2026
+
+* Run the genuine late-proof Workerd tests, including grouped whispers, signer, sender and timestamp conflicts, retained rows, pre-dispatch read failures and lost replies. Verify the one-claim path within the D1 statement budget. Only a proven no-effect response can release an attempted request for another dispatch.
+* Run the Watcher tests for isolated whispers and bounded display refreshes. Check that an independently confirmed link reaches the next list without replaying an uncertain write or bypassing the ten-minute roster window. Check all offline addon tests. Promotions remain officer actions.
+* Back up and restore-check D1 before the exact-commit deployment. No schema changes. Verify public checks, cron and the empty-note readback. Install Watcher 0.6.59 on the existing task and compare the installed Olympus Verify 0.6.66 with its download. Check new verification mail with and without an enrolled blank-realm witness. Older mail must never gain a signature. Preserve all local settings, request history and unresolved attempts.
+* For rollback restore .377 and the previous public addon 0.6.65 and Watcher 0.6.58 files. Leave verified links, the private ledger, receipts and the officer's settings intact.

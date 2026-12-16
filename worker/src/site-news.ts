@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".378", date: "2026-12-15", lines: [
+      "When a character whispers the same code more than once, Olympus checks matching signed reports together and processes one eligible request at a time.",
+      "Olympus Verify 0.6.66 can use the enrolled guild master's roster to check new verification mail when WoW leaves the realm blank. Expired mail now points to My status in Discord.",
+      "Watcher 0.6.59 checks the verified list again while the roster is fresh. After a link is confirmed, the next login or UI reload can show the Discord handle. An uncertain submission still needs review.",
+  ]},
   {build: ".377", date: "2026-12-15", lines: [
       "Olympus Verify 0.6.65 shows Verification required when an unverified Initiate has a promotion check in progress. A promotion check cannot link a Discord account.",
       "If a fresh roster confirms a character joined after their earlier whispers, the list explains how to check My status and request a new code. Uncertain in-guild attempts still require review.",

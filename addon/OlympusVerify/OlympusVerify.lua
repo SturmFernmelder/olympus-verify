@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.65" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.66" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -1276,14 +1276,14 @@ Roster.STATUS_ORDER = { verified = 1, pending = 2, unverified = 3, unknown = 4, 
 -- Display details refine a base status; they never change verification/reminder authority.
 Roster.STATUS_DETAIL_BASE = { verified="verified", pending="pending", unverified="unverified", unknown="unknown",
   local_pending="pending", awaiting_verification="pending", verification_review="pending", refresh_verification="pending", prejoin_request="unverified",
-  whisper_unknown="pending", whisper_held="pending", server_pending="pending", prejoin_held="pending",
+  whisper_unknown="pending", whisper_held="pending", server_pending="pending", prejoin_held="pending", expired_mail="pending",
   prior_record="unknown", link_review="unknown", stale="stale", linked_dated="stale" }
 Roster.STATUS_DETAIL_ORDER = { verified=10, pending=20, local_pending=21, awaiting_verification=22, verification_review=23, refresh_verification=24,
-  whisper_unknown=25, whisper_held=26, server_pending=27, prejoin_held=28,
+  whisper_unknown=25, whisper_held=26, server_pending=27, prejoin_held=28, expired_mail=29,
   unverified=30, prejoin_request=31, unknown=40, prior_record=41, link_review=42, stale=50, linked_dated=51 }
 Roster.STATUS_DETAIL_LABEL = { verified="Verified", pending="Verifying", unverified="Not verified", unknown="Unknown",
   local_pending="Sync needed", awaiting_verification="Awaiting result", verification_review="Check Discord", refresh_verification="Refresh list", prejoin_request="Verify again",
-  whisper_unknown="Result unknown", whisper_held="Request held", server_pending="Discord pending", prejoin_held="Verify after joining",
+  whisper_unknown="Result unknown", whisper_held="Request held", server_pending="Discord pending", prejoin_held="Verify after joining", expired_mail="Mail expired",
   prior_record="Linked (prior record)", link_review="Link needs review", stale="Stale list", linked_dated="Linked (dated)" }
 
 -- A strict display snapshot is separate from Unverified.Source(), which feeds
