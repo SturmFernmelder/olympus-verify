@@ -8,7 +8,7 @@ import type {GuildEmbed219} from './guild-utilities219';
 import {now} from './db';
 import {sign} from './site-core';
 import {siteMemberLink} from './site-return';
-import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import {OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {currentGuildActor219,guildCalendarRolesNow219,type GuildActor219} from './guild-command-authority219';
 import {raidOrganizerFence307} from './guild-roster-decisions307';
 import {communityFeatures} from './community-context';
@@ -18,15 +18,19 @@ import {secondsToIso} from './community-time';
 import {calendarStartUtc219,createCalendar219,readCalendar219,type CalendarEvent219} from './guild-calendar219';
 import {editGuildRaid330} from './raid-event-edit330';
 import {effective348,saveRaidZone380} from './raid-preferences348';
-import {eventEmbed357} from './raid-display357';
+import {raidDetail381} from './raid-cards381';
+import {canDelegate381,approvedPosting381,checkLeader381,meetingChannels381,STAFF_PREVIEW381} from './raid-meta381';
+import {calendar381} from './raid-date381';
 import {palette357,raidIcon357,raidTheme357} from './raid-theme357';
 import {canonicalZone316} from './raid-team-times316';
 import {zoneList380,findZones380,localLabel380,localChoices380} from './raid-zones380';
 
 interface Scope {until:number;id:string;revision:number}
-type Action='zp'|'zv'|'zs'|'zr'|'za'|'zu'|'zd'|'zf'|'zc'|'zx';
+type Action='zp'|'zv'|'zs'|'zr'|'za'|'zu'|'zd'|'zf'|'zc'|'zx'|'zt'|'zy'|'zh'|'zm'|'zl'|'zk'|'zn'|'zg'|'zq'|'zo';
 type DraftFields=NonNullable<GuildEmbed219['fields']>;
 const draftFields=(card:GuildEmbed219)=>card.fields!.filter(f=>f.name!=='Time zone'&&f.name!=='Search');
+const extraFields=(fields:DraftFields)=>fields.filter(f=>['From','Raid leader','Meeting room','Posting channel','Role targets'].includes(f.name));
+const modalProof=(zone:string,extras:DraftFields)=>extras.length?[zone,extras.map(f=>[f.name,f.value])]:zone;
 const expired=()=>Error('This private draft expired or changed. Reopen /raid hub.');
 const deny=()=>Error('Your scheduling access or the event changed. Check the current raid hub.');
 const row=(...components:HubRow222['components']):HubRow222=>({type:1,components});
@@ -68,7 +72,7 @@ async function control(env:Env,a:GuildActor219,s:Scope,action:Action,n:number,ex
 function parse(a:GuildActor219,i:Interaction){
   const m=/^r222:(\d{17,20}):(\d{10}):(z[a-z]):(-|[\w-]{22}):(\d{1,9}):(\d{1,3}):([\w-]{22})$/.exec(i.data?.custom_id??'');
   if(!m||m[1]!==a.id||i.guild_id!==a.guild||i.type===3&&(!((i.message?.flags??0)&64)||
-    !i.channel_id||i.channel_id!==i.message?.channel_id||i.data?.component_type!==(m[3]==='zv'?3:2)))throw expired();
+    !i.channel_id||i.channel_id!==i.message?.channel_id||i.data?.component_type!==(m[3]==='zl'?5:['zv','zy','zh','zm','zk','zn'].includes(m[3])?3:2)))throw expired();
   const s={until:+m[2],id:m[4],revision:+m[5]};
   lifetime(a,s.until);
   return {s,action:m[3] as Action,n:+m[6]};
@@ -132,8 +136,48 @@ async function picker(env:Env,a:GuildActor219,s:Scope,zone:string,query='',page=
   nav.push(button('Search zones…',await list('zs',index<0?999:index)));
   if(query)nav.push(button('Show all',await list('za',0)));
   parts.push(row(...nav));
-  if(index>=0)parts.push(row(button('Use zone…',await list('zu',index),1),button('Save zone',await list('zf',index))));
+  if(index>=0)parts.push(row(button('Pick date & time',await list('zt',999),1),
+    button('Use zone · type time…',await list('zu',index)),button('Save zone',await list('zf',index))));
   return {content:note||undefined,embeds:[card],components:parts};
+}
+
+function selection(i:Interaction){
+  const values=i.data?.values;
+  if(!Array.isArray(values)||values.length!==1||typeof values[0]!=='string')throw expired();
+  return values[0];
+}
+async function pickDate(env:Env,a:GuildActor219,s:Scope,zone:string,draft:DraftFields,page:number,action:Action,i:Interaction){
+  const event=s.revision?await authorize(env,a,s):undefined;
+  const at=now(),limit=(event?.created_at??at)+EVENT_LIMITS.horizonDays*86400;
+  const prior=draft.find(f=>f.name==='Local start')?.value??(event&&localLabel380(event.starts_at,zone));
+  const menu=calendar381(at,zone,limit,prior,page);
+  let {date,hour,minute}=menu;
+  if(action!=='zt'){
+    const v=selection(i),options=action==='zy'?menu.dates:action==='zh'?menu.hours:menu.minutes;
+    if(!options.some(o=>o.value===v))throw expired();
+    if(action==='zy')date=v;
+    if(action==='zh')hour=v;
+    if(action==='zm')minute=v;
+  }
+  const wall=date+' '+hour+':'+minute,choices=localChoices380(wall,zone);
+  const valid=choices.filter(t=>allowed(t,event)),index=zoneList380().indexOf(zone);
+  if(index<0)throw expired();
+  const card:GuildEmbed219={...raidTheme357(raidIcon357()),title:'Pick a local date and time',color:palette357.gold,
+    description:'**'+wall+'** · '+zoneTag(zone)+'\n'+(!choices.length?'The clock skips this time. Choose a different hour.':
+      !valid.length?'Choose a future start inside the scheduling window.':
+      (choices.length>1?'Repeated hour. Choose an occurrence in review.\n':'Your Discord time · ')+valid.map(t=>'<t:'+t+':F>').join(' or '))+
+      '\nDates '+(menu.page+1)+' of '+menu.pages+' · Draft expires <t:'+s.until+':R>.',
+    fields:[{name:'Time zone',value:zone},{name:'Local start',value:wall},...draft.filter(f=>f.name!=='Local start')]};
+  const id=(action:Action,n=menu.page)=>control(env,a,s,action,n,snapshot(card));
+  const select=async(action:Action,placeholder:string,options:typeof menu.dates)=>row({
+    type:3,custom_id:await id(action),placeholder,min_values:1,max_values:1,options});
+  const nav:HubRow222['components']=[];
+  if(menu.page>0)nav.push(button('Earlier dates',await id('zt',menu.page-1)));
+  if(menu.page+1<menu.pages)nav.push(button('Later dates',await id('zt',menu.page+1)));
+  nav.push(button('Change zone',await id('zx',0)));
+  if(valid.length)nav.push(button('Add raid details…',await id('zu',index),1));
+  return {embeds:[card],components:[await select('zy','Date · '+date,menu.dates),await select('zh','Hour · '+hour,menu.hours),
+    await select('zm','Minute · :'+minute,menu.minutes),row(...nav)]};
 }
 
 // Forms must be the initial interaction response. The original lifetime and
@@ -141,13 +185,21 @@ async function picker(env:Env,a:GuildActor219,s:Scope,zone:string,query='',page=
 export async function scheduleModal380(env:Env,i:Interaction,a:GuildActor219){
   if(i.type!==3||!isSchedule380(i))return null;
   const {s,action,n}=parse(a,i);
-  if(action!=='zs'&&action!=='zu')return null;
+  if(action!=='zs'&&action!=='zu'&&action!=='zg')return null;
   const card=privateCard(i);
   await verify(env,a,i,snapshot(card));
   const zone=card.fields![0].value;
   const field=(custom_id:string,label:string,max_length:number,required=true,value?:string,placeholder?:string)=>
     ({type:1,components:[{type:4,custom_id,label,style:max_length>100?2:1,max_length,required,...(value?{value}:{}),...(placeholder?{placeholder}:{})}]});
   const draft=draftFields(card);
+  if(action==='zg'){
+    if(s.revision)throw expired();
+    const targets=settings381(card).roleTargets;
+    return {type:9,data:{title:'Target counts for this raid',custom_id:await control(env,a,s,'zq',0,snapshot(card)),
+      components:[field('tank','Tanks',3,false,String(targets?.tank??0)),
+        field('healer','Healers',3,false,String(targets?.healer??0)),
+        field('damage','Damage dealers',3,false,String(targets?.damage??0))]}};
+  }
   if(action==='zs')return {type:9,data:{title:'Search time zones',custom_id:await control(env,a,s,'zr',n,[n===999?'':zone,draft.map(f=>[f.name,f.value])]),
     components:[field('query','City, region or zone',80,true,undefined,'Chicago, Europe or UTC+5')]}};
   if(zoneList380()[n]!==zone)throw expired();
@@ -156,13 +208,13 @@ export async function scheduleModal380(env:Env,i:Interaction,a:GuildActor219){
   const e=s.revision?await authorize(env,a,s):undefined;
   const value=(name:string)=>draft.find(f=>f.name===name)?.value;
   const seats=value('Seats'),start=value('Local start');
-  return {type:9,data:{title:((e?'Edit · ':'Raid · ')+zone).slice(0,45),custom_id:await control(env,a,s,'zd',n,zone),
+  return {type:9,data:{title:((e?'Edit · ':'Raid · ')+zone).slice(0,45),custom_id:await control(env,a,s,'zd',n,modalProof(zone,extraFields(draft))),
     components:[
-      field('title','Raid title',80,true,draft.length?restoreText(value('Raid title')!):e?.title),
+      field('title','Raid title',80,true,value('Raid title')?restoreText(value('Raid title')!):e?.title),
       field('starts','Local start · YYYY-MM-DD and time',40,true,start??(e&&editStart(e,zone)),'2027-01-08 8:00 PM or 2027-01-08 20:00'),
       field('minutes','Duration in minutes (15–720)',3,true,value('Minutes')??(e&&String(e.duration_min))),
       ...(e?[]:[field('capacity','Roster size (1–100, optional)',3,false,seats==='Uncapped'?undefined:seats)]),
-      field('details','Preparation notes (guild-visible)',500,false,draft.length?restoreText(value('Preparation notes')??''):e?.details)
+      field('details','Preparation notes (guild-visible)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
     ]}};
 }
 
@@ -193,10 +245,55 @@ function allowed(at:number,event?:CalendarEvent219){
 }
 const dateError=()=>Error('Choose a future start within 366 days of creating the raid.');
 
+interface Settings381 {
+  source381:'/raid hub'|'/raid schedule'|'/raid create'|'/event schedule'|'/event create';
+  leaderId?:string;
+  channelId?:string;
+  postId?:string;
+  roleTargets?:{tank:number;healer:number;damage:number};
+}
+function origin381(i:Interaction):Settings381['source381']{
+  if(i.type!==2)return '/raid hub';
+  const create=i.data?.options?.find(o=>o.type===1)?.name==='create';
+  if(i.data?.name==='event')return create?'/event create':'/event schedule';
+  return create?'/raid create':'/raid schedule';
+}
+function settings381(card:GuildEmbed219):Settings381 {
+  const v=(name:string)=>card.fields!.find(f=>f.name===name)?.value;
+  const source381=v('From')??'/raid hub';
+  if(source381!=='/raid hub'&&source381!=='/raid schedule'&&source381!=='/event create'&&source381!=='/raid create'&&source381!=='/event schedule')throw expired();
+  const leader=v('Raid leader'),room=v('Meeting room'),targets=v('Role targets');
+  const leaderId=/^<@(\d{17,20})>$/.exec(leader??'')?.[1],channelId=/^<#(\d{17,20})>$/.exec(room??'')?.[1];
+  const postId=/^<#(\d{17,20})>$/.exec(v('Posting channel')??'')?.[1];
+  if(v('Posting channel')&&!postId)throw expired();
+  const counts=/^(\d+) tanks · (\d+) healers · (\d+) damage$/.exec(targets??'');
+  if(leader&&leader!=='Organizer'&&!leaderId||room&&room!=='No room'&&!channelId||targets&&targets!=='Any mix'&&!counts)throw expired();
+  return {source381,leaderId,channelId,postId:postId===FOREVER_RAID_SIGNUPS?undefined:postId,
+    roleTargets:counts?{tank:+counts[1],healer:+counts[2],damage:+counts[3]}:undefined};
+}
+function options381(data:Settings381):DraftFields{
+  const {leaderId,channelId,roleTargets:t,source381}=data;
+  return [{name:'Raid leader',value:leaderId?'<@'+leaderId+'>':'Organizer',inline:true},
+    {name:'Meeting room',value:channelId?'<#'+channelId+'>':'No room',inline:true},
+    {name:'Posting channel',value:'<#'+(data.postId??FOREVER_RAID_SIGNUPS)+'>',inline:true},
+    {name:'Role targets',value:t?t.tank+' tanks · '+t.healer+' healers · '+t.damage+' damage':'Any mix',inline:true},
+    {name:'From',value:source381,inline:true}];
+}
+type Channels381={rooms:readonly {id:string;name:string}[];destinations:readonly {id:string;name:string}[]};
+async function channels381(env:Env,a:GuildActor219):Promise<Channels381>{
+  const [rooms,destinations]=await Promise.all([meetingChannels381(env,a.id).catch(()=>[]),approvedPosting381(env,a.id).catch(()=>[])]);
+  return {rooms,destinations};
+}
+const menuStamp381=(card:GuildEmbed219,action:Action,channels:Channels381)=>
+  [snapshot(card),(action==='zk'?channels.rooms:channels.destinations).map(c=>c.id).sort()];
+function fits381(data:Settings381,capacity:number|null){
+  const t=data.roleTargets;
+  return !t||t.tank+t.healer+t.damage<=(capacity??100);
+}
 export async function previewRaid380(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone?:string):Promise<HubAnswer222>{
   return preview(env,a,i,fields,zone??await defaultZone(env,a),{until:a.deadline,id:'-',revision:0});
 }
-async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone:string,source:Scope):Promise<HubAnswer222>{
+async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone:string,source:Scope,extra:DraftFields=[]):Promise<HubAnswer222>{
   if(i.guild_id!==a.guild||![2,5].includes(i.type)||!/^[1-9]\d{16,19}$/.test(i.id))throw expired();
   // A corrected zone reuses the draft's identity, even across new modal submits.
   const id=source.id==='-'?(await sign(env.COOKIE_SECRET,'raid-id380',JSON.stringify([a.guild,a.id,i.id]))).slice(0,22):source.id;
@@ -205,9 +302,10 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   zone=canonicalZone316(zone);
   const choices=instants(fields.starts,zone);
   const v=input(fields,e),fold=choices.length>1;
+  const options=e?[]:extra.length?extra:options381({source381:origin381(i)});
   const details=[{name:'Minutes',value:String(v.minutes),inline:true},
     {name:'Seats',value:String(v.capacity??'Uncapped'),inline:true},
-    ...(v.details?[{name:'Preparation notes',value:escapeText(v.details)}]:[])];
+    ...(v.details?[{name:'Preparation notes',value:escapeText(v.details)}]:[]),...options];
   const title={name:'Raid title',value:escapeText(v.title)};
   if(!choices.some(at=>allowed(at,e))){
     const reason=!choices.length?'The clocks skip that time in '+zone+'.':dateError().message;
@@ -226,15 +324,73 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
       {name:'Time zone',value:zone,inline:true},
       ...details]};
+  if(!e)card.description+='\nOnly organizers can appoint a second leader. Both keep organizer controls for this raid.';
   card.description+='\nDraft expires <t:'+scope.until+':R>.';
+  return review381(env,a,scope,card,e);
+}
+
+async function review381(env:Env,a:GuildActor219,scope:Scope,card:GuildEmbed219,e?:CalendarEvent219,
+  channels?:Channels381,note=''):Promise<HubAnswer222>{
+  const choices=[...(card.description??'').matchAll(/<t:(\d+):F>/g)].map(match=>+match[1]),fold=choices.length>1;
+  const capacity=card.fields!.find(f=>f.name==='Seats')!.value;
+  const fits=fits381(settings381(card),capacity==='Uncapped'?null:Number(capacity));
   const buttons:HubRow222['components']=[];
   for(const [j,at] of choices.entries()){
-    if(allowed(at,e))buttons.push(button(fold?(j?'Confirm later':'Confirm earlier'):(e?'Confirm edit':'Confirm raid'),
+    if(fits&&allowed(at,e))buttons.push(button(fold?(j?'Confirm later':'Confirm earlier'):(e?'Confirm edit':'Confirm raid'),
       await control(env,a,scope,'zc',j,[snapshot(card),at]),1));
   }
   if(!(choices[0]%60))buttons.push(button('Change zone',await control(env,a,scope,'zx',0,snapshot(card))));
   buttons.push(button('Cancel preview',['r222',a.id,scope.until,'hub','-',0,1].join(':')));
-  return {embeds:[card],components:[row(...buttons)]};
+  const parts:HubRow222[]=[];
+  if(!e){
+    const current=channels??await channels381(env,a);
+    const id=(action:Action)=>control(env,a,scope,action,0,action==='zk'||action==='zn'?menuStamp381(card,action,current):snapshot(card));
+    parts.push(row({type:5,custom_id:await id('zl'),placeholder:'Choose a raid leader',min_values:1,max_values:1}));
+    if(current.rooms.length)parts.push(row({type:3,custom_id:await id('zk'),placeholder:'Choose a voice room',min_values:1,max_values:1,
+      options:current.rooms.map(c=>({label:c.name.slice(0,100),value:c.id}))}));
+    if(current.destinations.length)parts.push(row({type:3,custom_id:await id('zn'),placeholder:'Choose a posting channel',min_values:1,max_values:1,
+      options:current.destinations.map(c=>({label:c.name.slice(0,100),value:c.id}))}));
+    parts.push(row(button('Role targets…',await id('zg')),button('Reset raid options',await id('zo'))));
+    card.footer={text:(settings381(card).postId===STAFF_PREVIEW381?'#raid-leads is for staff previews only.':'Preview a post separately after saving.')+
+      (!current.rooms.length?' No accessible rooms found.':'')};
+  }
+  parts.push(row(...buttons));
+  return {content:note||(!fits?'Role targets exceed the roster size. Reduce them or reset raid options.':undefined),embeds:[card],components:parts};
+}
+
+async function adjust381(env:Env,a:GuildActor219,i:Interaction,s:Scope,action:Action,original:GuildEmbed219,menu?:Channels381):Promise<HubAnswer222>{
+  if(s.revision||s.id==='-')throw expired();
+  await authorize(env,a,s);
+  const data=settings381(original),channels=menu??await channels381(env,a);
+  let note='';
+  if(action==='zl'){
+    const person=selection(i);
+    if(person===a.id)data.leaderId=undefined;
+    else if(!await canDelegate381(env,a.id))note='Only an organizer can assign a second raid leader. You can still schedule this date.';
+    else if(/^[1-9]\d{16,19}$/.test(person)&&await checkLeader381(env,person))data.leaderId=person;
+    else note='That member could not be confirmed as a raid leader. Your previous selection is unchanged.';
+  }else if(action==='zk'){
+    const channel=selection(i);
+    if(channels.rooms.some(c=>c.id===channel))data.channelId=channel;
+    else note='That room is unavailable. Choose a current voice room.';
+  }else if(action==='zn'){
+    const channel=selection(i);
+    if(channels.destinations.some(c=>c.id===channel))data.postId=channel;
+    else note='That destination is unavailable. Choose a listed posting channel.';
+  }else if(action==='zq'){
+    const f=form(i,['tank','healer','damage']);
+    if(!Object.values(f).every(v=>/^\d{0,3}$/.test(v)&&Number(v)<=100))note='Enter counts from 0 to 100. Your previous targets are unchanged.';
+    else {
+      const targets={tank:Number(f.tank),healer:Number(f.healer),damage:Number(f.damage)};
+      data.roleTargets=targets.tank+targets.healer+targets.damage?targets:undefined;
+    }
+  }else if(action==='zo'){
+    data.leaderId=data.channelId=data.postId=data.roleTargets=undefined;
+  }else throw expired();
+  const old=new Set(extraFields(original.fields!));
+  const card:GuildEmbed219={...raidTheme357(raidIcon357(restoreText(original.fields![0].value))),color:palette357.gold,
+    title:original.title,description:original.description,fields:[...original.fields!.filter(f=>!old.has(f)),...options381(data)]};
+  return review381(env,a,s,card,undefined,channels,note);
 }
 
 async function confirm(env:Env,a:GuildActor219,i:Interaction,s:Scope,j:number){
@@ -249,19 +405,30 @@ async function confirm(env:Env,a:GuildActor219,i:Interaction,s:Scope,j:number){
   if(!allowed(at,e))throw dateError();
   const f=card.fields!;
   const draft=input({title:restoreText(f[0].value),minutes:f[3].value,capacity:f[4].value==='Uncapped'?null:f[4].value,
-    details:restoreText(f[5]?.value??'')},e);
+    details:restoreText(f.find(field=>field.name==='Preparation notes')?.value??'')},e);
   if(String(draft.capacity??'Uncapped')!==f[4].value)throw expired();
   const starts=secondsToIso(at);
-  let saved:CalendarEvent219;
+  let saved:CalendarEvent219,postId:string|undefined;
   if(e){
     if(!await editGuildRaid330(env,a,e,s.until,{...draft,starts,minutes:String(draft.minutes)}))
       throw Error('No change saved. Check the original raid and your current organizer access.');
     saved=(await readCalendar219(env,a,s.id,1,false,true))[0];
     if(!saved||saved.revision!==e.revision+1||saved.starts_at!==at)throw Error('The raid changed. Check /raid list before editing again.');
-  }else saved=await createCalendar219(env,a,{...draft,starts},undefined,s);
+  }else {
+    const options=settings381(card);
+    if(!fits381(options,draft.capacity))throw expired();
+    saved=await createCalendar219(env,a,{...draft,starts,...options},undefined,s);
+    postId=options.postId??FOREVER_RAID_SIGNUPS;
+  }
+  // These existing routes open private previews. The publication decision is
+  // separate from creating the calendar event, even on an idempotent replay.
+  const open=(label:string,action:string)=>button(label,['r222',a.id,a.deadline,action,saved.id,saved.revision,1].join(':'),1);
+  const shortcut=postId===FOREVER_RAID_SIGNUPS?open('Preview signup post','forum'):
+    postId===FOREVER_RAID_CHANNEL?open('Preview announcement','announce'):
+    postId===STAFF_PREVIEW381?open('Preview for raid leads','leadpeek'):null;
   return {content:e?'Raid updated. Check any existing reminders.':'Raid scheduled. No announcement or reminder was sent.',
-    embeds:[eventEmbed357(saved,siteMemberLink(destination(env)!.host,'community/calendar/'+saved.id),true)],
-    components:[row(button('Open raid',['r222',a.id,a.deadline,'event',saved.id,saved.revision,1].join(':'),1),
+    embeds:[await raidDetail381(env,a,saved,siteMemberLink(destination(env)!.host,'community/calendar/'+saved.id))],
+    components:[row(open('Open raid','event'),...(shortcut?[shortcut]:[]),
       button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')))]};
 }
 
@@ -269,6 +436,11 @@ export async function continueRaid380(env:Env,a:GuildActor219,i:Interaction):Pro
   const {s,action,n}=parse(a,i);
   if(i.type===5){
     const zone=zoneList380()[n];
+    if(action==='zq'){
+      const card=privateCard(i);
+      await verify(env,a,i,snapshot(card));
+      return adjust381(env,a,i,s,action,card);
+    }
     if(action==='zr'){
       const draft=i.message?draftFields(privateCard(i)):[];
       await verify(env,a,i,[n===999?'':zone,draft.map(f=>[f.name,f.value])]);
@@ -277,16 +449,24 @@ export async function continueRaid380(env:Env,a:GuildActor219,i:Interaction):Pro
       return picker(env,a,s,zone??await defaultZone(env,a),query,0,'',draft);
     }
     if(action!=='zd'||!zone)throw expired();
-    await verify(env,a,i,zone);
+    const extra=i.message?extraFields(privateCard(i).fields!):[];
+    await verify(env,a,i,modalProof(zone,extra));
     const fields=form(i,['title','starts','minutes',...(s.revision?[]:['capacity']),'details']);
-    return preview(env,a,i,fields,zone,s);
+    return preview(env,a,i,fields,zone,s,extra);
   }
   if(i.type!==3)throw expired();
   if(action==='zc')return confirm(env,a,i,s,n);
   const card=privateCard(i);
+  if(action==='zk'||action==='zn'){
+    const menu=await channels381(env,a);
+    await verify(env,a,i,menuStamp381(card,action,menu));
+    return adjust381(env,a,i,s,action,card,menu);
+  }
   await verify(env,a,i,snapshot(card));
+  if(action==='zl'||action==='zo')return adjust381(env,a,i,s,action,card);
   const zone=card.fields!.find(f=>f.name==='Time zone')!.value;
   const query=restoreText(card.fields!.find(f=>f.name==='Search')?.value??''),draft=draftFields(card);
+  if(action==='zt'||action==='zy'||action==='zh'||action==='zm')return pickDate(env,a,s,zone,draft,n,action,i);
   if(action==='zx')return picker(env,a,s,zone,'',0,'Choose a zone, then review the same local time there.',draft);
   if(action==='zp')return picker(env,a,s,zone,query,n,'',draft);
   if(action==='za')return picker(env,a,s,zone,'',0,'',draft);

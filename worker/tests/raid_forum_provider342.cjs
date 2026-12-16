@@ -12,6 +12,10 @@ module.exports=()=>{
       const input=await request.json();
       if(input.mode==='manualTitle'){
         thread.name='Updated time, please see the pinned link';
+        // Simulate the actual four-button .380 starter now in circulation.
+        const controls=message.components.flatMap(r=>r.components).filter(c=>c.custom_id.startsWith('raid:'));
+        assert.equal(controls.length,4);
+        message.components=[{type:1,components:controls}];
         mode='ok';
       }else if(input.mode==='pauseEdit'){
         pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};
@@ -27,7 +31,7 @@ module.exports=()=>{
         pending.resume.resolve();
         pending=undefined;
       }else if(input.mode!==undefined){
-        assert(['off','ok','wrong','denied','tags','quarantine','unknown','refused','malformed',
+        assert(['off','ok','theme','wrong','denied','tags','quarantine','unknown','refused','malformed',
           'wrongParent','wrongOwner','wrongAuthor','wrongButton','locked','loseResponse'].includes(input.mode));
         mode=input.mode;
       }
@@ -37,7 +41,7 @@ module.exports=()=>{
     assert.equal(u.origin,'https://discord.com');
     if(request.method==='GET'){
       if(p==='/guilds/'+g)return Response.json({id:g,owner_id:'800000000000034199',
-        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':'67584'}]});
+        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':mode==='theme'?'83968':'67584'}]});
       if(p==='/guilds/'+g+'/members/'+bot)return Response.json({user:{id:bot,bot:true},pending:false,roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
       if(p==='/channels/'+forum)return Response.json({id:forum,guild_id:g,type:mode==='wrong'?0:15,
         flags:mode==='tags'?16:0,available_tags:[],permission_overwrites:mode==='denied'?[{type:0,id:role,allow:'0',deny:'2048'}]:[]});
@@ -67,7 +71,8 @@ module.exports=()=>{
     if(thread&&request.method==='PATCH'&&p==='/channels/'+thread.id+'/messages/'+thread.id){
       edits++;
       const body=await request.json();
-      assert.deepEqual(Object.keys(body).sort(),['allowed_mentions','components','content']);
+      assert.deepEqual(Object.keys(body).sort(),['allowed_mentions','components','content',...(
+        mode==='theme'||message.embeds.length?['embeds']:[])]);
       assert.deepEqual(body.allowed_mentions,{parse:[]});
       if(pending){
         pending.started.resolve();
@@ -88,7 +93,10 @@ module.exports=()=>{
     if(mode==='malformed')return Response.json({}, {status:201});
     const body=await request.json(),id=String(800000000000034250n+BigInt(posts));
     thread={id,type:11,name:body.name,parent_id:forum,guild_id:g,owner_id:bot,applied_tags:[],thread_metadata:{archived:false,locked:false,auto_archive_duration:body.auto_archive_duration??1440}};
-    message={...body.message,id,channel_id:id,author:{id:bot,bot:true},type:0,embeds:[],attachments:[],
+    const embeds=mode==='theme'?body.message.embeds.map(e=>({...e,type:'rich',flags:0,
+      thumbnail:{...e.thumbnail,proxy_url:'https://images.discordapp.net/asset',width:64,height:64},
+      author:{...e.author,proxy_icon_url:'https://images.discordapp.net/crest'}})):[];
+    message={...body.message,id,channel_id:id,author:{id:bot,bot:true},type:0,embeds,attachments:[],
       mention_everyone:false,mention_roles:[],mentions:[]};
     return Response.json({...thread,message},{status:201});
   };

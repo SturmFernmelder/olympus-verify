@@ -1,15 +1,20 @@
 /** Small mode discriminators in the existing event-change JSON, never authority
- * by themselves. No IDs or character names are stored inside these fields.
+ * by themselves. Raid cards can contain channel IDs. User IDs and character
+ * names stay out of these fields.
  * Parent retention and existing actor anonymization cover these records.
  */
 import {ownRaidRoll337} from './raid-roll-record337';
 import {ownReserve343} from './raid-reserve-data343';
 import {readAttendanceLabels339} from './raid-attendance-label-data339';
+import {FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from './forever-discord';
 export const RSVP_CHOICES_219=['tank','healer','melee','ranged','tentative','bench','absent'] as const;
 export type RsvpChoice219=typeof RSVP_CHOICES_219[number];
 const TOKEN=/^[A-Za-z0-9_-]{22}$/;
 const revision=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 const seconds=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0&&value<=253402300799;
+export const raidSources381:ReadonlySet<string>=new Set(['/raid hub','/raid schedule','/event create','/raid create','/event schedule','Web planner','Discord planner']);
+export const raidStaffPreview381='1581033163721805924';
+const raidPosts381=new Set(['',FOREVER_RAID_SIGNUPS,FOREVER_RAID_CHANNEL,raidStaffPreview381]);
 export function metadataFields219(raw:unknown):string[]|null {
   if (typeof raw!=='string'||raw.length>256) return null;
   let v:unknown;try{v=JSON.parse(raw);}catch{return null;}
@@ -17,6 +22,14 @@ export function metadataFields219(raw:unknown):string[]|null {
   // The member's copy describes which field changed. The internal revision,
   // authority and previous disposition are only used to recognize the record.
   switch(v[0]){
+    case 'raidCard381':
+      // The writer verifies the current voice room. Historical exports must
+      // still work if it moves or closes. Never export its ID or the draft.
+      return v.length===5&&raw===JSON.stringify(v)&&raidSources381.has(v[1])&&
+        typeof v[2]==='string'&&(v[2]===''||/^[1-9]\d{16,19}$/.test(v[2])&&!raidPosts381.has(v[2]))&&
+        (v[3]==='organizer'||v[3]==='contact')&&raidPosts381.has(v[4])?['raidCard']:null;
+    case 'raidLead381':
+      return raw==='["raidLead381"]'?['raidLeaderAssigned']:null;
     case 'raidGroup376':
       return v.length===4&&seconds(v[1])&&revision(v[2])&&(v[3]===null||(revision(v[3])&&v[3]>=1&&v[3]<=20))
         ?['raidGroupAssignment']:null;

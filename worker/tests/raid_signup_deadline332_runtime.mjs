@@ -166,10 +166,13 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  VALUES(?1,?1,'Deadline fixture',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,at+3600,officer,at).run();
  const web=(body)=>api(regularCookie,'/events/rsvp',{eventId:id,...body},'PUT');
  const before=await web({revision:0,status:'yes',raidRole:'tank'});
- const card=await click(o,ctl(o,'event',id,1)),menu=components(card).find(b=>b.label==='Signup deadline…');
+ const card=await click(o,ctl(o,'event',id,1));
+ const tools=await click(o,components(card).find(b=>b.label==='Organizer tools').custom_id);
+ const menu=components(tools).find(b=>b.label==='Signup deadline…');
  const memberCard=await click(r,ctl(r,'event',id,1));
  check('guild deadline is organizer-only in the native card and older guild raids default to signup until start',
-    !!menu&&!components(memberCard).some(b=>b.label==='Signup deadline…')&&before.status===200&&before.data.event.signupClosesAt===before.data.event.startsAt);
+    !!menu&&!components(memberCard).some(b=>['Organizer tools','Signup deadline…'].includes(b.label))&&
+    before.status===200&&before.data.event.signupClosesAt===before.data.event.startsAt);
  await change(r,menu.custom_id.replace(o.id,r.id),'120');
  const nativeUpdated=await change(o,menu.custom_id,'120');
  const late=await web({revision:1,status:'tentative'}),blocked=await click(r,ctl(r,'rsvp',id,2),'healer');

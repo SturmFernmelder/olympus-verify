@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".381", date: "2026-12-16", lines: [
+    "In Olympus Forever, choose a role on the signup card and use Roster & groups to see the lineup. A signup records interest. Leaders offer seats separately.",
+    "Schedule a raid in your local time, choose a verified co-organizer for this date and pick a meeting room. Review the destination before posting to Discord."
+  ]},
   {build: ".380", date: "2026-12-16", lines: [
     "Use /raid hub in Olympus Forever to choose a city or time zone and schedule a raid in local time. You can save a personal default and preview the time Discord will show you.",
     "When the clocks change, Olympus asks which repeated hour you mean and flags times that do not exist. Each raider sees the start in their own Discord time zone."

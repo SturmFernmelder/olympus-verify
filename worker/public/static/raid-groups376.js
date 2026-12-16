@@ -6,6 +6,29 @@ const art = (h,key,alt,size=20) => h("img",{class:"rp-emblem",src:"/static/wow/"
 const roleArt = (h,key) => art(h,"role-"+(key==="damage"?"dps":key),roles[key],17);
 const nameOf = row => row.character || row.displayName || "Unnamed raider";
 
+// Derive the lineup from the same complete, confirmed projection as the
+// editable parties. Never promote a pending offer or an older RSVP into it.
+function roleLineup381(h,seats,groups) {
+  const columns=[];
+  for(const [key,label] of Object.entries({...roles,none:"Role undecided"})){
+    const players=seats.map((s,i)=>({s,n:groups[i]})).filter(({s})=>
+      (Object.hasOwn(roles,s.raidRole)?s.raidRole:"none")===key);
+    if(key==="none"&&!players.length)continue;
+    players.sort((a,b)=>(a.n??Infinity)-(b.n??Infinity)||nameOf(a.s).localeCompare(nameOf(b.s)));
+    const list=players.map(({s,n})=>{
+      const cls=classes.has(s.signupClass)?s.signupClass:null;
+      const name=nameOf(s),detail=s.displayName&&s.displayName!==name?name+" · "+s.displayName:name;
+      return h("li",{"data-raider-class":cls},
+        cls?art(h,"class-"+cls,cls[0].toUpperCase()+cls.slice(1),20):art(h,"pos-member","Raider",20),
+        h("span",{title:detail,text:name}),
+        h("b",{text:n?"G"+n:"—",title:n?"Group "+n:"Group undecided","aria-label":n?"Group "+n:"Group undecided"}));
+    });
+    columns.push(h("section",null,h("h4",null,key!=="none"?roleArt(h,key):null,label,h("span",{text:String(players.length)})),
+      list.length?h("ul",null,list):h("p",{text:"No confirmed seats"})));
+  }
+  return h("div",{class:"rg-lineup381"},columns);
+}
+
 export function renderRaidGroups376(h,host,event,seats,submit) {
   const limit=event.capacity??40;
   const refs=new Map();
@@ -19,6 +42,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
   const draft=seats.map(s=>s.groupNumber??null);
   const summary=h("p",{class:"rg-total"}), unplaced=h("div",{class:"rg-unplaced"});
   const grid=h("div",{class:"rg-grid"}), notice=h("p",{class:"rg-notice",role:"status"});
+  const lineup=h("div",{class:"rg-confirmed381","aria-label":"Confirmed by role"});
   const reset=h("button",{class:"rp-btn",type:"button",text:"Discard changes",onclick:()=>{
     seats.forEach((s,i)=>{draft[i]=s.groupNumber??null;});
     draw();
@@ -39,7 +63,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
     h("p",{class:"rg-help",text:editable?"Choose a group beside each name, then save. To swap two raiders, move both before saving.":
       "Only confirmed raiders appear here. Raid leaders arrange groups of up to five."}),
     organizer&&seats.some(s=>!canMove(s))?h("p",{class:"rg-help",text:"Names without a group selector are read-only until Olympus can confirm the signup reference."}):null,
-    notice,unplaced,grid);
+    notice,lineup,unplaced,grid);
   function slot(i) {
     const s=seats[i], cls=classes.has(s.signupClass)?s.signupClass:null, role=Object.hasOwn(roles,s.raidRole)?s.raidRole:null;
     const name=nameOf(s), handle=s.displayName&&s.displayName!==name?s.displayName:"";
@@ -64,6 +88,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
     const changed=draft.filter((n,i)=>n!==(seats[i].groupNumber??null)).length;
     summary.textContent=(seats.length-loose.length)+" grouped · "+seats.length+" confirmed · "+
       (event.capacity==null?"40 group positions":limit+" roster seats");
+    if(seats.length)lineup.replaceChildren(roleLineup381(h,seats,draft));
     notice.textContent=over.length?"Move someone out of "+over.map(g=>number(g.n)).join(", ")+" before saving.":
       changed?changed+" unsaved "+(changed===1?"move":"moves")+". Only group assignments will change.":"";
     reset.disabled=!changed;

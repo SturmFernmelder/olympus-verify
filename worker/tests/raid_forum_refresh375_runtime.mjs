@@ -3,6 +3,7 @@ import {seriesDue336,advanceSeries336} from '../src/raid-series336';
 import {handleRaidComponent} from '../src/community-event-buttons';
 import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 import {sign} from '../src/site-core';
+import {matchesStarter348,forumPreview342} from '../src/raid-forum-provider342';
 
 export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixture,read,queue,makeDue,id,thread,start}){
   const db=env.DB,key='raid-forum342:'+id;
@@ -71,8 +72,10 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     live.thread.id===thread&&live.message.id===thread&&live.message.channel_id===thread&&live.thread.name.includes('Hyjal Summit return')&&
     live.message.content===before.message.content.replace('180 minutes','4 hours (240 minutes)')&&await cardIsCurrent(2)&&
     await registrations()===original,{edits:live.edits,posts:live.posts,renames:live.renames});
-  const buttonIds=buttons.map(b=>b.custom_id);
-  check('refreshed starter has all four enabled controls for the current revision and no mentions or private notes',
+  const buttonIds=buttons.filter(b=>b.custom_id.startsWith('raid:')).map(b=>b.custom_id);
+  const roles=buttons.filter(b=>b.custom_id.startsWith('r222:')).map(b=>b.custom_id);
+  check('refreshed starter has ten enabled controls for the current revision and no mentions or private notes',
+    buttons.length===10&&JSON.stringify(roles)===JSON.stringify(['tank','healer','melee','ranged','bench','view'].map(s=>'r222:signup381:'+id+':2:'+s))&&
     JSON.stringify(buttonIds)===JSON.stringify(['yes','tentative','no'].map(s=>'raid:rsvp:'+id+':2:'+s).concat('raid:remind:'+id+':2'))&&
     buttons.every(b=>!b.disabled)&&JSON.stringify(live.message.allowed_mentions)==='{"parse":[]}'&&!live.message.content.includes('Private instructions'));
   await click('raid:rsvp:'+id+':1:no');
@@ -129,7 +132,8 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const reopened=await fixture();
   check('reopening restores only the current revision and its four-hour duration',
     reopen.status===200&&reopened.message.content.includes('4 hours (240 minutes)')&&
-    reopened.message.components[0]?.components.length===4&&await cardIsCurrent(7)&&await registrations()===unchanged);
+    reopened.message.components.length===2&&reopened.message.components.every(r=>r.components.length===5)&&
+    await cardIsCurrent(7)&&await registrations()===unchanged);
   const cancel=await api(officerCookie,'/events/cancel',{eventId:id,revision:7},'POST',env);
   await advanceForumRefresh375(env);
   const cancelled=await fixture();
@@ -164,4 +168,32 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     next.posts===before.posts+2&&next.message.content.includes('Future Sunday')&&next.message.content.includes('240 minutes')&&
     next.message.content.includes('<t:'+start+':F>')&&t!==thread&&t!==now.thread.id&&
     await forumButton342(env,queued,2,t,t)&&!await forumButton342(env,queued,1,t,t));
+  const artId=await queue('themed',{title:'Mount Hyjal | Trial (20)',minutes:240});
+  await makeDue(artId);
+  await fixture('theme');
+  await advanceForum342(env);
+  const rich=await fixture(),m=rich.message,embed=m.embeds[0],forum=rich.thread.id;
+  const row=await db.prepare('SELECT id,title,revision,starts_at,duration_min FROM community_events WHERE id=?').bind(artId).first();
+  const match=value=>matchesStarter348(row,forum,rich.thread,value);
+  check('Embed Links renders only the original approved text, one approved icon, and the two current control rows',
+    rich.posts===next.posts+1&&m.content===''&&m.embeds.length===1&&embed.description===forumPreview342(row).content&&
+    embed.thumbnail.url.endsWith('icon-spell_nature_forceofnature.jpg')&&m.components.length===2&&
+    embed.url==='https://olympus.roachcouncil.com/?to='+encodeURIComponent('community/calendar/'+artId)&&
+    !JSON.stringify(m).includes('Private instructions')&&match(m)&&await forumButton342(env,artId,1,forum,forum));
+  check('readback rejects altered art, hidden embeds, unknown fields, extra content, attachments and mentions',
+    !match({...m,embeds:[{...embed,thumbnail:{url:'https://example.org/other'}}]})&&
+    !match({...m,flags:4})&&!match({...m,embeds:[{...embed,url:'https://example.org/'}]})&&
+    !match({...m,content:'extra'})&&!match({...m,attachments:[{}]})&&!match({...m,mention_everyone:true}));
+  await edit(artId,1,{durationMin:120});
+  await advanceForumRefresh375(env);
+  const themed=await fixture('ok');
+  check('calendar edits patch the approved embed and revision without re-posting',
+    themed.posts===rich.posts&&themed.edits===rich.edits+1&&themed.message.id===forum&&
+    themed.message.embeds[0].description.includes('2 hours (120 minutes)')&&await forumButton342(env,artId,2,forum,forum));
+  await edit(artId,2,{durationMin:90});
+  await advanceForumRefresh375(env);
+  const plain=await fixture();
+  check('losing Embed Links clears the old embed and retains the same working thread',
+    plain.posts===rich.posts&&plain.edits===themed.edits+1&&plain.message.embeds.length===0&&
+    plain.message.content.includes('90 minutes')&&await forumButton342(env,artId,3,forum,forum));
 }

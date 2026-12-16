@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .381 · Raid cards and scheduling · 16 December 2026
+
+- Record date and signup digests, check the planner on Workerd/D1, and compare the desktop and narrow website layouts. Exercise organizer and participant views, role buttons, group labels, denied selections, timezone changes and legacy forum receipts.
+- Select only a verified Forever leader for a date. This gives the recorded assistant access for that raid while the creator retains control. Meeting rooms are checked for the viewer. Creation opens no public post. Review a signup or announcement separately. Staff previews stay private.
+- Verify the existing December 22 test date with a single no-ping forum card, its direct link and private roster. Leave real seats, replies and recurring posts unchanged. Check scheduled callbacks, public routes and the attended empty-note readback.
+- No schema change. In a rollback restore the previous Worker and hold new card edits until the reader understands .381 controls. Keep the event journal and all signups intact.
+
 ## Build .374 · Confirm a raid seat · 15 December 2026
 
 This includes the assistant changes below. Verify in the local D1 runtime that a new manual seat offer holds capacity, only its recipient can confirm, an old button cannot confirm a new offer, and an expired offer moves to standby with signup details intact. Review begins 48 hours before start. The deadline is the later of 24 hours before start and two hours after the offer, capped at start. Confirm an application alone creates no seat, prior decisions are unchanged and weekly dates inherit assistants independently of signups.

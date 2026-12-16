@@ -40,7 +40,7 @@ export function discordMemberFenceSql(id: number, generation: string | null, inc
 
 /** Forever forum buttons have a distinct destination. A signed interaction
  * must name the exact thread and starter recorded for this event revision. */
-async function recordedForumButton342(env: Env, i: Interaction, eventId: string, revision: number): Promise<boolean> {
+export async function recordedForumButton342(env: Env, i: Interaction, eventId: string, revision: number): Promise<boolean> {
   const channel = i.channel_id, message = i.message;
   if (i.guild_id !== OLYMPUS_FOREVER_ID || i.type !== 3 || i.data?.component_type !== 2 ||
       (i.application_id !== undefined && i.application_id !== VERIFY_APP_ID) ||

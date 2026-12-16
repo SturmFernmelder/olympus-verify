@@ -1,6 +1,7 @@
 import {captureGuildActor219, guildCalendarRolesNow219, guildStaffNow219} from '../src/guild-command-authority219';
 import {createCalendar219} from '../src/guild-calendar219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
+import {assistant373} from '../src/raid-assistants373';
 
 export async function checkSchedule370(base,check,api,officerCookie,regularCookie,r) {
   const db=base.DB, at=Math.floor(Date.now()/1000), instant=seconds=>new Date(seconds*1000).toISOString();
@@ -24,6 +25,26 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     if(good.status!==200)throw Error('Verified scheduler HTTP '+good.status+' '+good.data?.error);
     ids.add(form(5).opId);
     check('a Forever guild officer can also create via the calendar',good.data.event.id===form(5).opId);
+    const options=await read('raidOptions=1&q='+r.id,'lead',officerCookie);
+    check('only authorized planners can inspect eligible leaders and approved rooms',options.status===200&&
+      options.data.leaders.some(x=>x.id===r.id)&&options.data.posts.some(x=>x.name==='#raid-signups')&&
+      !options.data.posts.some(x=>x.name.includes('raid-leads'))&&(await read('raidOptions=1')).status===403);
+    const ticket={...form(11),viewer:(await read('access=1','lead',officerCookie)).data.viewer,leaderId:r.id,postId:'1578863624179548270'};
+    check('unknown leader and unapproved posting choices cannot change the calendar',
+      (await post('lead',{...ticket,postId:'800000000000000017'},officerCookie)).status===400&&
+      (await post('lead',{...ticket,leaderId:'800000000000000017'},officerCookie)).status===400);
+    const second=await post('lead',ticket,officerCookie);
+    if(second.status!==200)throw Error('Dual planner creation HTTP '+second.status+' '+second.data?.error);
+    ids.add(ticket.opId);
+    const grant=await db.prepare("SELECT created_by FROM community_events WHERE id=?").bind(ticket.opId).first();
+    check('the creator stays and only a currently eligible co-organizer manages this date',
+      grant.created_by!==r.id&&await assistant373(env,r.id,ticket.opId)&&!await assistant373(as('member'),r.id,ticket.opId)&&
+      !await assistant373(env,r.id,form(5).opId));
+    const meta=(await api(officerCookie,'/event?id='+ticket.opId,null,'GET',env)).data?.event?.raidMeta;
+    check('the saved website raid retains the source, contact and destination',meta?.source==='Web planner'&&meta.leaderId===r.id&&meta.post==='#raid-announcements');
+    check('a repeated key cannot swap leaders or destinations',
+      (await post('lead',{...ticket,postId:null},officerCookie)).status===409&&
+      (await post('lead',{...ticket,leaderId:null},officerCookie)).status===409);
     await update('left');
     const earlier=await read('access=1','lead');
     const viewer=earlier.data.viewer;

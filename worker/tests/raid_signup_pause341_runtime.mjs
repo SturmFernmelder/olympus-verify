@@ -15,7 +15,11 @@ export async function checkSignupPause341(env,check,api,officerCookie,regularCoo
    const res=await raidHub222(env,a,{type:3,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id,component_type:choice?3:2,...(choice?{values:[choice]}:{})}});
    assertGuildAnswer219(res);return res;
  };
- const card=(a,revision)=>click(a,['r222',a.id,a.deadline,'event',id,revision,1].join(':'));
+ const card=async(a,revision)=>{
+   const view=await click(a,['r222',a.id,a.deadline,'event',id,revision,1].join(':'));
+   const menu=control(view,'Organizer tools');
+   return menu?click(a,menu):view;
+ };
  const control=(p,label)=>p.components.flatMap(row=>row.components).find(c=>c.label===label)?.custom_id;
  const deadlineView=(await get(officerCookie)).data,regular=(await get(regularCookie)).data;
  const write=(action,revision,extra)=>save(officerCookie,deadlineView.viewer,action,revision,extra);

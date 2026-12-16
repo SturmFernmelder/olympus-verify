@@ -4,6 +4,7 @@ import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-
 import {qualifiesSql} from './community-context';
 import {guildReaderUnavailableSql} from './guild-roster-directory';
 import {deliveryRoles350,snow343} from './raid-resources343-provider';
+import {portalAuthority370} from './portal-authority370';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {PlannerInput340,type PlannerBody340} from './raid-web-presets340';
 
@@ -30,7 +31,13 @@ export function assistantSql373(event:string,actor:string):string {
 export async function assistant373(env:Env,actor:string,event:string):Promise<boolean>{
  if(!validForeverInstall(env)||!snow343(actor)||!/^[a-zA-Z0-9_-]{22}$/.test(event))return false;
  try{
-   if(!await env.DB.prepare(`SELECT 1 ok WHERE ${assistantSql373('?1','?2')}`).bind(event,actor).first())return false;
+   const grant=await env.DB.prepare(`SELECT EXISTS(SELECT 1 FROM community_event_changes l381 WHERE l381.event_id=?1
+    AND l381.actor=?2 AND l381.fields='["raidLead381"]') AS cohost WHERE ${assistantSql373('?1','?2')}`).bind(event,actor).first<{cohost:number}>();
+   if(!grant)return false;
+   if(grant.cohost){
+    const role=await portalAuthority370(env,actor);
+    if(!role.officer&&!role.council&&!role.raidLeader)return false;
+   }
    return !!await deliveryRoles350(env,actor);
  }catch{return false;}
 }
@@ -97,6 +104,7 @@ export function inheritAssistants373(env:Env,from:string,to:string,nonce:string)
    SELECT child.id,'updated',gr373.actor,unixepoch(),${grant} FROM community_event_changes gr373
    JOIN community_events ev373 ON ev373.id=gr373.event_id JOIN community_events child ON child.id=?2
    WHERE gr373.event_id=?1 AND ${active} AND ${scope} AND ${eligible('gr373.actor')}
+     AND NOT EXISTS(SELECT 1 FROM community_event_changes l381 WHERE l381.event_id=?1 AND l381.actor=gr373.actor AND l381.fields='["raidLead381"]')
      AND child.nonce=?3 AND child.op_id GLOB 'series336:*' AND child.created_by=ev373.created_by
    ORDER BY gr373.id LIMIT 8`).bind(from,to,nonce);
 }

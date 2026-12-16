@@ -7919,6 +7919,26 @@
     return DECISION_WORDS[e.mine.decision] || (e.isRaid ? "Waiting for the raid leader" : "");
   }
   // ---------- the calendar ----------
+  function raidFacts381(e) {
+    const m = e.raidMeta || {}, guild = "https://discord.com/channels/1578862258392408185/";
+    const discord = (path, id, label) => /^[1-9]\d{16,19}$/.test(id || "") && label
+      ? h("a", { href: path + id, target: "_blank", rel: "noopener noreferrer", text: label }) : label;
+    const person = (id, label) => discord("https://discord.com/users/", id, label);
+    const pair = (label, value) => h("div", null, h("dt", { text:label }), h("dd", null, value));
+    return [
+      h("dl", { class:"rc-facts381" },
+        pair("Created by", person(m.creatorId, m.creator || e.organizer.displayName)),
+        pair("Raid leader", person(m.leaderId, m.leader) || (e.raidMeta ? "Unavailable" : e.organizer.displayName)),
+        pair("Meeting room", discord(guild, m.channelId, m.channel) || "Unassigned"),
+        pair("Discord destination", discord(guild, m.postId, m.post) || "Unrecorded"),
+        pair("Created in", m.source || "Unrecorded")),
+      h("nav", { class:"rc-links381", "aria-label":"Raid links" },
+        h("a", { href:eventHref(e.id) + "/roster", text:"Roster & groups" }),
+        h("a", { href:"#/community/raid-planner/" + encodeURIComponent(e.id), text:"Raid planner" }),
+        h("a", { href:guild + (/^[1-9]\d{16,19}$/.test(m.postId || "") ? m.postId : "1578862259348832438"),
+          target:"_blank", rel:"noopener noreferrer", text:"Open Discord channel ↗" })),
+    ];
+  }
   function eventCard(e, link) {
     const start = sec(e.startsAt);
     const mine = e.mine ? h("span", { class: "badge " + (e.mine.status === "yes" ? "green" : e.mine.status === "no" ? "muted" : "warn"), text: `you: ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null;
@@ -7938,11 +7958,14 @@
     if (!link) {
       const c = e.counts, open = e.status === "scheduled" && start > nowSec() && sec(e.signupClosesAt) > nowSec();
       const stat = (label, value) => h("div", null, h("span",{text:label}), h("strong",{text:String(value)}));
-      const overview=h("section",{class:"rp-overview","aria-label":"Event summary"},
-        h("div",{class:"rp-meta"},h("strong",{text:fmtDateTime(start)+" · "+plural(e.durationMin,"minute")}),
+      const time = e.isRaid ? fmtDateTime(start) + " – " + DT({ hour:"numeric", minute:"2-digit", timeZoneName:"short" }).format(new Date((start+e.durationMin*60)*1000))
+        + " · " + (e.durationMin % 60 === 0 ? plural(e.durationMin / 60, "hour") : plural(e.durationMin, "minute"))
+        : fmtDateTime(start)+" · "+plural(e.durationMin,"minute");
+      const overview=h("section",{class:e.isRaid?"rp-overview rc-card381":"rp-overview","aria-label":"Event summary"},
+        h("div",{class:"rp-meta"},h("strong",{text:time}),
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
-        h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName+
-          (e.signupClosesAt && e.signupClosesAt!==e.startsAt ? " · Signup deadline "+fmtDateTime(sec(e.signupClosesAt)) : "")}),
+        e.isRaid ? raidFacts381(e) : h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName}),
+        e.signupClosesAt && e.signupClosesAt!==e.startsAt && h("div",{class:"rp-host",text:"Signup deadline "+fmtDateTime(sec(e.signupClosesAt))}),
         h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",c.yes),stat("Tentative",c.tentative),stat(e.openInterest?"Unavailable":"No replies",c.no),
           stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
         c.waitlisted!=null && h("div",{class:"rp-numbers"},h("span",{text:c.waitlisted+" on officer waitlist"}),
@@ -8135,6 +8158,17 @@
       clear(preview); exactText.textContent = content || ""; exactDetails.hidden = !content;
       if (!content) { preview.appendChild(h("p", { text: "An announcement preview is unavailable." })); return; }
       const lines = content.split("\n"), title = lines[0] && /^\*\*(.*)\*\*$/.exec(lines[0]);
+      const forever = lines.length === 3 && /^<t:([0-9]{1,12}):F> · <t:\1:R> · ([0-9]{1,3}) minutes$/.exec(lines[1]);
+      if (title && forever && Number(forever[1]) > 0 && Number.isFinite(new Date(Number(forever[1])*1000).getTime())) {
+        const name = title[1].replace(/\\([\\`*_{}\[\]()<>#|~])/g, "$1");
+        const box = h("section", { class:"rp-overview", "aria-label":"Announcement preview" },
+          h("div", { class:"rp-meta" }, h("strong", { text:name })),
+          h("p", { text:fmtDateTime(Number(forever[1]))+" · "+forever[2]+" minutes" }),
+          h("p", { text:lines[2] }));
+        add(preview, [box, h("p", {class:"muted small",text:"Discord displays this time in each reader’s local zone."})]);
+        import("/static/raid-ui357.js").then(ui=>ui.eventArt357(h,box,{title:name})).catch(()=>{ /* Plain text remains visible. */ });
+        return;
+      }
       const when = lines[1] && /^<t:([0-9]{1,12}):F> · <t:\1:R>$/.exec(lines[1]);
       const duration = lines[2] && /^Duration: ([0-9]+) minutes$/.exec(lines[2]);
       const calendarRoute = "community/calendar/" + id, origin = new URL(location.href).origin;
@@ -8375,7 +8409,20 @@
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
     const err = errorLine(""); err.hidden = true;
     const save = h("button", { class: "btn", type: "submit", text: e.mine ? "Change my answer" : "Answer" });
-    const form = h("form", { class: "stack", novalidate: true },
+    // A role shortcut fills the existing answer. Only the explicit submit writes an RSVP.
+    const shortcuts = e.isRaid && !closed && !late && h("div", { class:"rc-pick381", role:"group", "aria-label":"Set availability and role" });
+    if (shortcuts) {
+      const buttons = Object.keys(RAID_ROLE_LABELS).map(key => h("button", {
+        type:"button", class:"btn small", "data-role":key,
+        onclick:() => { status.value = "yes"; raidRole.value = key; reflect(); },
+      }, rrIcon(key), "Yes · " + RAID_ROLE_LABELS[key]));
+      const reflect = () => buttons.forEach(b => b.setAttribute("aria-pressed", String(status.value === "yes" && raidRole.value === b.dataset.role)));
+      status.addEventListener("change", reflect);
+      raidRole.addEventListener("change", reflect);
+      add(shortcuts, [buttons, h("span",{ class:"muted small", text:"Choose a role, then save your answer below." })]);
+      reflect();
+    }
+    const form = h("form", { class: e.isRaid ? "stack rc-reply381" : "stack", novalidate: true }, shortcuts,
       closed ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? COMMUNITY_ERRORS.event_cancelled : COMMUNITY_ERRORS.event_started })) : null,
       late ? noticeBox("info", "icon-clock", h("p", { text: COMMUNITY_ERRORS.signup_deadline_passed })) : null,
       fieldBox("rsvp-status", "Your answer", status, { required: true }),
@@ -8384,7 +8431,7 @@
       fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
         (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
-      err, h("div", { class: "btn-row savebar" }, save));
+      err, h("div", { class: "btn-row savebar static" }, save));
     if (late) { character.disabled = true; raidRole.disabled = true; remind.disabled = true; }
     if (closed) { status.disabled = true; character.disabled = true; raidRole.disabled = true; remind.disabled = true; save.disabled = true; }
     form.addEventListener("submit", async (ev) => {
@@ -8830,13 +8877,44 @@
   const localDT = (sec) => { const d = new Date(sec * 1000); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   const fromLocalDT = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
   /** .126: calendar edits must preserve the saved instant, including the second occurrence of a repeated hour. */
-  function eventStartControl(initial) {
+  function eventStartControl(initial, raid = false) {
     const original = initial ? sec(initial.startsAt) : null;
     const readZone = () => { try { return DT().resolvedOptions().timeZone || null; } catch { return null; } };
     const zone = readZone();
     const utcInput = (t) => isoOf(t).slice(0, 16);
     const start = h("input", { type: "datetime-local", value: original === null ? localDT(Math.ceil((nowSec() + 86400) / 1800) * 1800) : localDT(original), required: true });
     const mode = selectOf([{ key: "local", label: zone ? `Your time zone (${zone})` : "Your time zone" }, { key: "utc", label: "UTC" }], "local", { placeholder: null });
+    const day = raid && h("input", { type:"date", value:start.value.slice(0,10), required:true });
+    const clock = raid && h("input", { type:"time", value:start.value.slice(11), required:true });
+    const search = raid && h("input", { type:"search", placeholder:"e.g. Chicago or London", autocomplete:"off" });
+    const matching = raid && h("span", { class:"hint", role:"status" });
+    if (raid) {
+      let zones;
+      try { zones = Intl.supportedValuesOf("timeZone"); }
+      catch { zones = ["America/Chicago","America/Denver","America/Los_Angeles","America/New_York","Asia/Kolkata","Asia/Tokyo","Australia/Sydney","Europe/Berlin","Europe/London"]; }
+      const normalize = s => s.replaceAll("_"," ").toLowerCase();
+      const filterZones = () => {
+        const q = normalize(search.value.trim()), selected = mode.value;
+        const results = zones.filter(z => z !== "UTC" && normalize(z).includes(q));
+        const keep = selected !== "local" && selected !== "utc" && !results.includes(selected);
+        clear(mode);
+        add(mode, [h("option",{value:"local",text:zone ? "Your time zone ("+zone+")" : "Your time zone"}),
+          h("option",{value:"utc",text:"UTC"}),
+          (keep ? [selected,...results] : results).map(z=>h("option",{value:z,text:z.replaceAll("_"," ")}))]);
+        mode.value = selected;
+        matching.textContent = !q ? "" : results.length ? plural(results.length, "matching zone") + " · Choose below" : "No matching city. Your zone is unchanged.";
+      };
+      search.addEventListener("input",filterZones);
+      search.addEventListener("keydown",ev=>{ if(ev.key === "Enter"){ ev.preventDefault(); mode.focus(); } });
+      filterZones();
+    }
+    function inZone(t, name) {
+      if (name === "local") return localDT(t);
+      if (name === "utc") return utcInput(t);
+      const formatter = new Intl.DateTimeFormat("en-CA", { timeZone:name, calendar:"gregory", numberingSystem:"latn", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+      const z = Object.fromEntries(formatter.formatToParts(new Date(t*1000)).map(x=>[x.type,x.value]));
+      return z.year+"-"+z.month+"-"+z.day+"T"+z.hour+":"+z.minute;
+    }
     const occurrence = h("select", { "aria-label": "Clock change occurrence", "data-event-occurrence": "true" });
     const choices = fieldBox("ev-occurrence", "Clock change occurrence", occurrence);
     choices.hidden = true;
@@ -8851,7 +8929,7 @@
       return d.getUTCFullYear() === year && d.getUTCMonth() + 1 === month && d.getUTCDate() === day && d.getUTCHours() === hour && d.getUTCMinutes() === minute ? { year, month, day, hour, minute, wall: d.getTime() } : null;
     };
     const sameLocal = (d, p) => d.getFullYear() === p.year && d.getMonth() + 1 === p.month && d.getDate() === p.day && d.getHours() === p.hour && d.getMinutes() === p.minute && d.getSeconds() === 0;
-    const label = (t) => `${fmtDateTime(t)} · ${isoOf(t).replace(".000Z", " UTC")}`;
+    const label = t => (raid ? "Your time · " : "") + fmtDateTime(t) + " · " + isoOf(t).replace(".000Z", " UTC");
     function refresh() {
       if (start.disabled) return cache;
       const key = inputKey();
@@ -8861,6 +8939,17 @@
       const p = parts(start.value);
       if (!p) { error = "Enter a valid date and time."; preview.textContent = error; return cache; }
       if (mode.value === "utc") cache.values = [Math.floor(p.wall / 1000)];
+      else if (mode.value !== "local") {
+        // Sample offsets on either side of a transition. Only instants that project back
+        // to this exact wall time may be submitted, including both sides of a fold.
+        try {
+          const wall = p.wall / 1000, z = mode.value;
+          const offsets = new Set([wall-36*3600,wall,wall+36*3600].map(t=>Date.parse(inZone(t,z)+":00Z")/1000-t));
+          cache.values = Array.from(offsets, offset=>wall-offset)
+            .filter(t=>Number.isSafeInteger(t) && inZone(t,z) === start.value).sort((a,b)=>a-b);
+          if (!cache.values.length) error = "This time does not exist in "+z+". Choose another time.";
+        } catch { error = "This time zone could not be read. Choose UTC."; cache.values = []; }
+      }
       else if (!zone || readZone() !== zone) error = "Your browser's time zone changed or could not be read. Reopen this form, or choose UTC.";
       else {
         // A bounded contemporary-calendar search, using Date fields in the loop and Intl only on its matches.
@@ -8883,7 +8972,7 @@
         choices.hidden = false;
         add(occurrence, [h("option", { value: "", text: "Choose an occurrence" }), ...cache.values.map((t, i) => h("option", { value: String(t), text: `${i === 0 ? "Earlier" : i === cache.values.length - 1 ? "Later" : "Middle"}: ${label(t)}` }))]);
         if (known && known.key === key && cache.values.includes(Math.floor(known.seconds / 60) * 60)) occurrence.value = String(Math.floor(known.seconds / 60) * 60);
-        else if (original !== null && start.value === localDT(original)) occurrence.value = String(Math.floor(original / 60) * 60);
+        else if (original !== null && cache.values.includes(Math.floor(original / 60) * 60)) occurrence.value = String(Math.floor(original / 60) * 60);
       }
       preview.textContent = error || (cache.values.length > 1 ? "The clocks change at this time. Choose the occurrence you intend." : label(cache.values[0]));
       return cache;
@@ -8898,31 +8987,127 @@
       }
       // The input has minute precision; an unchanged edit retains the original seconds and UTC offset.
       if (known && known.key === state.key && Math.floor(known.seconds / 60) * 60 === t) t = known.seconds;
-      else if (original !== null && start.value === (mode.value === "utc" ? utcInput(original) : localDT(original)) && Math.floor(original / 60) * 60 === t) t = original;
+      else if (original !== null && Math.floor(original / 60) * 60 === t) t = original;
       preview.textContent = label(t);
       return t;
     }
-    start.addEventListener("input", () => { cache = null; known = null; choices.hidden = true; preview.textContent = "Check the start time before saving."; });
-    start.addEventListener("change", () => { cache = null; known = null; value(); });
+    for (const input of raid ? [day, clock] : [start]) {
+      const update = () => {
+        if (raid) start.value = day.value && clock.value ? day.value+"T"+clock.value : "";
+        cache = null; known = null; choices.hidden = true;
+      };
+      input.addEventListener("input", () => { update(); preview.textContent = "Check the start time before saving."; });
+      input.addEventListener("change", () => { update(); value(); });
+    }
     occurrence.addEventListener("change", () => { error = ""; value(); });
     mode.addEventListener("change", () => {
       const next = mode.value; mode.value = priorMode;
       const t = value(); mode.value = next; priorMode = next;
-      start.value = t === null ? "" : next === "utc" ? utcInput(t) : localDT(t);
+      if (t !== null) start.value = inZone(t, next);
+      if (raid) { day.value = start.value.slice(0,10); clock.value = start.value.slice(11); }
       known = t === null ? null : { key: inputKey(), seconds: t };
       cache = null; value();
     });
     value();
-    return { start, fields: [fieldBox("ev-time-zone", "Time zone", mode), fieldBox("ev-start", "Starts", start, { required: true }), choices, preview], value, error: () => error,
-      errorField: () => choices.hidden ? "ev-start" : "ev-occurrence",
-      freeze: (on) => { start.disabled = on; mode.disabled = on; occurrence.disabled = on; } };
+    const zoneField = fieldBox("ev-time-zone", "Time zone", mode,
+      raid ? {hint:"Switching zones converts the displayed date and time.",hintBelow:true} : {});
+    const fields = raid ? [
+      fieldBox("ev-zone-search", "Find a time zone", search, {counter:matching}),
+      zoneField,
+      fieldBox("ev-start", "Raid date", day, {required:true}),
+      fieldBox("ev-time", "Start time", clock, {required:true}),
+      choices, preview,
+    ] : [zoneField, fieldBox("ev-start", "Starts", start, { required: true }), choices, preview];
+    return { start, fields, value, error: () => error,
+      errorField: () => choices.hidden ? (raid && day.value ? "ev-time" : "ev-start") : "ev-occurrence",
+      freeze: (on) => { start.disabled = on; mode.disabled = on; occurrence.disabled = on;
+        if (raid) { day.disabled = on; clock.disabled = on; search.disabled = on; } } };
+  }
+  function raidMetaControls381() {
+    const user = S.user, route = currentRoute();
+    const query = h("input", { type:"search", placeholder:"Discord name or ID", maxlength:"80", autocomplete:"off" });
+    const leader = selectOf([], "", { placeholder:"Organizer (you)" });
+    const channel = selectOf([], "", { placeholder:"No meeting room" });
+    const post = selectOf([], "", { placeholder:"#raid-signups (default)" });
+    const staff = h("p", { class:"muted small" });
+    const feedback = h("p", { class:"muted small", role:"status" });
+    const find = h("button", { class:"btn small", type:"button", text:"Find leader" });
+    const searchBox = h("div",{class:"rc-search381"},fieldBox("ev-leader-query","Find a raid leader",query),find);
+    const leaderBox = fieldBox("ev-leader","Raid leader",leader,{hint:"An eligible raid leader can manage this date with you. You keep your organizer access.",hintBelow:true});
+    let generation = 0;
+    function fill(select, rows, fallback) {
+      // Keep any explicit choice even when filtering by a different name.
+      const selected = select.value, selectedText = select.selectedOptions[0]?.textContent;
+      const options = new Map();
+      for (const row of rows) if (/^[1-9]\d{16,19}$/.test(row.id) && row.name) {
+        options.set(row.id, row.name + " · " + row.id.slice(-6));
+      }
+      const count = options.size;
+      if (select === leader && selected && selectedText && !options.has(selected)) options.set(selected, selectedText);
+      clear(select);
+      add(select, [h("option", { value:"", text:fallback }),
+        Array.from(options, ([value,text])=>h("option",{value,text}))]);
+      if (selected && !options.has(selected)) add(select, h("option",{value:selected,disabled:true,text:"Unavailable · choose another"}));
+      select.value = selected;
+      return count;
+    }
+    async function lookup(q) {
+      const seq = ++generation;
+      const live = () => seq === generation && S.signedIn && user === S.user && route === currentRoute() && leader.isConnected;
+      if (!live()) return;
+      feedback.textContent = "Checking available leaders and channels…";
+      try {
+        const data = await api("GET", "/api/community/raid-schedule?raidOptions=1&q=" + encodeURIComponent(q), undefined, {live});
+        if (!live()) return;
+        if (!Array.isArray(data?.leaders) || !Array.isArray(data.channels) || !Array.isArray(data.posts)) throw Error("Incomplete choices");
+        const mayAppoint = data.canDelegate !== false;
+        searchBox.hidden = leaderBox.hidden = !mayAppoint;
+        if (!mayAppoint) { query.value = ""; leader.value = ""; }
+        const count = fill(leader, mayAppoint ? data.leaders : [], "Organizer (you)");
+        fill(channel, data.channels, "No meeting room");
+        fill(post, data.posts, "#raid-signups (default)");
+        clear(staff);
+        if (data.posts.some(p=>p.id === "1581033163721805924")) add(staff, ["For a private staff preview, open /raid hub in ",
+          h("a", { href:"https://discord.com/channels/1578862258392408185/1581033163721805924", text:"#raid-leads", target:"_blank", rel:"noopener noreferrer" }),
+          ". Keep personal information out of the preview."]);
+        feedback.textContent = !mayAppoint ? "Only organizers can appoint a co-host. You can still choose the meeting room and Discord destination."
+          : q ? count ? plural(count, "matching leader") + ". Choose a name in Raid leader." : "No matches. Try a different Discord name or ID." : "";
+      } catch {
+        if (live()) {
+          clear(staff);
+          feedback.textContent = "Couldn’t read the available choices. Try Find leader again or schedule with the defaults.";
+        }
+      }
+    }
+    find.addEventListener("click",()=>{
+      const q = query.value.trim();
+      if (q.length === 1) { feedback.textContent = "Enter at least two characters or a Discord ID."; return; }
+      lookup(q);
+    });
+    query.addEventListener("keydown", ev=>{ if (ev.key === "Enter") { ev.preventDefault(); find.click(); } });
+    // Wait until the new form is attached. Searching never schedules a raid.
+    Promise.resolve().then(()=>lookup(""));
+    return {
+      fields:[
+        searchBox,
+        feedback,
+        leaderBox,
+        fieldBox("ev-channel","Meeting room",channel),
+        fieldBox("ev-post","Discord destination",post,{hint:"Review a #raid-announcements notice before publishing. Saving a date alone sends no announcement.",hintBelow:true}),
+        staff,
+      ],
+      values:()=>({leaderId:leader.value, channelId:channel.value, postId:post.value}),
+      unavailable:()=>[channel,post].find(el=>el.selectedOptions[0]?.disabled)?.id.slice(2),
+      freeze:on=>{ for (const el of [query,find,leader,channel,post]) el.disabled = on; },
+    };
   }
   /** The event form (new or edit). `initial` is the event or null; `onSave(values)` returns a promise of the saved event. */
   function eventForm(initial, onSave, { cancelEvent = null, raid = initial?.isRaid } = {}) {
     const title = h("input", { type: "text", maxlength: String(EVENT_LIMITS.titleMax), value: initial ? initial.title : "", required: true });
     const details = h("textarea", { rows: "4", maxlength: String(EVENT_LIMITS.detailsMax) });
     details.value = initial ? initial.details : "";
-    const time = eventStartControl(initial);
+    const time = eventStartControl(initial, raid);
+    const meta = raid && !initial ? raidMetaControls381() : null;
     const duration = h("input", { type: "number", min: String(EVENT_LIMITS.durationMin), max: String(EVENT_LIMITS.durationMax), value: String(initial ? initial.durationMin : 180) });
     const capacity = h("input", { type: "number", min: "1", max: String(EVENT_LIMITS.capacityMax), value: initial && initial.capacity ? String(initial.capacity) : "", placeholder: "no limit" });
     const targets = ["tank", "healer", "damage"].map((r) => h("input", { type: "number", min: "0", max: String(EVENT_LIMITS.capacityMax), value: initial && initial.roleTargets ? String(initial.roleTargets[r]) : "", placeholder: "0", "aria-label": `${RAID_ROLE_LABELS[r]} wanted`, "data-role": r }));
@@ -8932,23 +9117,25 @@
       const key = `ev-${control.dataset.role}`;
       control.setAttribute("aria-describedby", `err-${key}`);
       control.setAttribute("aria-invalid", "false");
-      return h("div", { class: "field", "data-field": key }, h("label", { class: "inline" }, rrIcon(control.dataset.role), " ", control),
+      return h("div", { class: "field", "data-field": key }, h("label", { class: "inline" }, rrIcon(control.dataset.role), " " + RAID_ROLE_LABELS[control.dataset.role], control),
         h("span", { class: "err", hidden: true, id: `err-${key}` }));
     });
     const save = h("button", { class: "btn", type: "submit", text: initial ? "Save changes" : "Schedule" });
     const dirtyMark = h("span", { class: "badge warn", text: "unsaved", hidden: true });
-    const form = h("form", { class: "stack", novalidate: true },
+    const form = h("form", { class: raid ? "stack rc-fields381" : "stack", novalidate: true },
       fieldBox("ev-title", "Title", title, { required: true, hint: `Up to ${EVENT_LIMITS.titleMax} characters.` }),
-      fieldBox("ev-details", "Details", details, { hint: `Up to ${EVENT_LIMITS.detailsMax} characters: what to bring, where to meet.` }),
+      fieldBox("ev-details", "Details", details, { hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
+      meta?.fields,
       time.fields,
       fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
       fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
-      h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row" }, targetFields)),
-      h("div", { class: "savebar" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
+      h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row rc-targets381" }, targetFields)),
+      h("div", { class: "savebar static" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
     const fields = new Map([
       ["title", "ev-title"], ["invalid_title", "ev-title"], ["details", "ev-details"], ["invalid_details", "ev-details"],
       ["startsAt", "ev-start"], ["invalid_starts_at", "ev-start"], ["durationMin", "ev-duration"], ["invalid_duration_min", "ev-duration"],
       ["capacity", "ev-capacity"], ["invalid_capacity", "ev-capacity"], ["capacity_below_accepted", "ev-capacity"], ["role_targets_over_capacity", "ev-capacity"], ["composition_targets_over_capacity", "ev-capacity"],
+      ["leaderId","ev-leader"], ["channelId","ev-channel"], ["postId","ev-post"],
     ]);
     const report = (field, message) => {
       if (field) return showFieldError(form, field, message);
@@ -8965,6 +9152,7 @@
       v.capacity = capacity.value.trim() === "" ? null : Number(capacity.value);
       const any = targets.some((x) => x.value.trim() !== "");
       v.roleTargets = any ? Object.fromEntries(targets.map((x) => [x.dataset.role, x.value.trim() === "" ? 0 : Number(x.value)])) : null;
+      if (meta) Object.assign(v,meta.values());
       return v;
     };
     form.addEventListener("submit", async (ev) => {
@@ -8974,6 +9162,8 @@
       const v = collect();
       if (!v.title) return report("ev-title", ORGANIZER_ERRORS.invalid_title);
       if (!v.startsAt) return report(time.errorField(), time.error() || ORGANIZER_ERRORS.invalid_starts_at);
+      const unavailable = meta?.unavailable();
+      if (unavailable) return report(unavailable, "Choose an available channel before scheduling.");
       // CL2-139: the server judges places against wanted roles only on a new event or when either changes
       // (community-events.ts), so an older event whose roles already exceed its places stays editable for its other fields.
       const rolesText = (t) => t ? targets.map((x) => String(t[x.dataset.role])).join(",") : "none";
@@ -8981,15 +9171,15 @@
       if (placesOrRolesChanged && Number.isInteger(v.capacity) && v.roleTargets && Object.values(v.roleTargets).every(Number.isInteger)
         && Object.values(v.roleTargets).reduce((a, b) => a + b, 0) > v.capacity) return report("ev-capacity", ORGANIZER_ERRORS.role_targets_over_capacity);
       save.disabled = true;
-      time.freeze(true);
+      time.freeze(true); meta?.freeze(true);
       try {
         const r = await onSave(v);
-        if (r === "unchanged") { save.disabled = false; time.freeze(false); }
+        if (r === "unchanged") { save.disabled = false; time.freeze(false); meta?.freeze(false); }
         if (r !== "pending") setDirty("community-event", false, dirtyMark); // .109: "pending" = a lost answer waits; the form stays unsaved and the leave guard holds
       } catch (ex) {
         if (!form.isConnected) return;
         save.disabled = false;
-        time.freeze(false);
+        time.freeze(false); meta?.freeze(false);
         const code = codeOf(ex);
         const badRole = code === "invalid_role_targets" && targets.find(control => {
           const value = Number(control.value);
@@ -9016,7 +9206,11 @@
       return;
     }
     const opId = b64url(16); // fixed for this form: a retry after a lost answer replays the same creation (the event's id is this id)
-    const destination = communityReader() ? eventHref(opId) : "#/community/raid-planner" + (raid ? "/" + opId : "");
+    const destination = payload => {
+      if (!communityReader()) return "#/community/raid-planner" + (raid ? "/" + opId : "");
+      const announce = raid && payload?.postId === "1578863624179548270" && (can("organizer") || can("confirmedGuildData"));
+      return eventHref(opId) + (announce ? "/discord" : "");
+    };
     const pending = h("div");
     let frozen = null; // .103: the exact payload whose answer was lost
     const schedule = async (payload) => {
@@ -9031,7 +9225,7 @@
       if (out?.scheduledId !== payload.opId && out?.event?.id !== payload.opId) throw new ApiError(200, { error: "unreadable_answer" });
       toast(out.replay ? "This event was already scheduled from this form." : "Scheduled.", "good");
       setDirty("community-event", false); // .109: stored; the navigation asks nothing
-      location.hash = destination;
+      location.hash = destination(payload);
     };
     let form;
     const lock = (on) => { for (const el of form.querySelectorAll("input, textarea, select, button")) el.disabled = on; };
@@ -9040,6 +9234,9 @@
       const payload = { opId, viewer: access.viewer, kind: raid ? "raid" : "event", title: v.title, details: v.details, startsAt: v.startsAt, durationMin: v.durationMin };
       if (v.capacity !== null) payload.capacity = v.capacity;
       if (v.roleTargets) payload.roleTargets = v.roleTargets;
+      if (raid && v.leaderId) payload.leaderId = v.leaderId;
+      if (raid && v.channelId) payload.channelId = v.channelId;
+      if (raid && v.postId) payload.postId = v.postId;
       try { await schedule(payload); } catch (ex) {
         if (!uncertain(ex)) throw ex;
         frozen = payload;
@@ -9049,7 +9246,7 @@
             try {
               const d = await api("GET", "/api/community/raid-schedule?receipt=" + encodeURIComponent(opId), undefined, {live});
               if (!live() || typeof d?.stored !== "boolean") return "lost";
-              if (d.stored) { toast("It was stored.", "good"); setDirty("community-event", false); location.hash = destination; return "found"; }
+              if (d.stored) { toast("It was stored.", "good"); setDirty("community-event", false); location.hash = destination(frozen); return "found"; }
               frozen = null; return "absent";
             } catch { return "lost"; }
           } });

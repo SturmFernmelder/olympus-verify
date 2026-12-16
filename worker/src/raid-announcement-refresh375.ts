@@ -10,7 +10,7 @@ import {discordMemberFenceSql} from './discord-member-fence219';
 import {guildReaderUnavailableSql} from './guild-roster-directory';
 import {deliveryOrganizer350} from './guild-command-authority219';
 import {isSiteAdmin} from './site-core';
-import {assistantSql373} from './raid-assistants373';
+import {assistant373,assistantSql373} from './raid-assistants373';
 import {boardRoom355} from './raid-board343';
 import {forumEnabled342} from './raid-forum342';
 import {forumPreview342} from './raid-forum-provider342';
@@ -86,7 +86,7 @@ async function authority(env:Env,e:Notice){
   const roles=await deliveryRoles350(env,e.actor);
   if(!roles)return null;
   if(e.actor===e.created_by||isSiteAdmin(env,e.actor)||officerRoles(env).some(r=>r!==env.ROLE_OFFICER&&roles.includes(r)))return '1';
-  return assistantSql373('?1','?2');
+  return await assistant373(env,e.actor,e.id)?assistantSql373('?1','?2'):null;
 }
 
 export async function advanceRaidAnnouncement375(env:Env):Promise<void>{

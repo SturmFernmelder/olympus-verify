@@ -2,6 +2,7 @@ import {ownRecordedConfig339} from './raid-attendance-copy339';
 import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
+import { prepareRaidMeta381, presentRaidMeta381, raidMetaHistory381, raidMetaStatement381 } from './raid-meta381';
 import {cutoffSql332} from './raid-signup-deadline332';
 import { portalAuthority370 } from "./portal-authority370";
 import { FOREVER_RAID_CHANNEL, validForeverInstall } from "./forever-discord";
@@ -557,6 +558,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
       env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
       hintStatement(env, viewer.id), // round 5
+      raidMetaStatement381(env, id),
     ]);
     if (out === FENCE_REFUSED) return communityReadRefusal(env, request); // .67: the reader's admission at the payload
     const [ev, signups, mine, own, hintRow] = out;
@@ -602,6 +604,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const canDelegate = proved && ownEvent && e.creator_ok === 1 && ctx.capabilities.confirmedGuildData &&
       e.raid === 1 && e.status === "scheduled";
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
+      ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved) } : {}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
         e.created_by !== null && e.raid === 1 && e.status === "scheduled" && e.starts_at > now(),
       canDelegate, isRaid: e.raid === 1, myOffer: offer(all.find(r => r.discord_id === viewer.id)) };
@@ -774,8 +777,8 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
 // ---------- organizer writes ----------
 export const historyStatement = (env: Env, eventId: string, action: "created" | "updated" | "cancelled", actor: string, at: number, fields: string[], nonce: string) =>
   env.DB.prepare("INSERT INTO community_event_changes (event_id, action, actor, at, fields) SELECT ?1, ?6, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND nonce = ?5)").bind(eventId, actor, at, JSON.stringify(fields), nonce, action);
-export async function opHash(v: EventValues): Promise<string> {
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(["event-create-v1", v.title, v.details, v.startsAt, v.durationMin, v.capacity, roleTargetsText(v.roleTargets)])));
+export async function opHash(v: EventValues, card: readonly (string | null)[] = []): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(["event-create-v1", v.title, v.details, v.startsAt, v.durationMin, v.capacity, roleTargetsText(v.roleTargets), ...card])));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -786,7 +789,7 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
   const reload = needPage(request);
   if (reload) return reload;
   try {
-    const body = await bodyOf(request, ["opId", "kind", "viewer", ...EVENT_FIELDS]);
+    const body = await bodyOf(request, ["opId", "kind", "viewer", "leaderId", "channelId", "postId", ...EVENT_FIELDS]);
     const scoped = body.kind === "event" || body.kind === "raid";
     if (!scoped && (body.kind !== undefined || body.viewer !== undefined)) return apiJson({ error: "invalid_request" }, 400);
     if (!scoped && !ctx.capabilities.confirmedGuildData) return refusal(env, request, "confirmedGuildData");
@@ -806,7 +809,13 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
     if (scoped ? !(body.kind === "raid" ? permission.raid : permission.event) : !(creator.organizer || creator.anyOfficer)) return notCreator();
     const cap = permission.roster ? "confirmedGuildData" : "applicantWrite";
     const operation = body.kind === "event" ? "community370:" + id : id;
-    const hash = await opHash(v);
+    const hasPicker = ['leaderId','channelId','postId'].some(k=>Object.hasOwn(body,k));
+    if (hasPicker && body.kind!=='raid') return apiJson({ error: "invalid_request" },400);
+    if (body.leaderId && !permission.roster) return apiJson({ error:"schedule_access", message:"A verified guild organizer must add a second leader." },403);
+    let meta;
+    try { meta=body.kind==='raid'?await prepareRaidMeta381(env,ctx.subject!.discordId,body,'Web planner',id):null; }
+    catch { return apiJson({error:'invalid_raid_choices',message:'Check the current leader and channel choices before scheduling.'},400); }
+    const hash = await opHash(v,meta?.key);
     const endsAt = v.startsAt + v.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken();
     // ?1 id, ?2 me, ?3 version
@@ -814,10 +823,11 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
       env.DB.prepare(
         `INSERT INTO community_events (id, op_id, op_hash, title, details, starts_at, duration_min, ends_at, capacity, role_targets, status, created_by, revision, nonce, created_at, updated_at, retain_until)
          SELECT ?1, ?16, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'scheduled', ?2, 1, ?12, ?13, ?13, ?14 WHERE ${fenceSql(cap, 2, 3, 15,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
-         AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1)
+         AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1) ${meta?.guard(17)??""}
          ON CONFLICT DO NOTHING`,
-      ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt, operation),
+      ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt, operation, ...(meta?.leaderId?[meta.leaderId]:[])),
       historyStatement(env, id, "created", me, t, [], nonce),
+      ...(meta?raidMetaHistory381(env,id,me,t,nonce,meta):[]),
       env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?2, ?3, 'community.event_created', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND nonce = ?4)").bind(id, t, me, nonce),
     ]);
     if (out !== FENCE_REFUSED) return apiJson(permission.roster ? await readEventAfterWrite(env, ctx, id, creator) : { scheduledId: id });
@@ -1410,7 +1420,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidGroup376') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidGroup376','raidLead381','raidCard381') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
       AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),

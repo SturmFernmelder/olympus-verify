@@ -4,8 +4,56 @@ import {assistant373} from '../src/raid-assistants373';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
 import {metadataFields219} from '../src/guild-calendar-metadata219';
 import {ownEventChangeStatements} from '../src/community-events';
+import {preparePrivacyHistory,finishPrivacyHistory} from '../src/privacy-access-history';
+import {raidMetaHistory381} from '../src/raid-meta381';
+import {FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
 import {checkWebGroups376} from './raid_web_groups376_runtime.mjs';
 import {checkWebOffers374} from './raid_web_offers374_runtime.mjs';
+
+async function checkCardHistory381(env,check,other,owner,now){
+ const db=env.DB,lead='800000000000381299',room='800000000000381298',post='1581033163721805924';
+ const card=['raidCard381','Web planner',room,'contact',post];
+ const shape=v=>metadataFields219(JSON.stringify(v));
+ check('a private card copy exposes one field name for each supported channel and source',
+   ['/raid hub','/raid schedule','/event create','/raid create','/event schedule','Web planner','Discord planner']
+     .every(source=>['',FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS,post].every(target=>
+       shape(['raidCard381',source,room,'contact',target])?.join()==='raidCard'))&&
+   shape(['raidCard381','Web planner','','organizer',''])?.join()==='raidCard');
+ check('malformed card and lead history fails closed without leaking an identifier',
+   [['raidLead381',lead],['raidCard381'],card.slice(0,4),[...card,lead],...[
+     [1,'/other'],[1,1],[2,123],[2,'12345'],[2,post],[3,'staff'],[4,lead],[4,null],
+   ].map(([key,value])=>card.map((part,i)=>i===key?value:part))].every(v=>shape(v)===null)&&
+   metadataFields219('[ "raidLead381" ]')===null&&metadataFields219(JSON.stringify(card)+' ')===null);
+ // Use the same journal writer and privacy history projector as the Worker.
+ // This private fixture date has no subscribers or delivery operations.
+ const {nonce}=await db.prepare('SELECT nonce FROM community_events WHERE id=?').bind(other.id).first();
+ const original=await db.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor=? AND action='updated'")
+   .bind(other.id,owner.id).first();
+ check('a newly scheduled date carries exportable organizer metadata',metadataFields219(original?.fields)?.join()==='raidCard');
+ await db.batch([
+   db.prepare("DELETE FROM community_event_changes WHERE event_id=? AND actor=? AND fields=?").bind(other.id,owner.id,original.fields),
+   ...raidMetaHistory381(env,other.id,owner.id,now,nonce,{source:card[1],channelId:room,postId:post,leaderId:lead})
+ ]);
+ const copy=async subject=>{
+   const g={subject,purpose:'own_export',expiresAt:now+600,generation:'a'.repeat(32),state:'active',revision:1};
+   const prepared=await preparePrivacyHistory(env,g,'eventChanges',null);
+   const [counts,rows]=await db.batch(prepared.statements);
+   // Other planner tests use the organizer account too. Check just this fixture's records.
+   const own=rows.results.filter(r=>r.event_id===other.id&&r.action==='updated');
+   if(subject===lead)return (await finishPrivacyHistory(env,g,'eventChanges',prepared,now,counts.results[0],rows.results)).entries;
+   return own.map(r=>prepared.definition.project(r,now));
+ };
+ const organizerCopy=await copy(owner.id),leadCopy=await copy(lead);
+ const labels=rows=>rows.flatMap(r=>r.changedFieldNames).join();
+ const encoded=JSON.stringify([organizerCopy,leadCopy]);
+ check('D1 organizer and cohost history retains the assignments without recording private routes in the export',
+   labels(organizerCopy)==='raidCard'&&labels(leadCopy)==='raidLeaderAssigned,raidAssistantGranted'&&
+   [room,post,lead,owner.id,card[1]].every(value=>!encoded.includes(value)));
+ await db.batch(communityScopedEraseStatements(env,lead,['events']));
+ const scrubbed=await db.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id=? AND actor IS NULL AND fields='[]'").bind(other.id).first();
+ check('the account eraser clears both the dated leader and their delegated grant',
+   scrubbed.n===2&&!(await copy(lead)).length);
+}
 
 export async function checkWebAssistants373(env,check,api,creator,member,owner,assistant,post){
  const db=env.DB,now=Math.floor(Date.now()/1000),day=86400;
@@ -86,6 +134,7 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
      await assistant373(env,assistant.id,raid.id));
    check('the registered event eraser clears any retained offer receipts for this account',
      !!await db.prepare("SELECT 1 FROM community_event_changes WHERE id=? AND actor IS NULL AND fields='[]'").bind(marker.id).first());
+   await checkCardHistory381(env,check,other,owner,now);
  }finally{
    if(key)await db.prepare('DELETE FROM site_settings WHERE key=?').bind(key).run();
    await db.batch(['community_event_attendance','community_event_signups','community_event_changes','community_events']

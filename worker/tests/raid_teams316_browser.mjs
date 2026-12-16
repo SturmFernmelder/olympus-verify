@@ -547,7 +547,7 @@ const server=http.createServer(async(req,res)=>{
     // Exercise the real IIFE's private views without booting the site or signing a member in.
     const source=await fs.readFile(new URL('app.js',assets),'utf8');
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
-    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'S.signedIn=true;S.user={id:"fixture"};return {signupsPanel,eventCard,rsvpForm,raidApplicationSteps374};})();'));return;
+    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'S.signedIn=true;S.user={id:"fixture"};return {signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm};})();'));return;
   }
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}
@@ -562,7 +562,10 @@ try{
   for(const width of [1440,390]){
     const run=browserRun(width,randomUUID());active=run;
     console.log('Opening the '+width+'px browser fixture.');
-    const browser=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync',
+    // On Windows Edge can relaunch with this switch, leave the observed child
+    // with code 0 and keep the test profile locked. Keep the isolated child attached.
+    const edgeFlags=process.platform==='win32' && /msedge\.exe$/i.test(executable)?['--edge-skip-compat-layer-relaunch']:[];
+    const browser=spawn(executable,[...edgeFlags,'--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync',
       '--hide-scrollbars','--window-size='+width+',900','--user-data-dir='+path.join(profiles,String(width)),
       'http://127.0.0.1:'+server.address().port+'/viewport/'+width+'/'+run.token],{stdio:['ignore','ignore','pipe'],windowsHide:true});
     const result=await readBrowserScenario(browser,run);active=null;
