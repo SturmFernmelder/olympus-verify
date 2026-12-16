@@ -354,7 +354,15 @@ export async function processNewLateWhisperIntake285(origin:OriginalWatcherIntak
    selectedIds=Object.freeze(ids.filter(Boolean));original.spend();spent=true;
    if(alreadyHandled.size)return finish('policy_held','forward_original_retained',0,200);
    const newest=await signedWhisperGroup(true);
-   if(newest.proof.observedAt<=freshAfter)return finish('policy_held','invalid_original_group',0,200);
+   if(newest.proof.observedAt<=freshAfter){
+    // Only the bare siblings are current. Reject those through ordinary
+    // verification and preserve every older signed original for its own
+    // historical pass. No claim or membership refusal was attempted.
+    const skipped=new Set(late.map(v=>v.index));
+    selectedIds=Object.freeze(ids.filter((_,index)=>skipped.has(index)));
+    unprocessedIds=Object.freeze(ids.filter((_,index)=>!skipped.has(index)));
+    return finish('legacy_mixed','fresh_observations_keep_live_verifier',0,200);
+   }
    ordinaryWhisperId=ids[newest.index]!;
    unprocessedIds=Object.freeze(ids.filter(id=>id!==ordinaryWhisperId));
    selectedIds=Object.freeze([ordinaryWhisperId]);
