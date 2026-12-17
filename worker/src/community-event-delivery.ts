@@ -22,7 +22,8 @@ const BODY_LIMIT = 4096;
 const DISCORD_BODY_LIMIT = 32768;
 const START_HORIZON_S = 366 * 86400; // accepted event creation clock; an edit must not move this boundary forward
 const RESULTS = ["published", "reconciled", "removed", "admission_changed", "discord_refused", "outcome_unknown", "delivery_mismatch"] as const;
-const safeResult = (v: unknown) => typeof v === "string" && (RESULTS as readonly string[]).includes(v) ? v : null;
+const safeResult = (v: unknown) => typeof v === "string" && /^published382:\d{1,16}\.\d{1,19}:[\w-]{43}$/.test(v) ? "published"
+  : typeof v === "string" && (RESULTS as readonly string[]).includes(v) ? v : null;
 type State = "claimed" | "posted" | "refused" | "unknown" | "removed";
 export interface Destination { guild: string; channel: string; host: string }
 interface EventRow { id: string; title: string; starts_at: number; duration_min: number; status: string; revision: number; created_at: number; retain_until: number; publication_closed: number; created_by?: string | null }
@@ -498,10 +499,14 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
     if (e.starts_at > e.created_at + START_HORIZON_S) return answer(request, env, ctx, eventId, { error: "event_creation_horizon" }, 409);
     if (hash !== body.payloadHash) throw new Bad("preview_changed", 409);
     if (old?.cleanup_requested === 1) return answer(request, env, ctx, eventId, { error: "removal_pending" }, 409);
-    if (old && ["claimed", "unknown"].includes(old.state)) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
+    if (old && (["claimed", "unknown"].includes(old.state) || old.result_code?.startsWith("refresh375:"))) return answer(request, env, ctx, eventId, { error: "delivery_held" }, 409);
     if (priorVenueBlocks(old,d)) return answer(request,env,ctx,eventId,{error:"previous_venue_held",message:"Review the original announcement and remove its confirmed message before publishing in the new venue."},409);
     if (old?.op_id === op && old.payload_hash !== hash) throw new Bad("op_conflict", 409);
     if (old?.state === "posted" && old.payload_hash === hash) return answer(request, env, ctx, eventId, { replay: true });
+    // The automatic editor records both signed representations before PATCH.
+    // Never let a manual replace discard the old roster proof on a refusal.
+    if (old?.result_code?.startsWith("published382:")) return answer(request, env, ctx, eventId,
+      { error: "delivery_held", message: "This card refreshes automatically. Edit the raid on the calendar to update its announcement." }, 409);
     if (old?.message_id && (old.guild_id !== d.guild || old.channel_id !== d.channel)) throw new Bad("delivery_destination_changed", 409);
     const bot = await qualifyDestination(env, d);
     if (!bot) return answer(request, env, ctx, eventId, { error: "delivery_destination_unqualified" }, 409);
@@ -509,8 +514,10 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
     if (old?.message_id) {
       const message = await discord(env, "GET", `/channels/${d.channel}/messages/${old.message_id}`);
       if (message.status !== 200 || !ownMessage(message.value, d, bot) || message.value.id !== old.message_id) return answer(request, env, ctx, eventId, { error: "delivery_custody_unqualified" }, 409);
+      if (d.guild === OLYMPUS_FOREVER_ID && (!Array.isArray(message.value.embeds) || message.value.embeds.length))
+        return answer(request, env, ctx, eventId, { error: "delivery_custody_unqualified" }, 409);
     }
-    const s = ctx.subject!, nonce = randomToken(), senior = seniorFence(await claimAuthority(env, ctx, e), 7, 18); // ?18..?20: a War Head's appointment
+    const s = ctx.subject!, nonce = randomToken(), senior = seniorFence(await claimAuthority(env, ctx, e), 7, 19); // ?19..?21: a War Head's appointment
     privacyAccountIncarnationLiteralFenceSql('actor_account_incarnation',s.accountIncarnation);
     const custody: EventCustodyProof = { eventId, revision: e.revision, startsAt: e.starts_at, opId: op, nonce,
       guild: d.guild, channel: d.channel, pointer: old?.state === "removed" ? null : old?.message_id ?? null,
@@ -524,11 +531,11 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
         message_id=excluded.message_id,frozen_content=excluded.frozen_content,payload_hash=excluded.payload_hash,op_id=excluded.op_id,claim_nonce=excluded.claim_nonce,state='claimed',
         actor=excluded.actor,actor_account_incarnation=excluded.actor_account_incarnation,session_version=excluded.session_version,session_expires=excluded.session_expires,updated_at=excluded.updated_at,retain_until=MIN(community_event_deliveries.retain_until,excluded.retain_until),result_code=NULL
       WHERE community_event_deliveries.claim_nonce=?6 AND community_event_deliveries.state IN('posted','refused','removed') AND community_event_deliveries.cleanup_requested=0
-        AND ${refreshIdle375('community_event_deliveries.')}
+        AND ${refreshIdle375('community_event_deliveries.')} AND community_event_deliveries.result_code IS ?18
         AND ((community_event_deliveries.guild_id=excluded.guild_id AND community_event_deliveries.channel_id=excluded.channel_id)
           OR (community_event_deliveries.message_id IS NULL AND (community_event_deliveries.state='removed' OR (community_event_deliveries.state='refused'
               AND community_event_deliveries.result_code IN('admission_changed','discord_refused')))))`)
-      .bind(eventId, s.discordId, s.sessionVersion, s.expiresAt, rev, old?.claim_nonce ?? "", senior.flag, d.guild, d.channel, old?.state === "removed" ? null : old?.message_id ?? null, content, hash, op, nonce, e.title, e.starts_at, e.duration_min, ...senior.values)]);
+      .bind(eventId, s.discordId, s.sessionVersion, s.expiresAt, rev, old?.claim_nonce ?? "", senior.flag, d.guild, d.channel, old?.state === "removed" ? null : old?.message_id ?? null, content, hash, op, nonce, e.title, e.starts_at, e.duration_min, old?.result_code ?? null, ...senior.values)]);
     if (claimed === FENCE_REFUSED) return answer(request, env, ctx, eventId, { error: "delivery_not_claimed" }, 409);
     if (!(await beforeSend(env, ctx, e, nonce, d))) {
       await settle(env, ctx, custody, "refused", "admission_changed");
@@ -644,7 +651,7 @@ export function eventDeliveryChanged(env: Env, eventId: string, eventNonce: stri
 /** Erasure removes the only copied event text and actor evidence, preserving only finite known/unknown deletion custody. */
 export function eventDeliveryOwnerErase(env: Env, owner: string): D1PreparedStatement {
   return env.DB.prepare(`UPDATE community_event_deliveries SET frozen_content=NULL,payload_hash=NULL,actor=NULL,actor_account_incarnation=NULL,session_version=NULL,session_expires=NULL,
-    result_code=CASE WHEN result_code GLOB 'refresh375:*' THEN NULL ELSE result_code END,
+    result_code=CASE WHEN result_code GLOB 'refresh375:*' OR result_code GLOB 'published382:*' THEN NULL ELSE result_code END,
     cleanup_requested=1,state=CASE WHEN state='claimed' THEN 'unknown' ELSE state END,updated_at=${DB_NOW}
     WHERE event_id IN(SELECT id FROM community_events WHERE created_by=?1)`).bind(owner);
 }
@@ -661,7 +668,7 @@ export function eventDeliveryExpiry(env: Env, at: number, limit: number): D1Prep
 }
 
 registerCommunityData("event_delivery", (env, who) => [env.DB.prepare(`UPDATE community_event_deliveries SET actor=NULL,actor_account_incarnation=NULL,session_version=NULL,session_expires=NULL,frozen_content=NULL,payload_hash=NULL,
-  result_code=CASE WHEN result_code GLOB 'refresh375:*' THEN NULL ELSE result_code END,
+  result_code=CASE WHEN result_code GLOB 'refresh375:*' OR result_code GLOB 'published382:*' THEN NULL ELSE result_code END,
   cleanup_requested=1,state=CASE WHEN state='claimed' THEN 'unknown' ELSE state END,updated_at=${DB_NOW} WHERE actor=?1`).bind(who)],
   (env, who) => ({ statements: [env.DB.prepare("SELECT CASE WHEN instr(event_id,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE event_id END AS event_id,CASE WHEN instr(purpose,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE purpose END AS purpose,event_revision,starts_at,CASE WHEN instr(state,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE state END AS state,cleanup_requested,created_at,updated_at,retain_until,CASE WHEN instr(result_code,char(0))>0 THEN json_extract('privacy_copy_unconfirmed','$') ELSE result_code END AS result_code FROM community_event_deliveries WHERE actor=?1 ORDER BY event_id").bind(who)],
     shape: ([rows]) => ({ publications: (rows!.results as Record<string,unknown>[]).map(projectOwnPublicationCopy) }) }));

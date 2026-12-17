@@ -15,7 +15,7 @@ import {discordCommandOwner225} from './discord-command-owner225';
 import {boardPermit355,boardRoom355} from './raid-board343';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {forumEnabled342,reactionPost348} from './raid-forum342';
-import {matchesStarter348} from './raid-forum-provider342';
+import {matchesStarter348,signedRoster382} from './raid-forum-provider342';
 import {componentsOf,discord,exactPayload,knownRefusal,ownMessage,type ActionRow} from './community-event-delivery';
 import {FOREVER_RAID_CHANNEL as channel,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discord';
 import {OpsInput343,type OpsView343,type OpsForm343} from './raid-ops-types343';
@@ -175,7 +175,7 @@ async function verifyOriginal(env:Env,s:Source,r:Pick<Receipt,'revision'|'starts
  if(!link||!signup(s)||r.revision!==s.revision||r.starts!==s.starts_at||link.thread!==r.thread)return false;
  const path='/channels/'+link.thread;
  const [thread,first]=await Promise.all([discord(env,'GET',path),discord(env,'GET',path+'/messages/'+link.thread)]);
- return thread.status===200&&first.status===200&&matchesStarter348(link.event,link.thread,thread.value,first.value);
+ return thread.status===200&&first.status===200&&matchesStarter348(link.event,link.thread,thread.value,first.value)&&await signedRoster382(env,link.event,first.value);
 }
 
 async function ready(env:Env,s:Source,a?:GuildActor219){

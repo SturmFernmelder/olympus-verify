@@ -9,6 +9,7 @@ import {raidMetaHistory381} from '../src/raid-meta381';
 import {FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
 import {checkWebGroups376} from './raid_web_groups376_runtime.mjs';
 import {checkWebOffers374} from './raid_web_offers374_runtime.mjs';
+import {checkVisibility382} from './raid_visibility382_runtime.mjs';
 
 async function checkCardHistory381(env,check,other,owner,now){
  const db=env.DB,lead='800000000000381299',room='800000000000381298',post='1581033163721805924';
@@ -142,4 +143,5 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
  }
  await checkWebOffers374(env,check,api,creator,member,owner,assistant,post);
  await checkWebGroups376(env,check,api,creator,member,owner,assistant,post);
+ await checkVisibility382(env,check,api,creator,member,owner,assistant);
 }

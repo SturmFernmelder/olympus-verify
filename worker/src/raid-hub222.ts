@@ -48,6 +48,7 @@ import {operations343,tools343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 import {confirmSeat374,pendingSeats374} from './raid-offers374';
 import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirmation374';
+import {visibility382,visibilityState382} from './raid-visibility382';
 import {beginRaid380,continueRaid380,isSchedule380} from './raid-schedule380';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
@@ -65,7 +66,7 @@ export function isRaidHub222(i:Interaction):boolean {
 }
 function parsed(i:Interaction,a:GuildActor219){
  const id=i.data?.custom_id??'';
- const m=CID.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(ry|rn):([A-Za-z0-9_-]{22}):([0-9]{1,9}):([0-9]{1,3}):([A-Za-z0-9_-]{22})$/.exec(id);if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||Number(m[6])>100)throw Error('This private control has expired. Open the raid hub again.');
+ const m=CID.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(cardshow):([\w-]{22}):([1-9]\d{0,8}):([1-9]):([\w-]{16})$/.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(ry|rn):([A-Za-z0-9_-]{22}):([0-9]{1,9}):([0-9]{1,3}):([A-Za-z0-9_-]{22})$/.exec(id);if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||Number(m[6])>100)throw Error('This private control has expired. Open the raid hub again.');
  return {action:m[3]!,id:m[4]!,revision:Number(m[5]),page:Number(m[6]),target:m[7],until:Number(m[2])};
 }
 function cid(a:GuildActor219,action:string,event?:CalendarEvent219,page=1,target?:string){return ['r222',a.id,a.deadline,action,event?.id??'-',event?.revision??0,page,...(target?[target]:[])].join(':');}
@@ -163,12 +164,12 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  // A public role or roster button has no embedded actor. Bind its signed
  // Discord origin to the exact posted forum receipt before using this click's
  // freshly captured actor and the same RSVP path as the private dropdown.
- const starter=i.type===3?/^r222:signup381:([A-Za-z0-9_-]{22}):([1-9]\d{0,8}):(view|tank|healer|melee|ranged|bench)$/.exec(i.data?.custom_id??''):null;
+ const starter=i.type===3?/^r222:signup381:([A-Za-z0-9_-]{22}):([1-9]\d{0,8}):(view|cardinfo|tank|healer|melee|ranged|bench)$/.exec(i.data?.custom_id??''):null;
  if(starter&&(a.guild!==OLYMPUS_FOREVER_ID||i.member?.user?.id!==a.id||
     !await recordedForumButton342(env,i,starter[1]!,Number(starter[2])))){
     throw Error('This signup post is no longer current. Open /raid hub to choose the latest date.');
  }
- const p=starter?{action:starter[3]==='view'?'event':'rsvp',id:starter[1]!,revision:Number(starter[2]),page:1,target:undefined,until:a.deadline}:
+ const p=starter?{action:starter[3]==='view'?'event':starter[3]==='cardinfo'?'cardinfo':'rsvp',id:starter[1]!,revision:Number(starter[2]),page:1,target:undefined,until:a.deadline}:
    confirmation??(i.type===2?{action:'hub',id:'-',revision:0,page:1,target:undefined,until:a.deadline}:parsed(i,a));
  const find=i.type===2?option<unknown>(i,'find'):i.type===5&&p.action==='open'?modalFields(i,['id'],80).id:undefined;
  if(typeof find==='string'){
@@ -213,6 +214,25 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(!event&&typeof find==='string')return searchResults357(env,a,find);
  if(p.id!=='-'&&!event)throw Error('This event is unavailable. Open the raid hub to check the current calendar.');
  if(event&&p.revision&&p.revision!==event.revision)throw Error('This event changed. Open a fresh hub before acting.');
+ if(event&&['cardinfo','cardshow','cardhide'].includes(p.action)){
+   if(i.type!==3||i.data?.component_type!==2||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||
+      !p.revision||p.until<=now()||i.member?.user?.id!==a.id||
+      (!starter&&(!((i.message?.flags??0)&64)||!i.channel_id||i.channel_id!==i.message?.channel_id))
+   )throw Error('Open the current signup card in Forever.');
+   const back=button('Raid details',cid(a,'event',event));
+   const hide=button('Hide me from card',cid(a,'cardhide',event));
+   if(p.action==='cardinfo'){
+     const state=await visibilityState382(env,a,event.id,event.revision);
+     if(!state)return {content:'Choose a signup role first. Only your own current signup can be shared.',components:[row(back)]};
+     if(state.shown)return {content:'Your current signup is visible on this raid’s Discord cards. Choose your class below to include its icon.',components:[row(hide,signupButton333(a,event),back)]};
+     return {content:'**'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F>\nEveryone who can read this raid’s Forever signup or announcement card can see your display name, role, declared class, seat status and assigned group. This applies only to this signup. You can hide it again. Your seat and notifications stay unchanged.',
+       components:[row(button('Show me on card',cid(a,'cardshow',event,1,state.stamp),3),signupButton333(a,event),back)]};
+   }
+   const result=await visibility382(env,a,event.id,event.revision,p.action==='cardshow'?'show':'hide',p.target);
+   return {content:result===null?'Open your current signup and check its visibility again.':
+     (result?'You chose to show your signup for this date.':'Your signup is private again.')+' Discord cards update on the next successful refresh. Your RSVP and seat are unchanged.',
+     components:[row(...(result?[hide,signupButton333(a,event)]:[]),back)]};
+ }
  if(event&&p.action==='leadpeek'){
    if(i.type!==3||i.data?.component_type!==2||i.guild_id!==OLYMPUS_FOREVER_ID||a.guild!==i.guild_id||
       event.own!==1||!roles.scheduleRaid||!p.revision||event.status!=='scheduled'||
@@ -458,7 +478,13 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const details=[p.action==='roster'?button('Event details',cid(a,'event',event)):button('View roster',cid(a,'roster',event),1),button('Composition & history',cid(a,'overview',event))];
   if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
-  details.push(button('All upcoming events',cid(a,'hub')));components.push(row(...details));
+  // Offer the choice privately after saving. Never imply a failed RSVP if
+  // the optional visibility lookup fails after that write has committed.
+  const visibility=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now()&&p.action!=='roster'
+    ?await visibilityState382(env,a,event.id,event.revision).catch(()=>null):null;
+  details.push(visibility?visibility.shown?button('Hide me from card',cid(a,'cardhide',event)):
+    button('Show me on card',cid(a,'cardinfo',event),3):button('All upcoming events',cid(a,'hub')));
+  components.push(row(...details));
   const officer:Button222[]=[];
   if(mayAssign&&a.guild===OLYMPUS_FOREVER_ID&&event.provisional&&p.action==='roster'){
    const pending=await pendingSeats374(env,a,event);

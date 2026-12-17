@@ -22,6 +22,10 @@ export function metadataFields219(raw:unknown):string[]|null {
   // The member's copy describes which field changed. The internal revision,
   // authority and previous disposition are only used to recognize the record.
   switch(v[0]){
+    case 'raidVisibility382':
+      if(raw==='["raidVisibility382",0]')return ['raidCardSharingWithdrawn'];
+      return v.length===4&&v[1]===1&&seconds(v[2])&&typeof v[3]==='string'&&
+        TOKEN.test(v[3])&&raw===JSON.stringify(v)?['raidCardSharingApproved']:null;
     case 'raidCard381':
       // The writer verifies the current voice room. Historical exports must
       // still work if it moves or closes. Never export its ID or the draft.

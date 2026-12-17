@@ -8399,14 +8399,47 @@
     });
     return box;
   }
+  const sharingNotice382 = "Anyone who can see this date’s signup or announcement card in Olympus Forever can see your display name, raid role, class icon if supplied, seat status and group. Cards refresh periodically.";
+  function sharingControl382(e, reload) {
+    const choice=e.cardVisibility;
+    if(!e.isRaid||!choice?.canToggle||!e.mine)return null;
+    const user=S.user,route=currentRoute(), shown=choice.shown;
+    const button=h("button",{type:"button",class:"btn small",text:shown?"Hide me from card":"Show me on card"});
+    const live=()=>S.signedIn&&user===S.user&&route===currentRoute()&&button.isConnected;
+    const status=h("span",{role:"status",class:"muted small",text:shown?"Sharing enabled for this answer":"Sharing off for this answer"});
+    button.addEventListener("click",async()=>{
+      if(button.disabled||!live())return;
+      button.disabled=true;
+      status.textContent="Saving card preference…";
+      try{
+        const out=await api("PUT","/api/community/events/rsvp",{eventId:e.id,revision:e.mine.revision,eventRevision:e.revision,
+          cardChoice:shown?"hide":"show",cardStamp:choice.stamp},{live});
+        if(!live())return;
+        if(out?.shown!==!shown)throw new ApiError(200,{error:"unreadable_answer"});
+        toast(shown?"Sharing off. Your signup is unchanged.":"Sharing on. Your signup is unchanged.","good");
+        await reload();
+      }catch(ex){
+        if(live())await reload("Check the current card preference below before trying again. Your answer was not changed by this action.");
+      }
+    });
+    return h("div",{class:"stack"},h("div",{class:"btn-row"},button,status),
+      h("p",{class:"muted small",text:sharingNotice382+" This changes only the card. It does not submit or confirm a seat."}));
+  }
   function rsvpForm(e, reload) {
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
-    if(!closed&&e.myOffer&&e.mine?.status==="tentative"&&e.mine.decision==="accepted"&&!e.mine.changedSinceRsvp)return seatOffer374(e,reload);
+    const sharing=sharingControl382(e,reload);
+    if(!closed&&e.myOffer&&e.mine?.status==="tentative"&&e.mine.decision==="accepted"&&!e.mine.changedSinceRsvp){
+      const offer=seatOffer374(e,reload);
+      return sharing?h("div",{class:"stack"},offer,frame("Discord signup card",null,sharing)):offer;
+    }
     const late = !closed && e.signupClosesAt && sec(e.signupClosesAt) <= nowSec();
     const status = selectOf((late ? ["no"] : Object.keys(RSVP_LABELS)).map((k) => ({ key: k, label: RSVP_LABELS[k] })), late ? "no" : e.mine ? e.mine.status : "", { placeholder: "Choose…" });
     const character = h("input", { type: "text", value: e.mine && e.mine.character ? e.mine.character : "", placeholder: "First Last" });
     const raidRole = selectOf(Object.keys(RAID_ROLE_LABELS).map((k) => ({ key: k, label: RAID_ROLE_LABELS[k] })), e.mine && e.mine.raidRole ? e.mine.raidRole : "", { placeholder: "No raid role" });
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
+    const share=e.isRaid&&e.cardVisibility&&!closed&&!late?h("input",{type:"checkbox",checked:false,autocomplete:"off"}):null;
+    const syncSharing=()=>{if(share){share.disabled=status.value==="no";if(share.disabled)share.checked=false;}};
+    status.addEventListener("change",syncSharing);syncSharing();
     const err = errorLine(""); err.hidden = true;
     const save = h("button", { class: "btn", type: "submit", text: e.mine ? "Change my answer" : "Answer" });
     // A role shortcut fills the existing answer. Only the explicit submit writes an RSVP.
@@ -8414,7 +8447,7 @@
     if (shortcuts) {
       const buttons = Object.keys(RAID_ROLE_LABELS).map(key => h("button", {
         type:"button", class:"btn small", "data-role":key,
-        onclick:() => { status.value = "yes"; raidRole.value = key; reflect(); },
+        onclick:() => { status.value = "yes"; raidRole.value = key; reflect(); syncSharing(); },
       }, rrIcon(key), "Yes · " + RAID_ROLE_LABELS[key]));
       const reflect = () => buttons.forEach(b => b.setAttribute("aria-pressed", String(status.value === "yes" && raidRole.value === b.dataset.role)));
       status.addEventListener("change", reflect);
@@ -8429,6 +8462,9 @@
       fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
       fieldBox("rsvp-role", "Raid role (optional)", raidRole),
       fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
+      share?fieldBox("rsvp-sharing","Show me on card with this answer",share,{hint:sharing?
+        "Submitting a new answer turns sharing off unless you check this box. Confirming a seat keeps your current choice.":
+        sharingNotice382+" Leave unchecked to keep your name off the card."}):null,
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
         (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
       err, h("div", { class: "btn-row savebar static" }, save));
@@ -8440,6 +8476,7 @@
       if (!status.value) { err.textContent = COMMUNITY_ERRORS.invalid_status; err.hidden = false; return; }
       save.disabled = true;
       const payload = { eventId: e.id, status: status.value, revision: e.mine ? e.mine.revision : 0, character: character.value.trim() ? character.value.trim() : null, raidRole: raidRole.value || null, remindMention: remind.checked };
+      if(share?.checked&&status.value!=="no")Object.assign(payload,{cardChoice:"signup",cardStamp:e.cardVisibility.stamp,eventRevision:e.revision});
       try {
         const out = await api("PUT", "/api/community/events/rsvp", payload);
         if (eventWithheld(out)) { receiptBar("Answer saved. ", `Your answer was stored, but the event cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). The answer stands.`); await reload(); return; } // .108: a valid withheld receipt
@@ -8448,6 +8485,7 @@
         await reload();
       } catch (ex) {
         const code = codeOf(ex);
+        if(code==="stale_card_choice"){await reload("Your raid or sharing choice changed. Review your current answer before submitting again.");return;}
         if (uncertain(ex)) { await reload("The answer was lost, so the event was re-read: check your answer below before sending it again."); return; } // .104: reconcile, never resend on its own
         if (ex && ex.data && ex.data.event && ["stale_revision", "seat_offer_pending", "event_full", "calendar_full", "event_started", "event_cancelled", "signup_deadline_passed"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
         err.textContent = explain(ex, "Your answer could not be saved.");
@@ -8456,7 +8494,7 @@
         if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity();
       }
     });
-    return frame("Your answer", e.mine ? h("span", { class: "badge green", text: `answered ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null, form);
+    return frame("Your answer", e.mine ? h("span", { class: "badge green", text: `answered ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null, sharing,form);
   }
   function organizerActionTable(columns, tbody, { stacked = true, hidden = false } = {}) {
     tbody.setAttribute("role", "rowgroup");
