@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .385 · Discord Events inventory · 17 December 2026
+
+- Confirm the old announcement ID and all reply fingerprints. The .384 release sent the Tanaris notice. Never replay it. Inspect the live listings for external publishers, staff tests and matching dates.
+- Exercise permission refusal, throttled list, one available list read, same-start collision, parallel claims and unknown writes in Workerd. Keep the authoritative list check under the start lock and require separate write readback. Only a known pre-send failure releases the exact claim. The retry timer can include a fixed failure stage without personal data.
+- Deploy the reviewed archive after the normal restore check. Compare native ID receipts against Forever Events, times, announcements and unchanged signups. No migration. Roll back to the previous reviewed module with the live bindings if needed. Preserve all message and listing claims, including uncertain ones.
+
 ## Build .384 · Forever signup visibility and Discord Events · 17 December 2026
 
 - Before deploying, compare the scheduled dates and signup digests, Forever Events and existing announcements. Confirm the two external publishers, the two test dates and the two distinct Sunday activities. Restore-check a fresh backup. No schema or signup rewrite is needed.

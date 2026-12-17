@@ -67,10 +67,11 @@ export async function distribute384(env:Env){
  // only delays the next check. Uncertain sends have durable receipts.
  const duplicate=listing?.state==='existing';
  const after=listing?.state==='held'||notice==='held'?now()+300:duplicate?e.ends:0;
+ const stage=listing?.state==='held'?listing.stage??'source':undefined;
  if(after)await db.prepare('UPDATE site_settings SET value=?3 WHERE key=?1 AND value=?2')
-   .bind(key,lock,JSON.stringify({revision:e.revision,after})).run();
+   .bind(key,lock,JSON.stringify({revision:e.revision,after,stage})).run();
  else await db.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,lock).run();
- const result={listing:listing?.state??'skipped',notice};
+ const result={listing:listing?.state??'skipped',notice,...(stage?{stage}:{})};
  console.info('forever_calendar',JSON.stringify(result));
  return result;
 }

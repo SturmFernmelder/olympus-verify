@@ -7,7 +7,7 @@ const {Miniflare,convertV4MiniflareOptions,Log,LogLevel}=require('miniflare');
 const guild='1578862258392408185',bot='1550176895671341076',officer='800000000000000302';
 const role='1578862258501460035',botRole='800000000000000303';
 const news='1578862259348832431',raid='1578863624179548270';
-let mode='ok',serial=0;
+let mode='ok',serial=0,listRemaining=Infinity;
 const messages=new Map(),events=new Map(),writes=[],unexpected=[];
 async function provider(request){
  const {method}=request,url=new URL(request.url),p=url.pathname.replace(/^\/api\/v10/,'');
@@ -15,6 +15,8 @@ async function provider(request){
  function refuse(){unexpected.push(method+' '+p);return new Response(null,{status:403});}
  if(p==='/__fixture/notice384'){
   mode=(await request.json()).mode;
+  listRemaining=mode==='single-list'?1:mode==='list-held'?0:Infinity;
+  if(mode==='single-list'||mode==='list-held')mode='native';
   if(mode==='reset'){mode='ok';messages.clear();events.clear();return Response.json(writes.splice(0));}
   return Response.json(writes);
  }
@@ -23,7 +25,7 @@ async function provider(request){
   {id:'900000000000003902',name:'olv_class_rogue',animated:false,available:true,managed:false}
  ]});
  const native='/guilds/'+guild+'/scheduled-events';
- if(p===native&&method==='GET')return Response.json([...events.values()]);
+ if(p===native&&method==='GET')return listRemaining-- > 0 ? Response.json([...events.values()]):new Response(null,{status:429});
  if(events.has(p)&&method==='GET')return Response.json(events.get(p));
  if(p===native&&method==='POST'){
   const body=await request.json(),id=String(910000000000000001n+BigInt(serial++));
