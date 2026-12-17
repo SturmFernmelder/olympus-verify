@@ -38,7 +38,7 @@ async function run(raw,integrated=false){
  await db.prepare('INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,0,0)').bind(officer).run();
  const create=async(name,community=false,created=Math.max(at,1797529800),title='Hyjal Summit')=>{
   const id=name.padEnd(22,'q'),op=(community?'community370:':'')+id;
-  const details=community?'- Transmog competition\n- PvP event\n- Simon says event\n- Then at the end we try to kill Anacronos.\n@everyone <@&123456789123456789> https://example.org':'private raid preparation';
+  const details=community?'- Transmog competition\n- PvP event\n- Simon says event\n- Then at the end we try to kill Anacronos.\n@everyone <@&123456789123456789> https://example.org':'Meet at the summoning stone.';
   const starts=at+7300,ends=starts+5400;
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
    VALUES(?1,?2,?3,?4,?5,90,?6,?7,?8,?8,?6+86400)`).bind(id,op,title,details,starts,ends,officer,created).run();
@@ -93,13 +93,15 @@ async function run(raw,integrated=false){
   const historical=await measured('One inventory read under the start lock',()=>distribute384(env));
   const backfilled=await provider('native');
   check(historical.listing==='live'&&backfilled.length===2&&backfilled[1].native&&backfilled[1].body.name===existing.title&&
+   backfilled[1].body.description.includes('Meet at the summoning stone.')&&!backfilled[1].body.description.includes('@')&&
    !await receipt(existing),'An older raid at the same time gets a native listing without a mention or duplicated post.');
   await db.prepare("UPDATE site_settings SET value=json_set(value,'$.after',0) WHERE key=?").bind('event-check384:'+tanaris.id).run();
   const restored=await measured('Native permission restored',()=>distribute384(env));
   check(restored.listing==='live','Native listing is created after the provider preflight recovers.');
   if(await due(tanaris))await measured('Notice link update',()=>distribute384(env));
   const done=await provider('native');
-  check(done.length===4&&done[2].native&&done[2].body.name===tanaris.title&&done[3].method==='PATCH'&&done[3].id===sent[0].id&&
+  check(done.length===4&&done[2].native&&done[2].body.name===tanaris.title&&
+   done[2].body.description.includes('🎭 Transmog competition')&&!/@|example.org|123456789/.test(done[2].body.description)&&done[3].method==='PATCH'&&done[3].id===sent[0].id&&
    !done[3].body.allowed_mentions.parse.length&&done[3].body.components[0].components[1].url.endsWith('/'+done[2].id),
    'The matching listing is linked on the original Tanaris announcement without another ping.');
   check((await calendarSignals384(env,true)).calendar===0,'Settled announcements and listings leave no duplicate work due.');
@@ -228,8 +230,8 @@ async function run(raw,integrated=false){
  const hyjal=await create('newraid');
  check(await due(hyjal)&&await send(hyjal,null)==='pinged','A newly scheduled real date can announce while a native listing is pending.');
  const msg=(await provider()).at(-1);
- check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&!JSON.stringify(msg.body).includes('private raid preparation')&&
-  msg.body.components[0].components.length===1,'Raid announcement omits private preparation and unverified native links.');
+ check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&!JSON.stringify(msg.body).includes('Meet at the summoning stone.')&&
+  msg.body.components[0].components.length===1,'Raid announcement omits the long description and unverified native links.');
  await db.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?,json_object('mode','live','revision',1,'id',?),unixepoch())`)
   .bind('raid-native349:'+hyjal.id,native).run();
  check(await due(hyjal)&&await send(hyjal)==='posted'&&!await due(hyjal),'A later proven listing adds the event button quietly.');

@@ -1,3 +1,5 @@
+import {sign} from '../src/site-core';
+import {VERIFY_APP_ID} from '../src/forever-discord';
 import {advanceNative349,ensureNative384,nativeLink384} from '../src/raid-native349';
 
 // Real Worker and D1, with only the provider intercepted. Neither an
@@ -5,12 +7,13 @@ import {advanceNative349,ensureNative384,nativeLink384} from '../src/raid-native
 export async function checkNative384(env,check,o,provider,api,cookie){
   const db=env.DB,at=Math.floor(Date.now()/1000),starts=at+8*86400;
   const council='800000000000038401',ids=[];
-  const event=async (key,title,actor=o.id,kind='raid')=>{
+  const event=async (key,title,actor=o.id,kind='raid',when=starts)=>{
     const id=key.padEnd(22,'a');
     const op=kind==='raid'?id:kind==='community'?'community370:'+id:kind+':'+id;
     ids.push(id);
+    const details=kind==='community'?'Transmog competition\nPvP event\nSimon says\nChallenge Anacronos':'Meet at the raid entrance.';
     await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-      VALUES(?1,?2,?3,'Private notes',?4,240,?4+14400,?5,?6,?6,?4+2597400)`).bind(id,op,title,starts,actor,at).run();
+      VALUES(?1,?2,?3,?7,?4,240,?4+14400,?5,?6,?6,?4+2597400)`).bind(id,op,title,when,actor,at,details).run();
     return id;
   };
   const existing=async id=>db.prepare('SELECT value FROM site_settings WHERE key=?').bind('raid-native349:'+id).first('value');
@@ -18,7 +21,7 @@ export async function checkNative384(env,check,o,provider,api,cookie){
     privacy_level:2,entity_type:3,channel_id:null,scheduled_start_time:new Date(1000*starts).toISOString()});
   const before=await provider('ok');
   try{
-    await db.prepare("INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,unixepoch(),unixepoch())").bind(council).run();
+    await db.prepare("INSERT INTO site_users(discord_id,first_login,last_login,global_name,username) VALUES(?,unixepoch(),unixepoch(),'Beach host','council_host')").bind(council).run();
     for(const [key,title,kind] of [['pilot384','TEST ONLY · Hyjal','raid'],['team384','Guild run','team316'],['mention384','@everyone','community']]){
       const id=await event(key,title,o.id,kind);
       check(key+' is outside automatic native publication',(await ensureNative384(env,id,1)).state==='held'&&!await existing(id));
@@ -38,10 +41,10 @@ export async function checkNative384(env,check,o,provider,api,cookie){
     check('A current Sub-Guild High Council member without a linked character can schedule a community event',
       first.state==='live'&&first.id===posted.last.id&&await nativeLink384(env,beach,1)===first.id&&posted.posts===before.posts+1&&
       posted.last.description.includes('/#/community/calendar/'+beach)&&!posted.last.description.includes('/raid hub')&&
-      !JSON.stringify(posted.last).includes('Private'));
+      posted.last.description.includes('👤 **Created by** Beach host')&&
+      posted.last.description.includes('🎭 Transmog competition\n⚔️ PvP event\n🎮 Simon says\n🐉 Challenge Anacronos'));
     check('Reading the same occurrence cannot cause another POST',
       (await ensureNative384(env,beach,1)).id===first.id&&(await provider()).posts===posted.posts);
-    await db.prepare("UPDATE site_users SET global_name='Beach host',username='council_host' WHERE discord_id=?").bind(council).run();
     const detail=async()=>(await api(cookie,'/event?id='+beach,null,'GET',env)).data?.event;
     const record=await detail(),href='https://discord.com/events/'+o.guild+'/'+first.id;
     check('The website attributes a public event to its non-character creator without granting a member organizer rights',
@@ -91,7 +94,8 @@ export async function checkNative384(env,check,o,provider,api,cookie){
     const twin=await Promise.all([ensureNative384(env,raid,1),ensureNative384(env,raid,1)]),paired=await provider();
     check('Racing callbacks publish one distinct raid alongside a simultaneous community event',
       twin.some(t=>t.state==='live')&&paired.posts===posted.posts+1&&paired.last.name===title&&
-      paired.last.description.includes('/raid hub')&&await nativeLink384(env,raid,1)===paired.last.id);
+      paired.last.description.includes('/raid hub')&&paired.last.description.includes('⚔️ Meet at the raid entrance.')&&
+      paired.last.description.includes('⏱️ 4h')&&await nativeLink384(env,raid,1)===paired.last.id);
     await provider('ok');
     await db.prepare('UPDATE community_events SET revision=2,starts_at=starts_at+3600,ends_at=ends_at+3600 WHERE id=?').bind(beach).run();
     check('The same bot-owned community event follows the new clock after a fresh check by the current officer',
@@ -108,6 +112,61 @@ export async function checkNative384(env,check,o,provider,api,cookie){
     check('An uncertain automatic POST remains held across subsequent callbacks',
       uncertain.state==='unknown'&&(await ensureNative384(env,lost,1)).state==='unknown'&&
       (await provider()).posts===paired.posts+1&&!await nativeLink384(env,lost,1));
+
+    // Take a successful automatic publication back to its real .384 format.
+    // Only the intercepted provider and this synthetic receipt are rewound.
+    // Leave the unresolved POST's original start lock in place.
+    const id=await event('legacy387','Festival at the gates',council,'community',starts+86400);
+    const created=await ensureNative384(env,id,1),original=await provider();
+    const {copy,formatted,seal,draft,...old}=JSON.parse(await existing(id));
+    check('The automatic community listing has a keyed description digest and a proven original',
+      created.state==='live'&&created.id===original.last.id&&old.id===created.id&&copy&&formatted&&seal&&!draft);
+    const legacy=await provider('legacy384');
+    old.seal=await sign(env.COOKIE_SECRET,'raid-native-receipt349',JSON.stringify([o.guild,VERIFY_APP_ID,id,old]));
+    await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(old),'raid-native349:'+id).run();
+    check('Ordinary dispatch leaves an unchanged legacy listing for the bounded upgrade pass',
+      await nativeLink384(env,id,1)===created.id&&await advanceNative349(env)==='idle'&&(await provider()).writes===legacy.writes);
+    const sameListing=(p,trace='detail,inventory,patch,detail')=>p.posts===legacy.posts&&p.last.id===created.id&&p.last.status===1&&p.patch.join()==='description'&&
+      p.last.name===legacy.last.name&&p.last.scheduled_start_time===legacy.last.scheduled_start_time&&
+      p.last.scheduled_end_time===legacy.last.scheduled_end_time&&p.trace.join()===trace;
+    const upgrade=await advanceNative349(env,true),patched=await provider(),current=JSON.parse(await existing(id));
+    check('One description-only edit upgrades the sealed .384 event with no change to its time or link',
+      upgrade==='live'&&sameListing(patched)&&patched.writes===legacy.writes+1&&patched.last.description===original.last.description&&
+      current.formatted===true&&current.copy===copy&&current.mark===old.mark&&current.digest===old.digest&&
+      await nativeLink384(env,id,1)===created.id&&await advanceNative349(env,true)==='idle');
+    await provider('ok');
+    await db.prepare("UPDATE community_events SET revision=revision+1,details='Simon says starts by the fountain.' WHERE id=?").bind(id).run();
+    const edit=await advanceNative349(env),updated=await provider(),revised=await existing(id);
+    check('A details-only revision refreshes the original with no schedule fields, new event or personal data in D1 receipts',
+      edit==='live'&&sameListing(updated)&&updated.writes===legacy.writes+2&&updated.last.description.includes('🎮 Simon says starts by the fountain.')&&
+      !updated.last.description.includes('Transmog')&&JSON.parse(revised).copy!==copy&&!/Beach host|Simon says/.test(revised)&&
+      await nativeLink384(env,id,2)===created.id&&await advanceNative349(env,true)==='idle');
+    await provider('ok');
+    await db.prepare('UPDATE community_events SET created_by=NULL WHERE id=?').bind(id).run();
+    const scrub=await advanceNative349(env,true),clean=await provider(),receipt=JSON.parse(await existing(id));
+    check('Erasure restores only the original uncredited description and leaves the event scheduled',
+      scrub==='live'&&sameListing(clean,'detail,patch,detail')&&clean.writes===legacy.writes+3&&clean.last.description===legacy.last.description&&
+      receipt.formatted===true&&!receipt.copy&&!receipt.draft);
+    check('Repeated maintenance after erasure makes no further requests or signup changes',
+      await advanceNative349(env,true)==='idle'&&['held','idle'].includes(await advanceNative349(env))&&
+      await advanceNative349(env)==='idle'&&(await provider()).trace.join()===clean.trace.join()&&
+      (await provider()).writes===clean.writes&&!(await provider()).unexpected);
+    const uncertainId=await event('draft387','Dance by the gate',council,'community',starts+2*86400);
+    await provider('lost');
+    const held=await ensureNative384(env,uncertainId,1),unknown=JSON.parse(await existing(uncertainId)),published=await provider();
+    check('The unacknowledged listing is sealed but cannot authorize another publication',
+      held.state==='unknown'&&unknown.draft&&!unknown.id&&!unknown.copy&&published.last.description.includes('Beach host'));
+    await provider('ok');
+    delete unknown.seal;
+    unknown.at-=200;
+    unknown.seal=await sign(env.COOKIE_SECRET,'raid-native-receipt349',JSON.stringify([o.guild,VERIFY_APP_ID,uncertainId,unknown]));
+    await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(unknown),'raid-native349:'+uncertainId).run();
+    await db.prepare('UPDATE community_events SET created_by=NULL WHERE id=?').bind(uncertainId).run();
+    const result=await advanceNative349(env,true),after=await provider();
+    check('An exact marked draft can be scrubbed after erasure without replaying or resuming the unknown write',
+      result==='held'&&after.last.id===published.last.id&&after.posts===published.posts&&after.writes===published.writes+1&&
+      after.patch.join()==='description'&&!after.last.description.includes('Beach host')&&
+      await advanceNative349(env,true)==='idle'&&!(await provider()).unexpected);
   }finally{
     await provider('off');
     await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN (SELECT 'raid-native349:'||value FROM json_each(?)) OR key IN (SELECT 'raid-tools343:transfer:'||value FROM json_each(?))").bind(JSON.stringify(ids),JSON.stringify(ids)),

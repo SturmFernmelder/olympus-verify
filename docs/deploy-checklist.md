@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .387 · Native Discord descriptions · 17 December 2026
+
+- Confirm the same public calendar author and full safe details in the native listing. Preserve the original IDs, start and end, links, responses and original announcements. Never replay a create or send a reminder on this upgrade.
+- Check the sealed old description, provider ownership, current permissions, digest, list and write readback. Verify edit, cancellation, opt-out, erasure, altered originals and ambiguous delivery. Exclude private, paired, staff and test dates from automatic enrichment.
+- No D1 migration. If rolled back, earlier code holds upgraded descriptions. Keep the receipts and verify a forward fix before resuming those updates. Never recreate the listing to recover a hold.
+
 ## Build .386 · Guild event attribution · 17 December 2026
 
 - Verify a Council scheduler with no linked character, denied and opted-out accounts, sealed listing links, separate RSVP and Follow actions, and wide and narrow layouts. Keep schedule previews anonymous and organizer checks unchanged.

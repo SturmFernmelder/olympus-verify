@@ -678,7 +678,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   minutes.c.min="15";minutes.c.max="720";minutes.c.required=true;places.c.min="1";places.c.max="100";
   name.c.required=true;when.c.required=true;
   if(!slot)box.append(node("p","Total places sets the roster size. More players can sign up and you choose who receives an offer.","muted small"));
-  box.append(node("p","Public Discord announcements may show your display name and username as the creator.","muted small"));
+  box.append(node("p","For public raids, everyone in Olympus Forever can see your Discord display name and full preparation notes in Discord Events. Keep private information out of the title and notes. Announcements may also show your username.","muted small"));
   form(box,slot?"Schedule raid":"Create raid",slot?[name,when,notes]:[name,when,minutes,places,notes],async()=>{
    const date=new Date(when.c.value);if(!Number.isFinite(date.getTime())||busy||preparingSchedule)return;
    preparingSchedule=true;
