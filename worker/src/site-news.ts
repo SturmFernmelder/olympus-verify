@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".382", date: "2026-12-17", lines: [
+    "Forever signup cards now group current replies by role. Choose Show me on card for one raid to share your display name, class, seat status and group. Private replies count toward their role.",
+    "Use Hide me from card to withdraw visibility without changing your signup. Existing replies stay private until you opt in."
+  ]},
   {build: ".381", date: "2026-12-16", lines: [
     "In Olympus Forever, choose a role on the signup card and use Roster & groups to see the lineup. A signup records interest. Leaders offer seats separately.",
     "Schedule a raid in your local time, choose a verified co-organizer for this date and pick a meeting room. Review the destination before posting to Discord."

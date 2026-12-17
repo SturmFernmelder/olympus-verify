@@ -461,3 +461,21 @@ condition = "AND"
 paths = ['''^worker/tests/raid_local_time380_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-schedule370-lead$''']
+
+# .382. Public domain separators passed as the second argument of sign().
+# The first argument comes from the Worker binding and is never embedded.
+[[allowlists]]
+description = "Exact domain for signing an announcement roster"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-announcement-refresh375\.ts$''']
+regexTarget = "secret"
+regexes = ['''^announcement-roster382$''']
+
+[[allowlists]]
+description = "Exact domain for the one-answer raid card visibility stamp"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-visibility382\.ts$''']
+regexTarget = "secret"
+regexes = ['''^raid-visibility382$''']

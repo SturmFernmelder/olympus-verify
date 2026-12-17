@@ -2,6 +2,8 @@ import {archive349,advanceArchive349} from '../src/raid-archive349';
 import {componentsOf} from '../src/community-event-delivery';
 import {forumPreview342} from '../src/raid-forum-provider342';
 import {forumPayload342} from '../src/raid-forum342';
+import {fieldsDigest382} from '../src/raid-snapshot382';
+import {rosterFields382} from '../src/raid-roster-view382';
 import {seriesDue336} from '../src/raid-series336';
 import {sign} from '../src/site-core';
 import {raidHub222} from '../src/raid-hub222';
@@ -93,6 +95,37 @@ export async function checkArchive349(env,check,o,r,api,officerCookie,regularCoo
     await save(receipt,{...forged.q,proof:'x'.repeat(43)});
     check('a changed forum proof cannot authorize a thread even with a valid ID',
       await advanceArchive349(env)==='changed'&&(await fixture()).patches===forged.patches);
+    // The signup card's display changes at the start without a calendar edit.
+    // The timer was approved against either the first post or an edited one.
+    const roster382=await fieldsDigest382(env,eventId,1,rosterFields382([],5200));
+    const presentation=async(q,display375)=>({...q,display375,
+      proof:await sign(env.COOKIE_SECRET,'raid-forum342',JSON.stringify([eventId,o.id,o.birth,o.generation,o.version,
+        q.revision,q.starts,q.due,q.nonce,q.token,...(q.series?[q.series,q.seal]:[]),display375,q.threadId]))});
+    const clear=async q=>{
+      const closed=await presentation(q,'closed');
+      const name=new Date(q.starts*1000).toISOString().slice(0,10)+' UTC · Raid archive';
+      await fixture('ok',{name,content:'**Signups closed** · <t:'+q.starts+':F>\nOpen /raid hub for the current calendar.',components:[]});
+      await save(receipt,closed);
+    };
+    for(const mode of ['legacy','open']){
+      const test=await setup('ok');
+      const q=mode==='legacy'?test.q:await presentation(test.q,'open');
+      await save(receipt,{...q,roster382});
+      await test.enable();
+      check('a rich '+mode+' starter waits for redaction without losing date approval',
+        await advanceArchive349(env)==='idle'&&(await get(key)).mode==='armed'&&(await fixture()).patches===test.patches);
+      await save(receipt,{...q,refreshPending:await presentation(q,'closed')});
+      check('a pending '+mode+' card update cannot consume the archive timer',
+        await advanceArchive349(env)==='idle'&&(await get(key)).mode==='armed');
+      await clear(q);
+      check('a signed '+mode+' to closed transition preserves the one-shot date timer',
+        await advanceArchive349(env)==='archived'&&await advanceArchive349(env)==='idle'&&(await fixture()).patches===test.patches+1);
+    }
+    const replaced=await setup('ok');
+    await replaced.enable();
+    await clear({...replaced.q,nonce:'x'.repeat(22)});
+    check('a signed replacement post cannot reuse the original archive approval',
+      await advanceArchive349(env)==='changed'&&(await fixture()).patches===replaced.patches);
     const seriesFixture=async()=>{
       const t=await setup('ok',true);await t.enable('series0');
       check('existing series posts predate the archive grant and are skipped',await advanceArchive349(env)==='idle');
@@ -110,6 +143,10 @@ export async function checkArchive349(env,check,o,r,api,officerCookie,regularCoo
     await cancelled.enable('seriesoff');
     check('stopping inherited archives also covers posted dates',await advanceArchive349(env)==='idle'&&(await fixture()).patches===cancelled.patches);
     const later=await seriesFixture();
+    await save(receipt,{...later.q,roster382});
+    check('an inherited archive also waits for roster redaction without writing a date override',
+      await advanceArchive349(env)==='idle'&&!await get(key)&&(await fixture()).patches===later.patches);
+    await clear(later.q);
     check('a new signed series post triggers the existing scheduler and is archived once',
       await seriesDue336(env)&&await advanceArchive349(env)==='archived'&&await advanceArchive349(env)==='idle'&&
       (await fixture()).patches===later.patches+1&&!(await fixture()).unexpected);

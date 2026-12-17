@@ -94,6 +94,16 @@ async function post(env:Env,s:Snapshot):Promise<Forum|null>{
   }catch{/* No unsigned fallback. */}
   return null;
 }
+// The start-time redaction changes the signed presentation on the original
+// post. Only carry forward an archive consent that authenticates the same
+// event, author, revision, title, time, nonce and original publication rule.
+// post() has already verified the current closed receipt independently.
+async function samePost382(env:Env,s:Snapshot,q:Forum,target:string){
+  if(target===q.proof)return true;
+  if(q.state!=='posted'||q.display375!=='closed')return false;
+  return await forumApproval349(env,s,{...q,display375:'open',proof:target})||
+    await forumApproval349(env,s,{...q,display375:undefined,proof:target});
+}
 async function context(env:Env,s:Snapshot){
   const key=dateKey+s.id,series=seriesKey+s.series;
   const q=await post(env,s),date=await parse(env,key,s.dateRaw);
@@ -104,8 +114,8 @@ async function context(env:Env,s:Snapshot){
   const seriesOn=linked&&rule?.mode==='armed'&&rule.target===s.publication&&rule.authority===await tag(env,s,series);
   const inherit=seriesOn&&q&&q.series===s.series&&q.seal===s.publication&&q.due>rule.at&&
     s.ends+60*rule.minutes<rule.retain?rule:null;
-  const active=date?.mode==='armed'&&q&&date.target===q.proof&&(!date.thread||date.thread===q.threadId)&&
-    date.due===s.ends+60*date.minutes&&date.authority===await tag(env,s,key);
+  const active=date?.mode==='armed'&&q&&(!date.thread||date.thread===q.threadId)&&
+    date.due===s.ends+60*date.minutes&&date.authority===await tag(env,s,key)&&await samePost382(env,s,q,date.target);
   return {q,key,series,date,rule,linked,seriesOn,active,inherit};
 }
 
@@ -142,6 +152,7 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   if(!q)lines.push(s.signup?'No current signed signup post. Check Signup post for an edit, failed delivery or changed authorization.':
     'Use Signup post to schedule an Olympus thread for this date first. Raid-Helper threads stay untouched.');
   else if(q.state==='queued')lines.push('Waiting for confirmed publication of this date’s signup post.');
+  else if(q.roster382||q.refreshPending)lines.push('Olympus will clear the signup card before archiving. If it stays open after the deadline, check the original thread and bot permissions.');
   if(seriesOn&&rule)lines.push('Series · '+format(rule.minutes)+' · ends '+stamp(rule.retain)+'. Per-date choices take precedence.');
   else if(rule?.mode==='armed'||s.seriesRaw!==null&&!rule)lines.push('Series held. Review the current Recurring signup posts rule and authorize archival again.');
   else if(!linked)lines.push('For future dates, first enable Recurring signup posts on a guild series.');
@@ -199,11 +210,18 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   return {title,lines:['Saved · '+action.label,off?'No post was modified. An operation already in flight may finish.':timing],actions:[refresh]};
 }
 
+// Never consume the one-shot archive claim while a roster still needs to
+// be removed or a lost edit needs readback. Exclude these rows before LIMIT
+// so a locked thread cannot hold up other dates.
+const awaitingClear382=(raw:string)=>`(json_type(${raw},'$.roster382') IS NOT NULL
+   OR json_type(${raw},'$.refreshPending') IS NOT NULL
+   OR COALESCE(json_extract(${raw},'$.refreshAfter'),0)>unixepoch())`;
 // This predicate is part of the signed scheduler's existing site_settings
 // hint. A series never walks a Discord forum. Only a posted signed occurrence
 // with the same active publication rule can become a candidate.
 const automatic=`site_settings.key GLOB 'raid-forum342:*' AND CASE WHEN json_valid(site_settings.value) THEN
   json_extract(site_settings.value,'$.state')='posted' AND json_extract(site_settings.value,'$.series') IS NOT NULL
+  AND NOT ${awaitingClear382('site_settings.value')}
   AND NOT EXISTS(SELECT 1 FROM site_settings d WHERE d.key='${dateKey}'||substr(site_settings.key,length('raid-forum342:')+1))
   AND EXISTS(SELECT 1 FROM site_settings r JOIN community_events e ON e.id=substr(site_settings.key,length('raid-forum342:')+1)
     JOIN site_users u ON u.discord_id=e.created_by
@@ -219,7 +237,9 @@ const automatic=`site_settings.key GLOB 'raid-forum342:*' AND CASE WHEN json_val
         AND e.ends_at+60*json_extract(r.value,'$.minutes')<=unixepoch() END) END`;
 export const archiveDue349=`(key GLOB '${dateKey}*' AND CASE WHEN json_valid(value) THEN
   json_extract(value,'$.mode')='armed' AND json_extract(value,'$.retain')>unixepoch()
-  AND json_extract(value,'$.due')<=unixepoch() END) OR (${automatic})`;
+  AND json_extract(value,'$.due')<=unixepoch()
+  AND NOT EXISTS(SELECT 1 FROM site_settings f WHERE f.key='raid-forum342:'||substr(site_settings.key,length('${dateKey}')+1)
+    AND CASE WHEN json_valid(f.value) THEN ${awaitingClear382('f.value')} END) END) OR (${automatic})`;
 
 // Signed receipt plus a final, fresh account/consent read. Claim exactly one
 // occurrence before any Discord write. Ambiguous results stay terminal.
@@ -234,6 +254,7 @@ export async function advanceArchive349(env:Env){
   if(s&&(manual?s.dateRaw:s.signup)!==row.value)return 'raced';
   const ctx=s?await context(env,s).catch(()=>null):null;
   const rule=manual?ctx?.active&&ctx.date:ctx?.inherit,q=ctx?.q;
+  if(q&&(q.roster382||q.refreshPending||(q.refreshAfter??0)>now()))return 'raced';
   const prior=manual?row.value:null;
   // A date claim is also a tombstone against a second pass via series
   // inheritance. Recheck that the series authorization is unchanged at claim.

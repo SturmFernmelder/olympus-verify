@@ -189,11 +189,32 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const themed=await fixture('ok');
   check('calendar edits patch the approved embed and revision without re-posting',
     themed.posts===rich.posts&&themed.edits===rich.edits+1&&themed.message.id===forum&&
+    themed.message.embeds[0].fields?.[0]?.name==='Signups · 0'&&
+    themed.message.components[2]?.components[0]?.label==='Show me on card'&&
     themed.message.embeds[0].description.includes('2 hours (120 minutes)')&&await forumButton342(env,artId,2,forum,forum));
+  const artKey='raid-forum342:'+artId;
+  const wake=()=>db.prepare("UPDATE site_settings SET value=json_remove(json_set(value,'$.checked382',0),'$.refreshAfter') WHERE key=?").bind(artKey).run();
+  // The synthetic provider tracks the last post. Isolate this refresh from
+  // the earlier two dates without modifying either calendar entry.
+  await db.prepare("UPDATE site_settings SET value=json_set(value,'$.refreshAfter',unixepoch()+600) WHERE key IN (?,?)")
+    .bind('raid-forum342:'+due,'raid-forum342:'+queued).run();
+  await fixture('theme');
+  await wake();
+  check('periodic refresh never rewrites a matching card',await advanceForumRefresh375(env)==='unchanged'&&
+    (await fixture()).edits===themed.edits);
+  await wake();
+  const redacted=await advanceForumRefresh375({...env,SITE_ADMINS:''});
+  const cleared=await fixture();
+  check('revoked publisher can only lose the signed roster without publishing or rewriting the signup',
+    redacted==='redacted'&&cleared.message.id===forum&&cleared.posts===themed.posts&&
+    cleared.message.embeds[0].fields===undefined&&cleared.message.components.length===2&&
+    cleared.message.embeds[0].description===themed.message.embeds[0].description);
+  await wake();
+  await fixture('ok');
   await edit(artId,2,{durationMin:90});
   await advanceForumRefresh375(env);
   const plain=await fixture();
   check('losing Embed Links clears the old embed and retains the same working thread',
-    plain.posts===rich.posts&&plain.edits===themed.edits+1&&plain.message.embeds.length===0&&
+    plain.posts===rich.posts&&plain.edits===cleared.edits+1&&plain.message.embeds.length===0&&
     plain.message.content.includes('90 minutes')&&await forumButton342(env,artId,3,forum,forum));
 }

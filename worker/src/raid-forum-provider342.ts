@@ -5,9 +5,11 @@ import { componentsOf, contentOf, destination, discord, exactPayload, ownMessage
 import { FOREVER_RAID_CHANNEL, FOREVER_RAID_SIGNUPS, OLYMPUS_FOREVER_ID, VERIFY_APP_ID, validForeverInstall } from './forever-discord';
 import { memberAllows,raidPublisherAllows342 } from './raid-poll-audience340';
 import { palette357,raidTheme357,raidIcon357,readTheme357 } from './raid-theme357';
+import {fieldsDigest382,validFields382,type Snapshot382} from './raid-snapshot382';
+import {readRosterFields382,type RosterField382} from './raid-roster-view382';
 import {siteMemberLink} from './site-return';
 
-export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string;display375?:CardDisplay375};
+export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string;display375?:CardDisplay375;roster382?:string};
 type Result = {state:'posted'|'refused'|'unknown';threadId?:string;messageId?:string};
 const forum = {guild:OLYMPUS_FOREVER_ID,channel:FOREVER_RAID_SIGNUPS,host:''};
 const isObject = (v:unknown):v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
@@ -23,12 +25,12 @@ export function forumPreview342(e:ForumEvent342):{name:string;content:string} {
   return {name:new Date(e.starts_at*1000).toISOString().slice(0,10)+' UTC · '+e.title,content:contentOf(e,forum)};
 }
 
-function allowed(env:Env,e:ForumEvent342):boolean {
+function allowed(env:Env,e:ForumEvent342,redacting=false):boolean {
   const d=destination(env);
   return validForeverInstall(env) && d?.guild===OLYMPUS_FOREVER_ID && d.channel===FOREVER_RAID_CHANNEL &&
     !!env.DISCORD_BOT_TOKEN && env.EVENT_DISCORD_DELIVERY==='on' && communityFeatures(env).has('events') &&
     typeof e.id==='string' && /^[A-Za-z0-9_-]{22}$/.test(e.id) && Number.isSafeInteger(e.revision) && e.revision>0 && e.revision<=999999999 &&
-    Number.isSafeInteger(e.starts_at) && e.starts_at>now() && e.starts_at<=now()+366*86400 &&
+    Number.isSafeInteger(e.starts_at) && (redacting||e.starts_at>now()) && e.starts_at<=now()+366*86400 &&
     Number.isSafeInteger(e.duration_min) && e.duration_min>=15 && e.duration_min<=720;
 }
 
@@ -74,17 +76,17 @@ function signupRows381(id:string,revision:number):ActionRow[]{
 // Only the signed public title and time are placed inside this embed. The
 // existing immutable art catalogue is selected locally from the title. A
 // room without Embed Links receives the same text and controls without art.
-function publicCard381(content:string,eventId:string){
+function publicCard381(content:string,eventId:string,fields?:RosterField382[]){
   const title=/^\*\*(.+)\*\*\n/.exec(content)?.[1]?.replace(/\\(.)/gu,'$1');
   if(!title)throw Error('Cannot render the approved raid title.');
   return {...raidTheme357(raidIcon357(title)),title:'Open raid on Olympus ↗',
-    url:siteMemberLink('olympus.roachcouncil.com','community/calendar/'+eventId),description:content,color:palette357.gold};
+    url:siteMemberLink('olympus.roachcouncil.com','community/calendar/'+eventId),description:content,color:palette357.gold,...(fields?{fields}:{})};
 }
-function publicBody381(content:string,components:ActionRow[],rich:string|false,clear=false) {
+function publicBody381(content:string,components:ActionRow[],rich:string|false,clear=false,fields?:RosterField382[]) {
   return {components,allowed_mentions:{parse:[]},...(rich?
-    {content:'',embeds:[publicCard381(content,rich)]}:{content,...(clear?{embeds:[]}: {})})};
+    {content:'',embeds:[publicCard381(content,rich,fields)]}:{content,...(clear?{embeds:[]}: {})})};
 }
-function starterText381(eventId:string,m:Record<string,unknown>):string|null{
+function starterText381(eventId:string,m:Record<string,unknown>,fields?:RosterField382[]):string|null{
   if(typeof m.content!=='string'||!Array.isArray(m.embeds))return null;
   if(!m.embeds.length)return m.content;
   if(m.content!==''||m.embeds.length!==1||!isObject(m.embeds[0])||
@@ -92,13 +94,31 @@ function starterText381(eventId:string,m:Record<string,unknown>):string|null{
   const embed=m.embeds[0],text=embed.description;
   if(typeof text!=='string'||text.length>1800||!/^\*\*.+\*\*\n/.test(text)||embed.color!==palette357.gold||
     embed.type!==undefined&&embed.type!=='rich'||embed.flags!==undefined&&embed.flags!==0||
-    Object.keys(embed).some(k=>!['title','url','description','author','thumbnail','color','type','flags','id'].includes(k)))return null;
+    (fields?!validFields382(embed.fields,fields):embed.fields!==undefined)||
+    Object.keys(embed).some(k=>!['title','url','description','author','thumbnail','color','type','flags','id','fields'].includes(k)))return null;
   const art=readTheme357(embed.author,embed.thumbnail,true);
   const expected=publicCard381(text,eventId);
   return art&&art.thumbnail.url===expected.thumbnail.url&&embed.title===expected.title&&embed.url===expected.url?text:null;
 }
 
+function rosterRows382(e:ForumEvent342):ActionRow[]{
+  return [...signupRows381(e.id,e.revision),{type:1,components:[{type:2,style:2,label:'Show me on card',
+    custom_id:'r222:signup381:'+e.id+':'+e.revision+':cardinfo'}]}];
+}
+function readFields382(m:unknown){
+  if(!isObject(m)||!Array.isArray(m.embeds)||m.embeds.length!==1||!isObject(m.embeds[0]))return null;
+  return readRosterFields382(m.embeds[0].fields,5200);
+}
+export async function signedRoster382(env:Env,e:ForumEvent342,m:unknown){
+  if(!e.roster382)return true; // Legacy payloads reject additional fields in starterText381.
+  const fields=readFields382(m);
+  return !!fields&&await fieldsDigest382(env,e.id,e.revision,fields)===e.roster382;
+}
 function openStarter381(m:unknown,thread:string,e:ForumEvent342,content:string){
+  if(e.roster382){
+    const fields=readFields382(m);
+    return !!fields&&starter(m,thread,content,rosterRows382(e),e.id,fields);
+  }
   return starter(m,thread,content,signupRows381(e.id,e.revision),e.id)||
     starter(m,thread,content,signupRows381(e.id,e.revision))||
     starter(m,thread,content,componentsOf(e.id,e.revision,forum.host,false,true));
@@ -111,7 +131,7 @@ export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown,
      openStarter381(m,id,e,editedBody375(e,'open').content)||
      ((e.display375==='closed'||e.starts_at<=now())&&starter(m,id,editedBody375(e,'closed').content,[])));
 }
-function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:string|false=false):boolean {
+function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:string|false=false,fields?:RosterField382[]):boolean {
   if(!isObject(m) || m.id!==id || (m.guild_id!==undefined && m.guild_id!==forum.guild) ||
     (m.application_id!=null && m.application_id!==VERIFY_APP_ID) || m.mention_everyone!==false ||
     !empty(m.mention_roles) || !empty(m.mentions) || (m.mention_channels!==undefined && !empty(m.mention_channels)) ||
@@ -120,7 +140,7 @@ function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:str
      Object.keys(m.allowed_mentions).some(k=>k!=='parse')))return false;
   if(!ownMessage(m,{...forum,channel:id},VERIFY_APP_ID))return false;
   if(!rich)return exactPayload(m,content,buttons);
-  return Array.isArray(m.embeds)&&m.embeds.length===1&&starterText381(rich,m)===content&&exactPayload({...m,embeds:[]},'',buttons);
+  return Array.isArray(m.embeds)&&m.embeds.length===1&&starterText381(rich,m,fields)===content&&exactPayload({...m,embeds:[]},'',buttons);
 }
 
 /** One claimed operation, one POST, no automatic retry. A forum thread and
@@ -183,17 +203,19 @@ function editedBody375(e:ForumEvent342,mode:CardDisplay375) {
   return {content,components:mode==='open'?signupRows381(e.id,e.revision):[],allowed_mentions:{parse:[]}};
 }
 
-type Prior375={revision:number;starts:number;retain:number;display375?:CardDisplay375;token:string};
+type Prior375={revision:number;starts:number;retain:number;display375?:CardDisplay375;roster382?:string;token:string};
 const currentThread375=(t:unknown,id:string):t is Record<string,unknown>&{id:string;name:string}=>
   threadIdentity(t)&&t.id===id&&typeof t.name==='string'&&!!t.name&&activeThread(t,t.name);
 
 // Older receipts contain only a signature of the previous public fields.
 // Recover the title and duration from the bot's own card and re-render it
 // exactly. The text alone grants no permission to adopt an unrelated card.
-async function matchPrevious375(id:string,thread:string,m:unknown,prior:Prior375,
+async function matchPrevious375(env:Env,id:string,thread:string,m:unknown,prior:Prior375,
   signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>) {
   if(!isObject(m))return false;
-  const text=starterText381(id,m);
+  const fields=prior.roster382?readFields382(m):null;
+  if(prior.roster382&&(!fields||await fieldsDigest382(env,id,prior.revision,fields)!==prior.roster382))return false;
+  const text=starterText381(id,m,fields??undefined);
   if(!text||text.length>1800)return false;
   const mode=prior.display375??'open';
   let title='',duration_min=0;
@@ -203,20 +225,51 @@ async function matchPrevious375(id:string,thread:string,m:unknown,prior:Prior375
     title=parts[1]!.replace(/\\(.)/gu,'$1');
     duration_min=Number(parts[2]);
   }
-  const e={id,title,duration_min,revision:prior.revision,starts_at:prior.starts};
+  const e={id,title,duration_min,revision:prior.revision,starts_at:prior.starts,roster382:prior.roster382};
   const body=editedBody375(e,mode);
   const content=prior.display375?body.content:forumPreview342(e).content;
   return mode==='open'?openStarter381(m,thread,e,content)&&await signed(prior,e):starter(m,thread,content,[]);
+}
+
+/** Loss of organizer access may only subtract our own signed projection.
+ * Reconstruct the exact old card, keep its original text and two RSVP rows
+ * and verify the unchanged starter if a previous scrub lost its response. */
+export async function clearRoster382<P extends Prior375>(env:Env,id:string,thread:string,prior:P[],
+    signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>,current:()=>Promise<boolean>):Promise<P|null>{
+  if(!validForeverInstall(env)||!snow(thread)||!prior.length)return null;
+  const path='/channels/'+thread,msg=path+'/messages/'+thread;
+  const guild='/guilds/'+forum.guild;
+  const [self,g,bot,c,t,m]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,
+    '/channels/'+forum.channel,path,msg].map(p=>discord(env,'GET',p)));
+  if([self,g,bot,c].some(r=>r.status!==200)||!isObject(self.value)||self.value.id!==VERIFY_APP_ID||
+    self.value.bot!==true||!usableForum(c.value)||!raidPublisherAllows342(g.value,bot.value,c.value)||
+    !memberAllows(VERIFY_APP_ID,g.value,bot.value,c.value,1n<<14n))return null;
+  if(t.status!==200||!currentThread375(t.value,thread)||m.status!==200||!isObject(m.value))return null;
+  for(const p of prior){
+    if(!p.roster382||p.display375&&p.display375!=='open')continue;
+    const clean={...p,roster382:undefined};
+    if(await matchPrevious375(env,id,thread,m.value,clean,signed))return p;
+    if(!await matchPrevious375(env,id,thread,m.value,p,signed))continue;
+    const content=starterText381(id,m.value,readFields382(m.value)??undefined);
+    if(!content||!await current())return null;
+    const patch=await discord(env,'PATCH',msg,publicBody381(content,signupRows381(id,p.revision),id));
+    if(patch.status!==200||!await matchPrevious375(env,id,thread,patch.value,clean,signed))return null;
+    const verify=await discord(env,'GET',msg);
+    if(verify.status===200&&await matchPrevious375(env,id,thread,verify.value,clean,signed))return p;
+  }
+  return null;
 }
 
 /** PATCH only the original, bot-owned, unlocked thread in the Forever forum.
  * A retry always reads both objects first. Staged content survives a lost
  * response, so a subsequent edit can reconcile it without another POST. */
 export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342,id:string,mode:CardDisplay375,
-  prior:P[],signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>,stage:(observed:P)=>Promise<boolean>,
-  current:()=>Promise<boolean>) {
-  if(!allowed(env,e)||!snow(id))return false;
-  const target=editedBody375(e,mode),name=heading375(e);
+  prior:P[],signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>,stage:(observed:P,rich:boolean)=>Promise<boolean>,
+  current:()=>Promise<boolean>,snapshot?:Snapshot382,keepOriginal=false) {
+  const redacting=mode!=='open'&&prior.some(p=>p.roster382);
+  if(!allowed(env,e,redacting)||!snow(id))return false;
+  const target=editedBody375(e,mode);
+  if(keepOriginal)target.content=forumPreview342(e).content;
   const path='/channels/'+id,msg=path+'/messages/'+id,guild='/guilds/'+forum.guild;
   const [self,g,bot,room,t,m]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,
     '/channels/'+forum.channel,path,msg].map(p=>discord(env,'GET',p)));
@@ -224,13 +277,17 @@ export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342
     self.value.bot!==true||!usableForum(room.value)||!raidPublisherAllows342(g.value,bot.value,room.value)||
     !currentThread375(t.value,id))return false;
   let observed:P|undefined;
-  for(const item of prior)if(await matchPrevious375(e.id,id,m.value,item,signed)){observed=item;break;}
-  if(!observed||!await stage(observed)||!allowed(env,e))return false;
+  for(const item of prior)if(await matchPrevious375(env,e.id,id,m.value,item,signed)){observed=item;break;}
+  if(!observed)return false;
+  const name=keepOriginal?t.value.name:heading375(e);
   const rich=mode==='open'&&memberAllows(VERIFY_APP_ID,g.value,bot.value,room.value,1n<<14n)?e.id:false;
-  if(!starter(m.value,id,target.content,target.components,rich)){
+  const fields=rich?snapshot?.fields:undefined;
+  if(fields)target.components=rosterRows382(e);
+  if(!await stage(observed,!!fields)||!allowed(env,e,redacting))return false;
+  if(!starter(m.value,id,target.content,target.components,rich,fields)){
     const clear=isObject(m.value)&&Array.isArray(m.value.embeds)&&m.value.embeds.length>0;
-    const result=await discord(env,'PATCH',msg,publicBody381(target.content,target.components,rich,clear));
-    if(result.status!==200||!starter(result.value,id,target.content,target.components,rich))return false;
+    const result=await discord(env,'PATCH',msg,publicBody381(target.content,target.components,rich,clear,fields));
+    if(result.status!==200||!starter(result.value,id,target.content,target.components,rich,fields))return false;
   }
   if(t.value.name!==name){
     if(!await current())return false;
@@ -239,5 +296,5 @@ export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342
   }
   const [channel,message]=await Promise.all([discord(env,'GET',path),discord(env,'GET',msg)]);
   return channel.status===200&&currentThread375(channel.value,id)&&channel.value.name===name&&
-    message.status===200&&starter(message.value,id,target.content,target.components,rich);
+    message.status===200&&starter(message.value,id,target.content,target.components,rich,fields);
 }

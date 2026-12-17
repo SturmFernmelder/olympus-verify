@@ -1,6 +1,6 @@
 import type {Env} from './env';
 import {reactionPost348} from './raid-forum342';
-import {matchesStarter348} from './raid-forum-provider342';
+import {matchesStarter348,signedRoster382} from './raid-forum-provider342';
 import {resourceRead,snow343} from './raid-resources343-provider';
 
 // Keep inconclusive Discord reads distinct from authority or database failures.
@@ -14,7 +14,7 @@ export async function readReactions348(env:Env,id:string,revision:number,thread:
   if(!post||post.thread!==thread)throw unavailable();
   const channel='/channels/'+thread, message=channel+'/messages/'+thread;
   const [t,m]=await Promise.all([resourceRead(env,channel),resourceRead(env,message)]);
-  if(t.status!==200||m.status!==200||!matchesStarter348(post.event,thread,t.value,m.value))throw unavailable();
+  if(t.status!==200||m.status!==200||!matchesStarter348(post.event,thread,t.value,m.value)||!await signedRoster382(env,post.event,m.value))throw unavailable();
   const reactions=(m.value as {reactions?:{emoji?:{name?:string;id?:string|null};count_details?:{normal?:number}}[]}).reactions;
   if(reactions!==undefined&&!Array.isArray(reactions))throw unavailable();
   const matches=reactions?.filter(r=>r?.emoji?.name==='✅'&&r.emoji.id==null);

@@ -3,6 +3,7 @@ import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
 import { prepareRaidMeta381, presentRaidMeta381, raidMetaHistory381, raidMetaStatement381 } from './raid-meta381';
+import {siteChoice382,visibilityEnabled382,visibilityStatement382,webVisibility382} from './raid-visibility382';
 import {cutoffSql332} from './raid-signup-deadline332';
 import { portalAuthority370 } from "./portal-authority370";
 import { FOREVER_RAID_CHANNEL, validForeverInstall } from "./forever-discord";
@@ -559,6 +560,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
       hintStatement(env, viewer.id), // round 5
       raidMetaStatement381(env, id),
+      ...(ctx.capabilities.confirmedGuildData&&visibilityEnabled382(env)?[visibilityStatement382(env,id,viewer.id)]:[]),
     ]);
     if (out === FENCE_REFUSED) return communityReadRefusal(env, request); // .67: the reader's admission at the payload
     const [ev, signups, mine, own, hintRow] = out;
@@ -605,6 +607,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       e.raid === 1 && e.status === "scheduled";
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
       ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved) } : {}),
+      ...(e.raid===1&&out[6]?{cardVisibility:await webVisibility382(env,ctx,out[6].results[0])}:{}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
         e.created_by !== null && e.raid === 1 && e.status === "scheduled" && e.starts_at > now(),
       canDelegate, isRaid: e.raid === 1, myOffer: offer(all.find(r => r.discord_id === viewer.id)) };
@@ -726,9 +729,19 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
   const rateLimitAt448280=consumeRateLimit280(`cr:${me}`,30,60);
   if (rateLimitAt448280.limited) return apiJson({ error: "slow_down", message: "Too many answers in one minute. Wait a moment, then try again." }, 429,rateLimitHeaders280(rateLimitAt448280));
   try {
-    const body = await bodyOf(request, ["eventId", "status", "character", "raidRole", "revision", "remindMention"]);
+    const body = await bodyOf(request, ["eventId", "status", "character", "raidRole", "revision", "remindMention", "cardChoice", "cardStamp", "eventRevision"]);
     const eventId = idOf(body.eventId);
     const revision = revisionOf(body.revision, 0);
+    const choice=body.cardChoice, eventRevision=choice===undefined?0:revisionOf(body.eventRevision,1);
+    const staleCard=()=>apiJson({error:"stale_card_choice",message:"Your raid or sharing choice changed. Review the current signup before sharing."},409);
+    if(choice==="show"||choice==="hide"){
+      // Sharing alone must not record a new RSVP, consume an offer, or change reminders.
+      if(["status","character","raidRole","remindMention"].some(k=>Object.hasOwn(body,k)))throw new Bad("invalid_status");
+      const saved=await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,"");
+      return saved&&"shown" in saved?apiJson({shown:saved.shown}):staleCard();
+    }
+    if(choice!==undefined&&choice!=="signup"||choice===undefined&&("eventRevision" in body||"cardStamp" in body)||
+       choice==="signup"&&body.status==="no")throw new Bad("invalid_status");
     if (!(RSVP_STATUSES as readonly unknown[]).includes(body.status)) throw new Bad("invalid_status");
     const status = body.status as RsvpStatus;
     let character: { name: string; key: string } | null = null;
@@ -748,11 +761,15 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const t = now();
     const nonce = randomToken(), newRef = randomToken();
     const limit = scanLimit(env);
-    const out = await admitted(env, ctx, rsvpStatements(env, {
+    const share=choice==="signup"?await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,"signup",nonce):null;
+    if(choice==="signup"&&!share?.grant)return staleCard();
+    const writes = rsvpStatements(env, {
       reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
-      eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision: 0, nonce, newRef, at: t, limit, remindMention,
-      fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
-    }));
+      eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision, nonce, newRef, at: t, limit, remindMention,
+      fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation)+(share?.fence??""), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
+    });
+    if(share?.grant)writes.push(share.grant);
+    const out = await admitted(env,ctx,writes);
     if (out !== FENCE_REFUSED) return apiJson(await readEventAfterWrite(env, ctx, eventId));
     const state = await rsvpRefusalState(env, eventId, me, limit);
     if (!state) return apiJson({ error: "event_not_found" }, 404);
@@ -760,6 +777,7 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     if (state.status === "cancelled") return apiJson({ error: "event_cancelled", event }, 410);
     if (state.started === 1) return apiJson({ error: "event_started", event }, 409); // .67: the database clock, like the statement
     if (status !== "no" && state.deadline_passed) return apiJson({error:"signup_deadline_passed", event},409);
+    if (share&&state.revision!==eventRevision)return staleCard();
     if ((state.mine_revision ?? 0) !== revision) return apiJson({ error: "stale_revision", event }, 409);
     if (status !== "no" && state.offer_pending) return apiJson({ error: "seat_offer_pending", event,
       message: "Review your seat offer on this raid to confirm it or withdraw." }, 409);
@@ -1420,7 +1438,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidGroup376','raidLead381','raidCard381') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidGroup376','raidLead381','raidCard381','raidVisibility382') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
       AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
