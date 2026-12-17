@@ -65,7 +65,15 @@ async function run(raw,integrated=false){
   const sent=await provider('native');
   check(held.listing==='held'&&held.notice==='pinged'&&sent.length===1&&sent[0].channel===news&&
    sent[0].body.components[0].components.length===1,'Permission hold still announces Tanaris once with an Olympus link.');
-  const historical=await measured('Concurrent historical date',()=>distribute384(env));
+  const phase=async id=>(await db.prepare("SELECT json_extract(value,'$.stage') stage FROM site_settings WHERE key=?").bind('event-check384:'+id).first())?.stage;
+  check(held.stage==='bot'&&await phase(tanaris.id)==='bot','Missing permission records a fixed bot stage without a new listing.');
+  await provider('list-held');
+  const throttled=await measured('Throttled event inventory',()=>distribute384(env));
+  check(throttled.stage==='inventory'&&await phase(existing.id)==='inventory'&&
+    !await db.prepare("SELECT 1 FROM site_settings WHERE key=?").bind('raid-native349:'+existing.id).first()&&
+    (await provider('single-list')).length===1,'An unavailable list releases only a never-sent claim and never repeats the ping.');
+  await db.prepare("UPDATE site_settings SET value=json_set(value,'$.after',0) WHERE key=?").bind('event-check384:'+existing.id).run();
+  const historical=await measured('One inventory read under the start lock',()=>distribute384(env));
   const backfilled=await provider('native');
   check(historical.listing==='live'&&backfilled.length===2&&backfilled[1].native&&backfilled[1].body.name===existing.title&&
    !await receipt(existing),'An older raid at the same time gets a native listing without a mention or duplicated post.');

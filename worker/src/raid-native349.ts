@@ -90,11 +90,16 @@ async function parse(env:Env,id:string,raw:string){
   return q;
 }
 
+type Stage385='source'|'claim'|'access'|'bot'|'inventory'|'current'|'read'|'receipt';
+class Preflight385 extends Error {
+  constructor(readonly stage:Stage385){super('native_preflight');}
+}
+
 async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review,start?:Source){
   const raw=JSON.stringify({...q,seal:await seal(env,id,q)});
   // A simultaneous callback for the same occurrence loses the key CAS.
   // Serialize all original POSTs at one start, including manual ones. The
-  // second inventory must see the first completed write even for different
+  // post-claim inventory must see the first completed write even for different
   // names of the same raid. Pin the instant in the sealed claim so that a
   // concurrent calendar edit cannot move the lock. Unknown writes stay held.
   const serial=q.mode==='sending'&&q.id===null?`AND NOT EXISTS (
@@ -150,12 +155,15 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
   const claim=await save(env,s.id,s.raw,next,review,!id&&s.automatic?s:undefined);
   let result:Receipt={...next,mode:id?'held':'refused'};
   let attempted=false;
+  let stage:Stage385='access',collision:NativeCollision384|undefined;
   try{
     const [access,botAccess]=await Promise.allSettled([authorize(env,s),nativeBot349(env,!id)]);
     if(access.status==='rejected'||botAccess.status==='rejected'){
-      result.issue=access.status==='rejected'?(access.reason instanceof SeatRead344?'read':'access'):'bot';
+      stage=access.status==='rejected'?(access.reason instanceof SeatRead344?'read':'access'):'bot';
+      result.issue=stage;
       throw changed();
     }
+    stage='inventory';
     result.issue='inventory';
     // The opening detail read and the fresh list after the claim must
     // independently agree. Do not repeat a detail GET before PATCH. The
@@ -166,6 +174,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
     if(id&&(!event||event.id!==id||event.digest!==q?.digest||
        event.status!==expectedStatus||event.status!==1&&!(stop&&event.status===2)))throw blocked();
     result.issue='changed';
+    stage='current';
     await current(env,s,claim,review);
     if(stop||canPublish(s)){
       if(event&&!stop&&event.digest===target){
@@ -199,13 +208,17 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
         }
       }
     }
-  }catch{/* Keep the point of uncertainty. Never infer success from the write alone. */}
+  }catch(error){
+    if(stage==='inventory'&&error instanceof NativeCollision384)collision=error;
+    // Keep the point of uncertainty. A write never authorizes a second POST.
+  }
   // A failed preflight has made only GETs. Release only our newly acquired
   // claim so a later pass can check again. A crash or even one attempted
   // POST permanently disqualifies this branch, including 429 and timeouts.
   if(s.automatic&&s.raw===null&&!attempted&&result.mode==='refused'){
-    await env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?').bind(prefix+s.id,claim).run();
-    throw changed();
+    const released=await env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?').bind(prefix+s.id,claim).run();
+    if(released.meta.changes!==1)throw changed();
+    throw collision??new Preflight385(stage);
   }
   await save(env,s.id,claim,result);
   return result;
@@ -394,7 +407,7 @@ export async function advanceNative349(env:Env){
   }catch{return hold();}
 }
 
-type NativeResult384={state:'live'|'existing'|'held'|'unknown'|'refused'|'closed';id?:string};
+type NativeResult384={stage?:Stage385;state:'live'|'existing'|'held'|'unknown'|'refused'|'closed';id?:string};
 
 async function receipt384(env:Env,s:Source):Promise<NativeResult384>{
   if(!s.raw) return {state:'held'};
@@ -423,7 +436,8 @@ export async function nativeLink384(env:Env,id:string,revision:number):Promise<s
 // calendar date. It does not override a previous manual stop, unsuccessful
 // delivery, conflicting inventory or transfer to another publisher.
 export async function ensureNative384(env:Env,id:string,revision:number):Promise<NativeResult384>{
-  if(!enabled(env)||!valid.test(id)||!Number.isSafeInteger(revision))return {state:'held'};
+  if(!enabled(env)||!valid.test(id)||!Number.isSafeInteger(revision))return {state:'held',stage:'source'};
+  let stage:Stage385='source';
   try{
     const s=await source(env,id,null,true).first<Source>();
     if(!s||s.revision!==revision||!snow343(s.actor)||!Number.isSafeInteger(s.version)||
@@ -432,18 +446,22 @@ export async function ensureNative384(env:Env,id:string,revision:number):Promise
     const mark=(s.community?'e384_':'r384_')+
       (await sign(env.COOKIE_SECRET,'raid-native-mark349',JSON.stringify(identity(s)))).slice(0,12);
     if(!canPublish(s)&&!s.paired)return {state:'held'};
-    try{
+    if(s.paired){
+      // An external owner is always read-only. No claim or POST is allowed.
+      stage='inventory';
       await inventory349(env,id,mark,s,undefined,{transfer:transfer384(s)});
-    }catch(error){
-      if(error instanceof NativeCollision384)return {state:'existing',id:error.match};
-      throw error;
+      return {state:'held'};
     }
-    if(s.paired)return {state:'held'};
-    // A fresh inventory is required again after the occurrence is claimed.
-    // publish() consumes it before the write and only seals a live receipt
-    // after verifying an independent read of the bot-owned listing.
+    // Check Discord's guild-wide list exactly once, UNDER the start lock.
+    // An early read cannot see a competing publisher after this point and
+    // can exhaust the route's read budget before the authoritative check.
+    // A separate detail GET is still mandatory after a confirmed write.
+    stage='claim';
     const q=await publish(env,s,null,mark,false,undefined);
     return q.mode==='live'&&q.id?{state:'live',id:q.id}:
       {state:q.mode==='refused'?'refused':'unknown'};
-  }catch{return {state:'held'};}
+  }catch(error){
+    if(error instanceof NativeCollision384)return {state:'existing',id:error.match};
+    return {state:'held',stage:error instanceof Preflight385?error.stage:stage};
+  }
 }

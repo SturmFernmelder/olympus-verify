@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".385", date: "2026-12-17", lines: [
+    "Olympus checks for an existing Discord event when the date is ready to publish. If the check has to wait, your signup stays in place and the original announcement stays quiet."
+  ]},
   {build: ".384", date: "2026-12-17", lines: [
     "New and existing raid signups appear on Forever cards by default. Use Hide me from card for that date to keep your name, class, seat status and assigned group private. Your reply still counts toward your role.",
     "Look for public dates in Discord Events. Choose Interested to follow one. Sign up separately on Olympus to request a raid seat.",
