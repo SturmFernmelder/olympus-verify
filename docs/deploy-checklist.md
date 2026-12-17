@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .388 · Calendar and Discord consistency · 17 December 2026
+
+- Compare every scheduled calendar entry by its ID, start and end in UTC, public itinerary, duration, publication receipts and reply fingerprints. Compare native listings separately from signup threads. Exclude tests and other teams from public changes. Keep existing Raid-Helper and organizer-owned listings under their original ownership.
+- Verify that a known announcement updates in place with mentions disabled. Test a legacy roster, detail-only change, altered text, directory opt-out, hidden signup, rapid reschedule, uncertain acknowledgement and a Chicago evening crossing UTC midnight. A second edit can follow a confirmed first edit only after a matching Discord read. Never repeat an uncertain creation or change a signup to refresh a post.
+- An explicit date in the written instructions can trigger an editor warning. The calendar start and duration remain authoritative. Review the date links in manually maintained directories when a date moves. Preserve future post times and never republish a queued date early.
+- No migration. If necessary restore the previous qualified bundle with the current bindings. Preserve all receipts, including new signatures older code may hold for review. Resolve those holds with a forward fix.
+
 ## Build .387 · Native Discord descriptions · 17 December 2026
 
 - Confirm the same public calendar author and full safe details in the native listing. Preserve the original IDs, start and end, links, responses and original announcements. Never replay a create or send a reminder on this upgrade.

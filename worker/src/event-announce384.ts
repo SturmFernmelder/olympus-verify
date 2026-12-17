@@ -14,6 +14,7 @@ import {PRIVACY_REPLAY,privacyGenerationExpressionFenceSql,privacyProviderCustod
 import {eventNoticeKey384 as prefix,eventNoticeFree384} from './event-notice-key384';
 import {autoScope384,autoKind384,noTransfer384} from './event-scope384';
 import {creatorVisible386} from './event-creator386';
+import {activityLines388,eventTitle388} from './event-description387';
 
 export {eventNoticeFree384};
 const news='1578862259348832431';
@@ -24,7 +25,7 @@ type Outcome='pinged'|'posted'|'refused'|'unknown'|'held'|'skipped';
 type Event384={id:string;revision:number;actor:string;generation:string|null;title:string;details:string;starts:number;ends:number;
   community:boolean;status?:'scheduled'|'cancelled'};
 type Receipt={state:'sending'|'unknown'|'refused'|'posted'|'pinged';revision:number;message:string|null;
-  native:string|null;cancelled:boolean;digest:string;pending?:string;retry?:number;format?:386;byline?:boolean};
+  native:string|null;cancelled:boolean;digest:string;pending?:string;retry?:number;format?:386|388;byline?:boolean};
 
 // A previously claimed manual publication or mirror, including an uncertain
 // one, blocks automatic creation. Only the requested Tanaris date is backfilled.
@@ -41,6 +42,7 @@ const nativeChanged=`e.status='scheduled' AND EXISTS(SELECT 1 FROM site_settings
 // The original .384 receipts have no format field. Refresh only a known
 // live pointer. The same quiet path removes attribution after an opt-out.
 const refresh=`e.status='scheduled' AND (json_extract(n384.value,'$.format') IS NULL
+ OR json_extract(n384.value,'$.format')=386
  OR (json_extract(n384.value,'$.byline')=1 AND NOT ${creatorVisible386('e')}))
  AND EXISTS(SELECT 1 FROM privacy_provider_messages p386 WHERE p386.operation_id=n384.key
   AND p386.state='known' AND p386.purpose='event_publication' AND p386.cleanup_requested=0
@@ -83,12 +85,6 @@ async function creator(env:Env,actor:string){
  const code='`'+user+'`';
  return name&&name.toLowerCase()!==user?name+' ('+code+')':code;
 }
-function activity(line:string){
- const icon=/\btransmog(?:rification)?\b/i.test(line)?'🎭':
-  /\bpvp\b/i.test(line)?'⚔️':/\bsimon says\b/i.test(line)?'🎮':
-  /\b(?:kill|boss|anacronos)\b/i.test(line)?'🐉':'✨';
- return icon+' '+line;
-}
 function links(e:Event384,native:string|null):ActionRow[]{
  const components:ActionRow['components']=[
   {type:2,style:5,label:e.community?'View on Olympus':'Sign up on Olympus',
@@ -99,12 +95,14 @@ function links(e:Event384,native:string|null):ActionRow[]{
 function body(e:Event384,native:string|null,first:boolean,name:string){
  const cancelled=e.status==='cancelled';
  const content=(first?'@everyone · ':'')+'**Olympus Forever · '+(e.community?'Guild event':'Raid')+'**';
- const title=(cancelled?'Cancelled · ':e.community?'🎉 ':'⚔️ ')+(plain(e.title)||'Olympus gathering');
+ const title=(cancelled?'Cancelled · ':e.community?'🎉 ':'⚔️ ')+eventTitle388(e.title);
  const when=`📅 <t:${e.starts}:F> – <t:${e.ends}:t>  ·  ⏰ <t:${e.starts}:R>`;
- const details=e.community?e.details.split(/\r?\n/).map(line=>plain(line).replace(/^[- ]+/,'')).filter(Boolean)
-  .map(activity).join('\n'):(native?'🔔 Follow in Discord for updates.\n':'')+'📝 Sign up on Olympus to request a seat.';
+ // Like a native listing, a redacted post must not reintroduce its creator
+ // through the public itinerary. Never include signup notes or identities.
+ const details=name?activityLines388(e.details,e.community):'';
+ const actions=e.community?'':(native?'🔔 Follow in Discord for updates.\n':'')+'📝 Sign up on Olympus to request a seat.';
  const description=cancelled?'This date was cancelled. Check the Olympus calendar for other dates.':
-  [when+(name?'\n👤 **Created by** '+name:''),details].filter(Boolean).join('\n\n');
+  [when+(name?'\n👤 **Created by** '+name:''),details,actions].filter(Boolean).join('\n\n');
  return {content,embeds:[{title,color:cancelled?0xed9187:0xd9a84c,description}],
   components:cancelled?[]:links(e,native),allowed_mentions:{parse:first?['everyone']:[]}};
 }
@@ -156,14 +154,14 @@ async function observed(env:Env,e:Event384,channel:string,m:ReturnType<typeof or
 // stores a digest, never the organizer's identity, note or audience.
 const current=(q:Receipt)=>`EXISTS(SELECT 1 FROM community_events e JOIN site_users u384 ON u384.discord_id=e.created_by
  WHERE e.id=?1 AND e.revision=?2 AND e.created_by=?3 AND e.title=?4 AND e.starts_at=?5 AND e.ends_at=?6 AND e.status=?7
- AND (e.op_id='community370:'||e.id)=?8 AND (?8=0 OR e.details=?9)
+ AND (e.op_id='community370:'||e.id)=?8 AND e.details=?9
  AND u384.in_server=1 AND u384.denied=0 AND ${privacyGenerationExpressionFenceSql('?3','?10')}
  AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j384 WHERE j384.subject_id=?3 AND j384.state<>'complete')
  AND NOT EXISTS(SELECT 1 FROM members b384 WHERE b384.discord_id=?3 AND b384.banned=1)
  AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers x384 WHERE x384.subject_key=?11 AND x384.retain_until>unixepoch())
  AND ${q.byline?creatorVisible386('e'):'1'} AND ${allowed})`;
 const params=async(env:Env,e:Event384)=>[e.id,e.revision,e.actor,e.title,e.starts,e.ends,e.status??'scheduled',
- e.community?1:0,e.community?e.details:'',e.generation,await privacySubjectKey(env,e.actor)];
+ e.community?1:0,e.details,e.generation,await privacySubjectKey(env,e.actor)];
 const refs=(e:Event384)=>JSON.stringify([{id:e.actor,g:e.generation}]);
 const custody=`EXISTS(SELECT 1 FROM privacy_provider_messages p384 WHERE p384.operation_id=?12
  AND p384.purpose='event_publication' AND p384.channel_id=?13 AND p384.subjects=?14 AND p384.state='known'
@@ -265,7 +263,7 @@ export async function announceEvent384(env:Env,e:Event384,native:string|null,aut
  const name=!cancelled&&source.visible?await creator(env,e.actor):'';
  if(name===null)return 'held';
  const payload=body(e,native,first,name);
- const q:Receipt={state:'sending',revision:e.revision,message:null,native,cancelled,format:386,byline:!!name,
+ const q:Receipt={state:'sending',revision:e.revision,message:null,native,cancelled,format:388,byline:!!name,
   digest:await digest(env,e.id,channel,payload)};
  if(!first)return edit(env,e,channel,payload,q,previous,authorize);
  return send(env,e,channel,payload,q);

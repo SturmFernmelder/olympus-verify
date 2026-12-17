@@ -26,7 +26,7 @@ export function validFields382(raw:unknown,expected:RosterField382[]){
  return !!read&&read.length===expected.length&&read.every((f,i)=>
    f.name===expected[i]!.name&&f.value===expected[i]!.value&&f.inline===expected[i]!.inline);
 }
-export async function raidSnapshot382(env:Env,id:string,revision:number):Promise<Snapshot382|null>{
+export async function raidSnapshot382(env:Env,id:string,revision:number,fieldBudget=budget):Promise<Snapshot382|null>{
  const launch=captureLaunchVerification(env);
  const scope=launch.mode==='members-only'&&launch.current()?launch.scope?.provenance??null:null;
  // Only the character chosen for this RSVP can supply an undeclared class.
@@ -79,7 +79,7 @@ export async function raidSnapshot382(env:Env,id:string,revision:number):Promise
    .bind(id,revision,scope,linksNotBefore(env)).all<PublicSeat382>();
  if(!q.success||!q.results.length||!launch.current())return null;
  const rows=q.results.filter(r=>r.state!==null);
- const fields=rosterFields382(rows,budget,rows.some(r=>r.cls)?await raidIcons382(env):{});
+ const fields=rosterFields382(rows,Math.min(budget,fieldBudget),rows.some(r=>r.cls)?await raidIcons382(env):{});
  if(!validFields382(fields,fields))throw Error('raid_card_render_invalid');
  return {fields,digest:await fieldsDigest382(env,id,revision,fields)};
 }

@@ -152,7 +152,7 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   if(!q)lines.push(s.signup?'No current signed signup post. Check Signup post for an edit, failed delivery or changed authorization.':
     'Use Signup post to schedule an Olympus thread for this date first. Raid-Helper threads stay untouched.');
   else if(q.state==='queued')lines.push('Waiting for confirmed publication of this date’s signup post.');
-  else if(q.roster382||q.refreshPending)lines.push('Olympus will clear the signup card before archiving. If it stays open after the deadline, check the original thread and bot permissions.');
+  else if(q.roster382||q.copy388||q.refreshPending)lines.push('Olympus will clear the signup card before archiving. If it stays open after the deadline, check the original thread and bot permissions.');
   if(seriesOn&&rule)lines.push('Series · '+format(rule.minutes)+' · ends '+stamp(rule.retain)+'. Per-date choices take precedence.');
   else if(rule?.mode==='armed'||s.seriesRaw!==null&&!rule)lines.push('Series held. Review the current Recurring signup posts rule and authorize archival again.');
   else if(!linked)lines.push('For future dates, first enable Recurring signup posts on a guild series.');
@@ -214,6 +214,7 @@ export async function archive349(env:Env,a:GuildActor219,e:CalendarEvent219,valu
 // be removed or a lost edit needs readback. Exclude these rows before LIMIT
 // so a locked thread cannot hold up other dates.
 const awaitingClear382=(raw:string)=>`(json_type(${raw},'$.roster382') IS NOT NULL
+   OR json_type(${raw},'$.copy388') IS NOT NULL
    OR json_type(${raw},'$.refreshPending') IS NOT NULL
    OR COALESCE(json_extract(${raw},'$.refreshAfter'),0)>unixepoch())`;
 // This predicate is part of the signed scheduler's existing site_settings
@@ -254,7 +255,7 @@ export async function advanceArchive349(env:Env){
   if(s&&(manual?s.dateRaw:s.signup)!==row.value)return 'raced';
   const ctx=s?await context(env,s).catch(()=>null):null;
   const rule=manual?ctx?.active&&ctx.date:ctx?.inherit,q=ctx?.q;
-  if(q&&(q.roster382||q.refreshPending||(q.refreshAfter??0)>now()))return 'raced';
+  if(q&&(q.roster382||q.copy388||q.refreshPending||(q.refreshAfter??0)>now()))return 'raced';
   const prior=manual?row.value:null;
   // A date claim is also a tombstone against a second pass via series
   // inheritance. Recheck that the series authorization is unchanged at claim.

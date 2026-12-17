@@ -124,6 +124,15 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
         !button(invalid,/^Confirm/)&&!(await dates()).length);
     }
     const plain=await submit(form,fields);
+    const mismatch=await submit(form,{...fields,details:'Meet on January 3rd, 2001 at 9 PM EST.'});
+    const prior=new Date(start*1000).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'long',day:'numeric'});
+    const neighbor=await submit(form,{...fields,details:prior+' in UTC'});
+    const range=await submit(form,{...fields,title:'January 3–8, 2001'});
+    check('private review warns on a conflicting written date without blocking confirmation or changing the intended instant',
+      mismatch.embeds[0].description.includes('January 3rd, 2001')&&stamp(mismatch,start)&&!!button(mismatch,confirm)&&
+      mismatch.embeds[0].description.includes('Discord Events, announcements and signup posts')&&!(await dates()).length);
+    check('a neighboring UTC day and an explicit date range do not produce a false warning',
+      [neighbor,range].every(p=>stamp(p,start)&&!p.embeds[0].description.includes('outside the scheduled date')));
     const refusedLeader=await select(plain,/^Choose a raid leader/,r.id);
     const contact=await select(refusedLeader,/^Choose a raid leader/,o.id);
     const unavailable=await select(contact,/^Choose a voice room/,'800000000000034103');
@@ -215,6 +224,7 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
       correction.find(f=>f.custom_id==='title')?.value===fields.title&&
       correction.find(f=>f.custom_id==='starts')?.value===day(gap)+(london?' 01:30':' 02:30'));
     const fold=await change(day(first)+' 01:30');
+    check('rescheduling suggests checking any written times',fold.embeds[0].description.includes('Check any times'));
     check('the repeated local hour offers two different native timestamps and two explicit choices',
       stamp(fold,first)&&stamp(fold,second)&&!!button(fold,/^Confirm earlier/)&&!!button(fold,/^Confirm later/));
     const later=await click(fold,/^Confirm later/);

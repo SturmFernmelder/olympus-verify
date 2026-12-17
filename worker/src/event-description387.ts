@@ -43,6 +43,16 @@ function activity(s:string,community:boolean){
   return icon+' '+s;
 }
 
+// The public calendar, native listing and announcements describe the same
+// occurrence. Do not turn "10/20", "2–6" or "50%" into different instructions.
+export const eventTitle388=(title:string)=>safeLine(title)||'Olympus gathering';
+export function activityLines388(details:string,community:boolean,budget=700):string{
+  const lines=details.split(/\r\n?|\n/).map(s=>safeLine(s).replace(/^[-•]\s+/, ''));
+  const decorated=lines.map(line=>line?activity(line,community):'').join('\n').trim();
+  // Drop decoration first. A long checklist must keep all of its instructions.
+  return decorated.length<=budget?decorated:lines.join('\n').trim();
+}
+
 function render(p:Listing,footer:(calendar:string)=>string){
   if(!/^[\w-]{22}$/.test(p.id)||p.details.length>500||!Number.isInteger(p.duration)||p.duration<15||p.duration>720||
      p.capacity!==null&&(!Number.isInteger(p.capacity)||p.capacity<1||p.capacity>100))throw Error('invalid_native_event');
@@ -52,14 +62,10 @@ function render(p:Listing,footer:(calendar:string)=>string){
   const places=p.capacity?'  ·  👥 '+p.capacity+(p.capacity===1?' place':' places'):'';
   const name=author(p.creator)||(p.handle&&/^[a-z0-9_.]{2,32}$/.test(p.handle)?author('\x60'+p.handle+'\x60'):'');
   const heading=(name?'👤 **Created by** '+name+'\n':'')+kind+places+'  ·  ⏱️ '+time;
-  const lines=p.details.split(/\r\n?|\n/).map(s=>safeLine(s).replace(/^[-•]\s+/, ''));
-  const details=lines.map(line=>line?activity(line,p.community):'').join('\n').trim();
   const url='https://olympus.roachcouncil.com/#/community/calendar/'+p.id;
-  const compose=(body:string)=>[heading,body,footer(url)].filter(Boolean).join('\n\n');
-  const formatted=compose(details);
-  // Even a 500-character checklist with hundreds of short lines must fit.
-  // Drop decoration first, never cut a player's text or the ownership mark.
-  return formatted.length<1000?formatted:compose(lines.join('\n').trim());
+  const end=footer(url);
+  const details=activityLines388(p.details,p.community,999-heading.length-end.length-4);
+  return [heading,details,end].filter(Boolean).join('\n\n');
 }
 
 const interested='Interested in Discord does not reserve a seat.';

@@ -214,7 +214,7 @@ export async function scheduleModal380(env:Env,i:Interaction,a:GuildActor219){
       field('starts','Local start · YYYY-MM-DD and time',40,true,start??(e&&editStart(e,zone)),'2027-01-08 8:00 PM or 2027-01-08 20:00'),
       field('minutes','Duration in minutes (15–720)',3,true,value('Minutes')??(e&&String(e.duration_min))),
       ...(e?[]:[field('capacity','Roster size (1–100, optional)',3,false,seats==='Uncapped'?undefined:seats)]),
-      field('details','Preparation notes (public in Discord Events)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
+      field('details','Public notes (Discord Events and posts)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
     ]}};
 }
 
@@ -290,6 +290,22 @@ function fits381(data:Settings381,capacity:number|null){
   const t=data.roleTargets;
   return !t||t.tank+t.healer+t.damage<=(capacity??100);
 }
+// Keep the two editors in sync. Only flag a single, explicit English
+// date outside the event in every time zone (UTC−12 through UTC+14).
+function writtenDate388(text:string, start:number, end:number) {
+  const dates = [...text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[ \t]+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b(?:,?[ \t]+(20\d{2})\b)?/gi)];
+  if (dates.length !== 1) return "";
+  const m = dates[0], after = text.slice((m.index ?? 0) + m[0].length);
+  // Skip ranges, clock times and raid sizes such as “Jan 10-man”.
+  if (/^(?:[:./]\d|%|[ \t]*(?:[-–—/]|to\b|through\b)[ \t]*(?:man\b|\d{1,2}\b(?!:|\s*[ap]m\b)))/i.test(after)) return "";
+  const month = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[1].slice(0,3).toLowerCase()) / 3;
+  for (let day = Math.floor((start - 12*3600)/86400); day <= Math.floor((end + 14*3600)/86400); day++) {
+    const d = new Date(day * 86400000);
+    if (d.getUTCMonth() === month && d.getUTCDate() === Number(m[2]) && (!m[3] || d.getUTCFullYear() === Number(m[3]))) return "";
+  }
+  return m[0];
+}
+
 export async function previewRaid380(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone?:string):Promise<HubAnswer222>{
   return preview(env,a,i,fields,zone??await defaultZone(env,a),{until:a.deadline,id:'-',revision:0});
 }
@@ -324,7 +340,12 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
       {name:'Time zone',value:zone,inline:true},
       ...details]};
-  card.description+='\nFor public raids, everyone in Olympus Forever can see the creator’s Discord display name and full preparation notes in Discord Events. Leave private information out.';
+  const end=choices[choices.length-1]+v.minutes*60;
+  const conflict=writtenDate388(v.title,choices[0],end)||writtenDate388(v.details,choices[0],end);
+  if(conflict)card.description+='\n⚠️ “'+conflict+'” falls outside the scheduled date. Check the date before confirming.';
+  if(e&&(choices.some(t=>t!==e.starts_at)||v.minutes!==e.duration_min))
+    card.description+='\nCheck any times in the title and preparation notes. They stay as written.';
+  card.description+='\nFor public raids, everyone in Olympus Forever can see the creator’s Discord display name and full preparation notes in Discord Events, announcements and signup posts. Leave private information out.';
   if(!e)card.description+='\nOnly organizers can appoint a second leader. Both keep organizer controls for this raid.';
   card.description+='\nDraft expires <t:'+scope.until+':R>.';
   return review381(env,a,scope,card,e);

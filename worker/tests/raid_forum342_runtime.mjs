@@ -24,7 +24,7 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
  const create=async(suffix,owner=o.id)=>{
    const id=('forum342'+suffix).padEnd(22,'z');
    await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-    VALUES(?1,?1,'Forum fixture','Private instructions',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,start,owner,at).run();
+    VALUES(?1,?1,'Forum fixture test','Private instructions',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,start,owner,at).run();
    keys.push(id);
    return id;
  };
@@ -36,8 +36,8 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
  const dispatch=(id,body)=>forumOperation342(env,o,id,1,body);
  const queue=async(label,raid)=>{
    const id=await create(label);
-   if(raid)await db.prepare('UPDATE community_events SET title=?1,duration_min=?2,ends_at=starts_at+?2*60,retain_until=starts_at+?2*60+?3 WHERE id=?4')
-     .bind(raid.title,raid.minutes,EVENT_RETENTION_S,id).run();
+   if(raid)await db.prepare('UPDATE community_events SET title=?1,duration_min=?2,ends_at=starts_at+?2*60,retain_until=starts_at+?2*60+?3,details=?5 WHERE id=?4')
+     .bind(raid.title,raid.minutes,EVENT_RETENTION_S,id,raid.details??'').run();
    const {token}=await dispatch(id,{action:'forumPreview',due});
    const saved=await dispatch(id,{action:'forumSchedule',due,token});
    if(saved?.state!=='queued')throw Error('Forum queue setup failed '+label);
@@ -148,7 +148,7 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
        !await forumButton342(env,id,1,stats.thread?.id??o.id,stats.thread?.id??o.id));
      await clear(id);
    }
-   const published=await queue('posted',{title:'The Workman’s Raids | Sun · Hyjal Summit return (20) · PRIME B',minutes:180});
+   const published=await queue('posted',{title:'Test | Sun · Hyjal Summit return (20) · PRIME B',minutes:180,details:'Private instructions'});
    const expected=await dispatch(published,{action:'forumPreview'});
    await makeDue(published);
    await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES('raid-defaults348:forever',?,unixepoch())").bind(JSON.stringify({idle:'4320'})).run();

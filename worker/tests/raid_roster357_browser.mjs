@@ -245,6 +245,32 @@ export async function checkRoster357(root, check) {
       return Response.json({canDelegate,leaders:q==='Scout'||!canDelegate?[{id:'111111111111111111',name:'Scout'}]:[],
         posts:[{id:'222222222222222222',name:'#approved-room'}],channels:[{id:'333333333333333333',name:'Meeting room'}]});
     };
+    const watch={...e,isRaid:false,title:'Watch party',startsAt:'2026-12-19T02:00:00Z',details:'January 3rd, 2027 at 9 PM EST'};
+    let attempted;
+    const editor=eventForm(watch,async v=>{attempted=v;return 'unchanged';});
+    app.replaceChildren(editor);
+    const advisory=()=>editor.querySelector('[data-date-check]').textContent;
+    const change=(name,value)=>{
+      const field=editor.querySelector('#f-ev-'+name);
+      field.value=value;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    check('event editor flags a written date outside every local start and end day',
+      advisory().includes('January 3rd, 2027')&&editor.querySelector('[data-date-check]').getBoundingClientRect().width>0);
+    change('details','Jan 1–7 and a 10-man group');
+    check('ranges are not interpreted as a scheduled date',!advisory());
+    change('details',watch.details);
+    change('time-zone','utc');
+    change('start','2027-01-04T02:00');
+    check('a matching US date on the prior UTC day clears the warning and reminds the editor to check times',
+      !advisory().includes('January')&&advisory().includes('Check any times'));
+    change('title','Watch party · Jan. 3, 2028');
+    check('a conflicting year in the title is advisory',advisory().includes('Jan. 3, 2028')&&!attempted);
+    editor.requestSubmit();
+    await until(()=>!!attempted);
+    check('saving with a warning leaves the selected instant and both text fields intact',
+      attempted.title==='Watch party · Jan. 3, 2028'&&attempted.details===watch.details&&
+      Date.parse(attempted.startsAt)===Date.parse('2027-01-04T02:00:00Z'));
     const setup=eventForm(null, async v=>{saved.push(v);return 'unchanged';},{raid:true});
     app.replaceChildren(setup);
     check('both forms disclose who can see the creator, event details and announcement handle before submission',
@@ -252,7 +278,7 @@ export async function checkRoster357(root, check) {
         const warning=form.querySelector('p')?.textContent||'';
         return /everyone in Olympus Forever/i.test(warning)&&/creator.{0,30}display name/i.test(warning)&&
           /full details.{0,20}Discord Events/i.test(warning)&&/private information/i.test(warning)&&
-          /announcements.{0,50}username/i.test(warning);
+          /announcements.{0,50}username/i.test(warning)&&warning.includes('signup posts');
       }) && !saved.length);
     const field=k=>setup.querySelector('#f-ev-'+k);
     await until(()=>field('channel').options.length===2);
