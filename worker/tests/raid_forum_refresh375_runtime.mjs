@@ -214,6 +214,19 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   await wake();
   check('periodic refresh never rewrites a matching card',await advanceForumRefresh375(env)==='unchanged'&&
     (await fixture()).edits===themed.edits);
+  // Both dates are ready for a routine read. A previously closed thread
+  // has the older attempt and should receive the single available slot.
+  const otherKey='raid-forum342:'+due;
+  await db.prepare(`UPDATE site_settings SET value=json_set(json_remove(value,'$.refreshAfter'),
+      '$.checked382',0,'$.marker382',0,'$.generation382',(SELECT signup_generation FROM community_events WHERE id=?1)),
+      updated_at=unixepoch()-400 WHERE key=?2`).bind(due,otherKey).run();
+  await db.prepare(`UPDATE site_settings SET value=json_set(value,'$.checked382',0,'$.refreshAfter',unixepoch()-300),
+      updated_at=unixepoch()-480 WHERE key=?`).bind(artKey).run();
+  check('an expired retry gets a turn before a newer periodic read without another edit',
+    await advanceForumRefresh375(env)==='unchanged'&&!(await read(artId)).refreshAfter&&
+    (await fixture()).edits===themed.edits);
+  await db.prepare("UPDATE site_settings SET value=json_set(value,'$.refreshAfter',unixepoch()+600) WHERE key=?")
+    .bind(otherKey).run();
   await wake();
   const redacted=await advanceForumRefresh375({...env,SITE_ADMINS:''});
   const cleared=await fixture();
