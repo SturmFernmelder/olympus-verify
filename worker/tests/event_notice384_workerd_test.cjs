@@ -14,7 +14,14 @@ async function provider(request){
  if(url.host!=='discord.com')return refuse();
  function refuse(){unexpected.push(method+' '+p);return new Response(null,{status:403});}
  if(p==='/__fixture/notice384'){
-  mode=(await request.json()).mode;
+  const requestMode=await request.json();
+  mode=requestMode.mode;
+  if(mode==='legacy'){
+   const m=messages.get('/channels/'+requestMode.channel+'/messages/'+requestMode.id);
+   m.embeds[0].description=requestMode.description;
+   m.reactions=[{emoji:{id:null,name:'🏖️'},count:3}];
+   mode='ok';
+  }
   listRemaining=mode==='single-list'?1:mode==='list-held'?0:Infinity;
   if(mode==='single-list'||mode==='list-held')mode='native';
   if(mode==='reset'){mode='ok';messages.clear();events.clear();return Response.json(writes.splice(0));}
@@ -38,12 +45,18 @@ async function provider(request){
   if(p==='/users/@me')return Response.json({id:bot,bot:true});
   if(p==='/guilds/'+guild)return Response.json({id:guild,owner_id:officer,roles:[
    {id:guild,permissions:'0'},{id:botRole,permissions:mode==='denied'?'84992':mode==='native'?String(216064n|(1n<<44n)):'216064'},{id:role,permissions:'0'}]});
-  if(p==='/guilds/'+guild+'/members/'+officer)return Response.json({user:{id:officer},roles:mode==='demoted'?[]:[role]});
+  if(p==='/guilds/'+guild+'/members/'+officer){
+   const user={id:mode==='impostor'?bot:officer,username:'sun_captain',global_name:'Sun Captain'};
+   if(mode==='unsafe')user.global_name='@everyone https://example.org <@'+officer+'>';
+   return Response.json({user:mode==='missing-name'?{id:officer}:user,
+    nick:mode==='unsafe'?'@here':mode==='missing-name'?null:'Beach Organizer',roles:mode==='demoted'?[]:[role]});
+  }
   if(p==='/guilds/236932545793490944/members/'+officer)return Response.json({user:{id:officer},roles:[]});
   if(p==='/guilds/'+guild+'/members/'+bot)return Response.json({user:{id:bot,bot:true},
    roles:mode==='quarantine'?[botRole,'1579159787281850475']:[botRole]});
   if(messages.has(p)){
    const m=messages.get(p);
+   if(mode==='changed-creator')return Response.json({...m,embeds:[{...m.embeds[0],description:m.embeds[0].description+'\nCreated by someone else'}]});
    return Response.json(mode==='tampered'?{...m,content:'Foreign edit'}:m);
   }
  }
@@ -54,9 +67,10 @@ async function provider(request){
   if((method==='POST'&&p===room+'/messages')||(method==='PATCH'&&messages.has(p)&&p.startsWith(room+'/messages/'))){
    const body=await request.json();
    const id=method==='POST'?String(900000000000000001n+BigInt(serial++)):messages.get(p).id;
-   writes.push({channel,method,id,body});
+   const reactions=messages.get(p)?.reactions;
+   writes.push({channel,method,id,body,reactions});
    if(mode==='refused')return new Response(null,{status:403});
-   const value={...body,id,type:0,guild_id:guild,channel_id:channel,author:{id:bot,bot:true},
+   const value={...body,id,type:0,guild_id:guild,channel_id:channel,author:{id:bot,bot:true},reactions,
     embeds:body.embeds.map(b=>({...b,type:'rich',content_scan_version:4})),components:body.components.map((row,i)=>({...row,id:i+1,
      components:row.components.map((b,j)=>({...b,id:j+2}))})),mentions:[],mention_roles:[],attachments:[],
     mention_everyone:body.allowed_mentions.parse.includes('everyone')&&body.content.includes('@everyone')};

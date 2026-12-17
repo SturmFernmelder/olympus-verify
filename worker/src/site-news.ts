@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".386", date: "2026-12-17", lines: [
+    "Guild events show who created them, with activity icons and a direct link to the matching Discord Event when available.",
+    "Following a date in Discord and signing up in Olympus are separate actions. Your existing replies stay in place."
+  ]},
   {build: ".385", date: "2026-12-17", lines: [
     "Olympus checks for an existing Discord event when the date is ready to publish. If the check has to wait, your signup stays in place and the original announcement stays quiet."
   ]},

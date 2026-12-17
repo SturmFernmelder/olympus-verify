@@ -420,6 +420,24 @@ async function receipt384(env:Env,s:Source):Promise<NativeResult384>{
   return {state:q.mode==='sending'?'unknown':q.mode};
 }
 
+// Calendar reads already hold the source and receipt in their admitted
+// snapshot. Reuse the publisher's validation without N+1 reads or a write.
+export async function calendarLink386(env:Env,e:{
+  id:string; title:string; starts_at:number; ends_at:number; revision:number;
+  created_by:string|null; native_raw:string|null; creator_birth:string|null;
+  creator_version:number|null; creator_generation:string|null; community:number;
+}):Promise<string|null>{
+  if(!enabled(env)||!e.native_raw||!e.created_by||!e.creator_birth||e.creator_version===null)return null;
+  try{
+    const link=await receipt384(env,{
+      id:e.id,name:e.title,starts:e.starts_at,ends:e.ends_at,revision:e.revision,
+      actor:e.created_by,birth:e.creator_birth,generation:e.creator_generation,version:e.creator_version,
+      raw:e.native_raw,community:e.community,automatic:1,status:'scheduled',closed:0,paired:0,transfer:null
+    });
+    return link.state==='live'&&link.id?url(link.id):null;
+  }catch{return null;}
+}
+
 // A link is safe to use only for this signed date and revision. Never
 // attach another organizer's event just because a name looks similar.
 export async function nativeLink384(env:Env,id:string,revision:number):Promise<string|null>{

@@ -6,13 +6,15 @@ import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admissio
 import {announceEvent384,eventNoticeDue384,eventNoticeExpiry384,eventNoticeFree384} from '../src/event-announce384';
 import {autoAuthority384} from '../src/event-scope384';
 import {privacySubjectKey} from '../src/privacy-serving-authority';
+import {sign} from '../src/site-core';
 import {calendarSignals384} from '../src/raid-series336';
 import {distribute384} from '../src/event-dispatch384';
 import {countingD1} from './d1_statement_budget.mjs';
 import {VERIFY_APP_ID,OLYMPUS_FOREVER_ID as guild,ASMONGOLD_ID as source,FOREVER_RAID_CHANNEL as raid} from '../src/forever-discord';
 
 const officer='800000000000000302',news='1578862259348832431',native='900000000000000384';
-const provider=async(mode='ok')=>(await fetch('https://discord.com/__fixture/notice384',{method:'POST',body:JSON.stringify({mode})})).json();
+const provider=async(mode='ok',data={})=>(await fetch('https://discord.com/__fixture/notice384',{method:'POST',body:JSON.stringify({mode,...data})})).json();
+const byline='👤 **Created by** Sun Captain (`sun_captain`)';
 
 async function setup(db){
  const layout='recorded-live-pre-seal-20261017',epoch='b'.repeat(32),catalogue=JSON.parse(raidAdmissionCatalogue316(layout));
@@ -36,7 +38,7 @@ async function run(raw,integrated=false){
  await db.prepare('INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,0,0)').bind(officer).run();
  const create=async(name,community=false,created=Math.max(at,1797529800),title='Hyjal Summit')=>{
   const id=name.padEnd(22,'q'),op=(community?'community370:':'')+id;
-  const details=community?'- Transmog competition\n- PvP event\n- Simon says event\n@everyone <@&123456789123456789> https://example.org':'private raid preparation';
+  const details=community?'- Transmog competition\n- PvP event\n- Simon says event\n- Then at the end we try to kill Anacronos.\n@everyone <@&123456789123456789> https://example.org':'private raid preparation';
   const starts=at+7300,ends=starts+5400;
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
    VALUES(?1,?2,?3,?4,?5,90,?6,?7,?8,?8,?6+86400)`).bind(id,op,title,details,starts,ends,officer,created).run();
@@ -46,6 +48,21 @@ async function run(raw,integrated=false){
  const receipt=async e=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(e)).first())?.value??'null');
  const due=async e=>!!await db.prepare('SELECT 1 FROM community_events e WHERE e.id=?1 AND '+eventNoticeDue384).bind(e.id).first();
  const send=(e,n=native)=>announceEvent384(env,e,n,()=>autoAuthority384(env,e));
+ // Reconstruct a provider message and signed receipt with the .384 embed,
+ // but keep the real fixture's message ID, privacy custody and native link.
+ const legacy=async(e,{body,id,channel})=>{
+  const {format,byline,...q}=await receipt(e);
+  const listing=q.native?'Follow in Discord for updates. ':'';
+  const details=e.community?'• Transmog competition\n• PvP event\n• Simon says event\n• Then at the end we try to kill Anacronos.':
+   listing+'Sign up on Olympus to request a seat.';
+  const description=`<t:${e.starts}:F> – <t:${e.ends}:t>  ·  <t:${e.starts}:R>\n\n`+details;
+  await provider('legacy',{id,channel,description});
+  const {title,color}=body.embeds[0];
+  q.digest=await sign(env.COOKIE_SECRET,'event-announce384',JSON.stringify([guild,channel,e.id,body.content,title,color,description,body.components]));
+  await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify(q),key(e)).run();
+ };
+ const hide=()=>db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES('discordDirectoryHidden',json_object(?1,'discord-only-optout-v1'),unixepoch())").bind(officer).run();
+ const show=()=>db.prepare("DELETE FROM site_settings WHERE key='discordDirectoryHidden'").run();
  const update=async(e,title,status='scheduled')=>{
   await db.prepare('UPDATE community_events SET revision=revision+1,title=?,status=? WHERE id=?').bind(title,status,e.id).run();
   return {...e,revision:e.revision+1,title,status};
@@ -81,18 +98,52 @@ async function run(raw,integrated=false){
   const restored=await measured('Native permission restored',()=>distribute384(env));
   check(restored.listing==='live','Native listing is created after the provider preflight recovers.');
   if(await due(tanaris))await measured('Notice link update',()=>distribute384(env));
-  const done=await provider('reset');
+  const done=await provider('native');
   check(done.length===4&&done[2].native&&done[2].body.name===tanaris.title&&done[3].method==='PATCH'&&done[3].id===sent[0].id&&
    !done[3].body.allowed_mentions.parse.length&&done[3].body.components[0].components[1].url.endsWith('/'+done[2].id),
    'The matching listing is linked on the original Tanaris announcement without another ping.');
   check((await calendarSignals384(env,true)).calendar===0,'Settled announcements and listings leave no duplicate work due.');
+  await legacy(tanaris,done[3]);
+  check(await due(tanaris)&&(await calendarSignals384(env,true)).calendar===1,'A signed unversioned .384 receipt is due without changing the calendar date.');
+  await provider('changed-creator');
+  check(await send(tanaris,done[2].id)==='held'&&(await provider()).length===4,'A forged byline on a legacy embed blocks the upgrade.');
+  check(await send(tanaris,null)==='held'&&(await provider()).length===4,'An unproven native link cannot drop the original button during an upgrade.');
+  await db.prepare('UPDATE privacy_provider_messages SET cleanup_requested=1 WHERE operation_id=?').bind(key(tanaris)).run();
+  check(!await due(tanaris)&&await send(tanaris,done[2].id)==='held'&&(await provider()).length===4,
+   'A message awaiting privacy cleanup cannot be selected or edited.');
+  await db.prepare('UPDATE privacy_provider_messages SET cleanup_requested=0 WHERE operation_id=?').bind(key(tanaris)).run();
+  const upgraded=await measured('Existing guild event upgrade',()=>distribute384(env));
+  const upgradedWrites=await provider('reset'),upgrade=upgradedWrites[4];
+  check(upgraded.notice==='posted'&&upgradedWrites.length===5&&upgrade.method==='PATCH'&&upgrade.id===sent[0].id&&
+    upgrade.body.embeds[0].description.includes(byline)&&upgrade.body.embeds[0].description.includes('🐉 Then at the end we try to kill Anacronos.')&&
+    JSON.stringify(upgrade.body.components)===JSON.stringify(done[3].body.components)&&upgrade.reactions[0].count===3&&
+    !upgrade.body.allowed_mentions.parse.length&&!JSON.stringify(upgrade.body).includes('@')&&!('reactions' in upgrade.body)&&
+    !await due(tanaris)&&(await calendarSignals384(env,true)).calendar===0,
+    'Tanaris gets one silent same-ID edit with its two existing buttons, untouched reactions, activities and creator.');
   const fresh=await create('fresh',false,undefined,'Barrow Deeps');
   await provider('native');
   const both=await measured('New raid and announcement together',()=>distribute384(env));
-  const writes=await provider('reset');
+  const writes=await provider();
   check(both.listing==='live'&&both.notice==='pinged'&&writes.length===2&&writes[0].native&&writes[1].channel===raid&&
    writes[1].body.components[0].components[1].url.endsWith('/'+writes[0].id)&&writes[1].body.components[0].components[0].url.includes(fresh.id),
    'New raid publishes one native date and one linked raid-announcement mention on the same pass.');
+  await legacy(fresh,writes[1]);
+  const raidUpgrade=await measured('Existing raid upgrade',()=>distribute384(env));
+  const raidWrites=await provider('reset');
+  check(raidUpgrade.notice==='posted'&&raidWrites.length===3&&raidWrites[2].method==='PATCH'&&raidWrites[2].id===writes[1].id&&
+    raidWrites[2].body.embeds[0].description.includes(byline)&&!raidWrites[2].body.allowed_mentions.parse.length&&
+    !JSON.stringify(raidWrites[2].body).includes('@')&&!await due(fresh),'A .384 raid upgrades in place with no second mention or listing.');
+  const duplicate=await create('duplicate',true,undefined,'Guild gathering');
+  await send(duplicate,null);
+  const single=(await provider())[0];
+  await legacy(duplicate,single);
+  await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,json_object('revision',1,'after',?),unixepoch())")
+    .bind('event-check384:'+duplicate.id,duplicate.ends).run();
+  const onlyNotice=await measured('Duplicate native listing remains suppressed',()=>distribute384(env));
+  const duplicateWrites=await provider('reset');
+  check(onlyNotice.notice==='posted'&&onlyNotice.listing==='skipped'&&duplicateWrites.length===2&&
+    duplicateWrites[1].method==='PATCH'&&duplicateWrites[1].id===single.id&&duplicateWrites[1].body.components[0].components.length===1,
+    'A duplicate native listing hold permits only the silent upgrade of the original single-button announcement.');
   check(await distribute384(env)==='idle'&&!(await provider()).length,'An extra continuation cannot resend either post.');
   // A verified signup may use the selected character's class. No other character
   // or cached class can substitute for that proof.
@@ -136,23 +187,30 @@ async function run(raw,integrated=false){
  check(await due(transferred),'A cleared transfer does not block a new date.');
  for(const e of [existing,test,staff])await send(e);
  check((await provider()).length===0,'Stale queue replay cannot override the SQL send guard.');
- for(const mode of ['denied','quarantine','demoted']){
+ for(const mode of ['denied','quarantine','demoted','missing-name']){
   await provider(mode);
   check(await send(tanaris)==='held'&&!await receipt(tanaris),mode+' prevents the announcement before the irrevocable claim.');
  }
+ await provider('impostor');
+ check(await announceEvent384(env,tanaris,native,async()=>true)==='held'&&!await receipt(tanaris),
+  'A different Discord account returned for a valid organizer cannot supply their name.');
  check((await provider()).length===0,'Permission holds do not spend an announcement or call POST.');
+ check(await announceEvent384(env,tanaris,native,async()=>true,'{"state":"pinged"}')==='held'&&!await receipt(tanaris),
+  'A stale upgrade cannot create a replacement after the original receipt disappears.');
  const results=await Promise.all([send(tanaris),send(tanaris)]);
  const sent=await provider();
  check(results.includes('pinged')&&sent.length===1&&sent[0].channel===news&&sent[0].method==='POST','Two competing schedulers send once to guild announcements, even for an authorized Officer without a character.');
  const {body}=sent[0];
  const rendered=JSON.stringify(body.embeds);
  check(body.content.startsWith('@everyone')&&body.allowed_mentions.parse.join()==='everyone'&&body.enforce_nonce===true&&body.nonce.length<=25&&
-  rendered.includes('Transmog competition')&&rendered.includes('PvP event')&&rendered.includes('<t:'+tanaris.starts+':F>')&&
-  !/@|example.org|123456789/.test(rendered),'The only parsed mention is the fixed everyone line. The event includes a localized start and sanitized activities.');
+  rendered.includes('🎭 Transmog competition')&&rendered.includes('⚔️ PvP event')&&rendered.includes('🎮 Simon says event')&&
+  rendered.includes('🐉 Then at the end we try to kill Anacronos.')&&rendered.includes('📅 <t:'+tanaris.starts+':F>')&&
+  rendered.includes('⏰ <t:'+tanaris.starts+':R>')&&rendered.includes(byline)&&!rendered.includes(officer)&&
+  !/@|example.org|123456789/.test(rendered),'Only the fixed everyone line can ping. The event names its creator and keeps each sanitized activity with a distinct icon.');
  check(body.components[0].components[0].url.includes(tanaris.id)&&body.components[0].components[1].url==='https://discord.com/events/'+guild+'/'+native,'Both direct links point at this exact date.');
  check(!await due(tanaris)&&await send(tanaris)==='posted'&&(await provider()).length===1,'An unchanged event stays untouched, even when explicitly replayed.');
  const q=await receipt(tanaris);
- check(q.state==='pinged'&&q.message===sent[0].id&&!JSON.stringify(q).includes(officer)&&!JSON.stringify(q).includes('Tanaris'),'Public receipt stores no creator, title or details.');
+ check(q.state==='pinged'&&q.message===sent[0].id&&!JSON.stringify(q).includes(officer)&&!/Tanaris|Captain|sun_captain/i.test(JSON.stringify(q)),'Public receipt stores no creator, title or details.');
  check(!await db.prepare('SELECT 1 FROM community_events WHERE id=? AND '+eventNoticeFree384('community_events.id')).bind(tanaris.id).first(),'Manual publication cannot race a claimed notice.');
 
  const rescheduled=await update(tanaris,'Beach party · Updated');
@@ -165,18 +223,36 @@ async function run(raw,integrated=false){
  const cancelled=await update(rescheduled,'Beach party','cancelled');
  check(await due(cancelled)&&await send(cancelled)==='posted'&&!await due(cancelled),'A cancellation edits the original announcement and retires its links.');
  const changes=(await provider()).slice(1);
- check(changes.length===2&&changes[1].body.components.length===0&&changes.every(c=>c.method==='PATCH'&&c.id===q.message&&
+ check(changes.length===2&&changes[1].body.components.length===0&&!JSON.stringify(changes[1].body).includes('Created by')&&changes.every(c=>c.method==='PATCH'&&c.id===q.message&&
   c.body.allowed_mentions.parse.length===0&&!JSON.stringify(c.body).includes('@everyone')),'All edits suppress mentions and target exactly the original ID.');
  const hyjal=await create('newraid');
  check(await due(hyjal)&&await send(hyjal,null)==='pinged','A newly scheduled real date can announce while a native listing is pending.');
  const msg=(await provider()).at(-1);
- check(msg.method==='POST'&&msg.channel===raid&&!JSON.stringify(msg.body).includes('private raid preparation')&&
+ check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&!JSON.stringify(msg.body).includes('private raid preparation')&&
   msg.body.components[0].components.length===1,'Raid announcement omits private preparation and unverified native links.');
  await db.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?,json_object('mode','live','revision',1,'id',?),unixepoch())`)
   .bind('raid-native349:'+hyjal.id,native).run();
  check(await due(hyjal)&&await send(hyjal)==='posted'&&!await due(hyjal),'A later proven listing adds the event button quietly.');
  const linked=(await provider()).at(-1);
  check(linked.method==='PATCH'&&linked.id===msg.id&&!linked.body.allowed_mentions.parse.length&&linked.body.components[0].components.length===2,'Native-link refresh preserves the original post and never mentions anyone.');
+ await hide();
+ check(await due(hyjal)&&await send(hyjal)==='posted'&&!await due(hyjal),'A later directory opt-out schedules one quiet byline removal.');
+ const hidden=(await provider()).at(-1);
+ check(hidden.id===msg.id&&hidden.method==='PATCH'&&!hidden.body.allowed_mentions.parse.length&&
+   !/Created by|Captain|sun_captain/.test(JSON.stringify(hidden.body)),'The original raid message loses both the display name and the handle.');
+ const privateEvent=await create('hidden',true);
+ await provider('missing-name');
+ check(await send(privateEvent)==='pinged'&&!JSON.stringify((await provider()).at(-1).body).includes('Created by'),
+   'Opt-out does not block an initial event announcement or require a public display name.');
+ await show();
+ const privateRace=await create('privateRace',true);
+ check(await announceEvent384(env,privateRace,null,async()=>{await hide();return true;})==='held'&&!await receipt(privateRace),
+   'Directory privacy is checked again inside the send claim.');
+ await show();
+ await provider('unsafe');
+ check(await send(privateRace)==='pinged','A valid account can use its safe handle in place of a hostile display name.');
+ const safe=(await provider()).at(-1).body.embeds[0].description;
+ check(safe.includes('Created by** `sun_captain`')&&!/@|example.org/.test(safe)&&!safe.includes(officer),'No mention, link or account ID from the supplied name is emitted.');
  const failed=await create('uncertain');
  await provider('lost');
  check(await send(failed)==='unknown'&&!await due(failed),'Uncertain POST is held for review, never automatically re-sent.');

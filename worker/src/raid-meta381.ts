@@ -140,7 +140,7 @@ export function raidMetaStatement381(env:Env,id:string) {
    WHERE e.id=?1 AND (e.id=e.op_id OR e.op_id GLOB 'series336:*') AND e.retain_until>unixepoch() LIMIT 1`).bind(id);
 }
 
-export async function presentRaidMeta381(env:Env,r:Record<string,unknown>|undefined,viewer?:string,discord=false,manager=false) {
+export async function presentRaidMeta381(env:Env,r:Record<string,unknown>|undefined,viewer?:string,discord=false,manager=false,showCreator=true) {
  const selected=r?.choice==='contact'&&isId(r?.leader_id)?r.leader_id:null;
  const [visibleRoom,visibleStaff,active]=await Promise.all([
    isId(r?.room)&&viewer?meetingChannels381(env,viewer).then(list=>list.find(item=>item.id===r?.room)):null,
@@ -158,10 +158,12 @@ export async function presentRaidMeta381(env:Env,r:Record<string,unknown>|undefi
  const postId=staff?STAFF_PREVIEW381:r?.post===FOREVER_RAID_CHANNEL?FOREVER_RAID_CHANNEL:FOREVER_RAID_SIGNUPS;
  const post=staff?'#raid-leads':postId===FOREVER_RAID_CHANNEL?'#raid-announcements':'#raid-signups';
  const channelId=room?.id??postId;
- return {creator:person(creatorId,r?.creator),leader:person(leaderId,leaderId!==creatorId?r?.leader:r?.creator),
+ // Suppress the leader alias too when it resolves back to a hidden creator.
+ const showLeader=showCreator||leaderId!==creatorId;
+ return {creator:showCreator?person(creatorId,r?.creator):'',leader:showLeader?person(leaderId,leaderId!==creatorId?r?.leader:r?.creator):'',
   channel:discord?'<#'+channelId+'>':room?.name??'',postId,post:discord?'<#'+postId+'>':post,
   source:typeof r?.source==='string'&&sources.has(r.source)?r.source:r?.repeat?'Weekly repeat':'Guild calendar',
-  creatorId:manager?creatorId:null,leaderId:manager?leaderId:null,channelId:room?.id??null};
+  creatorId:manager&&showCreator?creatorId:null,leaderId:manager&&showLeader?leaderId:null,channelId:room?.id??null};
 }
 
 export async function readRaidMeta381(env:Env,eventId:string,viewer?:string) {

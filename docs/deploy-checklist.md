@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .386 · Guild event attribution · 17 December 2026
+
+- Verify a Council scheduler with no linked character, denied and opted-out accounts, sealed listing links, separate RSVP and Follow actions, and wide and narrow layouts. Keep schedule previews anonymous and organizer checks unchanged.
+- Preserve the native listing, time, signup rows, announcement ID and reactions. Check a silent edit on the original post with no mentions. Never replay an earlier send or replace a missing receipt.
+- No migration. Check calendar and Discord against the original Sunday IDs after deployment. Roll back to the previous qualified bundle with the current bindings if needed. Retain existing publication receipts.
+
 ## Build .385 · Discord Events inventory · 17 December 2026
 
 - Confirm the old announcement ID and all reply fingerprints. The .384 release sent the Tanaris notice. Never replay it. Inspect the live listings for external publishers, staff tests and matching dates.
