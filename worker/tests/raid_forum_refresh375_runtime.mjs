@@ -268,10 +268,10 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   await makeDue(date);
   await fixture('theme');
   await advanceForum342(env);
-  const original388=await fixture(),initial=await read(date);
+  const original388=await fixture(),posted388=await read(date);
   const projected=m=>m.embeds[0].description;
   check('the initial thread has a Central date but no free text until Discord ownership is confirmed',
-    original388.thread.name.endsWith(' CT · Summit patrol')&&initial.state==='posted'&&!initial.copy388&&
+    original388.thread.name.endsWith(' CT · Summit patrol')&&posted388.state==='posted'&&!posted388.copy388&&
     !/Meet on|hidden|example.org|@everyone|roster refresh/.test(projected(original388.message)));
   await advanceForumRefresh375(env);
   const firstRefresh=await fixture(),published=await read(date),compact=projected(firstRefresh.message);
