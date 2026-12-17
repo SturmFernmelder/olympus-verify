@@ -7101,7 +7101,7 @@
       const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
       try {
         const { renderRaidPlanner } = await import("/static/raid-planner.js");
-        if (live()) await renderRaidPlanner(body, { h, api, live, eventCard, readFailureLine, canUseTools: can("confirmedGuildData"),
+        if (live()) await renderRaidPlanner(body, { h, api, live, discordEventLink, readFailureLine, canUseTools: can("confirmedGuildData"),
           attendanceEnabled: feat("attendance"), scheduleOnly: !communityReader(), focusRaid: parts[1] });
       } catch (err) {
         if (live()) add(body, readFailureBox(err, "The raid planner could not open.", () => render()));
@@ -7919,6 +7919,34 @@
     return DECISION_WORDS[e.mine.decision] || (e.isRaid ? "Waiting for the raid leader" : "");
   }
   // ---------- the calendar ----------
+  function discordEventLink(e) {
+    // A scheduled event is separate from a raid's announcement channel and from an Olympus RSVP.
+    const href = e.discordEventUrl;
+    if (e.scheduleOnly || e.status !== "scheduled" || sec(e.startsAt) + e.durationMin * 60 <= nowSec() ||
+        typeof href !== "string" || !/^https:\/\/discord\.com\/events\/1578862258392408185\/[1-9]\d{16,19}$/.test(href)) return null;
+    return h("a", { class: "btn small event-discord", href, target: "_blank", rel: "noopener noreferrer",
+      title: "Opens the Discord event in a new tab. Your Olympus RSVP is separate." }, signInIcon(), "Follow in Discord");
+  }
+  const eventAccent = symbol => h("span", { class: "event-accent", "aria-hidden": "true", "data-symbol": symbol });
+  function eventDetails(e) {
+    if (!e.details) return null;
+    const plain = () => h("p", { class: "details", text: e.details });
+    if (e.isRaid || !e.details.includes("\n")) return plain();
+    // Decorate recognizable activities only. Keep the organizer's words, line breaks and own emoji intact.
+    const lines = e.details.split("\n");
+    const symbols = lines.map(line => {
+      if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(line)) return "";
+      if (/\btransmog(?:rification)?\b/i.test(line)) return "🎭";
+      if (/\b(?:pvp|duels?|battlegrounds?)\b/i.test(line)) return "⚔️";
+      if (/\b(?:simon says|mini[- ]?games?|trivia)\b/i.test(line)) return "🎮";
+      if (/\b(?:anacronos|dragons?|world boss)\b/i.test(line)) return "🐉";
+      return "";
+    });
+    if (!symbols.some(Boolean)) return plain();
+    return h("p", { class: "details event-itinerary" }, lines.map((line, i) => [
+      i ? "\n" : "", h("span", { class: "event-line" }, symbols[i] && eventAccent(symbols[i]), h("span", { text: line })),
+    ]));
+  }
   function raidFacts381(e) {
     const m = e.raidMeta || {}, guild = "https://discord.com/channels/1578862258392408185/";
     const discord = (path, id, label) => /^[1-9]\d{16,19}$/.test(id || "") && label
@@ -7941,13 +7969,14 @@
   }
   function eventCard(e, link) {
     const start = sec(e.startsAt);
+    const follow = discordEventLink(e);
     const mine = e.mine ? h("span", { class: "badge " + (e.mine.status === "yes" ? "green" : e.mine.status === "no" ? "muted" : "warn"), text: `you: ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null;
     const head = h("div", { class: "card-head" }, icon("icon-clock"), h("h3", null, link ? h("a", { href: eventHref(e.id), text: e.title }) : e.title),
-      e.status === "cancelled" ? h("span", { class: "badge red", text: "cancelled" }) : null, mine, e.canManage ? h("span", { class: "badge", text: "you organize this" }) : null);
+      e.status === "cancelled" ? h("span", { class: "badge red", text: "cancelled" }) : null, mine, e.canManage ? h("span", { class: "badge", text: "you organize this" }) : null, link && follow);
     const kv = h("dl", { class: "kv" },
       h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${plural(e.durationMin, "minute")}` }),
       e.signupClosesAt && e.signupClosesAt !== e.startsAt ? [h("dt", { text: "Signup deadline" }), h("dd", { text: fmtDateTime(sec(e.signupClosesAt)) })] : null,
-      h("dt", { text: "Organizer" }), h("dd", { text: e.organizer.displayName }),
+      h("dt", null, eventAccent("👤"), "Created by"), h("dd", { text: e.organizer.displayName }),
       h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${!e.openInterest && e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
       e.status === "scheduled" && start > nowSec() ? [h("dt", { text: "Open places" }), h("dd", { text: e.capacity === null ? "No fixed capacity" :
         (e.openInterest ? "Leader selects seats" : plural(Math.max(0, e.capacity - e.counts.yes), "signup place")) + " · " + plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place") })] : null,
@@ -7962,10 +7991,13 @@
         + " · " + (e.durationMin % 60 === 0 ? plural(e.durationMin / 60, "hour") : plural(e.durationMin, "minute"))
         : fmtDateTime(start)+" · "+plural(e.durationMin,"minute");
       const overview=h("section",{class:e.isRaid?"rp-overview rc-card381":"rp-overview","aria-label":"Event summary"},
-        h("div",{class:"rp-meta"},h("strong",{text:time}),
+        h("div",{class:"rp-meta"},h("strong",null,!e.isRaid && eventAccent("🗓️"), h("time",{datetime:e.startsAt,text:time})),
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
-        e.isRaid ? raidFacts381(e) : h("div",{class:"rp-host",text:"Organizer · "+e.organizer.displayName}),
+        e.isRaid ? raidFacts381(e) : h("div",{class:"rp-host event-creator"},eventAccent("👤"),"Created by ",h("strong",{text:e.organizer.displayName})),
         e.signupClosesAt && e.signupClosesAt!==e.startsAt && h("div",{class:"rp-host",text:"Signup deadline "+fmtDateTime(sec(e.signupClosesAt))}),
+        follow && h("div", { class: "event-follow" }, follow,
+          h("span", { text: "Following in Discord doesn’t sign you up on Olympus." })),
+        !e.isRaid && eventDetails(e),
         h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",c.yes),stat("Tentative",c.tentative),stat(e.openInterest?"Unavailable":"No replies",c.no),
           stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
         c.waitlisted!=null && h("div",{class:"rp-numbers"},h("span",{text:c.waitlisted+" on officer waitlist"}),
@@ -7982,11 +8014,11 @@
           e.mine.changedSinceRsvp?" · The start time changed. Check your answer below.":""),
         e.myAttendance && h("p",{class:"rp-response","data-answer":e.myAttendance.state,text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
           (e.myAttendance.reasonCode?" ("+(REASON_WORDS[e.myAttendance.reasonCode]||e.myAttendance.reasonCode)+")":"")+" · "+fmtShort(sec(e.myAttendance.recordedAt))}),
-        e.details && h("p",{class:"details",text:e.details}));
+        e.isRaid && eventDetails(e));
       import("/static/raid-ui357.js").then(ui=>ui.eventArt357(h,overview,e)).catch(()=>{ /* Keep the complete text view. */ });
       return overview;
     }
-    return h("div", { class: "card event" }, head, e.details ? h("p", { class: "details", text: e.details }) : null, kv);
+    return h("div", { class: "card event" }, head, eventDetails(e), kv);
   }
   async function communityCalendar(body) {
     const DAY = 86400;
@@ -9169,6 +9201,7 @@
       fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
       fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
       h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row rc-targets381" }, targetFields)),
+      !initial && h("p", { class: "muted small", text: "Public Discord announcements may show your display name and username as the creator." }),
       h("div", { class: "savebar static" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
     const fields = new Map([
       ["title", "ev-title"], ["invalid_title", "ev-title"], ["details", "ev-details"], ["invalid_details", "ev-details"],

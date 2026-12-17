@@ -1,11 +1,46 @@
 export async function checkRoster357(root, check) {
   const app=document.createElement('div');
   app.id='app';root.replaceChildren(app);
-  const {default:{signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm}}=await import('/fixture-event-ui.js');
+  const {default:{h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm}}=await import('/fixture-event-ui.js');
   const e={id:'R'.repeat(22),title:'Raid test',canManage:true,organizer:{displayName:'Fixture lead'},revision:2,signupGeneration:1,
     status:'scheduled',startsAt:new Date(Date.now()+86400000).toISOString(),signupClosesAt:new Date(Date.now()+7200000).toISOString(),
     capacity:10,durationMin:180,counts:{yes:7,no:1,tentative:2,accepted:4,confirmed:2,waitlisted:1,provisional:1,earlier:1,byRole:{tank:1,healer:2,damage:3}},
     details:'Leave <strong>text</strong> as text.',roleTargets:{tank:1,healer:2,damage:7}};
+  const href='https://discord.com/events/1578862258392408185/1234567890123456789';
+  const party={...e,isRaid:false,canManage:false,title:'Beach party',discordEventUrl:href,
+    details:'Transmog competition\nPvP event\nSimon says event\nThen at the end we try to kill Anacronos\n\n🎮 Trivia\n'+e.details};
+  const item=eventCard(party,true),detail=eventCard(party,false);
+  app.append(item,detail);
+  const follows=card=>{
+    const a=card.querySelector('a.event-discord');
+    return a?.href===href && a.target==='_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
+      a.textContent==='Follow in Discord' && a.getBoundingClientRect().width>0;
+  };
+  check('calendar and detail show the named creator, a separate Discord follow action and the local start',
+    [item,detail].every(card=>follows(card)&&card.textContent.includes('Created by')&&card.textContent.includes('Fixture lead')) &&
+    detail.querySelector('time').dateTime===party.startsAt && detail.textContent.includes('doesn’t sign you up'));
+  check('activity accents preserve original text, blank lines, supplied emoji and plain markup at this width',
+    [item,detail].every(card=>card.querySelector('.details').textContent===party.details && !card.querySelector('.details strong') &&
+      [...card.querySelectorAll('.details [aria-hidden=true]')].map(el=>getComputedStyle(el,'::before').content.replaceAll('"','')).join('')==='🎭⚔️🎮🐉' &&
+      card.scrollWidth<=card.clientWidth+1));
+  const withheld=eventCard({...e,organizer:{displayName:'Guild organizer'}},false);
+  check('missing, cancelled, expired, malformed and other-server links are withheld without guessing the creator',
+    withheld.textContent.includes('Created by Guild organizer') && !withheld.querySelector('a') &&
+    !discordEventLink({...party,status:'cancelled'}) && !discordEventLink({...party,startsAt:'2020-01-01T00:00:00Z'}) &&
+    [null,[href],href+'?extra',href.replace('discord.com','discord.com.example'),href.replace('157886','157887'),href.slice(0,-3),href+'11']
+      .every(discordEventUrl=>!discordEventLink({...party,discordEventUrl})));
+  const {renderRaidPlanner}=await import('/static/raid-planner.js');
+  app.replaceChildren();
+  await renderRaidPlanner(app,{h,discordEventLink,live:()=>true,api:async(method,url)=>{
+    if(method==='GET'&&url==='/api/community/raid-schedule?access=1')return {};
+    if(method==='GET'&&url.startsWith('/api/community/events?'))return {events:[party],nextCursor:null};
+    throw Error('Unexpected event request');
+  }});
+  const agenda=app.querySelector('.rp-event');
+  check('the member agenda keeps its Olympus RSVP distinct from the Discord event',
+    follows(agenda)&&agenda.textContent.includes('Created by Fixture lead')&&agenda.querySelector('.rp-bottom a').hash==='#/community/calendar/'+party.id &&
+    agenda.scrollWidth<=agenda.clientWidth+1);
+  app.replaceChildren();
   const rows=[
     {displayName:'Zulu',character:'Ñò Spirit',raidRole:'healer',status:'yes',changedSinceRsvp:true,ref:'z'},
     {displayName:'Amber',character:'Meadow',signupClass:'mage',signupSpec:'frost',raidRole:'damage',status:'tentative',decision:'bench',ref:'a'},
@@ -212,6 +247,9 @@ export async function checkRoster357(root, check) {
     };
     const setup=eventForm(null, async v=>{saved.push(v);return 'unchanged';},{raid:true});
     app.replaceChildren(setup);
+    check('new event and raid forms disclose public Discord creator attribution before submission',
+      [setup,eventForm(null,()=>{})].every(form=>form.textContent.includes('Public Discord announcements') &&
+        form.textContent.includes('display name and username as the creator')) && !saved.length);
     const field=k=>setup.querySelector('#f-ev-'+k);
     await until(()=>field('channel').options.length===2);
     type(field('title'),'Test setup');

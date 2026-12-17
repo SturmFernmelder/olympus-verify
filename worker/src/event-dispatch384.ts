@@ -5,6 +5,7 @@ import type {Env} from './env';
 import {now} from './db';
 import {autoScope384,autoAuthority384,noTransfer384} from './event-scope384';
 import {announceEvent384,eventNoticeDue384,eventNoticeExpiry384} from './event-announce384';
+import {eventNoticeKey384} from './event-notice-key384';
 import {ensureNative384,nativeLink384} from './raid-native349';
 import {forumEnabled342} from './raid-forum342';
 import {validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
@@ -13,12 +14,21 @@ import {errorRef} from './log';
 const prefix='event-check384:';
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&
   forumEnabled342(env)&&!!env.DISCORD_BOT_TOKEN;
+// .384 stored an external listing collision as a revision hold until
+// ends_at, without a nonce or a failure stage. It must still suppress
+// native creation while allowing the bot's own announcement to be edited.
+const collision=`(json_extract(attempt.value,'$.after')=e.ends_at AND
+  json_type(attempt.value,'$.nonce') IS NULL AND json_type(attempt.value,'$.stage') IS NULL)`;
+const suppressed=`CASE WHEN json_valid(attempt.value) THEN json_extract(attempt.value,'$.revision')=e.revision
+  AND (${collision} OR COALESCE(json_extract(attempt.value,'$.duplicate'),0)=1) ELSE 0 END`;
+const receipt=`(SELECT value FROM site_settings prior WHERE prior.key='${eventNoticeKey384}'||e.id)`;
 const nativeDue=`(${autoScope384} AND NOT EXISTS(SELECT 1 FROM site_settings n
-  WHERE n.key='raid-native349:'||e.id) AND ${noTransfer384})`;
+  WHERE n.key='raid-native349:'||e.id) AND ${noTransfer384} AND NOT (${suppressed}))`;
 const due=`FROM community_events e LEFT JOIN site_settings attempt ON attempt.key='${prefix}'||e.id
   WHERE e.created_by IS NOT NULL AND e.retain_until>unixepoch() AND
     (attempt.key IS NULL OR (json_valid(attempt.value) AND
-     (json_extract(attempt.value,'$.revision') IS NOT e.revision OR json_extract(attempt.value,'$.after')<=unixepoch())))
+     (json_extract(attempt.value,'$.revision') IS NOT e.revision OR json_extract(attempt.value,'$.after')<=unixepoch()
+       OR (${collision} AND ${receipt} IS NOT NULL))))
     AND (${nativeDue} OR ${eventNoticeDue384})`;
 const stale=`key GLOB '${prefix}*' AND NOT EXISTS(SELECT 1 FROM community_events ce
   WHERE ce.id=substr(site_settings.key,${prefix.length+1}) AND ce.retain_until>unixepoch())`;
@@ -30,7 +40,7 @@ export const calendarDue384=`(EXISTS(SELECT 1 ${due}) OR EXISTS(SELECT 1 FROM si
 
 type Candidate={
  id:string; actor:string; revision:number; generation:string|null; status:'scheduled'|'cancelled'; community:number;
- title:string; details:string; starts:number; ends:number; notice:number; listing:number;
+ title:string; details:string; starts:number; ends:number; notice:number; listing:number; suppressed:number; prior:string|null;
 };
 export async function distribute384(env:Env){
  if(!enabled(env))return 'disabled';
@@ -38,7 +48,7 @@ export async function distribute384(env:Env){
  const e=await db.prepare(`SELECT e.id,e.created_by actor,e.revision,e.status,e.title,e.details,e.starts_at starts,e.ends_at ends,
     e.op_id='community370:'||e.id community,
     (SELECT generation FROM privacy_subjects WHERE subject_id=e.created_by) generation,
-    ${eventNoticeDue384} notice,${nativeDue} listing ${due}
+    ${eventNoticeDue384} notice,${nativeDue} listing,${suppressed} suppressed,${receipt} prior ${due}
     ORDER BY attempt.key IS NOT NULL,notice DESC,COALESCE(attempt.updated_at,0),e.starts_at,e.id LIMIT 1`).first<Candidate>();
  if(!e){
    await db.prepare(`DELETE FROM site_settings WHERE key IN(SELECT key FROM site_settings WHERE ${stale} LIMIT 10)`).run();
@@ -46,7 +56,7 @@ export async function distribute384(env:Env){
    return 'idle';
  }
  const key=prefix+e.id;
- const lock=JSON.stringify({revision:e.revision,after:now()+300,nonce:crypto.randomUUID()});
+ const lock=JSON.stringify({revision:e.revision,after:now()+300,nonce:crypto.randomUUID(),duplicate:e.suppressed||undefined});
  const lease=await db.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?1,?2,unixepoch() ${due} AND e.id=?3 AND e.revision=?4 AND e.created_by=?5
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
@@ -61,15 +71,15 @@ export async function distribute384(env:Env){
  const native=listing?.state==='live'?listing.id??null:
    e.notice&&!e.listing?await nativeLink384(env,e.id,e.revision):null;
  let notice='skipped';
- if(e.notice)try{notice=await announceEvent384(env,row,native,authorize);}
+ if(e.notice)try{notice=await announceEvent384(env,row,native,authorize,e.prior);}
  catch(error){console.warn('calendar_announcement_held',errorRef(error));notice='held';}
  // Suppress external duplicates for this revision. A preflight failure
  // only delays the next check. Uncertain sends have durable receipts.
- const duplicate=listing?.state==='existing';
+ const duplicate=e.suppressed===1||listing?.state==='existing';
  const after=listing?.state==='held'||notice==='held'?now()+300:duplicate?e.ends:0;
  const stage=listing?.state==='held'?listing.stage??'source':undefined;
  if(after)await db.prepare('UPDATE site_settings SET value=?3 WHERE key=?1 AND value=?2')
-   .bind(key,lock,JSON.stringify({revision:e.revision,after,stage})).run();
+   .bind(key,lock,JSON.stringify({revision:e.revision,after,stage,duplicate:duplicate||undefined})).run();
  else await db.prepare('DELETE FROM site_settings WHERE key=?1 AND value=?2').bind(key,lock).run();
  const result={listing:listing?.state??'skipped',notice,...(stage?{stage}:{})};
  console.info('forever_calendar',JSON.stringify(result));

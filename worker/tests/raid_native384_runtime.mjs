@@ -2,7 +2,7 @@ import {advanceNative349,ensureNative384,nativeLink384} from '../src/raid-native
 
 // Real Worker and D1, with only the provider intercepted. Neither an
 // account without a character nor two events sharing a time are rare.
-export async function checkNative384(env,check,o,provider){
+export async function checkNative384(env,check,o,provider,api,cookie){
   const db=env.DB,at=Math.floor(Date.now()/1000),starts=at+8*86400;
   const council='800000000000038401',ids=[];
   const event=async (key,title,actor=o.id,kind='raid')=>{
@@ -41,6 +41,29 @@ export async function checkNative384(env,check,o,provider){
       !JSON.stringify(posted.last).includes('Private'));
     check('Reading the same occurrence cannot cause another POST',
       (await ensureNative384(env,beach,1)).id===first.id&&(await provider()).posts===posted.posts);
+    await db.prepare("UPDATE site_users SET global_name='Beach host',username='council_host' WHERE discord_id=?").bind(council).run();
+    const detail=async()=>(await api(cookie,'/event?id='+beach,null,'GET',env)).data?.event;
+    const record=await detail(),href='https://discord.com/events/'+o.guild+'/'+first.id;
+    check('The website attributes a public event to its non-character creator without granting a member organizer rights',
+      record?.organizer?.displayName==='Beach host'&&!record.canManage&&!record.canDelegate&&record.discordEventUrl===href&&
+      !JSON.stringify(record).includes(council)&&!Object.hasOwn(record,'native_raw'));
+    const feed=(await api(cookie,'/events?from='+new Date((starts-60)*1000).toISOString()+'&to='+new Date((starts+60)*1000).toISOString(),null,'GET',env)).data;
+    const entry=feed?.events?.find(e=>e.id===beach);
+    check('The admitted calendar page has the same byline and signed Follow URL',entry?.discordEventUrl===href&&entry.organizer.displayName==='Beach host');
+    const raw=await existing(beach),setRaw=value=>db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(value,'raid-native349:'+beach).run();
+    try{
+      await setRaw(JSON.stringify({...JSON.parse(raw),id:'800000000000000222'}));
+      const changed=await detail();
+      check('Tampered receipt cannot redirect a member or hide unrelated event details',changed?.organizer?.displayName==='Beach host'&&!changed.discordEventUrl);
+      await setRaw(raw);
+      await db.prepare("UPDATE site_users SET denied=1 WHERE discord_id=?").bind(council).run();
+      const denied=await detail();
+      check('Denied creators retain the placeholder without a listing link',
+        denied?.organizer?.displayName==='Guild organizer'&&!denied.discordEventUrl);
+    }finally{
+      await setRaw(raw);
+      await db.prepare("UPDATE site_users SET denied=0 WHERE discord_id=?").bind(council).run();
+    }
     await provider('ok',native(title));
     check('An existing exact external listing is never adopted or rewritten',
       (await ensureNative384(env,raid,1)).state==='existing'&&!await existing(raid)&&!await nativeLink384(env,raid,1));

@@ -36,7 +36,7 @@ import {attendingIntentSql335,automaticSeatSql335,captureWithdrawnHold335,forget
  *
  * Cursors carry the event's revision, the sign-up and attendance generations (bumped in the same batch as every write
  * that changes a list) and the digest of the whole visible order, so a page after any change is cursor_stale, never a
- * skipped or repeated row. The organizer's name is shown only while the creator qualifies; otherwise a placeholder.
+ * skipped or repeated row. Creator display is separate from eligibility for a seat or control of an event.
  *
  * Attendance (CS-5): an organizer records entries by member ref after the event started; the upsert's own RETURNING
  * rows are the answer for this request, and a row another write replaced since is marked `superseded`. Missing means
@@ -49,7 +49,9 @@ import {attendingIntentSql335,automaticSeatSql335,captureWithdrawnHold335,forget
 import type { Env } from "./env";
 import { raidTeamOccurrenceVisible316 } from './raid-teams316';
 import { projectOwnEventCopy } from "./privacy-account-coverage";
-import { PrivacySiteRequestHeld } from "./privacy-serving-authority";
+import {creatorVisible386} from './event-creator386';
+import {autoScope384,noTransfer384} from './event-scope384';
+import { PrivacySiteRequestHeld, privacySubjectKey } from "./privacy-serving-authority";
 import { audit, now } from "./db";
 import { apiJson, b64u, PAGE_VERSION, rateLimited, readJson, type SiteUser } from "./site-core";
 import { admitted, admittedRead, admittedCommunityRead, communityReadRefusal, communityContext, DB_NOW, fenceSql, FENCE_REFUSED, qualifiesSql, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
@@ -98,14 +100,20 @@ type ReasonCode = (typeof ATTENDANCE_REASONS)[number];
 const ATTENDANCE_MAX_ENTRIES = 100;
 const UNSAFE_TEXT = /[\p{Cc}\u202A-\u202E\u2066-\u2069\uFEFF]|\p{Cs}/u;
 const UNSAFE_MULTILINE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFEFF]|\p{Cs}/u;
-const DISPLAY = "COALESCE(u.nick, u.global_name, u.username, '')";
+const DISPLAY = "COALESCE(NULLIF(TRIM(u.global_name),''), NULLIF(TRIM(u.nick),''), u.username, '')";
 // On leader-selected guild raids a Yes expresses interest. Only a roster
 // decision reserves a seat. Team dates and explicit automatic policies keep
 // their own limits. Use the same predicate on reads and the guarded write.
 const raid376=(alias:string)=>`(${alias}.op_id=${alias}.id OR ${alias}.op_id GLOB 'series336:*')`;
 const interest376=(alias:string)=>`(${raid376(alias)} AND ${seatPolicySql335(alias+'.id')} IS NULL)`;
-const EVENT_COLUMNS = `${raid376('e')} AS raid, ${interest376('e')} AS open_interest, e.id, e.title, e.details, e.starts_at, ${cutoffSql332()} signup_cutoff, e.duration_min, e.ends_at, e.capacity, e.role_targets, e.status, e.revision, e.signup_generation, e.attendance_generation, e.created_by,
-  (SELECT ${DISPLAY} FROM site_users u WHERE u.discord_id = e.created_by) AS creator_name`;
+const eventColumns = () => `${raid376('e')} AS raid, ${interest376('e')} AS open_interest, e.id, e.title, e.details, e.starts_at, ${cutoffSql332()} signup_cutoff, e.duration_min, e.ends_at, e.capacity, e.role_targets, e.status, e.revision, e.signup_generation, e.attendance_generation, e.created_by,
+  CASE WHEN ${creatorVisible386('e')} THEN (SELECT ${DISPLAY} FROM site_users u WHERE u.discord_id=e.created_by) END AS creator_name,
+  (e.op_id='community370:'||e.id) AS community,
+  (SELECT account_incarnation FROM site_users WHERE discord_id=e.created_by) AS creator_birth,
+  (SELECT session_version FROM site_users WHERE discord_id=e.created_by) AS creator_version,
+  (SELECT generation FROM privacy_subjects WHERE subject_id=e.created_by) AS creator_generation,
+  CASE WHEN ${autoScope384} AND ${noTransfer384} THEN
+    (SELECT value FROM site_settings WHERE key='raid-native349:'||e.id) END AS native_raw`;
 /** The 'yes' answers to `eventExpr` whose owners qualify at the moment of the statement. */
 // Both an outstanding offer and a confirmed decision consume roster space.
 // On other events, Yes still occupies signup space as it did before .376.
@@ -206,7 +214,30 @@ export function parseField(field: EventField, raw: unknown, at: number): EventVa
 }
 
 // ---------- shapes ----------
-type EventRow = { raid:number; open_interest:number; signup_cutoff:number; id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null };
+type EventRow = { raid:number; open_interest:number; signup_cutoff:number; id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null;
+  community:number; creator_birth:string|null; creator_version:number|null; creator_generation:string|null;
+  native_raw:string|null; discordEventUrl?:string; creatorVisible?:boolean };
+
+// A public community date can be scheduled by a Council member without a
+// PRIME character. Never use this display flag for delegation or attendance.
+// Check opaque denial keys once per page. Keep receipt bodies and IDs private.
+async function calendarDetails386(env:Env,rows:EventRow[]){
+  const actors=[...new Set(rows.map(e=>e.created_by).filter((id):id is string=>!!id&&/^\d{17,20}$/.test(id)))];
+  if(!actors.length)return;
+  const keys=new Map(await Promise.all(actors.map(async id=>[id,await privacySubjectKey(env,id)] as const)));
+  const denied=await env.DB.prepare(`SELECT subject_key FROM privacy_denial_markers WHERE retain_until>unixepoch()
+    AND subject_key IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify([...keys.values()])).all<{subject_key:string}>();
+  const blocked=new Set(denied.results.map(x=>x.subject_key));
+  await Promise.all(rows.map(async e=>{
+    const key=e.created_by&&keys.get(e.created_by);
+    if(!key||blocked.has(key))return;
+    if(e.native_raw&&e.creator_name){
+      const link=await (await import('./raid-native349')).calendarLink386(env,e);
+      if(link)e.discordEventUrl=link;
+    }
+    e.creatorVisible=!!e.creator_name&&!/[\p{Cc}\p{Cf}<>]|\d{17}|#\d{4,}/u.test(e.creator_name);
+  }));
+}
 type MineRow = { event_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; revision: number; rsvp_starts_at: number; remind_mention: number; decision: Decision | null };
 type OwnAttendance = { event_id: string; state: string; source: string; reason_code: string | null; recorded_at: number };
 /** Stage 2 (15 Oct 2026): the organizer's roster decision, kept on the sign-up row with its own monotonic revision. `accepted` holds one of the event's places; bench and declined never do. */
@@ -384,7 +415,8 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
     status: e.status,
     revision: e.revision,
     signupGeneration: e.signup_generation,
-    organizer: { displayName: e.created_by !== null && e.creator_name && creatorQualifies ? e.creator_name : ORGANIZER_PLACEHOLDER },
+    organizer: { displayName: e.creatorVisible && e.creator_name && (creatorQualifies || e.community===1 || e.discordEventUrl) ? e.creator_name : ORGANIZER_PLACEHOLDER },
+    ...(e.discordEventUrl?{discordEventUrl:e.discordEventUrl}:{}),
     counts,
     mine: mine ? { status: mine.status, character: mine.character_name, raidRole: mine.raid_role, revision: mine.revision, changedSinceRsvp: mine.rsvp_starts_at !== e.starts_at, remindMention: mine.remind_mention === 1, decision: mine.decision ?? null } : null,
     myAttendance: own ? { state: own.state, source: own.source, reasonCode: own.reason_code, recordedAt: secondsToIso(own.recorded_at) } : null,
@@ -406,7 +438,7 @@ async function readEvent(env: Env, ctx: CommunityContext, id: string, known?: Vi
   const viewer = viewerOf(ctx); // round 5: a write passes the viewer it proved (`known`), so its hydration reads Discord no second time
   const limit = scanLimit(env);
   const out = await admittedRead(env, ctx, "confirmedGuildData", [
-    env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
+    env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM community_event_signups s WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?2)`).bind(id, limit + 1),
     env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(id),
     env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
@@ -419,6 +451,7 @@ async function readEvent(env: Env, ctx: CommunityContext, id: string, known?: Vi
   const e = (ev!.results as (EventRow & { creator_ok: number })[])[0];
   if (!e) return { event: null };
   if (((pre!.results[0] as { n: number } | undefined)?.n ?? 0) > limit) return { event: null, hydration: "too_large" };
+  await calendarDetails386(env,[e]);
   return { event: shapeFrom([e], counts!.results as CountRow[], mine!.results as MineRow[], ctx.features.has("attendance") ? (own!.results as OwnAttendance[]) : [], known ?? (await shownViewer(env, ctx, [e.created_by], hintOf(hint))), accepted!.results as AcceptedRow[])[0] ?? null };
 }
 const loadEvent = async (env: Env, ctx: CommunityContext, id: string, known?: Viewer): Promise<EventDto | null> => (await readEvent(env, ctx, id, known)).event;
@@ -490,7 +523,7 @@ export async function listEvents(request: Request, env: Env, ctx: CommunityConte
     const pageParams = [from, to, after ? 1 : 0, after?.startsAt ?? 0, after?.id ?? "", EVENT_LIMITS.pageSize + 1];
     const out = await admittedCommunityRead(env, ctx, [
       env.DB.prepare("SELECT e.starts_at, e.id FROM community_events e WHERE e.op_id NOT LIKE 'team316:%' AND e.ends_at > ?1 AND e.starts_at < ?2 ORDER BY e.starts_at, e.id LIMIT ?3").bind(from, to, limit + 1),
-      env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR} FROM community_events e WHERE e.id IN (${pageSql}) ORDER BY e.starts_at, e.id`).bind(...pageParams),
+      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR} FROM community_events e WHERE e.id IN (${pageSql}) ORDER BY e.starts_at, e.id`).bind(...pageParams),
       env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM community_event_signups s WHERE s.event_id IN (${pageSql}) AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?7)`).bind(...pageParams, limit + 1),
       env.DB.prepare(`${rosterTotals} WHERE s.event_id IN (${pageSql}) AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(...pageParams),
       env.DB.prepare(`${MINE_SELECT} WHERE s.discord_id = ?7 AND s.event_id IN (${pageSql})`).bind(...pageParams, viewer.id),
@@ -508,6 +541,7 @@ export async function listEvents(request: Request, env: Env, ctx: CommunityConte
     const page = rows.slice(0, EVENT_LIMITS.pageSize);
     const last = page.at(-1);
     const hint = hintOf(hintRow), shown = await shownViewer(env, ctx, page.map((e) => e.created_by), hint);
+    await calendarDetails386(env,page);
     const events = shapeFrom(page, counts!.results as CountRow[], mine!.results as MineRow[], ctx.features.has("attendance") ? (own!.results as OwnAttendance[]) : [], shown, accepted!.results as AcceptedRow[]);
     // round 5: `canCreate` shows the scheduling form; the create write proves the officer role again
     return apiJson({ from: secondsToIso(from), to: secondsToIso(to), events, canCreate: ctx.capabilities.confirmedGuildData && canCreateShown(shown, hint), nextCursor: rows.length > EVENT_LIMITS.pageSize && last ? encodeCursor([2, "events", from, to, digest, last.starts_at, last.id]) : null });
@@ -544,7 +578,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const limit = scanLimit(env);
     const out = await admittedCommunityRead(env, ctx, [
       // .373: recheck the assignment inside the same read as the private roster.
-      env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR},
+      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR},
         ((${assistantSql373("?1", "?2")}) AND ${qualifiesSql("?2")}) AS assistant_ok
         FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, viewer.id),
       env.DB.prepare(
@@ -605,8 +639,9 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const refs = viewer.organizer || proved;
     const canDelegate = proved && ownEvent && e.creator_ok === 1 && ctx.capabilities.confirmedGuildData &&
       e.raid === 1 && e.status === "scheduled";
+    await calendarDetails386(env,[e]);
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
-      ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved) } : {}),
+      ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved, e.creatorVisible===true) } : {}),
       ...(e.raid===1&&out[6]?{cardVisibility:await webVisibility382(env,ctx,out[6].results[0])}:{}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
         e.created_by !== null && e.raid === 1 && e.status === "scheduled" && e.starts_at > now(),
@@ -1020,7 +1055,7 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     // discloses (?2..?4), so an appointment withdrawn after the proof and before this read withholds the list.
     const war = appointmentSql(viewer, 2);
     const out = await admittedRead(env, ctx, "confirmedGuildData", [
-      env.DB.prepare(`SELECT ${EVENT_COLUMNS}, ${QUAL_CREATOR}, (${war.sql}) AS war_ok FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, ...war.values),
+      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR}, (${war.sql}) AS war_ok FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, ...war.values),
       env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id,s.status,s.raid_role`).bind(id),
       env.DB.prepare(`${unionSql226(env)} LIMIT ?2`).bind(id, limit + 1),
       env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
@@ -1041,6 +1076,7 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     const remaining = after ? ordered.filter((x) => x.key[0] > after!.key[0] || (x.key[0] === after!.key[0] && x.key[1] > after!.key[1])) : ordered;
     const page = remaining.slice(0, EVENT_LIMITS.pageSize);
     const last = page.at(-1);
+    await calendarDetails386(env,[e]);
     return apiJson({
       event: eventShape(e, tally(counts!.results as CountRow[]), (mine!.results as MineRow[])[0], viewer, e.creator_ok === 1, (own!.results as OwnAttendance[])[0]),
       attendance: page.map(({ r }) => staffRow(r)),

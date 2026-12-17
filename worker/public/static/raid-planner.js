@@ -78,7 +78,7 @@ function prepare(e) {
 }
 
 // Keep the local date, RSVP counts and the officer's decision together, even on a phone.
-function raidRow(h, item, at) {
+function raidRow(h, item, at, discordEventLink) {
   const {e, start, end} = item, c = e.counts, stopped = e.status === "cancelled", open = isOpen(e, at);
   const phase = stopped ? "Cancelled" : end <= at ? "Ended" : start <= at ? "In progress" : !open ? "Signups closed"
     : e.openInterest ? "Signups open" : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
@@ -98,7 +98,7 @@ function raidRow(h, item, at) {
       h("div",{class:"rp-meta"}, h("time",{datetime:e.startsAt},h("span",{class:"sr",text:dayName(start)+" "}),when),
         h("span",{class:"rp-phase"+(open && (e.openInterest || left(e)) ? " rp-open" : ""),text:phase})),
       h("h3",null,e.scheduleOnly ? e.title : h("a",{href:link,text:e.title})),
-      h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : (e.raidMeta?.leader ? "Leader · "+e.raidMeta.leader : "Organizer · "+e.organizer.displayName) + " · ") +
+      h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : (e.raidMeta?.leader ? "Leader · "+e.raidMeta.leader : "Created by "+e.organizer.displayName) + " · ") +
         (e.capacity === null ? "No player limit" : e.capacity + " players") +
         (e.openInterest && open ? " · Leader selects seats" : "")}),
       !e.scheduleOnly&&e.raidMeta?.channel?h("span",{class:"rp-host",text:e.raidMeta.channel}):null,
@@ -117,7 +117,8 @@ function raidRow(h, item, at) {
           "data-answer":place==="accepted"&&own==="Tentative"?"tentative":place||"unknown",text:decision})]:null,
         previous?" · Start changed, check your answer":""),
       e.scheduleOnly ? h("div",{class:"rp-bottom"},h("a",{class:"btn small",href:"#/apply",text:"Apply to join Olympus"})) :
-      h("div",{class:"rp-bottom"}, h("a",{class:"btn small",href:link,text:checkSeat?"Review my seat":open ? "View raid & RSVP" : "View raid"}),
+      h("div",{class:"rp-bottom"}, h("a",{class:"btn small",href:link,text:checkSeat?"Review my seat":(e.isRaid?"View raid":"View event")+(open?" & RSVP":"")}),
+        discordEventLink?.(e),
         h("a",{href:link+"/roster",text:e.openInterest?"Groups & signups":"Roster & waitlist"}))));
   card.querySelector(".rp-date").appendChild(raidSkin357(h,card,item.art));
   return card;
@@ -355,7 +356,7 @@ export async function renderRaidPlanner(body, options) {
     heading.textContent=selected?dayName(new Date(selected+"T12:00:00")):"Month agenda";
     allDays.hidden=!selected;
     status.textContent=shown.length===1?"1 event":shown.length+" events";
-    agenda.replaceChildren(...shown.map(item=>raidRow(h,item,at)));
+    agenda.replaceChildren(...shown.map(item=>raidRow(h,item,at,options.discordEventLink)));
     if(!shown.length)agenda.appendChild(h("p",{class:"rp-empty",text:!events.length?"No events this month. Try another month.":
       selected?"No matching events on this day. Show the full month or reset the filters.":"No matching events. Try a shorter name or reset the filters."}));
   }

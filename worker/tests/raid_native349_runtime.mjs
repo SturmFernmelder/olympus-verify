@@ -259,7 +259,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('Native receipt is removed only after the retained occurrence expires',await advanceNative349(env)==='expired'&&
       !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first());
     await checkDelayedCreation(env,check,o,at,final);
-    await checkNative384(env,check,o,provider);
+    await checkNative384(env,check,o,provider,api,regularCookie);
   }finally{
     await provider('off');
     env.EVENT_DISCORD_DELIVERY=was;
