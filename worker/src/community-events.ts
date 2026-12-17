@@ -740,8 +740,8 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
       const saved=await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,"");
       return saved&&"shown" in saved?apiJson({shown:saved.shown}):staleCard();
     }
-    if(choice!==undefined&&choice!=="signup"||choice===undefined&&("eventRevision" in body||"cardStamp" in body)||
-       choice==="signup"&&body.status==="no")throw new Bad("invalid_status");
+    if(choice!==undefined&&choice!=="signup"&&choice!=="signupHidden"||choice===undefined&&("eventRevision" in body||"cardStamp" in body)||
+       choice!==undefined&&body.status==="no")throw new Bad("invalid_status");
     if (!(RSVP_STATUSES as readonly unknown[]).includes(body.status)) throw new Bad("invalid_status");
     const status = body.status as RsvpStatus;
     let character: { name: string; key: string } | null = null;
@@ -761,8 +761,8 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const t = now();
     const nonce = randomToken(), newRef = randomToken();
     const limit = scanLimit(env);
-    const share=choice==="signup"?await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,"signup",nonce):null;
-    if(choice==="signup"&&!share?.grant)return staleCard();
+    const share=choice?await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,nonce):null;
+    if(choice&&!share?.grant)return staleCard();
     const writes = rsvpStatements(env, {
       reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
       eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision, nonce, newRef, at: t, limit, remindMention,

@@ -47,6 +47,10 @@ export function rsvpComponents219(event:Pick<CalendarEvent219,'id'|'revision'>&P
  return [{type:1,components:buttons.slice(0,4)},{type:1,components:[...buttons.slice(4),...(actor ? [{type:2 as const,style:2,label:'Raid hub',custom_id:['r222',actor.id,actor.deadline,'hub','-',0,1].join(':')}] : []), {type:2,style:5,label:'Open raid',url:siteMemberLink(host,'community/calendar/'+event.id)}]}];
 }
 export interface Answer219 {content?:string;embeds?:GuildEmbed219[];components?:(ActionRow|HubRow222)[]}
+function signupNotice384(a:GuildActor219,choice:unknown):string {
+ return a.guild===OLYMPUS_FOREVER_ID&&choice!=='absent'?
+  ' Forever raid cards show signups by default. Previous hide choices stay in place. Use /raid hub → this date → Hide me from card.':'';
+}
 export function assertGuildAnswer219(answer:Answer219):void {
  if((answer.content?.length??0)>2000||(answer.embeds?.length??0)>10||(answer.components?.length??0)>5)throw Error('This result exceeds Discord limits. Narrow your selection and try again.');
  let chars=0;
@@ -72,7 +76,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
     if(offer)return {content:offer.text,components:offer.control?[{type:1,components:[offer.control]}]:[]};
     if(current&&current.status==='scheduled'&&current.starts_at>now()&&current.signup_cutoff<=now())return {content:'Signups have closed. Choose Absent to withdraw before the start.'};
   }
-  return {content:ok?`${component[3]==='bench'?'Bench requested.':'Your '+component[3]+' preference was saved.'} Open /raid hub to check this date and confirm an offered seat.`:'Nothing changed. The event, roster capacity, account or button revision is no longer current. Open the calendar and check your signup.'};
+  return {content:ok?`${component[3]==='bench'?'Bench requested.':'Your '+component[3]+' preference was saved.'} Open /raid hub to check this date and confirm an offered seat.`+signupNotice384(a,component[3]):'Nothing changed. The event, roster capacity, account or button revision is no longer current. Open the calendar and check your signup.'};
  }
  if(name==='guide'||name==='forever'){
   const aliases:Readonly<Record<string,string>>={guide:'class',talents:'talent',consumables:'consumes',buffs:'buffs',attunement:'attunement'};
@@ -83,7 +87,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(['schedule','create'].includes(sub)){
   if(a.guild===OLYMPUS_FOREVER_ID&&!/(?:Z|[+-]\d\d:\d\d)$/i.test(String(v.starts??'').trim()))return previewRaid380(env,a,i,v);
   const event=await createCalendar219(env,a,{...v,source381:`/${name} ${sub}`});
-  return {content:'Raid scheduled. These buttons update your own signup. Use /raid remind to arm a public reminder.',embeds:[await raidDetail381(env,a,event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
+  return {content:'Raid scheduled. Olympus checks for a Discord event and a single public announcement. These buttons update your own signup.',embeds:[await raidDetail381(env,a,event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
  }
  if(sub==='list'){
   const events=await readCalendar219(env,a,undefined,page219(v.page),false,true);
@@ -110,7 +114,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
     const offer=e&&await offerControl374(env,a,e);
     if(offer)return {content:offer.text,components:offer.control?[{type:1,components:[offer.control]}]:[]};
   }
-  return {content:ok?(await (await import('./raid-seat-policy335')).seatOutcome335(env,a,id))??(v.choice==='absent'?'Your withdrawal was recorded.':'Your signup preference was saved. Open this date in /raid hub to confirm an offered seat.'): (v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
+  return {content:ok?((await (await import('./raid-seat-policy335')).seatOutcome335(env,a,id))??(v.choice==='absent'?'Your withdrawal was recorded.':'Your signup preference was saved. Open this date in /raid hub to confirm an offered seat.'))+signupNotice384(a,v.choice): (v.choice!=='absent'&&event.starts_at>now()&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. The event may have started, filled or changed; check the current calendar.')};
  }
  if(sub==='remind'){
   const op=await consentCalendarReminder219(env,a,id,String(v.mode));

@@ -8192,7 +8192,7 @@
     const reconcile = h("button", { class: "btn small", type: "button", text: "Check existing message" });
     const link = h("div", { class: "btn-row" });
     add(panel, frame("Discord announcement", h("a", { class: "btn small", href: eventHref(id), text: "Back to event" }),
-      h("p", { text: "Review the message below before publishing to the configured raid announcement channel. Olympus Forever uses #raid-announcements. Members can answer with the Discord buttons or on the website. The organizer confirms the roster." }), status, preview, exactDetails, link,
+      h("p", { text: "Olympus automatically announces new public dates once in Forever. Check #raid-announcements for raids and #announcements for guild events. Use this preview for older manual raid posts." }), status, preview, exactDetails, link,
       h("div", { class: "btn-row" }, publish, remove, refresh),
       fieldBox("event-discord-message", "Find an announcement after a lost answer", message, { hint: "In the raid announcement channel, copy the bot’s message link and check it here." }), reconcile));
     const buttons = () => {
@@ -8213,6 +8213,7 @@
       showPreview(data.payload && data.payload.content);
       clear(link); if (d && d.messageUrl) link.appendChild(h("a", { class: "btn small", href: d.messageUrl, target: "_blank", rel: "noopener noreferrer", text: "Open Discord announcement" }));
       status.textContent = storageUnavailable ? "This tab cannot preserve operation status. Publication is held; use a browser tab with session storage available." :
+        data.automaticNotice ? "Olympus handles this announcement automatically. Check Discord for delivery before following up." :
         data.publicationClosed ? "Publication is closed for this event because an earlier announcement could not be safely resolved within its retention period. It cannot be posted again." :
         pending || (d && ["claimed", "unknown"].includes(d.state)) ? "The outcome is unresolved. Refresh status or check the existing Discord message; do not post another announcement." :
         d && d.removalPending ? "Removal is pending. Check the existing message before completing removal." :
@@ -8399,14 +8400,14 @@
     });
     return box;
   }
-  const sharingNotice382 = "Anyone who can see this date’s signup or announcement card in Olympus Forever can see your display name, raid role, class icon if supplied, seat status and group. Cards refresh periodically.";
+  const sharingNotice382 = "By default, readers of this raid’s signup and announcement cards in Olympus Forever see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. Hide your name to count only toward your role. Your choice stays with this date when you change your answer.";
   function sharingControl382(e, reload) {
     const choice=e.cardVisibility;
     if(!e.isRaid||!choice?.canToggle||!e.mine)return null;
     const user=S.user,route=currentRoute(), shown=choice.shown;
     const button=h("button",{type:"button",class:"btn small",text:shown?"Hide me from card":"Show me on card"});
     const live=()=>S.signedIn&&user===S.user&&route===currentRoute()&&button.isConnected;
-    const status=h("span",{role:"status",class:"muted small",text:shown?"Sharing enabled for this answer":"Sharing off for this answer"});
+    const status=h("span",{role:"status",class:"muted small",text:shown?"Visible on this raid’s cards":"Hidden on this raid’s cards"});
     button.addEventListener("click",async()=>{
       if(button.disabled||!live())return;
       button.disabled=true;
@@ -8423,7 +8424,7 @@
       }
     });
     return h("div",{class:"stack"},h("div",{class:"btn-row"},button,status),
-      h("p",{class:"muted small",text:sharingNotice382+" This changes only the card. It does not submit or confirm a seat."}));
+      h("p",{class:"muted small",text:sharingNotice382+" Cards refresh periodically. Your seat and reminders stay unchanged."}));
   }
   function rsvpForm(e, reload) {
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
@@ -8437,8 +8438,8 @@
     const character = h("input", { type: "text", value: e.mine && e.mine.character ? e.mine.character : "", placeholder: "First Last" });
     const raidRole = selectOf(Object.keys(RAID_ROLE_LABELS).map((k) => ({ key: k, label: RAID_ROLE_LABELS[k] })), e.mine && e.mine.raidRole ? e.mine.raidRole : "", { placeholder: "No raid role" });
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
-    const share=e.isRaid&&e.cardVisibility&&!closed&&!late?h("input",{type:"checkbox",checked:false,autocomplete:"off"}):null;
-    const syncSharing=()=>{if(share){share.disabled=status.value==="no";if(share.disabled)share.checked=false;}};
+    const hide=e.isRaid&&e.cardVisibility&&!closed&&!late?h("input",{type:"checkbox",checked:e.cardVisibility.hidden===true,autocomplete:"off"}):null;
+    const syncSharing=()=>{if(hide)hide.disabled=status.value==="no";};
     status.addEventListener("change",syncSharing);syncSharing();
     const err = errorLine(""); err.hidden = true;
     const save = h("button", { class: "btn", type: "submit", text: e.mine ? "Change my answer" : "Answer" });
@@ -8462,9 +8463,8 @@
       fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
       fieldBox("rsvp-role", "Raid role (optional)", raidRole),
       fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
-      share?fieldBox("rsvp-sharing","Show me on card with this answer",share,{hint:sharing?
-        "Submitting a new answer turns sharing off unless you check this box. Confirming a seat keeps your current choice.":
-        sharingNotice382+" Leave unchecked to keep your name off the card."}):null,
+      hide?fieldBox("rsvp-sharing","Hide me on Discord cards for this raid",hide,{hint:sharing?
+        "Save your answer to apply this choice. You can also change card visibility separately below.":sharingNotice382}):null,
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
         (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
       err, h("div", { class: "btn-row savebar static" }, save));
@@ -8476,7 +8476,8 @@
       if (!status.value) { err.textContent = COMMUNITY_ERRORS.invalid_status; err.hidden = false; return; }
       save.disabled = true;
       const payload = { eventId: e.id, status: status.value, revision: e.mine ? e.mine.revision : 0, character: character.value.trim() ? character.value.trim() : null, raidRole: raidRole.value || null, remindMention: remind.checked };
-      if(share?.checked&&status.value!=="no")Object.assign(payload,{cardChoice:"signup",cardStamp:e.cardVisibility.stamp,eventRevision:e.revision});
+      if(hide&&status.value!=="no"&&(hide.checked||e.cardVisibility.hidden===true))
+        Object.assign(payload,{cardChoice:hide.checked?"signupHidden":"signup",cardStamp:e.cardVisibility.stamp,eventRevision:e.revision});
       try {
         const out = await api("PUT", "/api/community/events/rsvp", payload);
         if (eventWithheld(out)) { receiptBar("Answer saved. ", `Your answer was stored, but the event cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). The answer stands.`); await reload(); return; } // .108: a valid withheld receipt
@@ -9131,7 +9132,7 @@
         feedback,
         leaderBox,
         fieldBox("ev-channel","Meeting room",channel),
-        fieldBox("ev-post","Discord destination",post,{hint:"Review a #raid-announcements notice before publishing. Saving a date alone sends no announcement.",hintBelow:true}),
+        fieldBox("ev-post","Discord destination",post,{hint:"Each new public raid gets a Discord event and one @everyone notice in #raid-announcements. Choose #raid-leads for a staff preview without either. Signup threads are separate.",hintBelow:true}),
         staff,
       ],
       values:()=>({leaderId:leader.value, channelId:channel.value, postId:post.value}),
@@ -9246,8 +9247,7 @@
     const opId = b64url(16); // fixed for this form: a retry after a lost answer replays the same creation (the event's id is this id)
     const destination = payload => {
       if (!communityReader()) return "#/community/raid-planner" + (raid ? "/" + opId : "");
-      const announce = raid && payload?.postId === "1578863624179548270" && (can("organizer") || can("confirmedGuildData"));
-      return eventHref(opId) + (announce ? "/discord" : "");
+      return eventHref(opId);
     };
     const pending = h("div");
     let frozen = null; // .103: the exact payload whose answer was lost
@@ -9293,8 +9293,8 @@
     }, {raid});
     add(body, frame(title, h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
       h("p", { class: "muted small", text: raid
-        ? "All signed-in members can see the raid title, time and available places. Keep private information out of the title. Verified guild members can respond in the calendar."
-        : "This date appears on the guild calendar. Choose Schedule a raid in the planner to include it in upcoming raids." }), form, pending));
+        ? "Members can see the raid title, time and open seats. Public raids appear in Discord Events and notify everyone once in #raid-announcements. Keep private information out of the title."
+        : "Schedule adds this date to the guild calendar and Discord Events. Olympus will post the title, time and details to #announcements with @everyone once. Keep private information out of the form. For raid signups, use Schedule a raid." }), form, pending));
   }
   async function organizerEditEvent(body, id) {
     const holder = h("div", { class: "stack" });

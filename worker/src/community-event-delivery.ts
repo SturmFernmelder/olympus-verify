@@ -3,6 +3,7 @@
  * A durable claim precedes each Discord effect. A lost response is held, never treated as permission to post again.
  * This is publication only: it registers no command, scheduler, reminder, role writer or new authority capability.
  */
+import {eventNoticeFree384} from './event-notice-key384';
 import {foreverRaidMode, validForeverInstall, OLYMPUS_FOREVER_ID, FOREVER_RAID_CHANNEL} from './forever-discord';
 import type { Env } from "./env";
 import { projectOwnPublicationCopy } from './privacy-account-coverage';
@@ -26,7 +27,7 @@ const safeResult = (v: unknown) => typeof v === "string" && /^published382:\d{1,
   : typeof v === "string" && (RESULTS as readonly string[]).includes(v) ? v : null;
 type State = "claimed" | "posted" | "refused" | "unknown" | "removed";
 export interface Destination { guild: string; channel: string; host: string }
-interface EventRow { id: string; title: string; starts_at: number; duration_min: number; status: string; revision: number; created_at: number; retain_until: number; publication_closed: number; created_by?: string | null }
+interface EventRow { automatic_notice?:number; id: string; title: string; starts_at: number; duration_min: number; status: string; revision: number; created_at: number; retain_until: number; publication_closed: number; created_by?: string | null }
 interface Delivery {
   event_id: string; purpose: "publication"; event_revision: number; starts_at: number; guild_id: string; channel_id: string;
   message_id: string | null; frozen_content: string | null; payload_hash: string | null; op_id: string; claim_nonce: string;
@@ -282,7 +283,7 @@ async function read(env: Env, ctx: RaidTeamContext, eventId: string): Promise<{ 
     const f = seniorFence(authority, 3, 4);
     const managed = `(created_by = ?2 OR ${f.sql}) AND retain_until > ${DB_NOW}`;
     const out = await admittedRead(env, ctx, "confirmedGuildData", [
-      env.DB.prepare(`SELECT id,title,starts_at,duration_min,status,revision,created_at,retain_until,publication_closed,created_by FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND ${managed}`).bind(eventId, me, f.flag, ...f.values),
+      env.DB.prepare(`SELECT id,title,starts_at,duration_min,status,revision,created_at,retain_until,publication_closed,created_by,NOT ${eventNoticeFree384('community_events.id')} AS automatic_notice FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND ${managed}`).bind(eventId, me, f.flag, ...f.values),
       env.DB.prepare(`SELECT * FROM community_event_deliveries WHERE event_id=?1 AND purpose='publication' AND retain_until>${DB_NOW}
         AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND ${managed})`).bind(eventId, me, f.flag, ...f.values),
     ]);
@@ -328,7 +329,8 @@ export async function eventDeliveryPreview(request: Request, env: Env, ctx: Raid
     return apiJson({ eventId, revision: current.event.revision, enabled: enabled(env), payload,
       payloadHash, publicationClosed: current.event.publication_closed === 1, publicationBlock: current.event.publication_closed === 1 ? "publication_closed" : null,
       previousVenueHeld:!!d && priorVenueBlocks(current.delivery,d),
-      canPublish: !!d && !!payload && !priorVenueBlocks(current.delivery,d) && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
+      automaticNotice: !!current.event.automatic_notice,
+      canPublish: !current.event.automatic_notice && !!d && !!payload && !priorVenueBlocks(current.delivery,d) && enabled(env) && current.event.publication_closed === 0 && current.event.status === "scheduled" && current.event.starts_at > now() && current.event.starts_at <= current.event.created_at + START_HORIZON_S && current.delivery?.cleanup_requested !== 1,
       delivery: summary(current.delivery, current.event) });
   } catch (e) { return bad(e) ?? Promise.reject(e); }
 }
@@ -526,6 +528,7 @@ export async function eventDeliveryPublish(request: Request, env: Env, ctx: Raid
       (event_id,purpose,event_revision,starts_at,guild_id,channel_id,message_id,frozen_content,payload_hash,op_id,claim_nonce,state,cleanup_requested,actor,actor_account_incarnation,session_version,session_expires,created_at,updated_at,retain_until,result_code)
       SELECT id,'publication',revision,starts_at,?8,?9,?10,?11,?12,?13,?14,'claimed',0,?2,'${s.accountIncarnation}',?3,?4,${DB_NOW},${DB_NOW},retain_until,NULL FROM community_events
       WHERE id=?1 AND op_id NOT LIKE 'team316:%' AND publication_closed=0 AND revision=?5 AND status='scheduled' AND starts_at>${DB_NOW} AND starts_at<=created_at+${START_HORIZON_S} AND retain_until>${DB_NOW} AND (created_by=?2 OR ${senior.sql})
+      AND ${eventNoticeFree384('community_events.id')}
       AND title=?15 AND starts_at=?16 AND duration_min=?17 AND ${fenceSql("confirmedGuildData", 2, 3, 4,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
       ON CONFLICT(event_id,purpose) DO UPDATE SET event_revision=excluded.event_revision,starts_at=excluded.starts_at,guild_id=excluded.guild_id,channel_id=excluded.channel_id,
         message_id=excluded.message_id,frozen_content=excluded.frozen_content,payload_hash=excluded.payload_hash,op_id=excluded.op_id,claim_nonce=excluded.claim_nonce,state='claimed',

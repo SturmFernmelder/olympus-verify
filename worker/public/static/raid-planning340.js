@@ -732,7 +732,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    draftKey=pendingKey+"."+v.viewer;
    const copy=sub("Copy raid setup");
    copy.append(node("p",v.copy.minutes+" minutes · "+(v.copy.capacity?v.copy.capacity+" roster seats":"no roster limit")+
-    ". Keeps role targets, seat rules, questions and emoji. Choose a new start. The new raid has no signups, announcements, reminders or custom deadline."));
+    ". Keeps role targets, seat rules, questions and emoji. Choose a new start. The new raid starts without signups, reminders or a custom deadline. A public date gets a Discord event and one @everyone notice."));
    try{const raw=sessionStorage.getItem(draftKey),op=raw&&JSON.parse(raw).operation;if(op)copy.append(button("Check my last scheduling request",()=>recover(op)));}catch{}
    scheduleButton(copy,v);
   }
@@ -752,6 +752,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    const b=sub("My class, specialization and organizer note"),cls=select("Class",[["","Undeclared"],...Object.keys(v.classes).map(k=>[k,cap(k)])],o.cls),
     spec=select("Specialization",[]);
    const specs=()=>spec.fill([["","Undeclared"],...(v.classes[cls.c.value]||[]).map(s=>[s.key,s.label])]);specs();spec.c.value=o.spec;cls.c.addEventListener("change",specs);
+   b.append(node("p","Forever raid cards show your declared class or your selected verified character’s class. Hiding your name on this date hides your class too. Specialization and organizer notes stay off the cards.","muted small"));
    form(b,"Save class and specialization",[cls,spec],()=>write({...base,action:"class",cls:cls.c.value,spec:spec.c.value}));
    const note=field("Private note for this raid’s organizers",o.note,"textarea",180);form(b,"Save organizer note",[note],()=>write({...base,action:"note",note:note.c.value.trim()}));
    if(v.questions.length){const answers=sub("My private signup answers"),fields=v.questions.map(q=>field(q,o.answers.find(r=>r.question===q)?.answer||"","textarea",160));

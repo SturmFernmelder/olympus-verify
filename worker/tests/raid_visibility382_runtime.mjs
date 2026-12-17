@@ -33,17 +33,25 @@ export async function checkVisibility382(env,check,api,creator,member,owner,raid
    .find(control=>control.custom_id?.split(':')[3]===action)?.custom_id;
  try{
    const first=(await read()).event;
-   check('new signup starts private and a participant cannot display a missing answer',
-     first.cardVisibility?.shown===false&&first.cardVisibility.canToggle===false&&(await state())===null);
+   check('a new signup defaults to visible but no missing answer appears on a card',
+     first.cardVisibility?.shown===false&&first.cardVisibility.hidden===false&&first.cardVisibility.canToggle===false&&(await state())===null);
+   const pre=await hub(['r222',owner.id,owner.deadline,'event',id,rev,1].join(':'),owner);
+   const beforeButton=pick(pre,'cardhide');
+   if(!beforeButton)throw Error('Missing pre-signup hide option');
+   await hub(beforeButton,owner);
+   check('a member can hide before signing up without manufacturing an RSVP or changing another member’s default',
+     (await read(creator)).event.cardVisibility.hidden===true&&!(await read(creator)).event.mine&&
+     (await read()).event.cardVisibility.hidden===false);
    const body={...choice(first,'signup'),status:'yes',raidRole:'healer',remindMention:true};
    check('sharing cannot cross accounts, change venue or add a name without a saved answer',
      (await update(body,creator)).status===409&&(await update({...body,status:'no'})).status===400&&
      await visibilityState382({...env,FOREVER_RAID_CHANNEL_ID:undefined},raider,id,rev)===null&&!await visible());
-   const wrote=await update(body);
+   const wrote=await update({status:'yes',raidRole:'healer',remindMention:true,revision:0});
    if(wrote.status!==200)throw Error('Sharing signup rejected '+wrote.status+' '+wrote.data.error);
    const current=(await read()).event,original=await snapshot();
-   check('website signup can opt in explicitly and Discord reads the same choice without returning the nonce',
+   check('an existing website signup without any sharing record is visible in Discord without returning the nonce',
      current.cardVisibility.shown&&current.cardVisibility.canToggle&&(await state())?.shown&&await visible()&&
+     (await db.prepare("SELECT count(*) AS n FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='raidVisibility382'").bind(id,raider.id).first()).n===0&&
      !JSON.stringify(current).includes(JSON.parse(original).write_nonce));
    const hide=await update(choice(current,'hide'));
    const hidden=await state();
@@ -100,16 +108,29 @@ export async function checkVisibility382(env,check,api,creator,member,owner,raid
      fields.includes('Healer')&&fields.includes('G3')&&fields.includes('Priest')&&!fields.includes('TestSpec')&&
      !fields.includes('TestPrivateNote')&&!fields.includes(raider.id));
    const beforeWithdraw=await state();
-   check('withdrawal and a new Discord signup cannot inherit the old permission',
+   check('withdrawal removes the name and a new Discord signup retains the per-date setting, never a stale button',
      await rsvpCalendar219(env,raider,id,rev,'absent')&&!await visible()&&
-     await rsvpCalendar219(env,raider,id,rev,'tank')&&!await visible()&&await toggle('show',beforeWithdraw.stamp)===null);
+     await rsvpCalendar219(env,raider,id,rev,'tank')&&await visible()&&await toggle('show',beforeWithdraw.stamp)===null);
+   const newSignup=(await read()).event;
+   const privateAnswer=await update({...choice(newSignup,'signupHidden'),raidRole:'tank',status:'yes'});
+   check('web Hide with signup is atomic, top-level state is shared and the prior affirmative control is stale',
+     privateAnswer.status===200&&!await visible()&&(await state())?.hidden===true&&
+     (await update({...choice(newSignup,'signup'),raidRole:'healer',status:'yes'})).status===409&&!await visible());
+   check('the new Hide and any older withdrawal record survive Discord re-answer, withdrawal and return',
+     await rsvpCalendar219(env,raider,id,rev,'melee')&&!await visible()&&
+     await rsvpCalendar219(env,raider,id,rev,'absent')&&!await visible()&&
+     await rsvpCalendar219(env,raider,id,rev,'tank')&&!await visible()&&(await read()).event.cardVisibility.hidden);
    const hiddenRows=JSON.stringify((await raidSnapshot382(env,id,rev)).fields);
    check('a new private answer counts once toward tank and no longer shows class or group',
      hiddenRows.includes('Tank')&&hiddenRows.includes('1 private')&&!hiddenRows.includes('Priest')&&!hiddenRows.includes('G3'));
    check('a new affirmative choice works for the replacement signup',await toggle('show',(await state()).stamp)&&await visible());
+   // Exact .382 legacy records are narrower than the new per-date setting.
+   await db.prepare(`INSERT INTO community_event_changes(event_id,actor,at,action,fields)
+     SELECT event_id,discord_id,unixepoch(),'updated',json_array('raidVisibility382',1,rsvp_starts_at,write_nonce)
+     FROM community_event_signups WHERE event_id=?1 AND discord_id=?2`).bind(id,raider.id).run();
    const move=(revision,offset)=>api(creator,'/events/update',{eventId:id,revision,startsAt:new Date((raid.starts_at+offset)*1000).toISOString()},'POST',env);
    check('moving a raid and restoring the original clock time does not resurrect an old opt-in',
-     (await move(rev,3600)).status===200&&!await visible()&&(await move(rev+1,0)).status===200&&!await visible());
+     await visible()&&(await move(rev,3600)).status===200&&!await visible()&&(await move(rev+1,0)).status===200&&!await visible());
    const markers=(await db.prepare("SELECT fields FROM community_event_changes WHERE event_id=? AND actor=? AND json_extract(fields,'$[0]')='raidVisibility382' ORDER BY id").bind(id,raider.id).all()).results;
    check('export supplies field names only and fails closed on malformed consent',
      markers.length>1&&markers.every(({fields})=>metadataFields219(fields)?.join()===

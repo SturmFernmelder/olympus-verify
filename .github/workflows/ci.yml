@@ -22,7 +22,7 @@ jobs:
   worker:
     name: worker
     runs-on: ubuntu-latest
-    # Allow for runner variation across the existing serial Workerd, Chromium and Watcher steps.
+    # Allow for runner variation across the Workerd, Chromium and Watcher steps.
     timeout-minutes: 22
     env:
       WRANGLER_SEND_METRICS: 'false'
@@ -60,19 +60,37 @@ jobs:
       - name: TypeScript, targeted genuine Workerd D1 behavior, D1 statement ceilings and query plans
         run: npm run qualify -- --target lease --target treasury --target reconciliation --target promotions
         working-directory: worker
-      - name: Verify website raid planning on genuine Workerd D1
+      # Workerd uses isolated D1 storage. Chromium serves its own fixtures on
+      # loopback. Both are read-only on the checkout and both must pass.
+      - name: Verify raid planning in Workerd D1 and responsive Chromium, including guides
         working-directory: worker
-        run: node scripts/qualification-workerd.cjs --group raidPlanner
-      - name: Verify website raid planning and guides in responsive Chromium
-        working-directory: worker
+        shell: bash
         run: |
-          node --test tests/raid_browser_process_test.mjs
-          node tests/application_availability372_test.mjs
-          node tests/member_home372_browser.mjs
-          node tests/raid_teams316_browser.mjs
-          node scripts/build-guide-reader369.mjs --check
-          node --test tests/guide_load369.mjs
-          node tests/field_guides358_browser.mjs
+          (
+            set -e
+            node scripts/qualification-workerd.cjs --group raidPlanner
+            node tests/event_notice384_workerd_test.cjs
+            node tests/raid_roster_view382.cjs
+            node tests/raid_icons382.cjs
+          ) &
+          runtime=$!
+          (
+            set -e
+            node --test tests/raid_browser_process_test.mjs
+            node tests/application_availability372_test.mjs
+            node tests/member_home372_browser.mjs
+            node tests/raid_teams316_browser.mjs
+            node scripts/build-guide-reader369.mjs --check
+            node --test tests/guide_load369.mjs
+            node tests/field_guides358_browser.mjs
+          ) &
+          browser=$!
+          runtime_status=0
+          browser_status=0
+          wait "$runtime" || runtime_status=$?
+          wait "$browser" || browser_status=$?
+          echo "Workerd exited $runtime_status and Chromium exited $browser_status"
+          (( runtime_status == 0 && browser_status == 0 ))
       - name: Verify the guild roster directory, profile registration and raid calendar
         working-directory: worker
         run: |

@@ -29,9 +29,13 @@ assert.match(empty[0].value,/Choose a signup option.*Seat offers are separate/);
 const invisible=seat(null,'ranged','confirmed','mage',20);
 assert.deepEqual(card([invisible],5200,icons),card([seat(null,'ranged','waitlist','priest',7)]));
 assert.deepEqual(card([invisible,invisible]),[
-  {name:'Signups · 2',value:'2 private\n/raid hub → choose this date → Show me on card',inline:false},
+  {name:'Signups · 2',value:'2 private\n/raid hub → choose this date → Hide me from card',inline:false},
   {name:'🏹 Ranged · 2',value:'2 private',inline:true}
 ]);
+const legacy=card([invisible,invisible]);
+legacy[0].value='2 private\n/raid hub → choose this date → Show me on card';
+assert.deepEqual(read(legacy),legacy);
+assert.equal(read([{...legacy[0],value:legacy[0].value+'!'},legacy[1]]),null);
 assert.deepEqual(card([invisible,seat(null,'tank')]).slice(1),[
   {name:'🛡️ Tank · 1',value:'1 private',inline:true},
   {name:'🏹 Ranged · 1',value:'1 private',inline:true}
@@ -51,6 +55,13 @@ const dirty=[seat('https://evil.example'),seat('<@123456789012345678>'),seat('di
 const safe=card(dirty,5200,{warrior:'<:x:123456789012345678>\n@here'});
 assert.deepEqual(lines(safe),['✓ 🪓 Name Here · War']);
 assert.match(safe[0].value,/8 private/);
+assert.deepEqual(lines(card([
+  {...seat('Ñò Life <OLYMPUS PRIME>'),globalName:'Unused Backup',username:'unused.name'},
+  {...seat('<@123456789012345678>'),globalName:'Second <MY GUILD>',username:'unused.name'},
+  {...seat('@everyone'),globalName:'💠',username:'third.name'},
+  {...seat(null),globalName:'Hidden',username:'hidden'},
+  {...seat('https://example.test'),globalName:'@here',username:'123456789012345678'},
+])),['✓ 🪓 Ñò Life · War','✓ 🪓 Second · War','✓ 🪓 third name · War']);
 assert.deepEqual(lines(card([seat('Góld',null,'confirmed','unknown',21),seat('Sílver',null,'confirmed',null,-1)])),
   ['✓ Góld','✓ Sílver']);
 for(const role of ['bench','tentative',null]){

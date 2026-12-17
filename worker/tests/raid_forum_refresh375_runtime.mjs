@@ -4,6 +4,8 @@ import {handleRaidComponent} from '../src/community-event-buttons';
 import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 import {sign} from '../src/site-core';
 import {matchesStarter348,forumPreview342} from '../src/raid-forum-provider342';
+import {rsvpCalendar219} from '../src/guild-calendar219';
+import {visibility382} from '../src/raid-visibility382';
 
 export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixture,read,queue,makeDue,id,thread,start}){
   const db=env.DB,key='raid-forum342:'+id;
@@ -74,8 +76,8 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     await registrations()===original,{edits:live.edits,posts:live.posts,renames:live.renames});
   const buttonIds=buttons.filter(b=>b.custom_id.startsWith('raid:')).map(b=>b.custom_id);
   const roles=buttons.filter(b=>b.custom_id.startsWith('r222:')).map(b=>b.custom_id);
-  check('refreshed starter has ten enabled controls for the current revision and no mentions or private notes',
-    buttons.length===10&&JSON.stringify(roles)===JSON.stringify(['tank','healer','melee','ranged','bench','view'].map(s=>'r222:signup381:'+id+':2:'+s))&&
+  check('refreshed starter has eleven enabled controls for the current revision and no mentions or private notes',
+    buttons.length===11&&JSON.stringify(roles)===JSON.stringify(['tank','healer','melee','ranged','bench','view','cardinfo'].map(s=>'r222:signup381:'+id+':2:'+s))&&
     JSON.stringify(buttonIds)===JSON.stringify(['yes','tentative','no'].map(s=>'raid:rsvp:'+id+':2:'+s).concat('raid:remind:'+id+':2'))&&
     buttons.every(b=>!b.disabled)&&JSON.stringify(live.message.allowed_mentions)==='{"parse":[]}'&&!live.message.content.includes('Private instructions'));
   await click('raid:rsvp:'+id+':1:no');
@@ -132,7 +134,7 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const reopened=await fixture();
   check('reopening restores only the current revision and its four-hour duration',
     reopen.status===200&&reopened.message.content.includes('4 hours (240 minutes)')&&
-    reopened.message.components.length===2&&reopened.message.components.every(r=>r.components.length===5)&&
+    reopened.message.components.length===3&&reopened.message.components.slice(0,2).every(r=>r.components.length===5)&&
     await cardIsCurrent(7)&&await registrations()===unchanged);
   const cancel=await api(officerCookie,'/events/cancel',{eventId:id,revision:7},'POST',env);
   await advanceForumRefresh375(env);
@@ -175,9 +177,9 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const rich=await fixture(),m=rich.message,embed=m.embeds[0],forum=rich.thread.id;
   const row=await db.prepare('SELECT id,title,revision,starts_at,duration_min FROM community_events WHERE id=?').bind(artId).first();
   const match=value=>matchesStarter348(row,forum,rich.thread,value);
-  check('Embed Links renders only the original approved text, one approved icon, and the two current control rows',
+  check('Embed Links renders only the original approved text, one approved icon, and the signup and privacy controls',
     rich.posts===next.posts+1&&m.content===''&&m.embeds.length===1&&embed.description===forumPreview342(row).content&&
-    embed.thumbnail.url.endsWith('icon-spell_nature_forceofnature.jpg')&&m.components.length===2&&
+    embed.thumbnail.url.endsWith('icon-spell_nature_forceofnature.jpg')&&m.components.length===3&&
     embed.url==='https://olympus.roachcouncil.com/?to='+encodeURIComponent('community/calendar/'+artId)&&
     !JSON.stringify(m).includes('Private instructions')&&match(m)&&await forumButton342(env,artId,1,forum,forum));
   const providerEmbed=patch=>match({...m,embeds:[{...embed,id:1,content_scan_version:4,...patch}]});
@@ -196,7 +198,7 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   check('calendar edits patch the approved embed and revision without re-posting',
     themed.posts===rich.posts&&themed.edits===rich.edits+1&&themed.message.id===forum&&
     themed.message.embeds[0].fields?.[0]?.name==='Signups · 0'&&
-    themed.message.components[2]?.components[0]?.label==='Show me on card'&&
+    themed.message.components[2]?.components[0]?.label==='Hide or show my name · visible by default'&&
     themed.message.embeds[0].description.includes('2 hours (120 minutes)')&&await forumButton342(env,artId,2,forum,forum));
   const rosterEvent={...row,revision:2,duration_min:120,roster382:(await read(artId)).roster382};
   const rosterEmbed=themed.message.embeds[0];
@@ -227,6 +229,19 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     (await fixture()).edits===themed.edits);
   await db.prepare("UPDATE site_settings SET value=json_set(value,'$.refreshAfter',unixepoch()+600) WHERE key=?")
     .bind(otherKey).run();
+  const myAnswer=async()=>JSON.stringify(await db.prepare(
+    'SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(artId,r.id).first());
+  const saved=await rsvpCalendar219(env,r,artId,2,'tank');
+  const namedResult=await advanceForumRefresh375(env),named=await fixture(),baseline=await myAnswer();
+  check('an eligible signup updates the existing forum card with a name by default',
+    saved&&namedResult==='updated'&&named.posts===themed.posts&&named.edits===themed.edits+1&&
+    named.message.embeds[0].fields[0].name==='Signups · 1'&&!JSON.stringify(named.message.embeds).includes('1 private'));
+  const hidden=await visibility382(env,r,artId,2,'hide');
+  const hiddenResult=await advanceForumRefresh375(env),masked=await fixture();
+  check('hiding without a new signup revision refreshes the same card without a ping or a second signup',
+    hidden===false&&hiddenResult==='updated'&&masked.posts===named.posts&&masked.edits===named.edits+1&&
+    masked.message.id===forum&&JSON.stringify(masked.message.embeds).includes('1 private')&&
+    JSON.stringify(masked.message.allowed_mentions)==='{"parse":[]}'&&await myAnswer()===baseline);
   await wake();
   const redacted=await advanceForumRefresh375({...env,SITE_ADMINS:''});
   const cleared=await fixture();

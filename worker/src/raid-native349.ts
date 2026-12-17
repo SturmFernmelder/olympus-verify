@@ -1,4 +1,4 @@
-/** One opt-in external Discord event per retained guild occurrence. The
+/** One external Discord event per retained guild occurrence. The
  * authority, native ID and approved field digests are sealed per raid. No
  * title, account identifier, signup, attendance or private details in D1. */
 import type {Env} from './env';
@@ -12,8 +12,9 @@ import {OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot} from './forever-discor
 import {privacySubjectKey,privacySubjectWritableSql} from './privacy-serving-authority';
 import {SeatRead344,snow343} from './raid-resources343-provider';
 import {forumEnabled342} from './raid-forum342';
+import {autoKind384,autoScope384,autoAuthority384} from './event-scope384';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
-import {eventsPath349,inventory349,nativeBot349,nativeDigest349,nativePayload349,ownedNative349,readNative349,
+import {eventsPath349,inventory349,NativeCollision384,nativeBot349,nativeDigest349,nativePayload349,ownedNative349,readNative349,
   type NativePlan349} from './raid-native349-provider';
 
 const title='Discord Scheduled Event',prefix='raid-native349:';
@@ -28,7 +29,7 @@ const stamp=(n:number)=>new Date(n*1000).toISOString().slice(0,16).replace('T','
 const when=(p:NativePlan349)=>stamp(p.starts)+' · '+(p.ends-p.starts)/60+' minutes';
 
 type Source=NativePlan349&{id:string;revision:number;actor:string;birth:string;generation:string|null;version:number;
-  closed:number;status:string;paired:number;raw:string|null};
+  closed:number;status:string;paired:number;raw:string|null;automatic:number;community:number;transfer:string|null};
 // Only a fixed stage is sealed with a refused/held receipt. Neither response
 // bodies nor the organizer's identity, error text or credentials are retained.
 const checks350={
@@ -41,24 +42,41 @@ const checks350={
   rejected:'Discord refused the request. Compare the title, date and location with the original before trying again.',
   forbidden:'Discord denied publication. Ask a moderator to check the bot’s current event permissions.'
 };
-type Receipt={pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+type Receipt={reservedStart?:number;automatic?:true;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
 type Review={a:GuildActor219;until:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
-const source=(env:Env,id:string,marker:string|null=null)=>env.DB.prepare(`SELECT e.id,e.title name,e.revision,e.starts_at starts,e.ends_at ends,
+// A public calendar date can be scheduled by an officer without an in-game
+// character. That grants no access to a roster or manual publishing tools.
+const scheduledActor=`(${autoKind384}) AND u.in_server=1 AND u.denied=0
+  AND NOT EXISTS(SELECT 1 FROM members m WHERE m.discord_id=e.created_by AND m.banned=1)`;
+const manualActor=`${qualifiesSql('e.created_by')}
+  AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=e.created_by AND c.status='member' AND c.verified_at IS NOT NULL)`;
+const source=(env:Env,id:string,marker:string|null=null,automatic=false)=>env.DB.prepare(`SELECT e.id,e.title name,e.revision,e.starts_at starts,e.ends_at ends,
   e.created_by actor,e.status,e.publication_closed closed,u.account_incarnation birth,u.session_version version,p.generation,
+  ${automatic?1:0} automatic,e.op_id='community370:'||e.id community,
+  (SELECT value FROM site_settings WHERE key='raid-tools343:transfer:'||e.id) transfer,
   EXISTS(SELECT 1 FROM site_settings x WHERE x.key='raid-tools343:transfer:'||e.id
     AND CASE WHEN json_valid(x.value) THEN json_extract(x.value,'$.data') IS NOT '' ELSE 1 END) paired,
   (SELECT value FROM site_settings WHERE key=?2) raw
   FROM community_events e JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
-  WHERE ${scope} AND ${qualifiesSql('e.created_by')} AND ${privacySubjectWritableSql('e.created_by')}
-  AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=e.created_by AND c.status='member' AND c.verified_at IS NOT NULL)
+  WHERE ${scope} AND ${automatic?scheduledActor:manualActor} AND ${privacySubjectWritableSql('e.created_by')}
   AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=e.created_by AND j.state<>'complete')
   AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers m WHERE m.subject_key=?3 AND m.retain_until>unixepoch())`)
   .bind(id,prefix+id,marker);
 const plainName=(name:string)=>name.trim()===name&&name.length>0&&name.length<=80&&
   !/[@<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|https?:|discord\.gg|:\/\/|(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iu.test(name);
+function transfer384(s:Source):string|undefined{
+  if(!s.paired)return;
+  // A transferred signup is never an RSVP or native publisher grant.
+  // Use only its validated external ID to block duplicate listings.
+  if(!s.automatic||s.community||!s.transfer)throw changed();
+  const entry=JSON.parse(s.transfer);
+  if(!entry||!snow343(entry.data)||typeof entry.nonce!=='string'||!valid.test(entry.nonce)||
+     entry.starts!==s.starts||!Number.isSafeInteger(entry.retain)||entry.retain<=now())throw changed();
+  return entry.data;
+}
 const canPublish=(s:Source)=>s.status==='scheduled'&&!s.closed&&!s.paired&&
   s.starts>now()&&s.starts<=now()+366*86400&&[s.starts,s.ends].every(Number.isSafeInteger)&&
   s.ends-s.starts>=900&&s.ends-s.starts<=43200&&plainName(s.name);
@@ -72,25 +90,43 @@ async function parse(env:Env,id:string,raw:string){
   return q;
 }
 
-async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review){
+async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review,start?:Source){
   const raw=JSON.stringify({...q,seal:await seal(env,id,q)});
+  // A simultaneous callback for the same occurrence loses the key CAS.
+  // Serialize all original POSTs at one start, including manual ones. The
+  // second inventory must see the first completed write even for different
+  // names of the same raid. Pin the instant in the sealed claim so that a
+  // concurrent calendar edit cannot move the lock. Unknown writes stay held.
+  const serial=q.mode==='sending'&&q.id===null?`AND NOT EXISTS (
+    SELECT 1 FROM site_settings locked WHERE locked.key GLOB 'raid-native349:*' AND locked.key<>?1
+    AND CASE WHEN json_valid(locked.value) THEN
+      json_extract(locked.value,'$.mode') IN ('sending','unknown')
+      AND json_extract(locked.value,'$.reservedStart')=json_extract(?2,'$.reservedStart')
+      ELSE 1 END)`:'';
+  const free=start?`AND EXISTS (SELECT 1 FROM community_events e WHERE e.id=?5 AND e.revision=?6
+      AND e.starts_at=?7 AND e.title=?8 AND (${autoScope384}))
+    AND NOT EXISTS(SELECT 1 FROM community_events twin JOIN site_settings busy ON busy.key='raid-native349:'||twin.id
+      WHERE twin.id<>?5 AND twin.starts_at=?7 AND lower(trim(twin.title))=lower(trim(?8))
+      AND CASE WHEN json_valid(busy.value) THEN COALESCE(json_extract(busy.value,'$.mode'),'') NOT IN('closed','refused') ELSE 1 END)`:'';
   const stmt=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?1,?2,unixepoch() WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?3
-      AND (?4 IS NULL OR unixepoch()<?4)
+      AND (?4 IS NULL OR unixepoch()<?4) ${serial} ${free}
     ON CONFLICT(key) DO UPDATE SET value=?2,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?3`)
-    .bind(prefix+id,raw,old,review?.until??null);
+    .bind(prefix+id,raw,old,review?.until??null,...(start?[start.id,start.revision,start.starts,start.name]:[]));
   const result=review?(await guildActorBatch219(env,review.a,[stmt]))[0]:await stmt.run();
   if(result?.meta.changes!==1)throw changed();
   return raw;
 }
 
 async function authorize(env:Env,s:Source){
-  if(!await deliveryOrganizer350(env,s.actor,guild))throw changed();
+  const ok=s.automatic?await autoAuthority384(env,{id:s.id,actor:s.actor,revision:s.revision,community:!!s.community}):
+    await deliveryOrganizer350(env,s.actor,guild);
+  if(!ok)throw changed();
 }
 // The last check runs after the provider inventory and claim. Recheck the
 // exact event and the account incarnation, including the web session witness.
 async function current(env:Env,s:Source,claim:string,review?:Review){
-  const stmt=source(env,s.id,await privacySubjectKey(env,s.actor));
+  const stmt=source(env,s.id,await privacySubjectKey(env,s.actor),!!s.automatic);
   const check=review?(await guildActorBatch219(env,review.a,[stmt]))[0]?.results[0] as Source|undefined:await stmt.first<Source>();
   if(!check||!enabled(env)||review&&review.until<=now()||check.raw!==claim||
      (Object.keys(s) as (keyof Source)[]).some(k=>k!=='raw'&&check[k]!==s[k]))throw changed();
@@ -107,12 +143,13 @@ async function owned(env:Env,s:Source,q:Receipt){
 // another POST. An attended exact readback is the only way out of that state.
 async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,expectedStatus:number|undefined,review?:Review){
   const id=q?.id??null;
-  if(!enabled(env)||(!id&&(!review||stop))||!stop&&!canPublish(s))throw changed();
+  if(!enabled(env)||(!id&&(!review&&!s.automatic||stop))||!stop&&!canPublish(s))throw changed();
   const target=stop?'':await nativeDigest349(env,s);
   const next:Receipt={mode:'sending',revision:s.revision,at:now(),mark,id,issuer:await issuer(env,s),
-    authority:await authority(env,s),digest:q?.digest??'',target,nonce:randomToken()};
-  const claim=await save(env,s.id,s.raw,next,review);
+    authority:await authority(env,s),digest:q?.digest??'',target,nonce:randomToken(),...(!id?{reservedStart:s.starts}:{}),...(s.automatic?{automatic:true}:{})};
+  const claim=await save(env,s.id,s.raw,next,review,!id&&s.automatic?s:undefined);
   let result:Receipt={...next,mode:id?'held':'refused'};
+  let attempted=false;
   try{
     const [access,botAccess]=await Promise.allSettled([authorize(env,s),nativeBot349(env,!id)]);
     if(access.status==='rejected'||botAccess.status==='rejected'){
@@ -123,7 +160,8 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
     // The opening detail read and the fresh list after the claim must
     // independently agree. Do not repeat a detail GET before PATCH. The
     // post-write detail read below is still required for confirmation.
-    const {original:event}=await inventory349(env,s.id,mark,stop?undefined:s,id??undefined);
+    const {original:event}=await inventory349(env,s.id,mark,stop?undefined:s,id??undefined,
+      !stop&&(s.automatic||!id)?{}:undefined);
     result.issue='original';
     if(id&&(!event||event.id!==id||event.digest!==q?.digest||
        event.status!==expectedStatus||event.status!==1&&!(stop&&event.status===2)))throw blocked();
@@ -137,6 +175,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
         const terminal=event?.status===2?3:4;
         const body=stop?{status:terminal}:id?{name:plan.name,scheduled_start_time:plan.scheduled_start_time,scheduled_end_time:plan.scheduled_end_time}:plan;
         result={...next,mode:'unknown'};
+        attempted=true;
         const sent=await discord(env,id?'PATCH':'POST',eventsPath349+(id?'/'+id:''),body);
         if(knownRefusal(sent.status)&&sent.status!==429)
           result={...next,mode:id?'held':'refused',issue:sent.status===403||sent.status===401?'forbidden':'rejected'};
@@ -161,6 +200,13 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
       }
     }
   }catch{/* Keep the point of uncertainty. Never infer success from the write alone. */}
+  // A failed preflight has made only GETs. Release only our newly acquired
+  // claim so a later pass can check again. A crash or even one attempted
+  // POST permanently disqualifies this branch, including 429 and timeouts.
+  if(s.automatic&&s.raw===null&&!attempted&&result.mode==='refused'){
+    await env.DB.prepare('DELETE FROM site_settings WHERE key=? AND value=?').bind(prefix+s.id,claim).run();
+    throw changed();
+  }
   await save(env,s.id,claim,result);
   return result;
 }
@@ -284,7 +330,7 @@ async function confirm352(env:Env,id:string,raw:string,q:Receipt){
   const claim=await save(env,id,raw,pending);
   if(!q.id||!snow343(q.id)||q.at<now()-5400)return 'unknown';
   try{
-    const s=await source(env,id).first<Source>();
+    const s=await source(env,id,null,q.automatic).first<Source>();
     if(!s||s.raw!==claim||s.revision!==q.revision||s.paired||
        q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return 'unknown';
     const live=q.pendingStatus===1;
@@ -326,7 +372,7 @@ export async function advanceNative349(env:Env){
       .bind(sealed,row.key,raw).run();
     return res.meta.changes?'held':'raced';
   };
-  const s=await source(env,id).first<Source>();
+  const s=await source(env,id,null,q.automatic).first<Source>();
   if(!s||s.raw!==raw||q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return hold();
   const stop=s.status==='cancelled'||!!s.closed;
   try{
@@ -346,4 +392,58 @@ export async function advanceNative349(env:Env){
     }
     return (await publish(env,s,q,q.mark,stop,before.status)).mode;
   }catch{return hold();}
+}
+
+type NativeResult384={state:'live'|'existing'|'held'|'unknown'|'refused'|'closed';id?:string};
+
+async function receipt384(env:Env,s:Source):Promise<NativeResult384>{
+  if(!s.raw) return {state:'held'};
+  const q=await parse(env,s.id,s.raw);
+  if(q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return {state:'held'};
+  if(q.mode==='live'){
+    if(!q.id||q.revision!==s.revision||!canPublish(s)||q.digest!==await nativeDigest349(env,s))return {state:'held'};
+    return {state:'live',id:q.id};
+  }
+  return {state:q.mode==='sending'?'unknown':q.mode};
+}
+
+// A link is safe to use only for this signed date and revision. Never
+// attach another organizer's event just because a name looks similar.
+export async function nativeLink384(env:Env,id:string,revision:number):Promise<string|null>{
+  if(!enabled(env)||!valid.test(id))return null;
+  try{
+    const s=await source(env,id,null,true).first<Source>();
+    if(!s||s.revision!==revision)return null;
+    const link=await receipt384(env,s);
+    return link.state==='live'?link.id??null:null;
+  }catch{return null;}
+}
+
+// The owner's 17 December policy permits one external event per real
+// calendar date. It does not override a previous manual stop, unsuccessful
+// delivery, conflicting inventory or transfer to another publisher.
+export async function ensureNative384(env:Env,id:string,revision:number):Promise<NativeResult384>{
+  if(!enabled(env)||!valid.test(id)||!Number.isSafeInteger(revision))return {state:'held'};
+  try{
+    const s=await source(env,id,null,true).first<Source>();
+    if(!s||s.revision!==revision||!snow343(s.actor)||!Number.isSafeInteger(s.version)||
+       !s.birth||!Number.isSafeInteger(s.revision)||s.revision<1)return {state:'held'};
+    if(s.raw!==null)return await receipt384(env,s);
+    const mark=(s.community?'e384_':'r384_')+
+      (await sign(env.COOKIE_SECRET,'raid-native-mark349',JSON.stringify(identity(s)))).slice(0,12);
+    if(!canPublish(s)&&!s.paired)return {state:'held'};
+    try{
+      await inventory349(env,id,mark,s,undefined,{transfer:transfer384(s)});
+    }catch(error){
+      if(error instanceof NativeCollision384)return {state:'existing',id:error.match};
+      throw error;
+    }
+    if(s.paired)return {state:'held'};
+    // A fresh inventory is required again after the occurrence is claimed.
+    // publish() consumes it before the write and only seals a live receipt
+    // after verifying an independent read of the bot-owned listing.
+    const q=await publish(env,s,null,mark,false,undefined);
+    return q.mode==='live'&&q.id?{state:'live',id:q.id}:
+      {state:q.mode==='refused'?'refused':'unknown'};
+  }catch{return {state:'held'};}
 }

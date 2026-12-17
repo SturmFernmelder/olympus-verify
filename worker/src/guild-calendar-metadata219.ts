@@ -24,6 +24,7 @@ export function metadataFields219(raw:unknown):string[]|null {
   switch(v[0]){
     case 'raidVisibility382':
       if(raw==='["raidVisibility382",0]')return ['raidCardSharingWithdrawn'];
+      if(raw==='["raidVisibility382",1,"date"]')return ['raidCardSharingApproved'];
       return v.length===4&&v[1]===1&&seconds(v[2])&&typeof v[3]==='string'&&
         TOKEN.test(v[3])&&raw===JSON.stringify(v)?['raidCardSharingApproved']:null;
     case 'raidCard381':

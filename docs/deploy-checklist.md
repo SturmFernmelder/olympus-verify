@@ -2,6 +2,14 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .384 · Forever signup visibility and Discord Events · 17 December 2026
+
+- Before deploying, compare the scheduled dates and signup digests, Forever Events and existing announcements. Confirm the two external publishers, the two test dates and the two distinct Sunday activities. Restore-check a fresh backup. No schema or signup rewrite is needed.
+- Run the planner and event notice Workerd suites. Test explicit hiding across revisions, prior hides, roster identity and class precedence, held provider replies, simultaneous dates, duplicate claims, erasure fences and silent edits. Check that staff-only previews cannot seed public repeats.
+- Automatic publication covers public guild dates. One announcement per new date mentions everyone in Forever. Guild events use #announcements and raids use #raid-announcements. Tanaris is the only older date authorized for that mention. Add missing native listings without changing existing schedules. Keep signup edits silent and staffing or attendance details out of announcements.
+- Verify the Worker identity, first callback, public endpoints and attended empty-note readback. Check receipts and Discord links for each date. Compare all existing response hashes. For an uncertain send, inspect Discord before any intervention. Never clear a claim to force another mention.
+- Rollback restores the prior Worker. Retain all receipt keys, provider custody, signup and hide records. Leave the new listings in place and review the existing messages before any further publication.
+
 ## Build .381 · Raid cards and scheduling · 16 December 2026
 
 - Record date and signup digests, check the planner on Workerd/D1, and compare the desktop and narrow website layouts. Exercise organizer and participant views, role buttons, group labels, denied selections, timezone changes and legacy forum receipts.

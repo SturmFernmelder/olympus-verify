@@ -318,7 +318,7 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   const card:GuildEmbed219={...raidTheme357(raidIcon357(v.title)),color:palette357.gold,
     title:e?'Review changes to your raid':'Review your raid',
     description:(fold?'This hour repeats. Choose which occurrence to schedule.\n':'Discord shows the start in each viewer’s time zone.\n')+
-      time+'\n'+(e?'Editing cancels an armed reminder. A new start requires fresh replies.':'Only confirmation adds this raid to the guild calendar. No announcement or reminder is sent.'),
+      time+'\n'+(e?'Editing cancels an armed reminder. A new start requires fresh replies.':'Confirm to add a public raid to Discord Events and alert everyone once in #raid-announcements. Staff previews and tests skip both.'),
     footer:{text:'Confirm only after checking the date, time zone and roster size.'},
     fields:[title,
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
@@ -351,7 +351,7 @@ async function review381(env:Env,a:GuildActor219,scope:Scope,card:GuildEmbed219,
     if(current.destinations.length)parts.push(row({type:3,custom_id:await id('zn'),placeholder:'Choose a posting channel',min_values:1,max_values:1,
       options:current.destinations.map(c=>({label:c.name.slice(0,100),value:c.id}))}));
     parts.push(row(button('Role targets…',await id('zg')),button('Reset raid options',await id('zo'))));
-    card.footer={text:(settings381(card).postId===STAFF_PREVIEW381?'#raid-leads is for staff previews only.':'Preview a post separately after saving.')+
+    card.footer={text:(settings381(card).postId===STAFF_PREVIEW381?'#raid-leads preview selected. No automatic announcement or Discord event.':'Signup threads remain separate. You can preview one after saving.')+
       (!current.rooms.length?' No accessible rooms found.':'')};
   }
   parts.push(row(...buttons));
@@ -424,9 +424,8 @@ async function confirm(env:Env,a:GuildActor219,i:Interaction,s:Scope,j:number){
   // separate from creating the calendar event, even on an idempotent replay.
   const open=(label:string,action:string)=>button(label,['r222',a.id,a.deadline,action,saved.id,saved.revision,1].join(':'),1);
   const shortcut=postId===FOREVER_RAID_SIGNUPS?open('Preview signup post','forum'):
-    postId===FOREVER_RAID_CHANNEL?open('Preview announcement','announce'):
     postId===STAFF_PREVIEW381?open('Preview for raid leads','leadpeek'):null;
-  return {content:e?'Raid updated. Check any existing reminders.':'Raid scheduled. No announcement or reminder was sent.',
+  return {content:e?'Raid updated. Check any existing reminders.':postId===STAFF_PREVIEW381?'Staff preview scheduled. Automatic announcements and Discord Events are off for this date.':'Raid scheduled. Olympus checks for an existing Discord event and announcement before publishing.',
     embeds:[await raidDetail381(env,a,saved,siteMemberLink(destination(env)!.host,'community/calendar/'+saved.id))],
     components:[row(open('Open raid','event'),...(shortcut?[shortcut]:[]),
       button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')))]};
