@@ -55,6 +55,16 @@ export async function checkNative384(env,check,o,provider){
       (await ensureNative384(env,raid,1)).state==='existing'&&!await existing(raid)&&(await provider()).writes===posted.writes);
     await db.prepare('DELETE FROM site_settings WHERE key=?').bind(transfer).run();
     await provider('ok',native('Onyxia’s Lair · Sunday Night'));
+    const other=await event('other384','Mount Hyjal');
+    const claim='raid-native349:'+other;
+    await db.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,json_object('mode','sending','reservedStart',?),unixepoch())").bind(claim,starts).run();
+    check('A differently titled calendar claim serializes creation at this start before either listing is visible',
+      (await ensureNative384(env,raid,1)).state==='held'&&!await existing(raid)&&(await provider()).posts===posted.posts);
+    await db.prepare("UPDATE community_events SET starts_at=starts_at+7200,ends_at=ends_at+7200 WHERE id=?").bind(other).run();
+    await db.prepare("UPDATE site_settings SET value=json_set(value,'$.mode','unknown') WHERE key=?").bind(claim).run();
+    check('Moving an unresolved date cannot move its reservation or allow a second same-time POST',
+      (await ensureNative384(env,raid,1)).state==='held'&&!await existing(raid)&&(await provider()).posts===posted.posts);
+    await db.prepare("DELETE FROM site_settings WHERE key=?").bind(claim).run();
     const twin=await Promise.all([ensureNative384(env,raid,1),ensureNative384(env,raid,1)]),paired=await provider();
     check('Racing callbacks publish one distinct raid alongside a simultaneous community event',
       twin.some(t=>t.state==='live')&&paired.posts===posted.posts+1&&paired.last.name===title&&

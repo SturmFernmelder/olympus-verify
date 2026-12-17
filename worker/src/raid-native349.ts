@@ -42,7 +42,7 @@ const checks350={
   rejected:'Discord refused the request. Compare the title, date and location with the original before trying again.',
   forbidden:'Discord denied publication. Ask a moderator to check the bot’s current event permissions.'
 };
-type Receipt={automatic?:true;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+type Receipt={reservedStart?:number;automatic?:true;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
 type Review={a:GuildActor219;until:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
@@ -93,8 +93,16 @@ async function parse(env:Env,id:string,raw:string){
 async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review,start?:Source){
   const raw=JSON.stringify({...q,seal:await seal(env,id,q)});
   // A simultaneous callback for the same occurrence loses the key CAS.
-  // Also serialize two original creates with identical calendar titles and
-  // start times, even if both saw an empty Discord inventory.
+  // Serialize all original POSTs at one start, including manual ones. The
+  // second inventory must see the first completed write even for different
+  // names of the same raid. Pin the instant in the sealed claim so that a
+  // concurrent calendar edit cannot move the lock. Unknown writes stay held.
+  const serial=q.mode==='sending'&&q.id===null?`AND NOT EXISTS (
+    SELECT 1 FROM site_settings locked WHERE locked.key GLOB 'raid-native349:*' AND locked.key<>?1
+    AND CASE WHEN json_valid(locked.value) THEN
+      json_extract(locked.value,'$.mode') IN ('sending','unknown')
+      AND json_extract(locked.value,'$.reservedStart')=json_extract(?2,'$.reservedStart')
+      ELSE 1 END)`:'';
   const free=start?`AND EXISTS (SELECT 1 FROM community_events e WHERE e.id=?5 AND e.revision=?6
       AND e.starts_at=?7 AND e.title=?8 AND (${autoScope384}))
     AND NOT EXISTS(SELECT 1 FROM community_events twin JOIN site_settings busy ON busy.key='raid-native349:'||twin.id
@@ -102,7 +110,7 @@ async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review,s
       AND CASE WHEN json_valid(busy.value) THEN COALESCE(json_extract(busy.value,'$.mode'),'') NOT IN('closed','refused') ELSE 1 END)`:'';
   const stmt=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?1,?2,unixepoch() WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?3
-      AND (?4 IS NULL OR unixepoch()<?4) ${free}
+      AND (?4 IS NULL OR unixepoch()<?4) ${serial} ${free}
     ON CONFLICT(key) DO UPDATE SET value=?2,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?3`)
     .bind(prefix+id,raw,old,review?.until??null,...(start?[start.id,start.revision,start.starts,start.name]:[]));
   const result=review?(await guildActorBatch219(env,review.a,[stmt]))[0]:await stmt.run();
@@ -138,7 +146,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
   if(!enabled(env)||(!id&&(!review&&!s.automatic||stop))||!stop&&!canPublish(s))throw changed();
   const target=stop?'':await nativeDigest349(env,s);
   const next:Receipt={mode:'sending',revision:s.revision,at:now(),mark,id,issuer:await issuer(env,s),
-    authority:await authority(env,s),digest:q?.digest??'',target,nonce:randomToken(),...(s.automatic?{automatic:true}:{})};
+    authority:await authority(env,s),digest:q?.digest??'',target,nonce:randomToken(),...(!id?{reservedStart:s.starts}:{}),...(s.automatic?{automatic:true}:{})};
   const claim=await save(env,s.id,s.raw,next,review,!id&&s.automatic?s:undefined);
   let result:Receipt={...next,mode:id?'held':'refused'};
   let attempted=false;
@@ -153,7 +161,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
     // independently agree. Do not repeat a detail GET before PATCH. The
     // post-write detail read below is still required for confirmation.
     const {original:event}=await inventory349(env,s.id,mark,stop?undefined:s,id??undefined,
-      !stop&&s.automatic?{}:undefined);
+      !stop&&(s.automatic||!id)?{}:undefined);
     result.issue='original';
     if(id&&(!event||event.id!==id||event.digest!==q?.digest||
        event.status!==expectedStatus||event.status!==1&&!(stop&&event.status===2)))throw blocked();
