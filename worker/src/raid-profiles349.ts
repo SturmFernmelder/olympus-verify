@@ -241,7 +241,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
     if(written?.meta.changes!==1)throw stale();
     const verb=starts?'schedule':'save',label=starts?'Create this guild raid':(saved?'Replace':'Save')+' profile '+n;
     const info=starts?['Starts '+fields.start+' · '+utc(starts),'Signups close '+utc(starts-setup.lead*60)+'.',
-      'This creates one guild calendar event. It sends no post, reminder or invitation.']:
+      'Public raids also get a Discord event and one alert for everyone in #raid-announcements.']:
       [(saved?'Replace '+saved.record.name+' in slot '+n:'Save slot '+n)+' for one year. No raid is created.'];
     return {title:'Review · '+label,discordStarts:starts??undefined,lines:[...info,...description(draft),'Only your latest preview can be confirmed. Expires '+utc(expiry)+'.'],
       actions:[{label,value:verb+':'+n+':'+expiry+':'+await signature(verb,expiry,raw)},back]};

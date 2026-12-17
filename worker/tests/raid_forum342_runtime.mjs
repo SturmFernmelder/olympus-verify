@@ -194,7 +194,8 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
      return answer;
    };
    check('the signup starter has all legacy and role buttons, without exposing any player in the message',
-     msg.components.length===2&&msg.components.every(row=>row.components.length===5)&&
+     msg.components.length===3&&msg.components.slice(0,2).every(row=>row.components.length===5)&&
+     msg.components[2].components[0].label.includes('visible by default')&&
      ![o.id,r.id,'Private instructions'].some(v=>JSON.stringify(msg).includes(v))&&
      matchesStarter348(event,t,stats.thread,msg)&&matchesStarter348(event,t,stats.thread,legacy)&&
      !matchesStarter348(event,t,stats.thread,{...msg,components:msg.components.slice(0,1)}));

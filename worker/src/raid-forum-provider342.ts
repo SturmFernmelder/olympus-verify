@@ -101,8 +101,8 @@ function starterText381(eventId:string,m:Record<string,unknown>,fields?:RosterFi
   return art&&art.thumbnail.url===expected.thumbnail.url&&embed.title===expected.title&&embed.url===expected.url?text:null;
 }
 
-function rosterRows382(e:ForumEvent342):ActionRow[]{
-  return [...signupRows381(e.id,e.revision),{type:1,components:[{type:2,style:2,label:'Show me on card',
+function rosterRows382(e:Pick<ForumEvent342,'id'|'revision'>,legacy=false):ActionRow[]{
+  return [...signupRows381(e.id,e.revision),{type:1,components:[{type:2,style:2,label:legacy?'Show me on card':'Hide or show my name · visible by default',
     custom_id:'r222:signup381:'+e.id+':'+e.revision+':cardinfo'}]}];
 }
 function readFields382(m:unknown){
@@ -117,9 +117,12 @@ export async function signedRoster382(env:Env,e:ForumEvent342,m:unknown){
 function openStarter381(m:unknown,thread:string,e:ForumEvent342,content:string){
   if(e.roster382){
     const fields=readFields382(m);
-    return !!fields&&starter(m,thread,content,rosterRows382(e),e.id,fields);
+    return !!fields&&(starter(m,thread,content,rosterRows382(e),e.id,fields)||
+      starter(m,thread,content,rosterRows382(e,true),e.id,fields));
   }
-  return starter(m,thread,content,signupRows381(e.id,e.revision),e.id)||
+  return starter(m,thread,content,rosterRows382(e),e.id)||
+    starter(m,thread,content,rosterRows382(e))||
+    starter(m,thread,content,signupRows381(e.id,e.revision),e.id)||
     starter(m,thread,content,signupRows381(e.id,e.revision))||
     starter(m,thread,content,componentsOf(e.id,e.revision,forum.host,false,true));
 }
@@ -154,7 +157,8 @@ export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Pr
     const e={id,revision,starts_at,duration_min,title};
     if(!allowed(env,e))return refused;
     const {name,content}=forumPreview342(e);
-    const components=signupRows381(id,revision);
+    // Offer Hide from the first frame, before the first roster refresh.
+    const components=rosterRows382(e);
     const path='/guilds/'+forum.guild,channel='/channels/'+forum.channel;
     const [self,guild,member,room]=await Promise.all(['/users/@me',path,path+'/members/'+VERIFY_APP_ID,channel]
       .map(p=>discord(env,'GET',p)));
@@ -282,7 +286,7 @@ export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342
   const name=keepOriginal?t.value.name:heading375(e);
   const rich=mode==='open'&&memberAllows(VERIFY_APP_ID,g.value,bot.value,room.value,1n<<14n)?e.id:false;
   const fields=rich?snapshot?.fields:undefined;
-  if(fields)target.components=rosterRows382(e);
+  if(mode==='open')target.components=rosterRows382(e);
   if(!await stage(observed,!!fields)||!allowed(env,e,redacting))return false;
   if(!starter(m.value,id,target.content,target.components,rich,fields)){
     const clear=isObject(m.value)&&Array.isArray(m.value.embeds)&&m.value.embeds.length>0;

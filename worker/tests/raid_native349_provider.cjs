@@ -16,6 +16,9 @@ module.exports=()=>{
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
     if(request.method==='GET'){
+      if(p===base+'/members/800000000000038401')
+        return Response.json({user:{id:'800000000000038401',username:'council',bot:false},
+          roles:mode==='member384'?[]:[mode==='sub384'?'1579150288793636955':'1578862258501460035'],pending:false});
       if(mode==='unavailable'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)return Response.json({},{status:503});
       if(mode==='timed-out'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)
         return Response.json({user:{id:p.split('/').at(-1),username:'fixture'},roles:[],communication_disabled_until:'2099-01-01T00:00:00Z'});
@@ -64,7 +67,8 @@ module.exports=()=>{
       assert.equal(data.channel_id,null);
       assert.equal(data.privacy_level,2);
       assert.equal(data.entity_type,3);
-      assert(data.entity_metadata.location.length<=100&&data.description.includes('/raid hub'));
+      assert(data.entity_metadata.location.length<=100&&(data.description.includes('/raid hub')||
+        data.description.startsWith('Open the guild calendar for event details.')));
       assert(Date.parse(data.scheduled_start_time)<Date.parse(data.scheduled_end_time));
       events.push({...data,id:String(800000000000034910n+BigInt(posts)),guild_id:guild,creator_id:bot,status:1,
         recurrence_rule:null,image:null});

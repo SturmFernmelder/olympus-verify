@@ -208,7 +208,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(i.type===5&&p.action==='save'){
   const f=modalFields(i,['title','starts','minutes','capacity','details']);
   if(!/^[0-9]{2,3}$/.test(f.minutes!)||(f.capacity&&!/^[0-9]{1,3}$/.test(f.capacity)))throw Error('Use whole numbers for minutes and roster size.');
-  event=await createCalendar219(env,a,{...f,minutes:Number(f.minutes),capacity:f.capacity?Number(f.capacity):undefined});note='Added to the guild calendar. No announcement or reminder was sent.';
+  event=await createCalendar219(env,a,{...f,minutes:Number(f.minutes),capacity:f.capacity?Number(f.capacity):undefined});note='Added to the guild calendar. Olympus checks public raids for a Discord event and one announcement.';
  }
  if(!event&&p.id!=='-')event=(await readCalendar219(env,a,p.id,1,false,true))[0];
  if(!event&&typeof find==='string')return searchResults357(env,a,find);
@@ -222,15 +222,18 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const back=button('Raid details',cid(a,'event',event));
    const hide=button('Hide me from card',cid(a,'cardhide',event));
    if(p.action==='cardinfo'){
-     const state=await visibilityState382(env,a,event.id,event.revision);
-     if(!state)return {content:'Choose a signup role first. Only your own current signup can be shared.',components:[row(back)]};
+     const state=await visibilityState382(env,a,event.id,event.revision,true);
+     if(!state)return {content:'Card preferences are unavailable. Check this raid’s current signup window.',components:[row(back)]};
+     if(!state.ready)return state.hidden?
+       {content:'Your next signup for this date will stay hidden. You can show your name after signing up.',components:[row(back)]}:
+       {content:'By default, readers of this raid’s Forever cards can see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. You can hide your name before you sign up.',components:[row(hide,back)]};
      if(state.shown)return {content:'Your current signup is visible on this raid’s Discord cards. Choose your class below to include its icon.',components:[row(hide,signupButton333(a,event),back)]};
-     return {content:'**'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F>\nEveryone who can read this raid’s Forever signup or announcement card can see your display name, role, declared class, seat status and assigned group. This applies only to this signup. You can hide it again. Your seat and notifications stay unchanged.',
+     return {content:'**'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F>\nShowing your name lets readers of this raid’s Forever signup and announcement cards see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. Your choice stays with this date if you change your answer. You can hide it again.',
        components:[row(button('Show me on card',cid(a,'cardshow',event,1,state.stamp),3),signupButton333(a,event),back)]};
    }
    const result=await visibility382(env,a,event.id,event.revision,p.action==='cardshow'?'show':'hide',p.target);
    return {content:result===null?'Open your current signup and check its visibility again.':
-     (result?'You chose to show your signup for this date.':'Your signup is private again.')+' Discord cards update on the next successful refresh. Your RSVP and seat are unchanged.',
+     (result?'Your signup will appear on this date’s cards.':'Your name will stay hidden on this date’s cards, even if you change your answer.')+' Discord cards update on the next successful refresh. Your RSVP and seat are unchanged.',
      components:[row(...(result?[hide,signupButton333(a,event)]:[]),back)]};
  }
  if(event&&p.action==='leadpeek'){
@@ -478,11 +481,16 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const details=[p.action==='roster'?button('Event details',cid(a,'event',event)):button('View roster',cid(a,'roster',event),1),button('Composition & history',cid(a,'overview',event))];
   if(a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now())details.push(signupButton333(a,event,mayAssign));
   if(event.status==='scheduled'&&event.starts_at>now())details.push(button('My signup options',cid(a,'options',event)));
-  // Offer the choice privately after saving. Never imply a failed RSVP if
-  // the optional visibility lookup fails after that write has committed.
+  // A participant can also hide before saving a first answer. An optional
+  // lookup failure after a successful RSVP must not imply the write failed.
   const visibility=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.starts_at>now()&&p.action!=='roster'
-    ?await visibilityState382(env,a,event.id,event.revision).catch(()=>null):null;
-  details.push(visibility?visibility.shown?button('Hide me from card',cid(a,'cardhide',event)):
+    ?await visibilityState382(env,a,event.id,event.revision,true).catch(()=>null):null;
+  if(visibility&&['event','choose','rsvp'].includes(p.action)){
+    note+=(note?'\n':'')+(visibility.hidden?'Your name stays hidden on this date’s cards.':
+      'Forever cards show your Discord name, role, class, seat status and group by default. We use your declared class or your selected verified character’s class. You can hide your name below.');
+  }
+  details.push(visibility?!visibility.hidden?button('Hide me from card',cid(a,'cardhide',event)):
+    !visibility.ready?button('Card visibility',cid(a,'cardinfo',event)):
     button('Show me on card',cid(a,'cardinfo',event),3):button('All upcoming events',cid(a,'hub')));
   components.push(row(...details));
   const officer:Button222[]=[];

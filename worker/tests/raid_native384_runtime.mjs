@@ -1,0 +1,84 @@
+import {advanceNative349,ensureNative384,nativeLink384} from '../src/raid-native349';
+
+// Real Worker and D1, with only the provider intercepted. Neither an
+// account without a character nor two events sharing a time are rare.
+export async function checkNative384(env,check,o,provider){
+  const db=env.DB,at=Math.floor(Date.now()/1000),starts=at+8*86400;
+  const council='800000000000038401',ids=[];
+  const event=async (key,title,actor=o.id,kind='raid')=>{
+    const id=key.padEnd(22,'a');
+    const op=kind==='raid'?id:kind==='community'?'community370:'+id:kind+':'+id;
+    ids.push(id);
+    await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
+      VALUES(?1,?2,?3,'Private notes',?4,240,?4+14400,?5,?6,?6,?4+2597400)`).bind(id,op,title,starts,actor,at).run();
+    return id;
+  };
+  const existing=async id=>db.prepare('SELECT value FROM site_settings WHERE key=?').bind('raid-native349:'+id).first('value');
+  const native=(name,description='')=>({name,description,id:'800000000000038402',guild_id:o.guild,status:1,
+    privacy_level:2,entity_type:3,channel_id:null,scheduled_start_time:new Date(1000*starts).toISOString()});
+  const before=await provider('ok');
+  try{
+    await db.prepare("INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,unixepoch(),unixepoch())").bind(council).run();
+    for(const [key,title,kind] of [['pilot384','TEST ONLY · Hyjal','raid'],['team384','Guild run','team316'],['mention384','@everyone','community']]){
+      const id=await event(key,title,o.id,kind);
+      check(key+' is outside automatic native publication',(await ensureNative384(env,id,1)).state==='held'&&!await existing(id));
+    }
+    const beach=await event('beach384','Tanaris Beach Party Event',council,'community');
+    const title='The Workman’s Raids | Sun · Hyjal Summit return (20) · PRIME B';
+    const raid=await event('hyjal384',title);
+    await provider('member384');
+    check('A community creator without a current office cannot publish or consume a native receipt',
+      (await ensureNative384(env,beach,1)).state==='held'&&!await existing(beach)&&(await provider()).posts===before.posts);
+    await provider('deny');
+    check('No receipt or write after an unsuccessful bot permission preflight',
+      (await ensureNative384(env,beach,1)).state==='held'&&!await existing(beach)&&(await provider()).posts===before.posts);
+    await provider('sub384');
+    check('Automatic dates require the exact calendar revision',(await ensureNative384(env,beach,2)).state==='held'&&!await existing(beach));
+    const first=await ensureNative384(env,beach,1),posted=await provider();
+    check('A current Sub-Guild High Council member without a linked character can schedule a community event',
+      first.state==='live'&&first.id===posted.last.id&&await nativeLink384(env,beach,1)===first.id&&posted.posts===before.posts+1&&
+      posted.last.description.includes('/#/community/calendar/'+beach)&&!posted.last.description.includes('/raid hub')&&
+      !JSON.stringify(posted.last).includes('Private'));
+    check('Reading the same occurrence cannot cause another POST',
+      (await ensureNative384(env,beach,1)).id===first.id&&(await provider()).posts===posted.posts);
+    await provider('ok',native(title));
+    check('An existing exact external listing is never adopted or rewritten',
+      (await ensureNative384(env,raid,1)).state==='existing'&&!await existing(raid)&&!await nativeLink384(env,raid,1));
+    await provider('ok',native('OLYMPUS PRIME B — Mount Hyjal (20) | Raid-Helper'));
+    check('The paired dungeon with another title at this time blocks duplicate creation',
+      (await ensureNative384(env,raid,1)).state==='existing'&&!await existing(raid)&&(await provider()).writes===posted.writes);
+    await provider('ok',native('Other title','https://raid-helper.xyz/event/800000000000038403'));
+    const transfer='raid-tools343:transfer:'+raid;
+    await db.prepare('INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())')
+      .bind(transfer,JSON.stringify({data:'800000000000038403',nonce:'b'.repeat(22),starts,retain:starts+14400})).run();
+    check('A known Raid-Helper thread reference blocks an unrelated native title',
+      (await ensureNative384(env,raid,1)).state==='existing'&&!await existing(raid)&&(await provider()).writes===posted.writes);
+    await db.prepare('DELETE FROM site_settings WHERE key=?').bind(transfer).run();
+    await provider('ok',native('Onyxia’s Lair · Sunday Night'));
+    const twin=await Promise.all([ensureNative384(env,raid,1),ensureNative384(env,raid,1)]),paired=await provider();
+    check('Racing callbacks publish one distinct raid alongside a simultaneous community event',
+      twin.some(t=>t.state==='live')&&paired.posts===posted.posts+1&&paired.last.name===title&&
+      paired.last.description.includes('/raid hub')&&await nativeLink384(env,raid,1)===paired.last.id);
+    await provider('ok');
+    await db.prepare('UPDATE community_events SET revision=2,starts_at=starts_at+3600,ends_at=ends_at+3600 WHERE id=?').bind(beach).run();
+    check('The same bot-owned community event follows the new clock after a fresh check by the current officer',
+      !await nativeLink384(env,beach,1)&&await advanceNative349(env)==='live'&&await nativeLink384(env,beach,2)===first.id&&
+      (await provider()).writes===paired.writes+1);
+    await db.prepare("UPDATE community_events SET revision=3,status='cancelled' WHERE id=?").bind(beach).run();
+    check('Cancellation leaves the other raid alone and prevents reopening the event',
+      await advanceNative349(env)==='closed'&&!await nativeLink384(env,beach,3)&&(await ensureNative384(env,beach,3)).state==='closed'&&
+      (await provider()).writes===paired.writes+2&&(await provider()).last.status===1);
+    const lost=await event('lost384','Blackwing Lair');
+    await provider('lost');
+    const uncertain=await ensureNative384(env,lost,1);
+    await provider('ok');
+    check('An uncertain automatic POST remains held across subsequent callbacks',
+      uncertain.state==='unknown'&&(await ensureNative384(env,lost,1)).state==='unknown'&&
+      (await provider()).posts===paired.posts+1&&!await nativeLink384(env,lost,1));
+  }finally{
+    await provider('off');
+    await db.batch([db.prepare("DELETE FROM site_settings WHERE key IN (SELECT 'raid-native349:'||value FROM json_each(?)) OR key IN (SELECT 'raid-tools343:transfer:'||value FROM json_each(?))").bind(JSON.stringify(ids),JSON.stringify(ids)),
+      db.prepare('DELETE FROM community_events WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)),
+      db.prepare('DELETE FROM site_users WHERE discord_id=?').bind(council)]);
+  }
+}

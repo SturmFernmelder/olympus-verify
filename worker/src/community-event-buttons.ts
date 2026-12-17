@@ -128,13 +128,14 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   let results: D1Result[];
   try { results = (await env.DB.batch([probe, ...statements])).slice(1); } catch { return reply(`Your account could not be confirmed for this sign-up. Open the calendar: ${site}`); }
   if ((results[0]?.meta?.changes ?? 0) > 0) {
+    const visibility=forever&&status!=='no'?' Signups on Forever raid cards are visible by default. To hide your name, open /raid hub → this date → Hide me from card. Previous hide choices stay in place.':'';
     // stage 2: the organizer's standing decision for this sign-up, if any (a 'no' just cleared it)
     const d = status === "no" ? null : await env.DB.prepare(`SELECT s.status,s.decision,${automaticSeatSql335('s')} AS automatic FROM community_event_signups s
       WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND ${fence(2)}`).bind(eventId, user.id).first<{status:string;decision:string;automatic:number}>();
-    if(d?.decision==='accepted'&&d.status!=='yes')return reply("Your seat is unconfirmed. Open this date in /raid hub to check the offer and deadline.");
-    if(d?.automatic===1)return reply((d.decision==='accepted'?'Your raid seat is confirmed.':'You are on the waitlist. Check your class and specialization in the event’s signup details.')+' '+site);
-    if(status==='yes'&&!d)return reply(`Signed up for this raid. Leaders choose the roster regardless of signup order. Confirm your seat separately when offered. ${site}`);
-    return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer with these buttons. ${site}`);
+    if(d?.decision==='accepted'&&d.status!=='yes')return reply("Your seat is unconfirmed. Open this date in /raid hub to check the offer and deadline."+visibility);
+    if(d?.automatic===1)return reply((d.decision==='accepted'?'Your raid seat is confirmed.':'You are on the waitlist. Check your class and specialization in the event’s signup details.')+' '+(visibility||site));
+    if(status==='yes'&&!d)return reply(`Signed up for this raid. Leaders choose the roster regardless of signup order. Confirm your seat separately when offered. ${visibility||site}`);
+    return reply(`${SAID[status]}${d && ROSTER_SAID[d.decision] ? ` ${ROSTER_SAID[d.decision]}` : ""} Change your answer with these buttons. ${visibility||site}`);
   }
   // Refused: the same questions the site asks, from fresh facts, in the site's order; nothing private of anyone else.
   const state = await rsvpRefusalState(env, eventId, user.id, limit);

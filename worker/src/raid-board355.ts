@@ -2,6 +2,7 @@
  * remains the authority. Only the public title and aggregate counts can
  * reach the card. No participant list survives a render. */
 import type {Env} from './env';
+import {eventNoticeFree384} from './event-notice-key384';
 import {claimPublic355,settlePublic355,publicExpiry355} from './raid-custody355';
 import type {GuildActor219} from './guild-command-authority219';
 import {guildActorFence219,guildStaffNow219} from './guild-command-authority219';
@@ -159,7 +160,8 @@ async function save(env:Env,s:Source,r:Receipt,a?:GuildActor219){
   SELECT ?2,?3,unixepoch() WHERE ${actor(env,s,a).sql} AND
    (SELECT value FROM site_settings WHERE key=?2) IS ?4 AND
    EXISTS(SELECT 1 FROM community_events e JOIN site_users u ON u.discord_id=e.created_by
-    WHERE e.id=?5 AND e.created_by=?1 AND e.revision=?6 AND e.starts_at=?7 AND e.retain_until>unixepoch() AND u.session_version=?8)
+    WHERE e.id=?5 AND e.created_by=?1 AND e.revision=?6 AND e.starts_at=?7 AND e.retain_until>unixepoch() AND u.session_version=?8
+    AND ${eventNoticeFree384('e.id')})
    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
     WHERE site_settings.value=?4 AND site_settings.updated_by IS NULL`)
   .bind(s.actor,prefix+s.id,next,s.prior,s.id,s.revision,s.starts_at,s.version);

@@ -2,6 +2,7 @@
  * Never render a private attendee's class, seat status or assigned group. */
 export type PublicSeat382 = {
   name:string|null; role:string|null; cls:string|null; party:number|null;
+  globalName?:string|null; username?:string|null;
   state:'available'|'confirmed'|'offered'|'tentative'|'waitlist';
 };
 export type RosterField382 = {name:string; value:string; inline:boolean};
@@ -24,7 +25,8 @@ const marks = new Map<PublicSeat382['state'],string>([
   ['confirmed','✓'], ['offered','◇'], ['available','○'], ['tentative','?'], ['waitlist','◷']
 ]);
 const legend = '✓ Confirmed  ·  ◇ Offered  ·  ○ Available  ·  ? Tentative  ·  ◷ Waitlist';
-const optIn = '/raid hub → choose this date → Show me on card';
+const oldOptIn = '/raid hub → choose this date → Show me on card';
+const visibility = '/raid hub → choose this date → Hide me from card';
 const perColumn = 16;
 const maxRows = 24*perColumn;
 const limit = (n:number)=>Number.isFinite(n)?Math.max(0,Math.min(6000,Math.floor(n))):0;
@@ -37,14 +39,29 @@ function publicName(name:unknown):string {
   const clean=name.replace(/[^\p{L}\p{M}\p{N}’' -]/gu,' ').replace(/ +/g,' ').trim();
   return /^[\p{L}\p{N}]/u.test(clean)?clean:'';
 }
+function cardName(row:PublicSeat382):string {
+  // A null name is a deliberate privacy boundary. Try only this same
+  // account's Discord display names, never a signup note or inferred alt.
+  if(row.name==null)return '';
+  for(const value of [row.name,row.globalName,row.username]){
+    if(typeof value!=='string'||value.length>128)continue;
+    const safe=publicName(value.replace(/<[\p{L}\p{M}][\p{L}\p{M}\p{N}’' -]{0,40}>/gu,' '));
+    if(safe)return safe;
+  }
+  // Discord handles can contain periods and underscores. Replace these
+  // separators only on validated handles, never on URLs or nickname text.
+  if(row.username&&/^[a-z0-9_.]{2,32}$/.test(row.username))
+    return publicName(row.username.replace(/[._]/g,' '));
+  return '';
+}
 function clipped(name:string,width:number){
   if(name.length<=width)return name;
   return name.slice(0,width-1).replace(/[\uD800-\uDBFF]$/,'').trimEnd()+'…';
 }
-function overview(total:number,hidden:number,shown:number):RosterField382 {
+function overview(total:number,hidden:number,shown:number,legacy=false):RosterField382 {
   const remaining=total-hidden-shown;
   const extra=[hidden?hidden+' private':'',remaining?remaining+' more in View roster':''].filter(Boolean).join(' · ');
-  const value=total?[shown?legend:'',extra,hidden?optIn:''].filter(Boolean).join('\n'):
+  const value=total?[shown?legend:'',extra,legacy?(hidden?oldOptIn:''):visibility].filter(Boolean).join('\n'):
     'Choose a signup option below. Seat offers are separate.';
   return {name:'Signups · '+total,value,inline:false};
 }
@@ -78,7 +95,7 @@ export function rosterFields382(rows:PublicSeat382[],budget:number,icons:Icons={
     // Bench and tentative are RSVP preferences, never a damage assignment.
     const index=roles.indexOf(row.role==='flexible'||row.role==='flex'?'damage':row.role??'');
     const role=index<0?columns.length-1:index;
-    const name=publicName(row.name);
+    const name=cardName(row);
     const mark=name&&marks.get(row.state);
     if(!mark){hidden++;privateCounts[role]++;continue;}
     if(groups[role].length>=maxRows)continue;
@@ -161,6 +178,9 @@ export function readRosterFields382(raw:unknown,budget=6000):RosterField382[]|nu
   const hidden=privateCounts.reduce((n,v)=>n+v,0);
   if(!Number.isSafeInteger(total)||total>0xffffffff||hidden+shown>total)return null;
   const fields=[overview(total,hidden,shown),...columnFields(lines,privateCounts)];
+  // Reconstruct only the two exact formats. The caller still verifies the
+  // previously signed digest before touching a pre-.384 Discord message.
+  if(fields[0].value!==raw[0].value)fields[0]=overview(total,hidden,shown,true);
   if(fields.length!==raw.length||size(fields)>limit(budget)||
     fields.some((f,i)=>f.name!==raw[i].name||f.value!==raw[i].value))return null;
   return fields;

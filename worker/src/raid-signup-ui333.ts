@@ -101,7 +101,7 @@ export async function signupUi333(env:Env,a:GuildActor219,i:Interaction):Promise
  rows.push(row(...buttons,back));
  if(e.seat_policy&&message){const result=await seatOutcome335(env,a,e.id);if(result)message+=' '+result;}
  return {content:message||undefined,embeds:[{title:'Your raid signup details',description:summary(t),fields:[
-  {name:'Your declared class and spec',value:mine.class_name?describe(mine.class_name,mine.spec??''):'Undeclared'},
+  {name:'Your declared class and spec',value:(mine.class_name?describe(mine.class_name,mine.spec??''):'Undeclared')+'\nForever raid cards show your declared class or your selected verified character’s class. Hiding your name hides the class icon too. Your spec stays off the cards.'},
   {name:'Your optional note to organizers',value:mine.note?safeDiscordText219(mine.note,180):'Only you and this event’s authorized organizers can read a note you enter.'}]}],components:rows};
 }
 

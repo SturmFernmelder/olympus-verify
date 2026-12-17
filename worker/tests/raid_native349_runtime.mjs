@@ -1,4 +1,5 @@
 import {advanceNative349,native349} from '../src/raid-native349';
+import {checkNative384} from './raid_native384_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
 import {readCalendar219} from '../src/guild-calendar219';
 import {assertGuildAnswer219} from '../src/guild-commands219';
@@ -258,6 +259,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('Native receipt is removed only after the retained occurrence expires',await advanceNative349(env)==='expired'&&
       !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first());
     await checkDelayedCreation(env,check,o,at,final);
+    await checkNative384(env,check,o,provider);
   }finally{
     await provider('off');
     env.EVENT_DISCORD_DELIVERY=was;

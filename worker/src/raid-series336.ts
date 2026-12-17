@@ -1,3 +1,4 @@
+import {publicDestination384} from './event-scope384';
 import {dueOffers374,expireOffers374} from './raid-offers374';
 import {inheritAssistants373} from './raid-assistants373';
 import type {Env} from './env';
@@ -33,8 +34,20 @@ type Raw={key:string;value:string;at:number};
 type Origin={actor:string;signature:string;profile:string;birth:string;version:number;generation:string|null};
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&communityFeatures(env).has('events');
 const dueSeries="(key GLOB 'raid-series336:*' OR key GLOB 'team-series338:*') AND CASE WHEN json_valid(value) THEN json_extract(value,'$.due')<=unixepoch() AND json_extract(value,'$.check')<=unixepoch() END";
+const seriesQuery=()=>'SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') UNION ALL SELECT 1 WHERE '+forumRefreshDue375+' OR '+announcementDue375+' UNION ALL '+dueOffers374;
 export async function seriesDue336(env:Env){
- return enabled(env)&&!!await env.DB.prepare('SELECT 1 FROM site_settings WHERE ('+dueSeries+') OR ('+forumDue342+') OR ('+opsDue343+') OR ('+alertDue370+') UNION ALL SELECT 1 WHERE '+forumRefreshDue375+' OR '+announcementDue375+' UNION ALL '+dueOffers374).first();
+ return enabled(env)&&!!await env.DB.prepare(seriesQuery()).first();
+}
+
+// Keep the Native preflight at two statements, including the roster freshness
+// read. Each due lane gets its own signed, single-use continuation and budget.
+export async function calendarSignals384(env:Env,series:boolean){
+ if(!enabled(env))return null;
+ const calendar=env.EVENT_DISCORD_DELIVERY==='on'&&env.DISCORD_BOT_TOKEN?
+   (await import('./event-dispatch384')).calendarDue384:'0';
+ if(!series&&calendar==='0')return null;
+ return env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+calendar+' calendar')
+  .first<{series:number;calendar:number}>();
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};
@@ -112,7 +125,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
     ${formSql338('e.id')} form,CAST((e.starts_at-${scheduledCutoff341()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','seatPolicy335')}) seat,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','compositionTargets333')}) composition
-    FROM community_events e WHERE e.id=?1 AND e.created_by=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`).bind(anchor,a.id)]);
+    FROM community_events e WHERE e.id=?1 AND e.created_by=?2 AND e.op_id NOT LIKE 'team316:%' AND ${publicDestination384} AND e.retain_until>unixepoch()`).bind(anchor,a.id)]);
  const seed=source[0]?.results[0] as (Source&{starts:number;retainUntil:number})|undefined;
  if(!seed||!Number.isSafeInteger(seed.cutoff)||seed.cutoff<0||seed.cutoff>43200)throw Error('Open an event with a current signup policy.');
  if(!raw){
@@ -192,7 +205,7 @@ async function advanceNextDate343(env:Env){
  const parent=await env.DB.prepare(`SELECT e.created_by actor,json_extract(h.fields,'$[1]') signature,json_extract(h.fields,'$[2]') profile,
     u.account_incarnation birth,u.session_version version,p.generation FROM community_events e JOIN community_event_changes h ON h.event_id=e.id AND ${shape('h',tag)}
     LEFT JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
-    WHERE e.id=?1 AND h.actor IS NULL AND e.created_by IS NOT NULL AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' LIMIT 1`).bind(s.anchor).first<Origin>();
+    WHERE e.id=?1 AND h.actor IS NULL AND e.created_by IS NOT NULL AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' AND ${publicDestination384} LIMIT 1`).bind(s.anchor).first<Origin>();
  if(!parent?.birth){
    const gone=await env.DB.prepare(`DELETE FROM site_settings WHERE key=?1 AND value=?2 AND NOT EXISTS(SELECT 1 FROM community_events e
      JOIN community_event_changes h ON h.event_id=e.id AND ${shape('h',tag)} WHERE e.id=?3 AND h.actor IS NULL AND e.created_by IS NOT NULL AND e.retain_until>unixepoch())`).bind(raw.key,raw.value,s.anchor).run();

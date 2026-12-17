@@ -35,6 +35,8 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     ok('the approved announcement starts as the original text and buttons',
       signup.status===200&&JSON.parse(original).length===1&&published.status===200&&before.created===1&&!before.edited&&
       old?.state==='posted'&&before.current.content.includes('180 minutes'));
+    ok('a default-visible legacy signup can hide before the first provider refresh without changing a reply',
+      (await visibilityState382(base,r,id,1))?.shown&&await visibility382(base,r,id,1,'hide')===false&&await replies()===original);
     ok('Embed Links is required before adding the roster',!(await tick('noembed')).edited);
     const upgraded=await tick(),first=await read(),shown=JSON.stringify(upgraded.current.embeds);
     ok('current legacy publication gets one silent in-place roster without changing its approval or signups',

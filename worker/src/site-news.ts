@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".384", date: "2026-12-17", lines: [
+    "New and existing raid signups appear on Forever cards by default. Use Hide me from card for that date to keep your name, class, seat status and assigned group private. Your reply still counts toward your role.",
+    "Look for public dates in Discord Events. Choose Interested to follow one. Sign up separately on Olympus to request a raid seat.",
+    "New public dates get one @everyone notice in #announcements for community events or #raid-announcements for raids. Changes update the original notice quietly. Staff previews and tests stay out of automatic announcements."
+  ]},
   {build: ".383", date: "2026-12-17", lines: [
     "Olympus can now recognize its own raid cards after Discord scans them. If an update was interrupted, the bot checks the existing message before trying another edit.",
     "Once a closed signup thread is reopened, its next check can run alongside routine roster updates. Your signup and sharing choice stay intact."

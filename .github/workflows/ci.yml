@@ -62,7 +62,11 @@ jobs:
         working-directory: worker
       - name: Verify website raid planning on genuine Workerd D1
         working-directory: worker
-        run: node scripts/qualification-workerd.cjs --group raidPlanner
+        run: |
+          node scripts/qualification-workerd.cjs --group raidPlanner
+          node tests/event_notice384_workerd_test.cjs
+          node tests/raid_roster_view382.cjs
+          node tests/raid_icons382.cjs
       - name: Verify website raid planning and guides in responsive Chromium
         working-directory: worker
         run: |
