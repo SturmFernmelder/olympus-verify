@@ -479,3 +479,13 @@ condition = "AND"
 paths = ['''^worker/src/raid-visibility382\.ts$''']
 regexTarget = "secret"
 regexes = ['''^raid-visibility382$''']
+
+# Fixed input to the isolated calendar fixture. The complete history scan
+# still checks production bindings, every other value and every other file.
+[[allowlists]]
+description = "Synthetic cookie signing input for the Workerd calendar fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/event_notice384_fixture\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-384$''']
