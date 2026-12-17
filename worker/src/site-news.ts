@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".383", date: "2026-12-17", lines: [
+    "Olympus can now recognize its own raid cards after Discord scans them. If an update was interrupted, the bot checks the existing message before trying another edit.",
+    "Once a closed signup thread is reopened, its next check can run alongside routine roster updates. Your signup and sharing choice stay intact."
+  ]},
   {build: ".382", date: "2026-12-17", lines: [
     "Forever signup cards now group current replies by role. Choose Show me on card for one raid to share your display name, class, seat status and group. Private replies count toward their role.",
     "Use Hide me from card to withdraw visibility without changing your signup. Existing replies stay private until you opt in."

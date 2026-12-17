@@ -5,6 +5,12 @@ export type PublicSeat382 = {
   state:'available'|'confirmed'|'offered'|'tentative'|'waitlist';
 };
 export type RosterField382 = {name:string; value:string; inline:boolean};
+// Discord can attach an integer scan version to the embed itself after a
+// write. Never ignore this key inside a field, footer, author or thumbnail.
+export function raidEmbedKeys383(embed:Record<string,unknown>,allowed:readonly string[]):boolean {
+  return Object.keys(embed).every(key=>allowed.includes(key)||
+    ((key==='id'||key==='content_scan_version')&&Number.isSafeInteger(embed[key])&&(embed[key] as number)>=0));
+}
 type Icons = Readonly<Record<string,string>>;
 const classes = new Map<string,[string,string]>([
   ['druid',['🐾','Druid']], ['hunter',['🐺','Hunt']], ['mage',['❄️','Mage']],

@@ -180,6 +180,12 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     embed.thumbnail.url.endsWith('icon-spell_nature_forceofnature.jpg')&&m.components.length===2&&
     embed.url==='https://olympus.roachcouncil.com/?to='+encodeURIComponent('community/calendar/'+artId)&&
     !JSON.stringify(m).includes('Private instructions')&&match(m)&&await forumButton342(env,artId,1,forum,forum));
+  const providerEmbed=patch=>match({...m,embeds:[{...embed,id:1,content_scan_version:4,...patch}]});
+  check('forum readback accepts numeric Discord embed ID and content scan metadata',providerEmbed({}));
+  check('forum readback rejects malformed scan versions and unexpected embed metadata',
+    ['4',4.5,-1].every(content_scan_version=>!providerEmbed({content_scan_version}))&&
+    !providerEmbed({unexpected:4})&&!providerEmbed({thumbnail:{...embed.thumbnail,content_scan_version:4}})&&
+    !providerEmbed({author:{...embed.author,content_scan_version:4}}));
   check('readback rejects altered art, hidden embeds, unknown fields, extra content, attachments and mentions',
     !match({...m,embeds:[{...embed,thumbnail:{url:'https://example.org/other'}}]})&&
     !match({...m,flags:4})&&!match({...m,embeds:[{...embed,url:'https://example.org/'}]})&&
@@ -192,6 +198,12 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     themed.message.embeds[0].fields?.[0]?.name==='Signups · 0'&&
     themed.message.components[2]?.components[0]?.label==='Show me on card'&&
     themed.message.embeds[0].description.includes('2 hours (120 minutes)')&&await forumButton342(env,artId,2,forum,forum));
+  const rosterEvent={...row,revision:2,duration_min:120,roster382:(await read(artId)).roster382};
+  const rosterEmbed=themed.message.embeds[0];
+  const matchRoster=fields=>matchesStarter348(rosterEvent,forum,themed.thread,
+    {...themed.message,embeds:[{...rosterEmbed,id:1,content_scan_version:4,fields}]});
+  check('scan versions belong on the roster embed only, never within signup fields',
+    matchRoster(rosterEmbed.fields)&&!matchRoster(rosterEmbed.fields.map(f=>({...f,content_scan_version:4}))));
   const artKey='raid-forum342:'+artId;
   const wake=()=>db.prepare("UPDATE site_settings SET value=json_remove(json_set(value,'$.checked382',0),'$.refreshAfter') WHERE key=?").bind(artKey).run();
   // The synthetic provider tracks the last post. Isolate this refresh from
@@ -202,6 +214,19 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   await wake();
   check('periodic refresh never rewrites a matching card',await advanceForumRefresh375(env)==='unchanged'&&
     (await fixture()).edits===themed.edits);
+  // Both dates are ready for a routine read. A previously closed thread
+  // has the older attempt and should receive the single available slot.
+  const otherKey='raid-forum342:'+due;
+  await db.prepare(`UPDATE site_settings SET value=json_set(json_remove(value,'$.refreshAfter'),
+      '$.checked382',0,'$.marker382',0,'$.generation382',(SELECT signup_generation FROM community_events WHERE id=?1)),
+      updated_at=unixepoch()-400 WHERE key=?2`).bind(due,otherKey).run();
+  await db.prepare(`UPDATE site_settings SET value=json_set(value,'$.checked382',0,'$.refreshAfter',unixepoch()-300),
+      updated_at=unixepoch()-480 WHERE key=?`).bind(artKey).run();
+  check('an expired retry gets a turn before a newer periodic read without another edit',
+    await advanceForumRefresh375(env)==='unchanged'&&!(await read(artId)).refreshAfter&&
+    (await fixture()).edits===themed.edits);
+  await db.prepare("UPDATE site_settings SET value=json_set(value,'$.refreshAfter',unixepoch()+600) WHERE key=?")
+    .bind(otherKey).run();
   await wake();
   const redacted=await advanceForumRefresh375({...env,SITE_ADMINS:''});
   const cleared=await fixture();

@@ -28,8 +28,12 @@ module.exports=()=>{
       if(mode==='limits')return new Response(null,{status:429});
       if(mode==='foreign')return Response.json({...current,author:{id:member,bot:true}});
       if(mode==='drift')return Response.json({...current,content:'Unexpected revision'});
+      if(mode==='stringScan'||mode==='negativeScan')return Response.json({...current,
+        embeds:current.embeds.map(e=>({...e,content_scan_version:mode==='stringScan'?'4':-1}))});
+      if(mode==='extraFooter')return Response.json({...current,
+        embeds:current.embeds.map(e=>({...e,footer:{...e.footer,extra:'unexpected'}}))});
       if(mode==='driftFields')return Response.json({...current,embeds:current.embeds.map(e=>({...e,
-        fields:[{name:'Signups · 0',value:'Choose a signup option below. Seat offers are separate.',inline:false}]}))});
+        fields:[{id:0,name:'Signups · 0',value:'Choose a signup option below. Seat offers are separate.',inline:false}]}))});
       if(stale){const earlier=stale;stale=null;return Response.json(earlier);}
       return Response.json(current);
     }
@@ -45,7 +49,10 @@ module.exports=()=>{
       assert.deepEqual(b.attachments,[]);assert(!b.content.includes('Private'));
       if(request.method==='POST'){created++;assert(b.nonce&&b.enforce_nonce);}
       else {edited++;if(mode==='staleRead')stale=current;}
-      const embeds=(b.embeds??current?.embeds??[]).map(e=>({...e,type:'rich',flags:0,
+      // Discord supplies this metadata on the direct announcement embed.
+      // Keep the provider echo on GET too, including after a lost PATCH.
+      const embeds=(b.embeds??current?.embeds??[]).map(e=>({...e,id:1,type:'rich',flags:0,
+        content_scan_version:4,footer:{...e.footer,id:2},
         fields:e.fields.map((f,i)=>({id:i,name:f.name,value:f.value,...(f.inline?{inline:true}:{})}))}));
       current={id:message,channel_id:channel,author:{id:bot,bot:true},type:0,content:b.content,
         components:b.components,attachments:[],embeds,mentions:[],mention_roles:[],mention_everyone:false};

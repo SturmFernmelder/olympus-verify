@@ -6,7 +6,7 @@ import { FOREVER_RAID_CHANNEL, FOREVER_RAID_SIGNUPS, OLYMPUS_FOREVER_ID, VERIFY_
 import { memberAllows,raidPublisherAllows342 } from './raid-poll-audience340';
 import { palette357,raidTheme357,raidIcon357,readTheme357 } from './raid-theme357';
 import {fieldsDigest382,validFields382,type Snapshot382} from './raid-snapshot382';
-import {readRosterFields382,type RosterField382} from './raid-roster-view382';
+import {raidEmbedKeys383,readRosterFields382,type RosterField382} from './raid-roster-view382';
 import {siteMemberLink} from './site-return';
 
 export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string;display375?:CardDisplay375;roster382?:string};
@@ -95,7 +95,7 @@ function starterText381(eventId:string,m:Record<string,unknown>,fields?:RosterFi
   if(typeof text!=='string'||text.length>1800||!/^\*\*.+\*\*\n/.test(text)||embed.color!==palette357.gold||
     embed.type!==undefined&&embed.type!=='rich'||embed.flags!==undefined&&embed.flags!==0||
     (fields?!validFields382(embed.fields,fields):embed.fields!==undefined)||
-    Object.keys(embed).some(k=>!['title','url','description','author','thumbnail','color','type','flags','id','fields'].includes(k)))return null;
+    !raidEmbedKeys383(embed,['title','url','description','author','thumbnail','color','type','flags','fields']))return null;
   const art=readTheme357(embed.author,embed.thumbnail,true);
   const expected=publicCard381(text,eventId);
   return art&&art.thumbnail.url===expected.thumbnail.url&&embed.title===expected.title&&embed.url===expected.url?text:null;

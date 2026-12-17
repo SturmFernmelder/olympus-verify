@@ -313,7 +313,9 @@ export async function advanceForumRefresh375(env:Env){
    ${cutoffSql332()} cutoff,${cardMode375} mode,COALESCE((${liveOwner382}),0) live382,e.signup_generation generation382,${latestRoster382} marker382 ${refreshDue375}
      ORDER BY CASE WHEN json_extract(f.value,'$.state')='queued' AND json_extract(f.value,'$.due')<=unixepoch()+300
        THEN json_extract(f.value,'$.due') ELSE 9007199254740991 END,
-       CASE WHEN json_type(f.value,'$.refreshAfter') IS NOT NULL THEN 3
+       -- An expired retry and periodic checks rotate by last attempt. Ranking
+       -- every retry behind every periodic check can starve a reopened post.
+       CASE WHEN json_type(f.value,'$.refreshAfter') IS NOT NULL THEN 2
          WHEN json_extract(f.value,'$.revision')<e.revision
          OR COALESCE(json_extract(f.value,'$.display375'),'open')<>${cardMode375}
          OR json_type(f.value,'$.refreshPending')='object' THEN 0
