@@ -236,9 +236,10 @@ async function run(raw,integrated=false){
  const linked=(await provider()).at(-1);
  check(linked.method==='PATCH'&&linked.id===msg.id&&!linked.body.allowed_mentions.parse.length&&linked.body.components[0].components.length===2,'Native-link refresh preserves the original post and never mentions anyone.');
  await hide();
- check(await due(hyjal)&&await send(hyjal)==='posted'&&!await due(hyjal),'A later directory opt-out schedules one quiet byline removal.');
+ check(await due(hyjal)&&await send(hyjal,null)==='posted'&&!await due(hyjal),'A later opt-out removes the byline even after native session authority expires.');
  const hidden=(await provider()).at(-1);
  check(hidden.id===msg.id&&hidden.method==='PATCH'&&!hidden.body.allowed_mentions.parse.length&&
+   JSON.stringify(hidden.body.components)===JSON.stringify(linked.body.components)&&
    !/Created by|Captain|sun_captain/.test(JSON.stringify(hidden.body)),'The original raid message loses both the display name and the handle.');
  const privateEvent=await create('hidden',true);
  await provider('missing-name');

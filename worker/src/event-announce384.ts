@@ -210,7 +210,11 @@ async function edit(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt,
  const prior=JSON.parse(raw) as Receipt;
  if(!prior||!snow(prior.message)||!['pinged','posted'].includes(prior.state)||prior.revision>e.revision||
     (prior.retry??0)>now())return 'held';
- if(!q.cancelled&&prior.revision===e.revision&&prior.native&&!q.native)return 'held';
+ // Logging out can invalidate publishing authority for the native listing.
+ // A privacy edit may preserve its existing button only after validating
+ // the old message, digest and exact URL. It can never add a new button.
+ const retainLink=!q.cancelled&&prior.revision===e.revision&&prior.native&&!q.native;
+ if(retainLink&&(!prior.byline||q.byline||!snow(prior.native)))return 'held';
  if(!prior.pending&&prior.revision===e.revision&&prior.cancelled===q.cancelled&&prior.native===q.native&&
     prior.format===q.format&&prior.byline===q.byline)return 'posted';
  const db=env.DB,path='/channels/'+channel+'/messages/'+prior.message,key=prefix+e.id;
@@ -218,10 +222,15 @@ async function edit(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt,
  const read=async()=>{
   const reply=await discord(env,'GET',path);
   const m=reply.status===200?original(reply.value,channel):null;
-  return m&&m.id===prior.message?observed(env,e,channel,m):null;
+  if(!m||m.id!==prior.message||retainLink&&!exactComponents(m,links(e,prior.native)))return null;
+  return observed(env,e,channel,m);
  };
  const seen=await read();
  if(seen===null||(seen!==prior.digest&&seen!==prior.pending))return 'held';
+ if(retainLink){
+   payload=body(e,prior.native,false,'');
+   q={...q,native:prior.native,digest:await digest(env,e.id,channel,payload)};
+ }
  const next=JSON.stringify({...q,state:prior.state,message:prior.message});
  const save=async(from:string,to:string)=>(await db.prepare(`UPDATE site_settings SET value=?17,updated_at=unixepoch()
   WHERE key=?12 AND value=?16 AND ${current(q)} AND ${custody}`).bind(...source,from,to).run()).meta.changes===1;
