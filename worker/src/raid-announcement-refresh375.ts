@@ -19,7 +19,7 @@ import {deliveryRoles350,snow343} from './raid-resources343-provider';
 import {cutoffSql332} from './raid-signup-deadline332';
 
 import {raidSnapshot382,fieldsDigest382,type Snapshot382} from './raid-snapshot382';
-import {readRosterFields382} from './raid-roster-view382';
+import {raidEmbedKeys383,readRosterFields382} from './raid-roster-view382';
 
 type Notice = {
   publisher:number;
@@ -105,9 +105,10 @@ async function rosterMatches382(env:Env,e:Receipt382,m:unknown,p:Proof382) {
   if(p.roster==='-')return empty(m.embeds);
   if(m.flags!==undefined&&(typeof m.flags!=='number'||!Number.isSafeInteger(m.flags)||m.flags<0||(m.flags&4)))return false;
   const b=m.embeds[0];
-  if(m.embeds.length!==1||!record(b)||!keys(b,['type','flags','title','color','fields','footer','id'])||
+  if(m.embeds.length!==1||!record(b)||!raidEmbedKeys383(b,['type','flags','title','color','fields','footer'])||
     b.type!==undefined&&b.type!=='rich'||b.flags!==undefined&&b.flags!==0||b.title!==title382||b.color!==color382||
-    !record(b.footer)||!keys(b.footer,['text'])||b.footer.text!==footer382)return false;
+    !record(b.footer)||!keys(b.footer,['text','id'])||b.footer.text!==footer382||
+    (b.footer.id!==undefined&&(!Number.isSafeInteger(b.footer.id)||(b.footer.id as number)<0)))return false;
   const fields=readRosterFields382(b.fields,5200);
   if(!fields)return false;
   const digest=await fieldsDigest382(env,e.id,p.revision,fields);

@@ -47,10 +47,11 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     await edit(1,{durationMin:240});
     ok('the announcement hint recognizes a stale published revision',
       !!await db.prepare('SELECT 1 WHERE '+announcementDue375).first());
-    for(const mode of ['quarantine','limits','foreign','drift','driftFields']){
+    for(const mode of ['quarantine','limits','foreign','drift','driftFields','stringScan','negativeScan','extraFooter']){
       const refused=await tick(mode),held=await read();
       ok('an announcement holds on '+mode+' and keeps the prior message',refused.edited===1&&held.state==='posted'&&
-        held.message_id===old.message_id&&held.claim_nonce===old.claim_nonce&&held.payload_hash===old.payload_hash);
+        held.message_id===old.message_id&&held.claim_nonce===old.claim_nonce&&held.payload_hash===old.payload_hash&&
+        held.result_code===first.result_code&&await replies()===original);
     }
     await fixture('ok');
     await Promise.all([advanceRaidAnnouncement375(env),advanceRaidAnnouncement375(env)]);
@@ -69,8 +70,11 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     ok('a lost PATCH response does not settle or reissue the edit during its lease',
       lost.edited===3&&(await read()).event_revision===2&&(await tick()).edited===3);
     await expire();
-    ok('exact readback recovers a lost announcement edit with no repeat PATCH',
-      (await tick()).edited===3&&(await read()).event_revision===3);
+    const recovered=await tick(),settled=await read(),echo=recovered.current.embeds[0];
+    ok('signed readback with Discord scan metadata and numeric IDs settles a lost reply without a repeat PATCH',
+      echo.content_scan_version===4&&echo.id===1&&echo.footer.id===2&&echo.fields.every((f,i)=>f.id===i)&&
+      recovered.created===1&&recovered.edited===3&&recovered.current.id===old.message_id&&
+      settled.event_revision===3&&settled.result_code.startsWith('published382:')&&await replies()===kept);
     await edit(3,{title:'First change'});
     await tick('lost');
     await edit(4,{title:'Second change'});

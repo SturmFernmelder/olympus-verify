@@ -9461,3 +9461,8 @@ Qualify as for .366, including the actual enUS 1.60.1.71346 projections. No sche
 * The scheduler refreshes existing signed posts with mention parsing off. A changed name, field, author or channel that fails verification holds the update. Never create another post to recover a failed edit. Check both announcement and forum receipts. Compare all signup fingerprints, groups and IDs again and account for concurrent player changes separately.
 * The nine existing 64px class icons can be provisioned on the Verify application through 24 December UTC. A creation with an uncertain result stays held. Check the application inventory before any manual investigation. No server emoji or role changes are required.
 * A Discord server lock, archived thread or unavailable bot permission can prevent a refresh. Inspect the original message in that case. Never reopen a locked thread automatically or reset an RSVP to change display consent.
+
+## .383 · Discord raid card readback · 17 December 2026
+
+* Discord can return a numeric `content_scan_version` on the embed. Match every authored field, including the signed roster and buttons. Verify an uncertain edit settles from a read without issuing another edit. Reject unexpected keys and misplaced scan metadata.
+* After qualification and backup, compare each scheduled raid, reply, group and posted message ID with the pre-release snapshot. Wait for both announcement receipts to settle. Inspect the original signup posts with mentions disabled and leave any closed test thread closed after its approved check.
