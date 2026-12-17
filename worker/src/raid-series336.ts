@@ -44,10 +44,13 @@ export async function seriesDue336(env:Env){
 export async function calendarSignals384(env:Env,series:boolean){
  if(!enabled(env))return null;
  const calendar=env.EVENT_DISCORD_DELIVERY==='on'&&env.DISCORD_BOT_TOKEN?
-   (await import('./event-dispatch384')).calendarDue384:'0';
- if(!series&&calendar==='0')return null;
- return env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+calendar+' calendar')
-  .first<{series:number;calendar:number}>();
+   await import('./event-dispatch384'):null;
+ if(!series&&!calendar)return null;
+ // Keep each branch below D1's expression depth limit within a single statement.
+ const {results}=await env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+
+    (calendar?calendar.calendarDue384:'0')+' calendar'+(calendar?' UNION ALL SELECT 0,1 WHERE '+calendar.formatSignal387():''))
+  .all<{series:number;calendar:number}>();
+ return {series:results[0]!.series,calendar:results.some(r=>r.calendar)?1:0};
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};

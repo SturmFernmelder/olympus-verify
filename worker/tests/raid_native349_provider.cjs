@@ -5,13 +5,31 @@ const assert=require('node:assert/strict');
 module.exports=()=>{
   const guild='1578862258392408185',bot='1550176895671341076',role='800000000000034910';
   const base='/guilds/'+guild,path=base+'/scheduled-events';
-  let mode='off',writes=0,posts=0,unexpected=0,events=[],other=null,trace=[];
+  let mode='off',writes=0,posts=0,unexpected=0,events=[],other=null,trace=[],patch=[];
+  function description(text){
+    assert.equal(typeof text,'string');
+    assert(text.length<=1000&&!/[@<>]|private|[0-9]{17,}/i.test(text));
+    assert(text.includes('Interested in Discord does not reserve a seat.'));
+    assert(text.includes('/raid hub')||text.includes('RSVP on Olympus.')||
+      text.startsWith('Open the guild calendar for event details.'));
+    if(text.includes('\nOlympus '))assert.match(text,
+      /\nhttps:\/\/olympus\.roachcouncil\.com\/#\/community\/calendar\/[\w-]{22}\nOlympus (?:[er]384_)?[\w-]{12}$/);
+    else assert.match(text,/^Sign up in \/raid hub → Open event by ID → [\w-]{22}\. Interested in Discord does not reserve a seat\. · Olympus [\w-]{12}$/);
+  }
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/raid-native349'){
       const input=await request.json();
-      if(input.mode){mode=input.mode;trace=[];}
+      if(input.mode){mode=input.mode;trace=[];patch=[];}
+      // Restore only an intercepted fixture, using its own occurrence and mark.
+      if(mode==='legacy384'){
+        const event=events.at(-1),tail=event.description.match(/\nhttps:\/\/olympus\.roachcouncil\.com\/#\/community\/calendar\/[\w-]{22}\nOlympus e384_[\w-]{12}$/);
+        assert.equal(event.status,1);
+        assert(tail);
+        event.description='Open the guild calendar for event details. Interested in Discord does not reserve a seat.'+tail[0];
+        mode='ok';
+      }
       other=input.other??null;
-      return Response.json({writes,posts,unexpected,last:events.at(-1),trace});
+      return Response.json({writes,posts,unexpected,last:events.at(-1),trace,patch});
     }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
@@ -67,15 +85,23 @@ module.exports=()=>{
       assert.equal(data.channel_id,null);
       assert.equal(data.privacy_level,2);
       assert.equal(data.entity_type,3);
-      assert(data.entity_metadata.location.length<=100&&(data.description.includes('/raid hub')||
-        data.description.startsWith('Open the guild calendar for event details.')));
+      assert(data.entity_metadata.location.length<=100);
+      description(data.description);
       assert(Date.parse(data.scheduled_start_time)<Date.parse(data.scheduled_end_time));
       events.push({...data,id:String(800000000000034910n+BigInt(posts)),guild_id:guild,creator_id:bot,status:1,
         recurrence_rule:null,image:null});
     }else{
       trace.push('patch');
+      patch=Object.keys(data).sort();
       if(data.status!==undefined)assert.deepEqual(data,{status:4});
-      else assert.deepEqual(Object.keys(data).sort(),['name','scheduled_end_time','scheduled_start_time']);
+      else{
+        if(data.description!==undefined){
+          description(data.description);
+          assert.notEqual(data.description,event.description);
+        }
+        const clock=['name','scheduled_end_time','scheduled_start_time'];
+        assert.deepEqual(patch,data.description===undefined?clock:data.name===undefined?['description']:['description',...clock]);
+      }
       Object.assign(event,data);
     }
     return Response.json(mode==='lost'?{}:create?events.at(-1):event);

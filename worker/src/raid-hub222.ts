@@ -95,9 +95,9 @@ export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:str
  const p=parsed(i,a);
  if(a.guild===OLYMPUS_FOREVER_ID&&(p.action==='create'||p.action==='edit'))return null;
  const definitions:Record<string,{title:string;fields:[string,string,number,boolean][]}>={
-  create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Roster size, 1–100 (optional)',3,false],['details','Preparation notes (guild-visible)',500,false]]},
+  create:{title:'Schedule an Olympus event',fields:[['title','Event title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['capacity','Roster size, 1–100 (optional)',3,false],['details','Discord Events · creator and notes visible',500,false]]},
   find:{title:'Find a guild raid',fields:[['id','Title, date, size, role target or event ID',80,true]]},
-  edit:{title:'Edit guild event',fields:[['title','Updated title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['details','Preparation notes',500,false]]},
+  edit:{title:'Edit guild event',fields:[['title','Updated title',80,true],['starts','Start: ISO time with Z / UTC offset',40,true],['minutes','Duration: 15–720 minutes',3,true],['details','Discord Events · creator and notes visible',500,false]]},
   deadline:{title:'Set signup deadline',fields:[['minutes','Minutes before start (0–43200, 0 = at start)',5,true]]},
   cancel:{title:'Cancel guild event',fields:[['confirm','Type CANCEL to cancel this event',6,true]]},
   pubmatch:{title:'Check a held announcement',fields:[['op','Original operation ID from the preview',22,true],['message','Discord message ID in the raid channel',20,true]]},

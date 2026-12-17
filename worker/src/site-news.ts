@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".387", date: "2026-12-17", lines: [
+    "Open Events in Olympus Forever to see who organized a raid or guild event, what’s planned and how to sign up. Your existing RSVPs stay on the same date."
+  ]},
   {build: ".386", date: "2026-12-17", lines: [
     "Guild events show who created them, with activity icons and a direct link to the matching Discord Event when available.",
     "Following a date in Discord and signing up in Olympus are separate actions. Your existing replies stay in place."

@@ -21,7 +21,16 @@ const seconds=(v:unknown)=>{
 const unavailable=()=>new OpsInput343('Check the original Discord event and bot access in Olympus Forever. A missing or edited event cannot be replaced automatically.');
 
 export type NativePlan349={name:string;starts:number;ends:number};
-export type NativeEvent349=NativePlan349&{id:string;status:number;digest:string};
+export type NativeEvent349=NativePlan349&{id:string;status:number;digest:string;copy?:string};
+// Bind each version of the public text to this occurrence. Store only the
+// keyed digest. Legacy receipts continue to require their exact original.
+export const nativeCopy387=(env:Env,id:string,mark:string,text:string)=>
+  sign(env.COOKIE_SECRET,'raid-native-description387',JSON.stringify([guild,bot,id,mark,text]));
+async function matches387(env:Env,id:string,mark:string,text:unknown,copy?:string){
+  if(typeof text!=='string'||text.length>1000)return false;
+  return copy===undefined?text===description(id,mark):
+    text.endsWith('\nOlympus '+mark)&&await nativeCopy387(env,id,mark,text)===copy;
+}
 export const nativeDigest349=(env:Env,p:NativePlan349)=>sign(env.COOKIE_SECRET,'raid-native-payload349',
   JSON.stringify([p.name,p.starts,p.ends]));
 // Keep the pre-.384 description byte-for-byte for all previously sealed
@@ -52,23 +61,29 @@ export async function nativeBot349(env:Env,creating:boolean){
     throw new OpsInput343('Check Create Events on Olympus Verify in Forever and resolve any moderator hold. No permission changes are made here.');
 }
 
-export async function readNative349(env:Env,id:string,mark:string,expected:string){
+export async function readNative349(env:Env,id:string,mark:string,expected:string,copy?:string,prior?:{digest:string;copy?:string}){
   if(!snow343(expected))throw unavailable();
   const reply=await resourceRead(env,eventsPath349+'/'+expected);
   if(reply.status!==200)throw unavailable();
-  return ownedNative349(env,id,mark,expected,reply.value);
+  // An uncertain PATCH may still be serving its authenticated original.
+  // Only an attended recovery or the immediate readback can accept this pair.
+  if(prior&&obj(reply.value)&&await matches387(env,id,mark,reply.value.description,prior.copy)){
+    const old=await ownedNative349(env,id,mark,expected,reply.value,prior.copy);
+    if(old.digest===prior.digest)return old;
+  }
+  return ownedNative349(env,id,mark,expected,reply.value,copy);
 }
 
-export async function ownedNative349(env:Env,id:string,mark:string,expected:string|null,v:unknown):Promise<NativeEvent349>{
+export async function ownedNative349(env:Env,id:string,mark:string,expected:string|null,v:unknown,copy?:string):Promise<NativeEvent349>{
   if(!obj(v)||!snow343(v.id)||expected!==null&&v.id!==expected||v.creator_id!==bot||v.guild_id!==guild||
      v.creator!=null&&(!obj(v.creator)||v.creator.id!==bot||v.creator.bot!==true)||
      v.entity_type!==3||v.channel_id!==null||v.privacy_level!==2||v.recurrence_rule!=null||v.image!=null||
-     v.description!==description(id,mark)||!obj(v.entity_metadata)||v.entity_metadata.location!==location||
+     !await matches387(env,id,mark,v.description,copy)||!obj(v.entity_metadata)||v.entity_metadata.location!==location||
      typeof v.name!=='string'||!v.name||v.name.length>80||typeof v.status!=='number'||![1,2,3,4].includes(v.status))throw unavailable();
   const starts=seconds(v.scheduled_start_time),ends=seconds(v.scheduled_end_time);
   if(!(ends>starts))throw unavailable();
   const p={starts,ends,name:v.name};
-  return {...p,id:v.id,status:v.status,digest:await nativeDigest349(env,p)};
+  return {...p,id:v.id,status:v.status,copy,digest:await nativeDigest349(env,p)};
 }
 
 export class NativeCollision384 extends OpsInput343 {
@@ -117,7 +132,7 @@ function duplicate384(item:Record<string,unknown>,p:NativePlan349,transfer?:stri
 // detection, original ownership or recovery of our marked, bot-created event.
 // An update must find that exact ID in the same fresh inventory used to
 // clear collisions. A missing row can never turn an update into a create.
-export async function inventory349(env:Env,id:string,mark:string,p?:NativePlan349,exclude?:string,auto?:{transfer?:string}){
+export async function inventory349(env:Env,id:string,mark:string,p?:NativePlan349,exclude?:string,auto?:{transfer?:string},copy?:string){
   const {status,value}=await discord(env,'GET',eventsPath349);
   if(status!==200||!Array.isArray(value)||value.length>100)throw unavailable();
   const ids=new Set<string>(),found:string[]=[];
@@ -127,7 +142,7 @@ export async function inventory349(env:Env,id:string,mark:string,p?:NativePlan34
        !Number.isFinite(Date.parse(String(item.scheduled_start_time)))||item.description!=null&&typeof item.description!=='string')throw unavailable();
     ids.add(item.id);
     if(item.id===exclude){
-      original=await ownedNative349(env,id,mark,exclude,item);
+      original=await ownedNative349(env,id,mark,exclude,item,copy);
       continue;
     }
     if(p){
@@ -136,7 +151,7 @@ export async function inventory349(env:Env,id:string,mark:string,p?:NativePlan34
         Date.parse(String(item.scheduled_start_time))===p.starts*1000)
         collision=(collision||!duplicate)?new NativeCollision384():duplicate;
     }
-    if(item.description===description(id,mark))found.push(item.id);
+    if(!exclude&&!p&&await matches387(env,id,mark,item.description,copy))found.push(item.id);
   }
   if(collision)throw collision;
   if(p&&!exclude&&value.length>=100)throw new OpsInput343('Forever already has 100 scheduled or active events. Wait for a place to open.');

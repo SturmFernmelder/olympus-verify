@@ -39,7 +39,7 @@ export const profilesForm349:OpsForm343={title:'Save or schedule from profile',f
   ['name','Save setup · private profile name',32,false],
   ['start','Schedule · YYYY-MM-DD HH:mm Area/City',81,false],
   ['title','Optional guild raid title override',80,false],
-  ['details','Optional guild notes · use - to clear',500,false]
+  ['details','Public raid notes · use - to clear',500,false]
 ]};
 export const profileFileForm350:OpsForm343={title:'Preview profile import',fields:[
   ['slot','Destination profile number · 1–10',2,true],
@@ -241,7 +241,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
     if(written?.meta.changes!==1)throw stale();
     const verb=starts?'schedule':'save',label=starts?'Create this guild raid':(saved?'Replace':'Save')+' profile '+n;
     const info=starts?['Starts '+fields.start+' · '+utc(starts),'Signups close '+utc(starts-setup.lead*60)+'.',
-      'Public raids also get a Discord event and one alert for everyone in #raid-announcements.']:
+      publicRaidNotice]:
       [(saved?'Replace '+saved.record.name+' in slot '+n:'Save slot '+n)+' for one year. No raid is created.'];
     return {title:'Review · '+label,discordStarts:starts??undefined,lines:[...info,...description(draft),'Only your latest preview can be confirmed. Expires '+utc(expiry)+'.'],
       actions:[{label,value:verb+':'+n+':'+expiry+':'+await signature(verb,expiry,raw)},back]};
@@ -287,6 +287,7 @@ async function profilePrefix(a:GuildActor219){
 export const quickForm354:OpsForm343={title:'Preview a one-line raid',fields:[
   ['line','Date, time, zone and options | Title | Notes',850,true]
 ]};
+const publicRaidNotice='For public raids, everyone in Olympus Forever can see your Discord display name and full raid notes in Discord Events. Olympus alerts everyone once in #raid-announcements.';
 const quickTitle='Quick raid creator';
 const choices=[...presetSlots340,'blank'] as const;
 const instructions354=[
@@ -381,7 +382,7 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     if(write?.meta.changes!==1)throw stale();
     return {title:'Review one new guild raid',discordStarts:starts,lines:[source.name+' · '+request.start+' · '+utc(starts),
       'Signups close '+utc(starts-60*data.lead),...description(record).slice(1),
-      'No existing response, series, post or reminder is copied. Confirm only your latest preview within three minutes.'],
+      publicRaidNotice,'No existing response, series, post or reminder is copied. Confirm only your latest preview within three minutes.'],
       actions:[{label:'Create one guild raid',value:'create:'+n+':'+await signQuick(raw)},back]};
   }
   if(verb!=='create'||extra.length||!draft||!proof||proof!==await signQuick(draft))throw stale();

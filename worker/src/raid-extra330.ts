@@ -38,7 +38,8 @@ function parse(i:Interaction,a:GuildActor219){
  return {action:p[3]!,ref:p[4]!,revision:parseInt(p[5]!,36)};
 }
 type Form={title:string;save:string;fields:[string,string,number,boolean][]};
-const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes for this raid',500,false]];
+const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes (public in Discord Events)',500,false]];
+const scheduleNotice='\nFor public raids, everyone in Olympus Forever can see your Discord display name and full preparation notes in Discord Events.';
 const forms:Record<string,Form>={
  questionnaire:{title:'Optional questions and RSVP emoji',save:'saveform',fields:[['questions','Optional questions, one per line (up to 3)',137,false],['emoji','RSVP emoji, one choice=emoji per line',500,false]]},
  limits:{title:'Automatic seats and waitlist',save:'savelimits',fields:[['rules','Limits, CAPACITY ONLY, or OFF',500,true]]},
@@ -174,7 +175,7 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    const v=await eventSettings(env,a,source);
    if((direct||!preview)&&v.revision!==p.revision)throw Error('The source event changed. Preview its setup again.');
    if(preview)return {content:'**Copy raid setup**\n'+safeDiscordText219(v.title,80)+'\n'+summary(v.settings)+
-     '\nChoose a new title, start and notes. The new raid starts with empty signups and attendance. Signups close at the start. No series, reminders or announcements carry over.',
+     '\nChoose a new title, start and notes. The new raid starts with empty signups and attendance. Signups close at the start. No series, reminders or announcements carry over.'+scheduleNotice,
      components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
    const event=await createCalendar219(env,a,{...f,...v.settings},{interaction:i.id,source:{event:source,revision:v.revision}});
    return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
@@ -209,6 +210,6 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
    const f=scheduleValues380(a,i,forms.use!),event=await createCalendar219(env,a,{...f,...saved.settings},{interaction:i.id,source:{slot:p.ref,value:saved.raw}});
    return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
  }else if(p.action!=='slot'||i.type!==3)throw Error('Open the current organizer tools.');
- return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings):'This slot is empty.'),
+ return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings)+scheduleNotice:'This slot is empty.'),
    components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[...(a.guild===OLYMPUS_FOREVER_ID?[button('Automatic seat limits…',id(a,'limits',p.ref,saved.revision)),button('Questions & emoji…',id(a,'questionnaire',p.ref,saved.revision))]:[]),button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};
 }

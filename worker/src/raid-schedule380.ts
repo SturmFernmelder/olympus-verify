@@ -214,7 +214,7 @@ export async function scheduleModal380(env:Env,i:Interaction,a:GuildActor219){
       field('starts','Local start · YYYY-MM-DD and time',40,true,start??(e&&editStart(e,zone)),'2027-01-08 8:00 PM or 2027-01-08 20:00'),
       field('minutes','Duration in minutes (15–720)',3,true,value('Minutes')??(e&&String(e.duration_min))),
       ...(e?[]:[field('capacity','Roster size (1–100, optional)',3,false,seats==='Uncapped'?undefined:seats)]),
-      field('details','Preparation notes (guild-visible)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
+      field('details','Preparation notes (public in Discord Events)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
     ]}};
 }
 
@@ -324,6 +324,7 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
       {name:'Time zone',value:zone,inline:true},
       ...details]};
+  card.description+='\nFor public raids, everyone in Olympus Forever can see the creator’s Discord display name and full preparation notes in Discord Events. Leave private information out.';
   if(!e)card.description+='\nOnly organizers can appoint a second leader. Both keep organizer controls for this raid.';
   card.description+='\nDraft expires <t:'+scope.until+':R>.';
   return review381(env,a,scope,card,e);

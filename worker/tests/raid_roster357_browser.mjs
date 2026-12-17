@@ -247,9 +247,13 @@ export async function checkRoster357(root, check) {
     };
     const setup=eventForm(null, async v=>{saved.push(v);return 'unchanged';},{raid:true});
     app.replaceChildren(setup);
-    check('new event and raid forms disclose public Discord creator attribution before submission',
-      [setup,eventForm(null,()=>{})].every(form=>form.textContent.includes('Public Discord announcements') &&
-        form.textContent.includes('display name and username as the creator')) && !saved.length);
+    check('both forms disclose who can see the creator, event details and announcement handle before submission',
+      [setup,eventForm(null,()=>{})].every(form=>{
+        const warning=form.querySelector('p')?.textContent||'';
+        return /everyone in Olympus Forever/i.test(warning)&&/creator.{0,30}display name/i.test(warning)&&
+          /full details.{0,20}Discord Events/i.test(warning)&&/private information/i.test(warning)&&
+          /announcements.{0,50}username/i.test(warning);
+      }) && !saved.length);
     const field=k=>setup.querySelector('#f-ev-'+k);
     await until(()=>field('channel').options.length===2);
     type(field('title'),'Test setup');

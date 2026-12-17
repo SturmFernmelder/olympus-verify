@@ -9194,6 +9194,7 @@
     const save = h("button", { class: "btn", type: "submit", text: initial ? "Save changes" : "Schedule" });
     const dirtyMark = h("span", { class: "badge warn", text: "unsaved", hidden: true });
     const form = h("form", { class: raid ? "stack rc-fields381" : "stack", novalidate: true },
+      h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events. Keep private information out of the title and details. Announcements may also show the creator’s username." }),
       fieldBox("ev-title", "Title", title, { required: true, hint: `Up to ${EVENT_LIMITS.titleMax} characters.` }),
       fieldBox("ev-details", "Details", details, { hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
       meta?.fields,
@@ -9201,7 +9202,6 @@
       fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
       fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
       h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row rc-targets381" }, targetFields)),
-      !initial && h("p", { class: "muted small", text: "Public Discord announcements may show your display name and username as the creator." }),
       h("div", { class: "savebar static" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
     const fields = new Map([
       ["title", "ev-title"], ["invalid_title", "ev-title"], ["details", "ev-details"], ["invalid_details", "ev-details"],
@@ -9326,8 +9326,8 @@
     }, {raid});
     add(body, frame(title, h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
       h("p", { class: "muted small", text: raid
-        ? "Members can see the raid title, time and open seats. Public raids appear in Discord Events and notify everyone once in #raid-announcements. Keep private information out of the title."
-        : "Schedule adds this date to the guild calendar and Discord Events. Olympus will post the title, time and details to #announcements with @everyone once. Keep private information out of the form. For raid signups, use Schedule a raid." }), form, pending));
+        ? "Members can see the raid title, time and open seats. Public raids appear in Discord Events and notify everyone once in #raid-announcements."
+        : "Schedule adds this date to the guild calendar and Discord Events. Olympus will post the title, time and details to #announcements with @everyone once. For raid signups, use Schedule a raid." }), form, pending));
   }
   async function organizerEditEvent(body, id) {
     const holder = h("div", { class: "stack" });

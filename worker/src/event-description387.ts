@@ -1,0 +1,79 @@
+/** 17 December 2026: Discord's native listing credits the bot. Show the
+ * calendar author separately, with only the event's public description.
+ * Never pass an application, participant record or a signup note here. */
+type Listing = {
+  id:string; community:boolean; details:string; capacity:number|null;
+  duration:number; creator:string; handle?:string;
+};
+
+// Scheduled events have no allowed_mentions control. Screen each line before
+// adding our own Discord formatting. The trusted links below are the only URLs.
+const fold=(s:string)=>s.normalize('NFKC').replace(/\p{Cf}/gu,'');
+function safeLine(line:string,byline=false){
+  const text=line.replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069\u2028\u2029]/gu,' ')
+    .replace(/[*\x60|~\\]/g,'').trim();
+  const sensitive=/\b(?:password|passcode|bearer|credentials?|api[ _-]?key|secret|access[ _-]?token|verification code)\b|\btoken\s*[:=]|!verify\b|#\s+\d{4,}/iu;
+  if(sensitive.test(fold(text)))return '';
+  const unsafe=/[@<>]|#\d{4,}|\d{10}|[\w-]{28,}[\d_-]|[\p{L}\d-]+\.[\p{L}]{2,}|\b(?:https?|ftp|tel|discord|javascript|data|mailto):|:\/\//iu;
+  if(byline)return unsafe.test(fold(text))?'':text;
+  return text.replace(/\S+/gu,word=>unsafe.test(fold(word))?'…':word);
+}
+
+// Existing announcement bylines may include an inline-code username.
+// Keep the literal quoting on dotted handles so Discord won't link them.
+function author(s:string){
+  if(s.length>100||/[\r\n]/.test(s))return '';
+  const m=/^(?:(.+) \()?\x60([a-z0-9_.]{2,32})\x60(\)?)$/.exec(s);
+  if(!m||!!m[1]!==!!m[3])return safeLine(s,true);
+  const name=m[1]?safeLine(m[1],true):'';
+  if(!safeLine(m[2].replace(/\./g,' '),true))return name;
+  const code='\x60'+m[2]+'\x60';
+  return name?name+' ('+code+')':code;
+}
+
+function activity(s:string,community:boolean){
+  if(/^\p{Extended_Pictographic}/u.test(s))return s;
+  const icon=/\btransmog(?:rification)?\b/i.test(s)?'🎭':
+    /\b(?:pvp|duels?|battlegrounds?)\b/i.test(s)?'⚔️':
+    /\b(?:simon says|mini[- ]?games?|trivia)\b/i.test(s)?'🎮':
+    /\b(?:anacronos|dragons?|kill|boss)\b/i.test(s)?'🐉':
+    /\b(?:hyjal|mountain)\b/i.test(s)?'🏔️':
+    /\b(?:barrow|deeps)\b/i.test(s)?'🕯️':
+    community?'✨':'⚔️';
+  return icon+' '+s;
+}
+
+function render(p:Listing,footer:(calendar:string)=>string){
+  if(!/^[\w-]{22}$/.test(p.id)||p.details.length>500||!Number.isInteger(p.duration)||p.duration<15||p.duration>720||
+     p.capacity!==null&&(!Number.isInteger(p.capacity)||p.capacity<1||p.capacity>100))throw Error('invalid_native_event');
+  const hours=Math.floor(p.duration/60),minutes=p.duration%60;
+  const time=[hours?hours+'h':'',minutes?minutes+'m':''].filter(Boolean).join(' ');
+  const kind=p.community?'🎉 **Guild event**':'⚔️ **Raid**';
+  const places=p.capacity?'  ·  👥 '+p.capacity+(p.capacity===1?' place':' places'):'';
+  const name=author(p.creator)||(p.handle&&/^[a-z0-9_.]{2,32}$/.test(p.handle)?author('\x60'+p.handle+'\x60'):'');
+  const heading=(name?'👤 **Created by** '+name+'\n':'')+kind+places+'  ·  ⏱️ '+time;
+  const lines=p.details.split(/\r\n?|\n/).map(s=>safeLine(s).replace(/^[-•]\s+/, ''));
+  const details=lines.map(line=>line?activity(line,p.community):'').join('\n').trim();
+  const url='https://olympus.roachcouncil.com/#/community/calendar/'+p.id;
+  const compose=(body:string)=>[heading,body,footer(url)].filter(Boolean).join('\n\n');
+  const formatted=compose(details);
+  // Even a 500-character checklist with hundreds of short lines must fit.
+  // Drop decoration first, never cut a player's text or the ownership mark.
+  return formatted.length<1000?formatted:compose(lines.join('\n').trim());
+}
+
+const interested='Interested in Discord does not reserve a seat.';
+export function describe387(p:Listing & {mark:string}):string{
+  if(!/^(?:[er]384_)?[\w-]{12}$/.test(p.mark))throw Error('invalid_native_mark');
+  const action=p.community?'RSVP on Olympus.':'Sign up in /raid hub or on Olympus.';
+  return render(p,url=>'📝 '+action+'\n'+interested+'\n'+url+'\nOlympus '+p.mark);
+}
+
+// An organizer editing a separately owned listing keeps its signup route.
+// Never attach an Olympus ownership mark to another publisher's event.
+export function externalDescription387(p:Listing & {signupUrl?:string}):string{
+  if(p.signupUrl!==undefined&&!/^https:\/\/raid-helper\.(?:xyz|dev)\/(?:event|raid)\/[1-9]\d{16,19}\/?$/.test(p.signupUrl))
+    throw Error('invalid_signup_url');
+  const action=p.signupUrl?'Sign up on Raid-Helper.\n'+p.signupUrl+'\n📅 Olympus calendar':'Sign up on Olympus.';
+  return render(p,url=>'📝 '+action+'\n'+url+'\n'+interested);
+}

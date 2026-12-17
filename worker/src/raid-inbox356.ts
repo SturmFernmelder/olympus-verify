@@ -135,7 +135,7 @@ export async function inbox356(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     if(enabled)actions.unshift({label:'Read notes for this raid',value:await issue('read')});
     if(staff){
       lines.push('Your creation shortcut · '+(web?'signed-in website planner. Choose Schedule a raid there.':'private Discord form in /raid hub. Choose Schedule a raid.'),
-        'Changing the shortcut lasts one year. The saved event and preparation notes will be guild-visible.');
+        'This shortcut lasts one year. For public raids, everyone in Olympus Forever can see your Discord display name and full preparation notes in Discord Events.');
       if(!web)actions.push({label:'How to use the private form',value:'guide'});
       actions.push({label:web?'Prefer private Discord form':'Prefer signed-in website planner',value:await issue(web?'discord':'web')});
       if(value==='guide')lines.push('Search for your city or time zone, select it and choose Use zone. Enter your local date and time, title, duration and optional roster size and notes. Check the Discord time before choosing Confirm raid.');

@@ -25,7 +25,7 @@ async function checkDelayedCreation(env,check,o,at,before){
   const receipt=async()=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first()).value);
   const call=async value=>native349(env,o,(await readCalendar219(env,o,id))[0],value,{});
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-    VALUES(?1,?1,'Delayed date','',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
+    VALUES(?1,?1,'Delayed date','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
   try{
     await provider('ok');
     const preview=await call('create');
@@ -40,7 +40,7 @@ async function checkDelayedCreation(env,check,o,at,before){
     check('One later read confirms the new listing and never repeats the POST',
       await advanceNative349(env)==='live'&&await advanceNative349(env)==='idle'&&
       (await provider()).trace.join()==='detail'&&(await receipt()).mode==='live');
-    await db.prepare("UPDATE community_events SET revision=revision+1,title='Hyjal return',details='Private notes' WHERE id=?").bind(id).run();
+    await db.prepare("UPDATE community_events SET revision=revision+1,title='Hyjal return' WHERE id=?").bind(id).run();
     check('A safe title edit on a confirmed listing appears in the organizer’s pending changes',
       (await call('view')).lines.some(l=>l.includes('Title change pending')));
     await provider('single-read');
@@ -50,7 +50,8 @@ async function checkDelayedCreation(env,check,o,at,before){
       renamedEvent.last.name==='Hyjal return'&&renamedEvent.last.scheduled_start_time===created.last.scheduled_start_time&&
       renamedEvent.last.scheduled_end_time===created.last.scheduled_end_time&&renamedEvent.last.creator_id===created.last.creator_id&&
       renamedEvent.last.entity_metadata.location===created.last.entity_metadata.location&&renamedEvent.last.description===created.last.description&&
-      !JSON.stringify(renamedEvent.last).includes('Private')&&await advanceNative349(env)==='idle');
+      renamedEvent.last.description.includes('Meet at the entrance.')&&!renamedEvent.patch.includes('description')&&
+      await advanceNative349(env)==='idle');
     await db.prepare("UPDATE community_events SET revision=revision+1,status='cancelled' WHERE id=?").bind(id).run();
     await provider('limited-readback');
     const closing=await advanceNative349(env),cancel=await receipt();
@@ -88,7 +89,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     return answer.components.flatMap(row=>row.components);
   };
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-    VALUES(?1,?1,'Native date','Private text',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+14400,o.id,at).run();
+    VALUES(?1,?1,'Native date','Bring a spare shield.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+14400,o.id,at).run();
   try{
     env.EVENT_DISCORD_DELIVERY='on';
     await provider('ok');
@@ -158,6 +159,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     const state=await provider('ok'),native=state.last;
     const recovered=await call('recover');
     check('An exact ID and content readback recovers the link but leaves automation held',
+      native.description.includes('Bring a spare shield.')&&native.description.includes('⏱️ 1h 30m')&&
       recovered.links[0].url==='https://discord.com/events/'+o.guild+'/'+native.id&&(await receipt()).mode==='held');
     await call(await action('update'));
     check('Resume with the same content produces no public edit', (await receipt()).mode==='live'&&(await provider()).writes===1);
