@@ -448,7 +448,7 @@ regexes = ['''^signup-label354$''']
 description = "Exact synthetic schedule selector in the isolated raid schedule fixture"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^worker/tests/raid_schedule370_runtime\.mjs$''']
+paths = ['''^worker/tests/raid_schedule370_runtime\.mjs$''', '''^worker/tests/weekly_availability394_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-schedule370-$''']
 
@@ -458,7 +458,7 @@ regexes = ['''^synthetic-schedule370-$''']
 description = "Exact Raid Leader selector for the local scheduling permission test"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^worker/tests/raid_local_time380_runtime\.mjs$''']
+paths = ['''^worker/tests/raid_local_time380_runtime\.mjs$''', '''^worker/tests/raid_weekly_history394_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-schedule370-lead$''']
 

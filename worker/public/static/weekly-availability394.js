@@ -211,9 +211,9 @@ function manager(h,answers,zones,device) {
   function refresh(){
     const maps=sizes.map(n=>{
       const map=weeklyMap(answers,zone,monday,n,duration);
-      return {...map,size:n,ranked:map.cells.flat(2).sort((a,b)=>b.count-a.count||b.prior-a.prior||a.start-b.start)};
+      return {...map,size:n,ranked:map.slots.sort((a,b)=>b.count-a.count||b.prior-a.prior||a.minute-b.minute||a.start-b.start)};
     });
-    const fmt=formatter(zone,{weekday:"short",hour:"numeric",timeZoneName:"short"});
+    const fmt=formatter(zone,{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
     const label=s=>fmt(s.start)+" · "+s.count+" available · "+s.prior+" returning";
     const map=maps.find(m=>m.size===size);
     const {cells,ranked:slots}=map;
@@ -248,7 +248,7 @@ function manager(h,answers,zones,device) {
     h("div",{class:"wa-controls"},button("Previous week",()=>week(weekShift(monday,-1))),h("label",{class:"wa-control"},"Week containing",date),
       button("This week",()=>week(weekMonday(zone))),button("Next week",()=>week(weekShift(monday,1)))),
     h("h3",{text:"Best turnout by raid size"}),overview,status,
-    h("p",{text:"Choose a size and start time. Counts include everyone available for the entire run. Brighter squares mean more people. Two counts in one cell mark a repeated hour."}),
+    h("p",{text:"Choose a size and start time. Recommendations check every 15 minutes for people free through the end of the run. The grid shows hourly starts. Brighter squares mean more players. Two counts in a cell mark a repeated hour."}),
     top,detail,heat,
     h("p",{class:"muted",text:"★ Returning raiders appear first when you can see a record of their attendance at that size. Older or private history may be unavailable. Leaders still choose every seat."}),
     h("details",null,h("summary",{text:"All weekly answers ("+answers.length+")"}),search,all));

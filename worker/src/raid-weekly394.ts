@@ -32,8 +32,8 @@ async function organizer(env:Env,ctx:CommunityContext) {
   try{
     const actor=await captureWebRaidPlanner340(env,ctx);
     const roles=await guildCalendarRolesNow219(env,actor.id,actor.guild);
-    if(!roles.scheduleRaid)return null;
-    const history=roles.officer&&ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles):none;
+    if(!roles.scheduleRaid&&!ctx.facts.organizerListed)return null;
+    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles):none;
     return {actor,history};
   }catch{return null;}
 }

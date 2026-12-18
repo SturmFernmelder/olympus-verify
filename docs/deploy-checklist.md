@@ -5,7 +5,8 @@
 ## Build .394 · Weekly raid availability · 18 December 2026
 
 - Verify the home and Raid planner links and the signed-in weekly poll. Test saving, editing, stale versions, withdrawal, account export and erasure in isolated D1. Ordinary respondents see their own answer only. Verify the organizer view with a time zone change, overnight availability and the daylight saving transition weeks. Check prior attendance by recorded size and viewer rights.
-- After qualification and a fresh verified backup, publish the exact merge. Read the live poll and compare existing raid records. Do not submit a member answer, assign seats or post a Discord announcement. No schema migration is needed. To roll back, redeploy the preceding qualified commit and preserve the scoped answers for safe account export and erasure handling.
+- After qualification and a fresh verified backup, publish the exact merge. Read the live poll and compare existing raid records. Do not submit a member answer, assign seats or post a Discord announcement. No schema migration is needed.
+- Revert to .393 only before accepting the first answer and after confirming there are no weekly settings. Once an answer exists, qualify a forward fix disabling the poll while retaining the .394 privacy notice, account copy, expiration and erasure logic.
 
 ## Build .393 · Private raid planning and shared event previews · 18 December 2026
 

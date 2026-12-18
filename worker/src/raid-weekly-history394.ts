@@ -10,10 +10,11 @@ import { raidTeamInvitationSql316, raidTeamManagerSql316 } from './raid-teams316
  * and u is an eligible respondent with vote w. Keep the sizes transient so a correction,
  * withdrawal of access or expiry takes effect on the next read. */
 export async function weeklyHistorySql394(env:Env,a:GuildActor219,roles:CalendarPermissions370) {
-  if (!roles.officer || !communityFeatures(env).has('attendance')) return {sql:"'[]'",values:[]};
+  const listed = organizerIds(env).has(a.id);
+  if ((!roles.officer && !listed) || !communityFeatures(env).has('attendance')) return {sql:"'[]'",values:[]};
   // As on the website's attendance list, ordinary officers read their own
   // dates. A published War Head appointment must still hold inside this read.
-  const allGuild = roles.council || isSiteAdmin(env,a.id) || organizerIds(env).has(a.id);
+  const allGuild = roles.council || isSiteAdmin(env,a.id) || listed;
   const war = allGuild ? null : (await eventWarHeadForAccount(env,a.id))?.condition(2);
   const guild = allGuild ? '1' : war ? `(e394.created_by=?1 OR (${war.sql}))` : 'e394.created_by=?1';
   // Shared raids use the calendar's raid376 discriminator. For private raids

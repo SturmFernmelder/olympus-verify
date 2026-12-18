@@ -121,12 +121,15 @@ export function weeklyMap(responses, zone, monday, size, duration = 1) {
   const viewer = spans(zone, base);
   const cells = Array.from({length: 7}, () => Array.from({length: 24}, () => []));
   const slots = [];
-  for (let i = 0; i < 168; i++) {
+  // Keep the hourly grid, but rank every real quarter hour, including
+  // starts at :15, :30 and :45 in the viewer's time zone.
+  for (let q = 0; q < 168*4; q++) {
+    const i = Math.floor(q/4);
     for (const {from, to, offset} of viewer) {
-      const start = base + i * HOUR - offset;
+      const start = base + q * HOUR/4 - offset;
       if (start < from || start >= to) continue;
-      const slot = {start, count: 0, prior: 0, people: []};
-      cells[Math.floor(i / 24)][i % 24].push(slot);
+      const slot = {start, minute:(q%4)*15, count: 0, prior: 0, people: []};
+      if (slot.minute===0) cells[Math.floor(i / 24)][i % 24].push(slot);
       slots.push(slot);
     }
   }
@@ -164,5 +167,5 @@ export function weeklyMap(responses, zone, monday, size, duration = 1) {
       if (prior) slot.prior++;
     }
   }
-  return {cells, skipped};
+  return {cells, slots, skipped};
 }

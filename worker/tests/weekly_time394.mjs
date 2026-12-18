@@ -10,6 +10,15 @@ const person = (name, zone, hours, history = [], sizes = [40]) => ({name, zone, 
 const always = "1".repeat(168);
 const sunday = 6 * 24;
 
+test("a full local evening stays discoverable outside the viewer's hourly grid",()=>{
+  const guest=person("Nepal","Asia/Kathmandu",hours(18,19,20,21));
+  const {slots,cells}=weeklyMap([guest],"UTC",week,40,4);
+  assert.equal(Math.max(...cells.flat(2).map(s=>s.count)),0);
+  const available=slots.filter(s=>s.count);
+  assert.deepEqual(available.map(s=>s.start),[utc(week+"T12:15")]);
+  assert.equal(available[0].people[0],guest);
+});
+
 test("the viewer's Monday follows the date line and calendar arithmetic across leap day and New Year", () => {
   const now = utc("2026-12-20T10:00");
   assert.equal(weekMonday("Pacific/Kiritimati", now), "2026-12-21");
@@ -30,7 +39,7 @@ test("size-specific history leads, with distinct accounts even for equal display
   assert.equal(cells.length, 7);
   assert.ok(cells.every(day => day.length === 24 && day.every(cell => cell.length === 1)));
   assert.deepEqual(cells[0][0], [{
-    start: utc("2026-12-14T00:00"), count: 3, prior: 2, people: [sameName, veteran, first]
+    start: utc("2026-12-14T00:00"), minute: 0, count: 3, prior: 2, people: [sameName, veteran, first]
   }]);
   assert.deepEqual(weeklyMap(responses, "UTC", week, 20).cells[0][0][0].people, [first, sameName]);
   assert.deepEqual(weeklyMap(responses, "UTC", week, 10).cells[0][0][0].people, [veteran, first]);
@@ -86,8 +95,8 @@ test("fall-back offers both starts with separate counts and treats the local box
   const {cells} = weeklyMap([late, early, both], "America/Chicago", "2027-11-01", 40);
   assert.equal(cells.flat(2).length, 169);
   assert.deepEqual(cells[6][1], [
-    {start: utc("2027-11-07T06:00"), count: 2, prior: 1, people: [early, both]},
-    {start: utc("2027-11-07T07:00"), count: 2, prior: 0, people: [both, late]}
+    {start: utc("2027-11-07T06:00"), minute: 0, count: 2, prior: 1, people: [early, both]},
+    {start: utc("2027-11-07T07:00"), minute: 0, count: 2, prior: 0, people: [both, late]}
   ]);
   const two = weeklyMap([both], "America/Chicago", "2027-11-01", 40, 2);
   assert.deepEqual(two.cells[6][1].map(s => s.count), [1, 0]);

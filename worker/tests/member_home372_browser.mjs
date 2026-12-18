@@ -63,6 +63,10 @@ async function scenario(width,token) {
     await wait('Raid size cards',()=>all('.wa-summaries button').length===3);
     check('Most popular four-hour window',find('.wa-summaries strong').textContent==='2 / 40');
     check('Same size prior attendance first',find('.wa-list li strong').textContent==='Test returning');
+    const displayZone=find('select[aria-label="Display time zone"]');
+    displayZone.value='UTC';displayZone.dispatchEvent(new Event('change'));
+    all('.wa-summaries button')[2].click();
+    check('Quarter-hour evening remains selectable from UTC',find('.wa-list li strong').textContent==='Test Nepal'&&find('.wa-list h3').textContent.includes('12:15'));
     all('.wa-summaries button')[1].click();
     check('One-hour response does not inflate four-hour count',!find('.wa-list li'));
     const length=find('select[aria-label="Full raid length"]');
@@ -162,7 +166,8 @@ const server=http.createServer(async(req,res)=>{
     const answer={ok,viewer:scope,account:boot.user.id,revision:saved?1:0,mine:saved?voter:null,
       zones:['UTC',...Intl.supportedValuesOf('timeZone')],organizer:body.mode!=='withdraw',
       responses:saved?[{...voter,name:'Fixture',history:[]},{...voter,name:'Test returning',history:[40]},
-        {...voter,name:'Test brief',sizes:[20],hours:'1'+'0'.repeat(167),history:[]}]:[]};
+        {...voter,name:'Test brief',sizes:[20],hours:'1'+'0'.repeat(167),history:[]},
+        {...voter,name:'Test Nepal',zone:'Asia/Kathmandu',sizes:[10],hours:'0'.repeat(18)+'1111'+'0'.repeat(146),history:[]}]:[]};
     res.writeHead(ok?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(answer));return;
   }
   if(req.method==='GET'&&route.startsWith('/api/')){

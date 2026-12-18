@@ -90,6 +90,11 @@ export async function checkWeeklyAvailability394({env, check, api, officerCookie
       check("current Forever " + grant + " can see named weekly responses", result.organizer && result.responses.length === 1);
     }
     check("ordinary users lose the named view as soon as their grant lapses", noOthers(await read(regularCookie)));
+    const listed = await read(regularCookie, {...env, COMMUNITY_ORGANIZERS:r.id});
+    await membership("departed");
+    check("a confirmed listed organizer can review member answers with current Forever access",
+      listed.organizer && listed.responses.length===1 && noOthers(await read(regularCookie,{...departed,COMMUNITY_ORGANIZERS:r.id})));
+    await membership("ok");
     await checkWeeklyHistory394({env, check, api, officerCookie, regularCookie, o, r});
 
     const packed = await copy(r.id), scoped = await copy(r.id, communityScopedExportPlan);
