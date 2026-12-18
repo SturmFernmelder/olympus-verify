@@ -511,7 +511,7 @@ export async function checkGuildPlanner340(root,check){
      root.textContent.includes('Example 2')&&!root.textContent.includes('Example 1'));
    panel.open=false;await until(()=>!root.textContent.includes('Example 2'));
    answer='down';panel.open=true;await until(()=>read('Retry comparison'));
-   check('a provider failure leaves editing and signup controls usable',count===3&&!attempts&&!read('Save targets').disabled&&!!read('My signup'));
+   check('a provider failure leaves hold review, editing and signup controls usable',count===3&&!attempts&&!read('Save targets').disabled&&!!read('My signup')&&!!read('Review existing holds'));
    for(const reason of ['wrong','stale']){
      answer=reason;read('Retry comparison').click();await until(()=>read('Retry comparison'));
      check('rejects a '+reason+' roster comparison without retaining a previous roster',!read('Original signup post')&&!root.querySelector('li'));

@@ -8,7 +8,7 @@ type Transfer=Awaited<ReturnType<typeof fetchTransfer391>>;
 type Entry=[string,string,string|null,string|null,string|null,number|null,string?,string?,string?,number?];
 type Plan={origin:string;position:number;entered:number;plan:string;version:string};
 type Review={ref:Awaited<ReturnType<typeof reference343>>;action:string;missing:string;reserved:number;releaseOnly:boolean;
- update:(subject:string,version:string,plan:string)=>Promise<void>};
+ update:(subject:string,version:string,plan:string)=>Promise<string>};
 const order=['tank','healer','melee','ranged','tentative','bench','absent'];
 const labels=new Map([...order,'yes','damage'].map(k=>[k,k[0].toUpperCase()+k.slice(1)]));
 const label=(key:string)=>labels.get(key)??'Unknown';
@@ -53,7 +53,7 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
    let text=row.text;
    if(plan){
      const state=decision?'Olympus '+decision:x[2]==='no'?'Withdrawn':
-       plan.plan==='reserved'?'Place held':plan.plan==='standby'?'Standby':plan.plan==='released'?'Hold released':'';
+       plan.plan==='reserved'?'Place held · '+plan.version.slice(0,8):plan.plan==='standby'?'Standby':plan.plan==='released'?'Hold released':'';
      text='#'+plan.position+' · '+text+(x[0]!==plan.origin?' · originally '+label(plan.origin):'')+(state?' · '+state:'');
    }
    return {...row,subject,plan,manage,key,text};
@@ -83,8 +83,9 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
    }else{
      const next=options.find(x=>x.code===op);
      if(!next)stale343();
-     await r.update(item.subject,p.version,next.plan);
+     const code=await r.update(item.subject,p.version,next.plan);
      lines.push('Saved · '+next.label+'. No signup or original post changed.');
+     if(next.plan==='reserved')lines.push('Hold reference · '+code+' · Keep this reference if the raid time changes.');
    }
    return {lines,actions,links};
  }

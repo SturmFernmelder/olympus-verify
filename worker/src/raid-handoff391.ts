@@ -39,11 +39,11 @@ function connection(raw:string,signup:string){
 export function paired391(raw:string,signup:string,starts:number){
  return connection(raw,signup)?.starts===starts;
 }
-export async function pairedDate391(env:Env,id:string,starts:number){
+export async function pairedDate391(env:Env,id:string,starts:number,reviewHolds=false){
  const pair=links389[id];
- if(!pair?.signup||starts!==pair.starts||starts<=now())return false;
+ if(!pair?.signup||starts<=now()||starts!==pair.starts&&!reviewHolds)return false;
  const raw=await env.DB.prepare('SELECT '+handoffRaw391+' proof').bind(id).first<string>('proof');
- return !!raw&&paired391(raw,pair.signup,starts);
+ return !!raw&&paired391(raw,pair.signup,pair.starts);
 }
 
 async function readable(env:Env,id:string,access:Access,actor:string){

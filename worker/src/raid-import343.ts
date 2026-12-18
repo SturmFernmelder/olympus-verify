@@ -18,6 +18,7 @@ import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 import {isLinked389,links389} from './raid-linked-config389';
 import {fetchTransfer391,heldTransfer391 as held,transferId391 as idPattern} from './raid-transfer-source391';
 import {privateHandoff391} from './raid-handoff-list391';
+import {localRelease392} from './raid-release392';
 
 export const signupImportForm343:OpsForm343={title:'Preview Raid-Helper connection',fields:[['id','Event ID in the Forever signup forum',20,true]]};
 const title='Raid-Helper · Private RSVP transfer';
@@ -113,11 +114,12 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
    if(row.transition===undefined||modeOf(row.transition)==='local'||!row.roster||row.unmatched===undefined)stale343();
    const update=async(subject:string,version:string,plan:string)=>{
      if(releaseOnly&&plan!=='released')stale343();
+     const changed=crypto.randomUUID().replaceAll('-','');
      const n=args.length,who='?'+(n+1),prior='?'+(n+2),next='?'+(n+3),mode='?'+(n+4),until='?'+(n+5);
      // Re-evaluate the same eligibility, visibility, actor, event, pairing,
      // capacity, and previous plan in the update. No synthetic signup.
      const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`${eligible}
-       UPDATE site_settings AS target SET value=json_set(value,'$.plan',${next},'$.version',lower(hex(randomblob(16)))),
+       UPDATE site_settings AS target SET value=json_set(value,'$.plan',${next},'$.version',?${n+6}),
          updated_by=CASE WHEN ${next}='reserved' THEN (SELECT account FROM eligible344 WHERE subject_key=${who}) END
        WHERE target.key='${legacyPrefix392}'||?1||':'||${who}
         AND target.value->>'version'=${prior} AND unixepoch()<${until}
@@ -130,8 +132,9 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
           AND (${next}<>'reserved' OR (x.choice IN ('tank','healer','melee','ranged') AND e.capacity IS NOT NULL
             AND (SELECT count(*) FROM community_event_signups n WHERE n.event_id=e.id AND n.decision='accepted')
               +${legacyPlaces392('e.id')}<e.capacity)))`)
-       .bind(...args,subject,version,plan,row.transition,Number(action.slice(1,11)))]);
+       .bind(...args,subject,version,plan,row.transition,Number(action.slice(1,11)),changed)]);
      if(write.meta.changes!==1)throw new OpsInput343('The plan, access or available places changed. Refresh the comparison. No RSVP was written.');
+     return changed.slice(0,8);
    };
    return privateHandoff391(e,external,page,row.roster,row.unmatched,{ref,action,update,releaseOnly,reserved:row.reserved??0,missing:row.missing??'[]'});
  }
@@ -148,12 +151,20 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  const page=/^page:([1-9]\d?)$/.exec(value);
  // Pages are fresh reads. Regenerate the actor-bound action tokens exactly
  // as on first open, rather than parsing a page number as their expiry.
- const ref=await reference343(env,a,e,'transfer',page?'view':value);
+ const localPage=/^holds:([1-9]\d?)$/.exec(value);
+ const ref=await reference343(env,a,e,'transfer',page||localPage?'view':value);
  const active=e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now();
  const connected=ref.valid?.data;
  const paired=ref.manager&&!!connected&&isLinked389(e.id)&&links389[e.id].signup===connected;
+ const linked=isLinked389(e.id)&&!!links389[e.id].signup&&ref.hasStoredPair;
+ const canReview=linked&&ref.manager&&e.status==='scheduled'&&e.starts_at>now();
+ const localAction=/^[uv]/.test(value)&&value!=='view';
+ if(localAction||localPage||canReview&&value==='view'&&!paired){
+    if(!canReview)stale343();
+    return localRelease392(env,a,e,ref,localAction?value:'',Number(localPage?.[1]??1));
+ }
  if(value.startsWith('page')&&(!paired||!page||Number(page[1])>50))stale343();
- const locked=isLinked389(e.id)&&!!links389[e.id].signup&&links389[e.id].ends>now()&&ref.hasStoredPair;
+ const locked=linked&&Math.max(links389[e.id]!.ends,e.starts_at+e.duration_min*60)>now();
  if(locked&&(value==='form'||value.startsWith('c')))stale343();
  const planning=/^[mhjk]/.test(value);
  const reviewClosed=paired&&!active&&e.status==='scheduled'&&e.starts_at>now()&&
@@ -185,6 +196,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  try{external=await source(env,a,e,id);}
  catch(err){
    if(value!=='view')throw err;
+   if(canReview)return localRelease392(env,a,e,ref,'',1);
    return {title,lines:[...lines,'The source is unavailable. Check the original thread, access and start time. Transfers are held.'],
      ...(ref.manager?{form:!locked&&mode==='open',actions}:{})};
  }

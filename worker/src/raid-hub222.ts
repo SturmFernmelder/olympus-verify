@@ -530,8 +530,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(toggle);else components.push(row(toggle));
   }
-  const paired=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&(event.signup_cutoff>now()||mayAssign&&!manager?.delegated)&&
-    await pairedDate391(env,event.id,event.starts_at).catch(()=>false);
+  const reviewHolds=mayAssign&&!manager?.delegated&&event.starts_at>now();
+  const paired=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&(event.signup_cutoff>now()||reviewHolds)&&
+    await pairedDate391(env,event.id,event.starts_at,reviewHolds).catch(()=>false);
   if(paired){
    const transfer=transferButton392(a,event);
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);

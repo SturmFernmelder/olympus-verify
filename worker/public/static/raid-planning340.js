@@ -325,7 +325,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        const row=node("div",undefined,"btn-row"),list=node("ul");
        contents.replaceChildren();
        for(const line of v.lines){
-         if(/^(Tank|Healer|Melee|Ranged|Tentative|Bench|Absent|Unknown) · /.test(line))list.append(node("li",line));
+         if(/^(?:#\d+ · )?(Tank|Healer|Melee|Ranged|Tentative|Bench|Absent|Unknown) · /.test(line))list.append(node("li",line));
          else contents.append(node("p",line,line.startsWith("Private handoff · ")?"":"muted small"));
        }
        if(list.childElementCount)contents.append(list);
@@ -337,7 +337,8 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        if(!valid())return;
        if(e?.status===401||e?.status===403){reopen391();return;}
        contents.replaceChildren(node("p","Comparison unavailable. Check the original post before assigning seats. Your Olympus signup is unchanged."),
-         button("Retry comparison",()=>{if(valid())compare();}));
+         button("Retry comparison",()=>{if(valid())compare();}),
+         button("Review existing holds",()=>{if(valid()&&connected391())operations("transfer");}));
      }
    }
    compare();

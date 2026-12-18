@@ -162,7 +162,25 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    await add(alternate);
    await sql('UPDATE community_events SET starts_at=starts_at+600,ends_at=ends_at+600 WHERE id=?',id).run();
    check('A move cannot lend a protected spot to someone else before restoring the original date',await held()===1);
+   const moved=(await readCalendar219(env,o,id))[0];
+   const local=(actor,v='view')=>operations343(env,actor,moved,'transfer',v,{});
+   const protectedHolds=await local(o);
+   check('After a move organizers can review a blind local hold without opening transfers or showing source details',
+     protectedHolds.actions.length===1&&protectedHolds.actions[0].label.startsWith('Review hold ')&&
+     !protectedHolds.links&&!privateOnly.test(JSON.stringify(protectedHolds))&&
+     (await get(officerCookie,'signup')).data.handoffManager&&!(await get(regularCookie,'signup')).data.handoff);
+   const releaseOnly=await local(o,protectedHolds.actions[0].value),release=releaseOnly.actions[1];
+   check('Only the organizer can release the reviewed version at the new time, once',
+     release.label.startsWith('Release hold ')&&await denied(()=>local(r,release.value))&&
+     await denied(()=>view(o,release.value))&&await held()===1&&!!await local(o,release.value)&&
+     await denied(()=>local(o,release.value))&&await held()===0);
    await sql('UPDATE community_events SET starts_at=starts_at-600,ends_at=ends_at-600 WHERE id=?',id).run();
+   await view(o,(await select((await view(o)).actions.find(x=>x.label.startsWith(original)))).value);
+   await fixture('failed');
+   const outage=await view(o);
+   check('An upstream outage keeps local release available without returning cached names',outage.actions.length===1&&
+     outage.actions[0].label.startsWith('Review hold ')&&!outage.links&&!privateOnly.test(JSON.stringify(outage)));
+   await fixture('ok');
    const accept=who=>decideRaidSignup307(env,o,event,o.deadline,who,0,'accepted');
    check('Protected seat blocks another offer',!await accept(alternate)&&await held()===1);
    await add(person);
