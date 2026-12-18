@@ -103,7 +103,9 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
 export {render as renderBoard343};
 const paused=(mark:string)=>'**Olympus Forever · Guild raid board paused**\nOpen /raid hub for the current calendar. · Board '+mark;
 
-async function permissions(env:Env,actor:string,rich=false){
+// Reuse the same authenticated identities for the forum read. Never reuse
+// this channel's permission result for a different channel.
+export async function boardAccess391(env:Env,actor:string,rich=false){
   const guild='/guilds/'+venue.guild;
   const [bot,g,m,c,v]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,room,guild+'/members/'+actor]
     .map(async path=>{const r=await discord(env,'GET',path);return r.status===200?r.value:null;}));
@@ -111,7 +113,10 @@ async function permissions(env:Env,actor:string,rich=false){
   return record(bot)&&bot.id===VERIFY_APP_ID&&bot.bot===true&&record(c)&&c.id===venue.channel&&c.guild_id===venue.guild&&
     (c.type===0||c.type===5)&&record(m)&&record(m.user)&&m.user.bot===true&&m.communication_disabled_until==null&&
     Array.isArray(m.roles)&&!holdsForeverQuarantine338(m.roles)&&memberAllows(VERIFY_APP_ID,g,m,c,read|(1n<<11n)|(rich?1n<<14n:0n))&&
-    raidViewerAllows341(actor,g,v,c,read);
+    raidViewerAllows341(actor,g,v,c,read)?{guild:g,bot:m,publisher:v}:null;
+}
+async function permissions(env:Env,actor:string,rich=false){
+  return !!await boardAccess391(env,actor,rich);
 }
 
 async function readMessage(env:Env,id:string){

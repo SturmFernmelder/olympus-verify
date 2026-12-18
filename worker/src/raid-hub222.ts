@@ -45,6 +45,7 @@ import {raidWords355} from './raid-language355';
 import {effective348,signupLabels348} from './raid-preferences348';
 import {roomPriority356} from './raid-desks356';
 import {operations343,tools343,available356} from './raid-ops343';
+import {pairedDate391} from './raid-handoff391';
 import {OpsInput343} from './raid-ops-types343';
 import {confirmSeat374,pendingSeats374} from './raid-offers374';
 import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirmation374';
@@ -525,7 +526,14 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(toggle);else components.push(row(toggle));
   }
-  if(a.guild===OLYMPUS_FOREVER_ID&&event.own===1&&forumEnabled342(env)&&(mayAssign||await retainedRaidOrganizer331(env,a,event,6))){
+  const paired=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.signup_cutoff>now()&&
+    await pairedDate391(env,event.id,event.starts_at).catch(()=>false);
+  if(paired){
+   const transfer=button('Raid-Helper RSVP',cid(a,'opsview',event,tools343.findIndex(t=>t.key==='transfer')+1),1);
+   const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
+   if(spare)spare.components.push(transfer);
+   else if(components.length<5)components.push(row(transfer));
+  }else if(a.guild===OLYMPUS_FOREVER_ID&&event.own===1&&forumEnabled342(env)&&(mayAssign||await retainedRaidOrganizer331(env,a,event,6))){
    const forum=button('Signup post',cid(a,'forum',event));
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(forum);else components.push(row(forum));
@@ -548,7 +556,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
         rows.push(row(button('Event details',cid(a,'event',event)),button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event)),op));
         return {content:note||undefined,embeds,components:rows};
       }
-      const keep=controls.filter(b=>['assign','edit','forum'].includes(action(b)??''));
+      const keep=controls.filter(b=>['assign','edit','forum','opsview'].includes(action(b)??''));
       return {content:note||undefined,embeds,components:[...memberRows,row(...details),
         row(...keep,button('Organizer tools',cid(a,'manage',event)),op)]};
     }

@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .391 · Raid-Helper roster handoff · 18 December 2026
+
+- Limit the recurring comparison to the original Hyjal and Barrow Deeps signup posts paired with the 18 and 19 December raids in Forever. Keep both posts open. Check the existing Olympus notices for separate source totals, an original-post link and a matching readback receipt. A held source must never look like an empty roster. No sends or mentions.
+- Open each raid as an organizer. Compare by Discord ID, include bench and absence, and count private or unresolved entries separately. Players use Raid-Helper RSVP to confirm their own response. Do not create or change a reply, assignment or seat for them.
+- Qualify the signed refresh, organizer and member permissions, personal import and failure paths in Workerd. Compare response and assignment fingerprints, pairs and original message IDs before and after rollout. Keep the weekly transition and its acceptance checks separate.
+- No migration. Preserve the transfer settings and delivery receipts on rollback. Build .390 may hold an expanded card over its older size limit. Restore the expanded signed reader before resuming refresh in that case. Never reset or repost a notice to clear a hold.
+
 ## Build .390 · Linked event readback · 17 December 2026
 
 - Keep the three signed original IDs from .389. Verify the full inventory and a single final detail read agree before any edit. Require a readback of the new copy before recording success. A deferred read must never resend an uncertain edit.
