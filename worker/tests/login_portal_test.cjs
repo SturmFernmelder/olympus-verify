@@ -5,7 +5,7 @@ let network = 0, passed = 0, total = 0;
 globalThis.fetch = async () => { network++; throw Error('No provider call is permitted by this presentation test'); };
 function load(name) {
   if (name.startsWith('node:')) return require(name);
-  const file = path.join(root, 'src', name.replace(/^\.\//, '') + '.ts');
+  const file = path.join(root, 'src', name.replace(/^\.\//, '') + (name.endsWith('.js') ? '' : '.ts'));
   if (modules.has(file)) return modules.get(file).exports;
   const bytes = fs.readFileSync(file), mod = { exports: {} }; originals.set(file, bytes); modules.set(file, mod);
   const code = ts.transpileModule(bytes.toString('utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;

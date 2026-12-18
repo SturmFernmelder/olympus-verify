@@ -1980,6 +1980,22 @@
     if (head === "army") return sub === "report" ? "Army reporter" : communitySection("army").label;
     return ({ "": "Home", apply: "Apply", vote: "Vote", roles: "Roles", governance: "Governance", organization: "Organization", "treasury-plan": "Treasury plan", addons: "Addons", verify: "Verify my character", updates: "Game updates", data: "Account data", request: "Private request" })[head] || "Home";
   }
+  // The fragment drives navigation. Mirror only the bare event route so a
+  // copied address has a server-readable destination even outside the app.
+  const calendarEntry393 = /^community\/calendar\/[A-Za-z0-9_-]{22}$/;
+  function syncCalendarAddress393(route, entry) {
+    if (!S.signedIn || S.denied || location.pathname !== "/") return;
+    const current = location.search;
+    const fromServer = typeof entry === "string" && calendarEntry393.test(entry);
+    if (!fromServer && current && !/^\?to=community(?:%2F|\/)calendar(?:%2F|\/)[\w-]{22}$/i.test(current)) return;
+    const restore = !location.hash && fromServer;
+    if (restore) route = entry;
+    const query = calendarEntry393.test(route) ? "?to=" + encodeURIComponent(route) : "";
+    if (restore || query !== current) {
+      history.replaceState(history.state, "", "/" + query + (restore ? "#/" + route : location.hash));
+    }
+  }
+  syncCalendarAddress393(currentRoute(), BOOT.calendarEntry);
   let lastHash = location.hash;
   let ignoreHash = false;
   let leavePending = false; // .210: one "Leave without saving?" at a time; a second navigation while it is open is dropped
@@ -2098,6 +2114,7 @@
       lastHash = location.hash;
     }
     const [head] = route.split("/");
+    syncCalendarAddress393(route);
     // Keep the loaded avatar and navigation mounted between routes. Rebuild when identity or admission changes.
     const nextChromeKey = JSON.stringify([S.signedIn, S.denied, S.user, COM().features, anyCommunity(), can("applicantWrite"), can("armyRead"), can("confirmedGuildData"), communityReader(), S.qrVerification, S.settings && S.settings.newsOn, S.settings && S.settings.notice]);
     const previousMain = app.querySelector("main.shell");
@@ -7959,6 +7976,27 @@
     return DECISION_WORDS[e.mine.decision] || (e.isRaid ? "Waiting for the raid leader" : "");
   }
   // ---------- the calendar ----------
+  function copyEventLink393(e) {
+    if (e.scheduleOnly || e.status !== "scheduled" || typeof e.id !== "string" ||
+        !/^[A-Za-z0-9_-]{22}$/.test(e.id) || sec(e.startsAt) + e.durationMin * 60 <= nowSec()) return null;
+    const href = location.origin + "/?to=" + encodeURIComponent("community/calendar/" + e.id);
+    const status = h("span", {role:"status"});
+    const copy = h("button", {class:"btn small", type:"button", text:"Copy event link",
+      title:"Share the Olympus date. Members still sign in to see the roster.",
+      onclick:async () => {
+        try {
+          await navigator.clipboard.writeText(href);
+          status.textContent = "Event link copied.";
+        } catch {
+          const input = h("input", {type:"text", value:href, readonly:true, "aria-label":"Event link"});
+          clear(status);
+          add(status, ["Copy this link ", input]);
+          input.focus();
+          input.select();
+        }
+      }});
+    return [copy, status];
+  }
   function discordEventLink(e) {
     // A scheduled event is separate from a raid's announcement channel and from an Olympus RSVP.
     const href = e.discordEventUrl;
@@ -8035,8 +8073,8 @@
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
         e.isRaid ? raidFacts381(e) : h("div",{class:"rp-host event-creator"},eventAccent("👤"),"Created by ",h("strong",{text:e.organizer.displayName})),
         e.signupClosesAt && e.signupClosesAt!==e.startsAt && h("div",{class:"rp-host",text:"Signup deadline "+fmtDateTime(sec(e.signupClosesAt))}),
-        follow && h("div", { class: "event-follow" }, follow,
-          h("span", { text: "Following in Discord doesn’t sign you up on Olympus." })),
+        h("div", { class: "event-follow" }, follow, copyEventLink393(e),
+          follow && h("span", { text: "Following in Discord doesn’t sign you up on Olympus." })),
         !e.isRaid && eventDetails(e),
         h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",c.yes),stat("Tentative",c.tentative),stat(e.openInterest?"Unavailable":"No replies",c.no),
           stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
@@ -9253,7 +9291,7 @@
     const reminder = h("p", { role:"status", class:"small", "data-date-check":"true" });
     const warning = noticeBox("warn", "icon-warning", reminder);
     const form = h("form", { class: raid ? "stack rc-fields381" : "stack", novalidate: true },
-      h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events, announcements and signup posts. Announcements may also show the creator’s username. Keep private information out of the title and details." }),
+      h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events, announcements and signup posts. Announcements may also show the creator’s username. After publication, anyone with the event link can preview its title, date, time and duration. Keep private information out of the title and details." }),
       fieldBox("ev-title", "Title", title, { required: true, hint: `Up to ${EVENT_LIMITS.titleMax} characters.` }),
       fieldBox("ev-details", "Details", details, { hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
       meta?.fields,

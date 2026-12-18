@@ -6,7 +6,8 @@ import {legacyPrefix392,legacyPlaces392} from './raid-legacy392';
 import {safeDiscordText219} from './guild-utilities219';
 import {guildActorBatch219,type GuildActor219} from './guild-command-authority219';
 import {qualifiesSql} from './community-context';
-import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
+import {eventOwnerEnabled226,eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
+import {DISCORD_BOT_OWNER_225} from './discord-command-owner225';
 import {privacySubjectKey} from './privacy-serving-authority';
 import {directoryOptOutsSql} from './community-discord-directory';
 import {rsvpPreferenceSql219} from './guild-calendar-metadata219';
@@ -60,7 +61,10 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
           AND h.value->>'nonce'=?7 AND h.value->>'starts'=?3 AND h.value->>'source'=?6 AND h.value->>'retain'>unixepoch()`:''}
     WHERE ${eventParticipantSql226(env,'p.account')}
       AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=p.account AND j.state<>'complete')
-      ${page?`AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers m WHERE m.subject_key=p.subject_key AND m.retain_until>unixepoch())
+      ${page?`AND (${eventOwnerEnabled226(env)?`p.account='${DISCORD_BOT_OWNER_225}' OR `:''}
+          EXISTS(SELECT 1 FROM characters verified WHERE verified.discord_id=p.account
+          AND verified.status='member' AND verified.verified_at IS NOT NULL))
+        AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers m WHERE m.subject_key=p.subject_key AND m.retain_until>unixepoch())
         AND NOT EXISTS(SELECT 1 FROM directory391 hidden,json_each(hidden.value) h WHERE h.key=p.account
           AND (h.value='discord-only-optout-v1' OR h.value=u.account_incarnation))
         AND COALESCE((SELECT CASE WHEN v.fields=json_array('raidVisibility382',1,'date')

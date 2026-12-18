@@ -12,6 +12,9 @@ import {links389} from '../src/raid-linked-config389';
 import {advanceLinked389,linkedSignal389,linkedStatus389} from '../src/raid-linked389';
 import {ensureNative384} from '../src/raid-native349';
 import {countingD1} from './d1_statement_budget.mjs';
+import {memberSiteGate} from '../src/site-access';
+import {siteMemberLink} from '../src/site-return';
+import {contentOf,componentsOf,hashOf} from '../src/community-event-delivery';
 
 const january='rjSAl4fmrP4BzfrBgCzvwi',friday='rW5OoYQFUuI77e8u_TOOFQ',saturday='wgDtefn8l4WV1-sFnCa7fA';
 const helper='579155972115660803',player='800000000000000391';
@@ -90,6 +93,42 @@ async function run(raw){
   }
   const next=(id)=>sql("UPDATE community_events SET revision=revision+1,details='New route to the moonwell.' WHERE id=?",id).run();
   const advance=()=>advanceLinked389(env);
+  async function previewLinked(e){
+    const link=siteMemberLink(env.SITE_HOST,'community/calendar/'+e.id);
+    // Match the spacing and divider in the two scheduled weekend titles.
+    const previewTitle=e.id===friday?'Fri Dec 18 · 8 PM CT · Hyjal Summit 20 · PRIME B · Leader | Workman’s Raids':
+      e.id===saturday?'Sat Dec 19 · 8 PM CT · Barrow Deeps 10 · PRIME B1 · Leader | Workman’s Raids':title;
+    await sql('UPDATE community_events SET title=? WHERE id=?',previewTitle,e.id).run();
+    const visible=async()=>(await (await memberSiteGate(new Request(link),env,'/')).text()).includes('property="og:title" content="'+previewTitle+'"');
+    check(!await visible(),'A synchronized listing alone cannot authorize public link metadata.');
+    const content=contentOf({id:e.id,title:previewTitle,starts_at:e.starts,duration_min:240},{guild,channel:raid,host:env.SITE_HOST});
+    const hash=await hashOf({content,components:componentsOf(e.id,1,env.SITE_HOST,false,true),allowed_mentions:{parse:[]}});
+    const message=links389[e.id].notice??'900000000000000399';
+    await sql(`INSERT INTO community_event_deliveries(event_id,purpose,event_revision,starts_at,guild_id,channel_id,
+      message_id,frozen_content,payload_hash,op_id,claim_nonce,state,actor,actor_account_incarnation,session_version,
+      created_at,updated_at,retain_until,result_code)
+      SELECT ?1,'publication',1,?2,?3,?4,?5,?6,?7,?1,?1,'posted',discord_id,account_incarnation,session_version,
+      unixepoch(),unixepoch(),?8,?9 FROM site_users WHERE discord_id=?10`,e.id,e.starts,guild,raid,message,content,hash,
+      e.ends+86400,'published382:30.12:'+'a'.repeat(43),actor).run();
+    check(await visible(),'A current approved Olympus announcement contributes the title and schedule · '+e.id);
+    if(links389[e.id].signup){
+      await sql("UPDATE community_event_deliveries SET message_id='900000000000000393' WHERE event_id=?",e.id).run();
+      check(!await visible(),'A different notice in the same channel cannot authorize the paired preview.');
+      await sql('UPDATE community_event_deliveries SET message_id=? WHERE event_id=?',message,e.id).run();
+      const original=await row(transfer(e.id));
+      await sql("UPDATE site_settings SET value=json_set(value,'$.data','900000000000000393') WHERE key=?",transfer(e.id)).run();
+      check(!await visible(),'A replaced Raid-Helper source cannot authorize the original link.');
+      await sql('UPDATE site_settings SET value=? WHERE key=?',original,transfer(e.id)).run();
+    }
+    await sql('UPDATE community_event_deliveries SET cleanup_requested=1 WHERE event_id=?',e.id).run();
+    check(!await visible(),'An erasure or cleanup request withdraws the original announcement.');
+    await sql('UPDATE community_event_deliveries SET cleanup_requested=0,event_revision=2 WHERE event_id=?',e.id).run();
+    check(!await visible(),'A mismatched calendar revision fails closed.');
+    await sql("UPDATE community_event_deliveries SET event_revision=1,frozen_content='replaced' WHERE event_id=?",e.id).run();
+    check(!await visible(),'A stale frozen body fails closed even with matching receipt identifiers.');
+    await sql('DELETE FROM community_event_deliveries WHERE event_id=?',e.id).run();
+    await sql('UPDATE community_events SET title=? WHERE id=?',title,e.id).run();
+  }
   const dispatch=()=>distribute384(env);
   const jan=await seed(january);
   const signupBefore=await rsvps();
@@ -105,6 +144,7 @@ async function run(raw){
   check((await linkedStatus389(env,january,1)).native===jan.listing.id&&
     (await linkedStatus389(env,january,2)).native===null,'Only the current calendar revision returns the follow link.');
   check(!await due(),'No immediate second publication is due.');
+  await previewLinked(jan);
   const legacy='raid-native349:'+january;
   await sql('DELETE FROM site_settings WHERE key=?',key(january)).run();
   await writeSetting(legacy,{mode:'sending',id:null,revision:1});
@@ -240,6 +280,7 @@ async function run(raw){
       text.includes(rh.signup)&&text.includes(rh.url)&&text.includes(rh.notice)&&!text.includes('@'),
       'One in-place edit preserves the original signup, notice and Olympus links.');
     check(!await due()&&(await calendarSignals384(env,true)).calendar===0,'No second publication or announcement is due.');
+    await previewLinked(rh);
     await next(id);
     const parallel=await Promise.all([advance(),advance()]);
     check(parallel.filter(r=>r==='synced').length===1,'Only one parallel invocation can complete the edit.');

@@ -1,7 +1,7 @@
 export async function checkRoster357(root, check) {
   const app=document.createElement('div');
   app.id='app';root.replaceChildren(app);
-  const {default:{h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm}}=await import('/fixture-event-ui.js');
+  const {default:{h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm,syncCalendarAddress393}}=await import('/fixture-event-ui.js');
   const e={id:'R'.repeat(22),title:'Raid test',canManage:true,organizer:{displayName:'Fixture lead'},revision:2,signupGeneration:1,
     status:'scheduled',startsAt:new Date(Date.now()+86400000).toISOString(),signupClosesAt:new Date(Date.now()+7200000).toISOString(),
     capacity:10,durationMin:180,counts:{yes:7,no:1,tentative:2,accepted:4,confirmed:2,waitlisted:1,provisional:1,earlier:1,byRole:{tank:1,healer:2,damage:3}},
@@ -11,6 +11,34 @@ export async function checkRoster357(root, check) {
     details:'Transmog competition\nPvP event\nSimon says event\nThen at the end we try to kill Anacronos\n\n🎮 Trivia\n'+e.details};
   const item=eventCard(party,true),detail=eventCard(party,false);
   app.append(item,detail);
+  const original=location.href, route="community/calendar/"+e.id, query="?to="+encodeURIComponent(route);
+  const clip=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  try {
+    history.replaceState(null,'','/'+query+'&utm_source=discord');
+    syncCalendarAddress393('',route);
+    check('signed-in event URL restores its fragment and supports address-bar sharing',location.hash==='#/'+route && location.search===query);
+    history.replaceState(null,'','/'+query+'#/community/calendar');
+    syncCalendarAddress393('community/calendar',route);
+    check('new-tab calendar navigation clears a stale event query',location.hash==='#/community/calendar'&&!location.search);
+    history.replaceState(null,'','/#/'+route);
+    syncCalendarAddress393(route);
+    check('old bookmarks gain a server-readable event without a new history entry',location.search===query);
+    syncCalendarAddress393(route+'/roster');
+    check('roster navigation drops preview context',!location.search);
+    let written;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async x=>{written=x;}}});
+    const copy=detail.querySelector('.event-follow button');
+    copy.click();await Promise.resolve();
+    check('copy shares only an event link and no private fragment',written===location.origin+'/'+query&&detail.textContent.includes('Event link copied.'));
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});
+    copy.click();await Promise.resolve();
+    const input=detail.querySelector('.event-follow input');
+    check('clipboard refusal selects the same read-only URL for manual copying',input?.readOnly && input.value===written && input.selectionEnd===written.length);
+    check('no copy for cancelled or malformed events',!eventCard({...party,status:'cancelled'},false).querySelector('.event-follow button')&&!eventCard({...party,id:'bad'},false).querySelector('.event-follow button'));
+  } finally {
+    if(clip)Object.defineProperty(navigator,'clipboard',clip);else delete navigator.clipboard;
+    history.replaceState(null,'',original);
+  }
   const follows=card=>{
     const a=card.querySelector('a.event-discord');
     return a?.href===href && a.target==='_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
