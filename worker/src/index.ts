@@ -7,7 +7,7 @@ async function postIntake242(...args:Parameters<typeof import('./intake242').pos
 async function intakeCreatedRoleRequest280(response:Response){return (await import('./intake242')).intakeCreatedRoleRequest280(response);}
 async function purgeReceipt242(...args:Parameters<typeof import('./intake242').purgeReceipt242>){return (await import('./intake242')).purgeReceipt242(...args);}
 import './treasury-data242';
-import { interactionVenueAllowed, validForeverInstall } from './forever-discord';
+import { interactionVenueAllowed, validForeverInstall, isForeverNickname392 } from './forever-discord';
 import { isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
 /**
  * olympus-verify Worker — routes
@@ -434,6 +434,7 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
       const work:Promise<void>[]=[];
       if(due?.series)work.push(kickRoleWork242(env,'raid-series'));
       if(due?.calendar)work.push(kickRoleWork242(env,'calendar384'));
+      if(due?.nickname)work.push(kickRoleWork242(env,'forever-nickname'));
       calendarCalls=work.length;
       for(const result of await Promise.allSettled(work))if(result.status==='rejected')throw result.reason;
     }));
@@ -727,7 +728,8 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     // claim, but do not copy those answers into the general interaction ledger.
     // Zone changes and setup copies can prefill private notes and preferences.
     const raidPrefill=i.type===3&&/^r222:\d+:\d+:(?:zu:|x330:use(?:event)?:)/.test(i.data?.custom_id??'');
-    const replayResponse = isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") :
+    const replayResponse = isForeverNickname392(i) ? reply("This request was already received. Check your server nickname before opening a fresh form.") :
+      isPrimeInteraction(i) ? reply("This interaction was already received. Use the current application buttons.") :
       raidPrefill ? reply("This interaction was already received. Open a fresh form in /raid hub.") : codeReplay ?? res;
     await storeInteractionResponse(env, i.id, replayResponse).catch((e) => console.error("seen_interactions store failed", errorRef(e)));
     return res;
@@ -895,7 +897,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-18.391 raid-handoff";
+const BUILD = "2026-12-18.392 protected-signups";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

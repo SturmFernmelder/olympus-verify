@@ -109,6 +109,7 @@ export async function seatOutcome335(env:Env,a:GuildActor219,event:string):Promi
   'You are on the waitlist. Check your class and specialization under Class, spec & organizer note. An organizer can offer an open seat.':
   row.decision==='declined'?'The organizer declined this signup.':'Your tentative RSVP was saved.';
 }
+import {legacyPlaces392} from './raid-legacy392';
 export function guildSeatStatements335(env:Env,event:string,member:string,proof:string,intent:'yes'|'tentative'|'maintain',detailRevision=0):D1PreparedStatement[]{
  const markerMatches=automaticSeatSql335('s');
  const others=`SELECT o.raid_role role,d.class_name cls,d.spec FROM community_event_signups o LEFT JOIN raid_signup_details333 d ON d.event_id=o.event_id AND d.discord_id=o.discord_id
@@ -119,7 +120,7 @@ export function guildSeatStatements335(env:Env,event:string,member:string,proof:
  const decision=intent==='tentative'?'NULL':`CASE WHEN ${seatFits335(others)} THEN 'accepted' ELSE 'bench' END`;
  const mode=(intent==='maintain'||intent==='tentative')?markerMatches:"(s.decision IS NULL OR (s.decision='bench' AND "+markerMatches+"))";
  const change=env.DB.prepare(`WITH candidates AS MATERIALIZED (
- SELECT e.id event,s.discord_id member,e.capacity,e.starts_at starts,s.raid_role role,d.class_name cls,d.spec,${seatPolicySql335('e.id')} policy
+ SELECT e.id event,s.discord_id member,e.capacity-${legacyPlaces392('e.id','s.discord_id')} AS capacity,e.starts_at starts,s.raid_role role,d.class_name cls,d.spec,${seatPolicySql335('e.id')} policy
  FROM community_event_signups s JOIN community_events e ON e.id=s.event_id LEFT JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=s.discord_id
  WHERE e.id=?1 AND s.discord_id=?2 AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at>unixepoch() AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND ${auth} AND ${mode}),
  verdict AS MATERIALIZED (SELECT ${decision} val FROM candidates c WHERE policy IS NOT NULL)

@@ -44,6 +44,7 @@ import {consumeAddressRateLimit280,rateLimitHeaders280} from './soft-rate-limit2
 import { rankPlannerFragmentPage } from "./site-ranks";
 import { attendedBetaWindowPage } from "./site-beta-window";
 import { communityContext, contextDto } from "./community-context";
+import { links389 } from "./raid-linked-config389";
 import { siteSignInWithMedia } from './site-access';
 import { memberDocument, type DocumentText } from './member-transport';
 import { olympusSocialMetadata } from './site-brand';
@@ -172,6 +173,8 @@ async function page(env: Env, request: Request, build: string, extra: Record<str
   }
   const community = await communityRead; // null without a database: the page hides the community pages and says so
   boot ={ ...boot, ...extra, build, joinUrl: joinUrl(env), community,
+    // Stop optional planner reads once both original signup dates have started.
+    raidLegacyUntil: Math.max(0, ...Object.values(links389).filter(e=>e.signup).map(e=>e.starts)),
     qrVerification: { enabled: env.QR_PHASE1_ENABLED === "true" } };
   const html = `<!doctype html>
 <html lang="en">

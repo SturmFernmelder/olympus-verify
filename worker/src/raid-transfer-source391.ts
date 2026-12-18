@@ -37,9 +37,22 @@ export async function fetchTransfer391(id:string,starts:number){
      }else if(s.status==='queued'&&choices.has(s.className))queue.add(s.userId);
      byId.set(s.userId,byId.has(s.userId)||s.status!=='primary'?null:choices.get(s.className)??null);
    }
+   // Provider array order is arbitrary. Incomplete or ambiguous positions
+   // cannot replace a known place, even when the role itself was readable.
+   const history=new Map<string,{position:number;entered:number;choice:string}>();
+   const seen=new Set<number>(),conflicts=new Set<number>();
+   for(const s of d.signUps){
+     if(!Number.isSafeInteger(s?.position)||s.position<1||s.position>500)continue;
+     if(seen.has(s.position))conflicts.add(s.position);
+     seen.add(s.position);
+     const choice=byId.get(s.userId);
+     if(choice&&Number.isSafeInteger(s.entryTime)&&s.entryTime>0&&s.entryTime<=starts)
+       history.set(s.userId,{position:s.position,entered:s.entryTime,choice});
+   }
+   for(const [id,h] of history)if(conflicts.has(h.position))history.delete(id);
    const usable=Array.from(byId.values()).filter(Boolean).length;
    const name=String(d.title).replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,' ')
      .replace(/[@\x60*_~|<>\\\[\]()]/g,c=>'\\'+c).slice(0,80).replace(/[\uD800-\uDBFF\\]$/,'');
-   return {id,name,byId,usable,queued:queue.size,duplicateRows,skipped:d.signUps.length-usable,starts,ends};
+   return {id,name,byId,history,usable,queued:queue.size,duplicateRows,skipped:d.signUps.length-usable,starts,ends};
  }catch{heldTransfer391();}
 }

@@ -2,7 +2,8 @@ import type { Env } from './env';
 import { refusal, type CommunityContext } from './community-context';
 import { apiJson, securityHeaders } from './site-core';
 import { currentGuildActor219, type GuildActor219 } from './guild-command-authority219';
-import { captureWebRaidPlanner340, originalWebRaidPlanner340 } from './raid-web-authority340';
+import { captureWebRaidPlanner340, originalWebRaidPlanner340, webPlannerScope340 } from './raid-web-authority340';
+import { privateReminders392 } from './raid-legacy-view392';
 import { plannerPolls340 } from './raid-availability331';
 import { personalConflicts340 } from './raid-conflicts330';
 import { preparationCatalog340 } from './guild-utilities219';
@@ -39,7 +40,7 @@ export async function handleRaidPlannerTools340(request:Request, env:Env, ctx:Co
   const calendarMode=params.get('alerts')??'calendar';
   if(!calendarKind341(calendarMode))return invalid();
   if(Array.from(params.keys()).some(k=>!fields.includes(k)) || fields.some(k=>params.getAll(k).length!==1) ||
-     !view || !['polls','conflicts','preparation','calendar','roster'].includes(view)) return invalid();
+     !view || !['polls','conflicts','preparation','calendar','roster','pending'].includes(view)) return invalid();
   const roster=view==='roster'?rosterRequest(params):null;
   if(view==='roster'&&!roster) return invalid();
   let actor:GuildActor219;
@@ -55,6 +56,11 @@ export async function handleRaidPlannerTools340(request:Request, env:Env, ctx:Co
       response=download(csv,'olympus-'+params.get('scope')+'-'+params.get('format')+'-'+roster.event+'.csv','text/csv');
     } else if(view==='calendar') {
       response=download(await plannerFile340(env,actor,ctx,calendarMode,'-'),'olympus-my-raids.ics','text/calendar');
+    } else if(view==='pending') {
+      // No account, date or source selector. A session change in another tab
+      // must not place its private result on the previous account's home page.
+      const pending=await privateReminders392(env,actor);
+      response=apiJson({account:actor.id,viewer:await webPlannerScope340(env,actor),pending});
     } else if(view==='polls') {
       response=apiJson(await plannerPolls340(env,actor));
     } else if(view==='conflicts') {

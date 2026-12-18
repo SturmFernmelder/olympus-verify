@@ -6,7 +6,8 @@ import {API,credentialFetch,DISCORD_BOT_USER_AGENT,readInteractionBody} from './
 import {validForeverInstall,VERIFY_APP_ID,FOREVER_RAID_CHANNEL} from './forever-discord';
 
 const classes=['druid','hunter','mage','paladin','priest','rogue','shaman','warlock','warrior'] as const;
-const endpoint=API+'/applications/'+VERIFY_APP_ID+'/emojis';
+// The private hub and Discord transport can initialize in either order (.392).
+const endpoint=()=>API+'/applications/'+VERIFY_APP_ID+'/emojis';
 const host='olympus.roachcouncil.com';
 const emojiName=(cls:string)=>'olv_class_'+cls;
 const installed=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&
@@ -26,7 +27,7 @@ function usable(i:Icon|undefined,name:string):i is Icon {
 // No REST retries here. A timeout on create can mean Discord already has
 // the image. Keep the reservation in that case, including across isolates.
 async function request(env:Env,body?:{name:string;image:string}){
-  const r=await credentialFetch(endpoint,{
+  const r=await credentialFetch(endpoint(),{
     method:body?'POST':'GET',
     headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN,'Content-Type':'application/json','User-Agent':DISCORD_BOT_USER_AGENT},
     body:body?JSON.stringify(body):undefined

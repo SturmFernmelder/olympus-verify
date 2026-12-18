@@ -19,9 +19,19 @@ export function isRaidInteraction(i: Interaction): boolean {
   return /^(?:r222|raid219|raid):/.test(i.data?.custom_id ?? '');
 }
 
-/** Only the signed raid surface belongs in Forever. Verification and officer commands retain their original guild. */
+export const FOREVER_ANNOUNCEMENTS392 = '1578862259348832431';
+export const FOREVER_NICKNAME392 = 'forever:nickname:392';
+export function isForeverNickname392(i:Interaction):boolean {
+  const id=i.data?.custom_id;
+  return i.type===3 && id===FOREVER_NICKNAME392 ||
+    i.type===5 && typeof id==='string' && id.startsWith(FOREVER_NICKNAME392+':');
+}
+
+/** Forever's own nickname form (.392) is independent of raid enrollment.
+ * Verification and officer commands retain their original guild. */
 export function interactionVenueAllowed(env:Env,i:Interaction):boolean {
   if(i.type===1)return true;
+  if(isForeverNickname392(i))return validForeverInstall(env) && i.guild_id===OLYMPUS_FOREVER_ID;
   const source=env.SITE_GUILD_ID||env.GUILD_ID;
   if(source && i.guild_id===source)return true;
   return validForeverInstall(env) && foreverRaidMode(env) && i.guild_id===OLYMPUS_FOREVER_ID && isRaidInteraction(i);

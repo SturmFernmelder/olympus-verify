@@ -106,7 +106,8 @@ async function signature242(source:ReturnType<typeof signingSource280>,text:stri
 }
 const maxModerationHops334=9;
 const moderationHop334=(kind:unknown,hop:unknown):hop is number=>(kind==='forever-bans'||kind==='forever-historical')&&typeof hop==='number'&&Number.isInteger(hop)&&hop>=1&&hop<=maxModerationHops334;
-export async function kickRoleWork242(env:Env,kind:'requests'|'sweep'|'forever-access'|'forever-bans'|'forever-historical'|'forever-ban-retention'|'raid-series'|'calendar384',sweep?:NativeSweep249,hop?:number):Promise<void>{
+const workKinds242=['requests','sweep','forever-access','forever-bans','forever-historical','forever-ban-retention','raid-series','calendar384','forever-nickname'] as const;
+export async function kickRoleWork242(env:Env,kind:typeof workKinds242[number],sweep?:NativeSweep249,hop?:number):Promise<void>{
  const source=signingSource280(env);
  if(sweep!==undefined&&(!['sweep','forever-access'].includes(kind)||!sweep249(sweep)))throw Error('role249_sweep_invalid');
  if(hop!==undefined&&!moderationHop334(kind,hop))throw Error('moderation_continuation_invalid');
@@ -157,13 +158,18 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
  let diff=supplied.length^expected.length;for(let n=0;n<expected.length;n++)diff|=(supplied.charCodeAt(n)||0)^expected.charCodeAt(n);
  if(diff)return new Response(null,{status:401});
  let body:{version?:unknown;kind?:unknown;at?:unknown;nonce?:unknown;sweep?:unknown;independent?:unknown;hop?:unknown};try{body=JSON.parse(text);}catch{return new Response(null,{status:400});}
- if(!body||typeof body!=='object'||body.version!==2||typeof body.kind!=='string'||!['at,kind,nonce,version','at,hop,kind,nonce,version','at,kind,nonce,sweep,version','at,independent,kind,nonce,version'].includes(Object.keys(body).sort().join(','))||!['requests','sweep','forever-access','forever-bans','forever-historical','forever-ban-retention','raid-series','calendar384'].includes(String(body.kind))||!Number.isSafeInteger(body.at)||Math.abs(now()-Number(body.at))>60||typeof body.nonce!=='string'||! /^[0-9a-f-]{36}$/.test(body.nonce)||body.sweep!==undefined&&(!['sweep','forever-access'].includes(String(body.kind))||!sweep249(body.sweep))||'independent'in body&&(body.independent!==true||body.kind!=='sweep'||'sweep'in body)||'hop'in body&&!moderationHop334(body.kind,body.hop))return new Response(null,{status:400});
+ if(!body||typeof body!=='object'||body.version!==2||typeof body.kind!=='string'||!['at,kind,nonce,version','at,hop,kind,nonce,version','at,kind,nonce,sweep,version','at,independent,kind,nonce,version'].includes(Object.keys(body).sort().join(','))||!workKinds242.some(kind=>kind===body.kind)||!Number.isSafeInteger(body.at)||Math.abs(now()-Number(body.at))>60||typeof body.nonce!=='string'||! /^[0-9a-f-]{36}$/.test(body.nonce)||body.sweep!==undefined&&(!['sweep','forever-access'].includes(String(body.kind))||!sweep249(body.sweep))||'independent'in body&&(body.independent!==true||body.kind!=='sweep'||'sweep'in body)||'hop'in body&&!moderationHop334(body.kind,body.hop))return new Response(null,{status:400});
  const depth=typeof body.hop==='number'?body.hop:0;
  const claim=await env.DB.prepare('INSERT OR IGNORE INTO seen_interactions(id,seen_at) VALUES(?1,?2)').bind('roles280v2:'+body.nonce,now()).run();
  source.current();if(!claim.meta.changes)return new Response(null,{status:409});
  // An externally originated, signed root is scheduling only. Its one original
  // pass resumes confirmed current state without recursively inheriting a chain.
- if(body.kind==='calendar384'){
+ if(body.kind==='forever-nickname'){
+  defer('roles242_work',async()=>{
+    const state=await (await import('./forever-reminder392')).deliverNicknameReminder392(env);
+    console.info('forever_nickname_reminder',state);
+  });
+ }else if(body.kind==='calendar384'){
   defer('roles242_work',async()=>{await (await import('./event-dispatch384')).distribute384(env);});
  }else if(body.kind==='raid-series'){
   defer('roles242_work',async()=>{await (await import('./raid-series336')).advanceSeries336(env);});

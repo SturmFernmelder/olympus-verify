@@ -34,6 +34,7 @@ async function provider(request){
     const roles=['Tank','Healer','Melee','Ranged','Bench','Tentative','Absence'];
     if(mode==='extra'||mode==='lost')roles.push('Tank');
     const signUps=roles.map((className,i)=>({userId:String(810000000000000000n+BigInt(i)),className,status:'primary',
+      position:i+1,entryTime:starts-3600+i,
       name:'Vendor secret',note:'Private provider note @everyone'}));
     if(mode==='duplicate')signUps.push({...signUps[0],className:'Healer'});
     if(mode==='unusable')signUps.push({...signUps[1],userId:'bad'}, {...signUps[1],userId:'811111111111111111',status:'alternate'});

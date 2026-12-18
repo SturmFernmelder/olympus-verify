@@ -27,7 +27,7 @@ import {captureBetaRoleDispatch,type BetaRoleDispatch} from './beta-reset-policy
  *   .115: GET news, POST news {id,title,body,days}, POST news/update {id,revision,title,body,days}, POST news/delete {id,revision}
  *         (site-news.ts); settings.newsOn
  */
-import {privacyAccountIncarnation,privacyAccountIncarnationLiteralFenceSql,privacyGenerationLiteralFenceSql} from './privacy-serving-authority';
+import {privacyAccountIncarnation,privacyAccountIncarnationLiteralFenceSql,privacyGenerationLiteralFenceSql,privacySubjectKey} from './privacy-serving-authority';
 import {assertOriginalSiteSessionRead,type OriginalSiteSession} from './privacy-site-session-incarnation';
 import { errorRef } from "./log";
 import type { Env } from "./env";
@@ -680,7 +680,7 @@ export async function deleteSiteData(env: Env, id: string, actor: string, mentio
     // .71: the account's identity as a staff actor on the site's own tables goes too (the audit log keeps actor ids: the dated log the privacy text names)
     env.DB.prepare("UPDATE site_applications SET reviewed_by = NULL WHERE reviewed_by = ?1").bind(id),
     env.DB.prepare("UPDATE site_reserved SET approved_by = CASE WHEN approved_by = ?1 THEN NULL ELSE approved_by END, released_by = CASE WHEN released_by = ?1 THEN 'erased' ELSE released_by END WHERE ?1 IN (approved_by, released_by)").bind(id),
-    clearSettingsAttribution348(env,id),
+    clearSettingsAttribution348(env,id,await privacySubjectKey(env,id)),
     env.DB.prepare("UPDATE site_users SET denied_by = NULL WHERE denied_by = ?1").bind(id),
     // .74: and on the bot's invite queue (the approving officer, the watcher's claim); the queue row itself is the bot's and stays
     env.DB.prepare("UPDATE invite_queue SET approved_by = NULL WHERE approved_by = ?1").bind(id),

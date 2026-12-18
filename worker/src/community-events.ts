@@ -121,8 +121,9 @@ const placesHeld = (env: Env, eventExpr: string) => `(SELECT COUNT(*) FROM commu
   JOIN community_events held374 ON held374.id=o.event_id WHERE o.event_id = ${eventExpr}
   AND (CASE WHEN ${interest376('held374')} THEN o.decision='accepted'
        ELSE (o.status='yes' OR (${offerSql374("o","held374.starts_at")})) END) AND ${eventParticipantSql226(env,"o.discord_id")})`;
+import {legacyPlaces392,withdrawLegacy392} from './raid-legacy392';
 /** Stage 2: the qualifying accepted sign-ups also hold places (Codex finding 2): the capacity cannot go below them. */
-const acceptedHeld = (env: Env, eventExpr: string) => `(SELECT COUNT(*) FROM community_event_signups a WHERE a.event_id = ${eventExpr} AND a.decision = 'accepted' AND ${eventParticipantSql226(env,"a.discord_id")})`;
+const acceptedHeld = (env: Env, eventExpr: string,except?:string) => `((SELECT COUNT(*) FROM community_event_signups a WHERE a.event_id = ${eventExpr} AND a.decision = 'accepted' AND ${eventParticipantSql226(env,"a.discord_id")})+${legacyPlaces392(eventExpr,except)})`;
 const inCalendar = (idExpr: string) => `(EXISTS (SELECT 1 FROM community_event_signups cs WHERE cs.discord_id = ${idExpr}) OR EXISTS (SELECT 1 FROM community_event_attendance ca WHERE ca.discord_id = ${idExpr}))`;
 const calendarMembers = (limitExpr: string) => `(SELECT COUNT(*) FROM (SELECT discord_id FROM community_event_signups UNION SELECT discord_id FROM community_event_attendance LIMIT ${limitExpr}))`;
 /** True when the distinct ids of the JSON array `newcomersExpr` not yet in the calendar still fit under `limitExpr`. */
@@ -738,6 +739,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
     ...(!w.teamScope&&w.status==='yes'?[recordAttending335(env,w.eventId,w.me,w.nonce)]:[]),
     ...(!w.teamScope?[pruneSeatRecords335(env,w.eventId,w.me,w.nonce)]:[]),
     ...(!w.teamScope&&!w.importPreference?[retireReserve343(env,w.eventId,w.me,w.nonce,w.reserveKey)]:[]),
+    ...(!w.teamScope&&w.status==='no'?withdrawLegacy392(env,w.eventId,w.me,w.nonce):[]),
     env.DB.prepare("UPDATE community_events SET signup_generation = signup_generation + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?3)").bind(w.eventId, w.me, w.nonce),
     refAfterSignup(env, w.eventId, w.me, w.nonce, w.newRef, w.at),
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
@@ -1292,7 +1294,7 @@ export function rosterDecisionSql(env:Env, clear:boolean, target:string, open:st
   // .374: a leader cannot turn an earlier date's RSVP into a seat or
   // re-open an existing acceptance. A new tentative applicant takes an
   // additional place. A Yes already occupied one and trades it for the hold.
-  const capacity=clear ? '' : `AND (?4<>'accepted' OR e.capacity IS NULL OR community_event_signups.decision='accepted' OR ${acceptedHeld(env,"e.id")}<e.capacity)
+  const capacity=clear ? '' : `AND (?4<>'accepted' OR e.capacity IS NULL OR community_event_signups.decision='accepted' OR ${acceptedHeld(env,"e.id","community_event_signups.discord_id")}<e.capacity)
     AND (?4<>'accepted' OR NOT (e.op_id=e.id OR e.op_id GLOB 'series336:*')
       OR (community_event_signups.rsvp_starts_at=e.starts_at AND community_event_signups.decision IS NOT 'accepted'
         AND (e.capacity IS NULL OR ${interest376('e')} OR community_event_signups.status='yes' OR ${placesHeld(env,"e.id")}<e.capacity)))`;

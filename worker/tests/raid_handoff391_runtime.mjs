@@ -3,6 +3,10 @@ import {assertGuildAnswer219} from '../src/guild-commands219';
 import {readCalendar219} from '../src/guild-calendar219';
 import {operations343} from '../src/raid-ops343';
 import {links389} from '../src/raid-linked-config389';
+import {privacySubjectKey} from '../src/privacy-serving-authority';
+import {legacyPrefix392,legacyPlaces392} from '../src/raid-legacy392';
+import {clearSettingsAttribution348} from '../src/raid-feeds-data348';
+import {decideRaidSignup307} from '../src/guild-roster-decisions307';
 
 // The signed-in calendar harness supplies original synthetic OAuth sessions
 // and live interaction witnesses. No account names come from the provider.
@@ -48,6 +52,9 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
      sql("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?,?,'no',?,unixepoch(),?)",id,member(11),starts,nonce)
    ]);
    await fixture('ok');
+   // A Worker-bound timestamp is a double. The receipt used the INTEGER
+   // starts_at column. Visibility must still depend on the exact nonce.
+   await sql("INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT id,'updated',?,unixepoch(),json_array('raidVisibility382',1,starts_at,?) FROM community_events WHERE id=?",member(11),nonce,id).run();
    const before=await replies(),event=(await readCalendar219(env,o,id))[0];
    const view=(a,page)=>operations343(env,a,event,'transfer',page??'view',{});
    const one=await view(o),two=await view(o,'page:2'),lines=[...one.lines,...two.lines].join('\n');
@@ -75,6 +82,12 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    check('Ordinary readers and stale revisions cannot retrieve private names or links',
      other.status===409&&!/Local[0-9]|Original signup post|Private handoff/.test(JSON.stringify(other.data))&&
      (await get(officerCookie,'handoff',2)).status===409&&(await get(officerCookie,'handoff',1,3)).status===409);
+   const allLines=async()=>JSON.stringify([await view(o),await view(o,'page:2')]);
+   await sql("UPDATE community_event_signups SET write_nonce=? WHERE event_id=? AND discord_id=?",'w'.repeat(22),id,member(11)).run();
+   check('Different write nonce keeps an old opt-in private',!(await allLines()).includes('Local11'));
+   await sql("UPDATE community_event_signups SET write_nonce=? WHERE event_id=? AND discord_id=?",nonce,id,member(11)).run();
+   await sql("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',?,unixepoch(),json_array('startsAt'))",id,o.id).run();
+   check('An intervening move hides the earlier opt-in even if the time moves back',!(await allLines()).includes('Local11'));
    await fixture('changed');
    const changed=(await get(officerCookie)).data,more=(await get(officerCookie,'handoff',1,2)).data;
    const fresh=[...changed.lines,...more.lines].join('\n');
@@ -88,6 +101,51 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    check('An unavailable provider leaves signup controls and local actor-specific handoff hints in place',
      login.handoff===true&&login.handoffManager===true&&memberLogin.handoff===true&&memberLogin.handoffManager===false);
    await fixture('ok');
+   const keys=[];
+   for(const [n,who] of [r.id,member(1)].entries()){
+     keys.push(legacyPrefix392+id+':'+await privacySubjectKey(env,who));
+     await sql("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())",keys[n],
+       JSON.stringify({origin:n?'tank':'ranged',position:n+1,entered:starts-9000+n,latest:n?'tank':'ranged',source:thread,nonce,starts,
+       retain:ends+86400,plan:'protected',version:'c'.repeat(16)})).run();
+   }
+   const protectedView=await view(o);
+   check('An active paired date rejects replacement and disconnection',
+     !protectedView.definition&&!protectedView.actions.some(x=>x.label.includes('Disconnect'))&&
+     await denied(()=>operations343(env,o,event,'transfer','form',{id:thread})));
+   const select=async v=>(await view(o,v.value)).actions.find(x=>x.label.startsWith('Reserve one place'));
+   const holds=await Promise.all(protectedView.actions.filter(x=>x.label.startsWith('Plan #')).map(select));
+   check('Original order, private plan and signed Discord choices stay within the interaction limits',
+     holds.length===2&&holds.every(h=>h.value.length<=100)&&JSON.stringify(await shortcut(o)).includes('Plan #1'));
+   await sql("UPDATE community_events SET capacity=1 WHERE id=?",id).run();
+   const held=()=>sql('SELECT '+legacyPlaces392('?1')+' n',id).first('n');
+   check('Other people cannot reserve a place or use a stale source',await denied(()=>view(r,holds[0].value)));
+   await fixture('changed');
+   check('An upstream role change invalidates the planning token',await denied(()=>view(o,holds[0].value)));
+   await fixture('ok');
+   const results=await Promise.allSettled(holds.map(h=>view(o,h.value)));
+   check('Two requests for the last place reserve one without touching either RSVP',
+     results.filter(x=>x.status==='fulfilled').length===1&&await held()===1&&await replies()===before,JSON.stringify(results));
+   const i=results.findIndex(x=>x.status==='fulfilled');
+   check('A second use cannot move or release the planned place',await denied(()=>view(o,holds[i].value)));
+   const person=[r.id,member(1)][i],alternate=[member(1),r.id][i];
+   await sql("UPDATE site_settings SET value=? WHERE key='discordDirectoryHidden'",
+     JSON.stringify({[person]:'discord-only-optout-v1',[member(16)]:'discord-only-optout-v1'})).run();
+   const privateAction=(await view(o)).actions.find(x=>x.label.startsWith('Review private hold'));
+   const hidden=await view(o,privateAction.value);
+   check('Private reservations still count and expose only release and navigation',
+     hidden.lines.includes('Private reservation · identity unavailable')&&hidden.actions.length===2&&
+     hidden.actions[1].label==='Release planning hold'&&await held()===1);
+   await sql("UPDATE site_settings SET value=? WHERE key='discordDirectoryHidden'",JSON.stringify({[member(16)]:'discord-only-optout-v1'})).run();
+   check('Visibility change invalidates the earlier anonymous release',await denied(()=>view(o,hidden.actions[1].value)));
+   const add=who=>sql("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?,?,'yes',?,unixepoch(),?)",id,who,starts,nonce).run();
+   await add(alternate);
+   const accept=who=>decideRaidSignup307(env,o,event,o.deadline,who,0,'accepted');
+   check('Protected seat blocks another offer',!await accept(alternate)&&await held()===1);
+   await add(person);
+   check('A matching player trades the hold for one normal seat decision',await held()===1&&await accept(person)&&await held()===0);
+   await sql('DELETE FROM community_event_signups WHERE event_id=? AND discord_id IN (?,?)',id,person,alternate).run();
+   await env.DB.batch([clearSettingsAttribution348(env,person,await privacySubjectKey(env,person)),clearSettingsAttribution348(env,alternate,await privacySubjectKey(env,alternate))]);
+   check('Erasure clears both blind source and actively reserved preferences',!await sql('SELECT 1 FROM site_settings WHERE key IN (?,?)',...keys).first()&&await held()===0);
    await sql("UPDATE site_settings SET value=json_set(value,'$.data','') WHERE key=?",transfer).run();
    const after=(await get(officerCookie,'signup')).data;
    check('A disconnected date loses the shortcut, and no handoff read or refresh wrote an Olympus RSVP',
