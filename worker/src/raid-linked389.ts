@@ -14,7 +14,7 @@ import {forumEnabled342} from './raid-forum342';
 import {privacySubjectKey,privacySubjectWritableSql} from './privacy-serving-authority';
 import {eventsPath349,nativeBot349} from './raid-native349-provider';
 import {links389,linkedDates389,isLinked389} from './raid-linked-config389';
-import {linkedRead389,exactLinked389,linkedResponse389,LinkedReadError389} from './raid-linked-provider389';
+import {linkedInventory390,exactLinked389,linkedResponse389,LinkedReadError389} from './raid-linked-provider389';
 
 const prefix='raid-linked389:';
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===channel&&forumEnabled342(env)&&!!env.DISCORD_BOT_TOKEN;
@@ -169,7 +169,7 @@ export async function advanceLinked389(env:Env){
    stage='permission';
    await nativeBot349(env,false,true);
    stage='inventory';
-   const original=await linkedRead389(env,id,q.native??null,desired??{name:'',starts:0,ends:0},redact);
+   const original=await linkedInventory390(env,id,q.native??null,desired??{name:'',starts:0,ends:0},redact);
    const plan=desired??{...original,description:anonymous(id)};
    const target=await projection(env,id,plan);
    const venue=await mac(env,id,['venue',original.native,original.venue]);
@@ -177,15 +177,24 @@ export async function advanceLinked389(env:Env){
    const digest=await projection(env,id,original);
    if(q.pending&&q.pending!==digest)return finish('pending','readback');
    if(!q.pending&&q.digest&&digest!==q.digest&&digest!==target)return finish('held','external_edit');
+   // Reserve the second pre-edit read for the last possible moment. Discord
+   // held all three originals on the third read in .389. A lost response is
+   // reconciled on its own pass, never followed by a second edit in that pass.
+   const unchanged=async()=>JSON.stringify(await exactLinked389(env,id,original.native,redact))===JSON.stringify(original);
+   if((digest===target||q.pending)&&!await unchanged())return finish(q.pending?'pending':'held','changed');
+   if(q.pending&&digest!==target){
+     q={...q,digest,pending:undefined};
+     return finish('held','current');
+   }
    // Only a positively identified listing can acquire a binding. Subsequent
    // checks keep the same ID and venue and never adopt a replacement.
-   q={...q,native:original.native,venue,issuer:identity,digest,pending:undefined};
+   const matched={...q,native:original.native,venue,issuer:identity,digest,pending:undefined};
    stage='current';
    const current=async()=>enabled(env)&&(redact?original.ends:original.starts)>now()&&(redact?await concealedNow(env,id,raw):
      !!s&&s.starts>now()&&JSON.stringify(await source(env,id,raw))===JSON.stringify(s)&&valid(s));
    const named=plan.description.startsWith('👤');
    const confirm=async()=>{
-     q={...q,digest:target,pending:undefined,named};
+     q={...matched,digest:target,named};
      if(redact)return finish('held','redacted');
      return await current()?finish('synced'):finish('held','current');
    };
@@ -193,9 +202,9 @@ export async function advanceLinked389(env:Env){
    // Defer concurrent organizer changes. The pending intent reaches D1
    // before the only remote mutation, even if the process dies in flight.
    if(!redact&&!await authorize())return finish('held','access');
-   const intent:Receipt={...q,state:'pending',pending:target,after:now()+180,named:q.named||named};
+   const intent:Receipt={...matched,state:'pending',pending:target,after:now()+180,named:q.named||named};
    raw=await save(env,id,raw,intent);
-   if(JSON.stringify(await exactLinked389(env,id,original.native,redact))!==JSON.stringify(original))return finish('held','changed');
+   if(!await unchanged())return finish('held','changed');
    if(!await current())return finish('held',stage);
    const body={
      ...(original.name!==plan.name?{name:plan.name}:{}),
@@ -208,7 +217,7 @@ export async function advanceLinked389(env:Env){
    const sent=await discord(env,'PATCH',eventsPath349+'/'+original.native,body);
    if(knownRefusal(sent.status)){
      q={...q,pending:undefined};
-     return finish('held',sent.status===403?'permission':'refused');
+     return finish('held',sent.status===403?'permission':sent.status===429?'rate_limit':'refused');
    }
    if(sent.status!==200)return finish('pending',stage);
    stage='readback';

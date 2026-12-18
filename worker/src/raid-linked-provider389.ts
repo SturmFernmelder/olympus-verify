@@ -5,7 +5,7 @@ import type {Env} from './env';
 import {now} from './db';
 import {DISCORD_BOT_OWNER_225 as owner} from './discord-command-owner225';
 import {OLYMPUS_FOREVER_ID as guild,FOREVER_RAID_CHANNEL} from './forever-discord';
-import {snow343,resourceRead} from './raid-resources343-provider';
+import {snow343,resourceRead,SeatRead344} from './raid-resources343-provider';
 import {eventsPath349,seconds349,type NativePlan349} from './raid-native349-provider';
 import {links389} from './raid-linked-config389';
 
@@ -13,14 +13,15 @@ const helper='579155972115660803';
 const obj=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 type Link=typeof links389[string];
 type Listing=NativePlan349&{native:string;description:string;venue:string};
-type Stage='config'|'inventory'|'missing'|'conflict'|'identity'|'links'|'timing'|'readback'|'changed';
+type Stage='config'|'inventory'|'missing'|'conflict'|'identity'|'links'|'timing'|'readback'|'changed'|'rate_limit'|'permission';
 export class LinkedReadError389 extends Error {
   constructor(readonly stage:Stage){super('linked_event_read');}
 }
 function hold(stage:Stage):never{throw new LinkedReadError389(stage);}
 
 async function get(env:Env,path:string,stage:'inventory'|'readback'){
-  const r=await resourceRead(env,path).catch(()=>hold(stage));
+  const r=await resourceRead(env,path).catch(err=>hold(err instanceof SeatRead344&&err.code===429?'rate_limit':stage));
+  if(r.status===403||r.status===401)hold('permission');
   if(r.status!==200)hold(stage);
   return r.value;
 }
@@ -72,7 +73,9 @@ export function linkedResponse389(id:string,native:string,response:unknown,redac
   return validate(response,id,links389[id],native,redact);
 }
 
-export async function linkedRead389(env:Env,id:string,pinned:string|null,plan:NativePlan349,redact=false):Promise<Listing>{
+// Discovery only. Before accepting the result or sending a PATCH the caller
+// compares this snapshot to a fresh single-event read.
+export async function linkedInventory390(env:Env,id:string,pinned:string|null,plan:NativePlan349,redact=false):Promise<Listing>{
   const link=links389[id];
   if(!Object.hasOwn(links389,id)||pinned!==null&&!snow343(pinned)||
      (link.signup?!snow343(link.signup)||!snow343(link.notice):!snow343(link.native)))hold('config');
@@ -94,7 +97,5 @@ export async function linkedRead389(env:Env,id:string,pinned:string|null,plan:Na
       plan.name.normalize('NFKC').toLowerCase()===item.name.trim().normalize('NFKC').toLowerCase())hold('conflict');
   }
   if(!found)hold('missing');
-  const current=await exactLinked389(env,id,found.native,redact);
-  if(JSON.stringify(current)!==JSON.stringify(found))hold('changed');
-  return current;
+  return found;
 }

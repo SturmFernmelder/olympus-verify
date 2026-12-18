@@ -101,6 +101,7 @@ async function run(raw){
   const linked=await receipt(january);
   check(linked?.state==='synced'&&linked.native===jan.listing.id&&await unchanged(),
     'Matching personal listing is recorded without a provider write.');
+  check((await provider()).eventCalls.join(' ')==='inventory read','Even an unchanged listing requires a fresh detail read.');
   check((await linkedStatus389(env,january,1)).native===jan.listing.id&&
     (await linkedStatus389(env,january,2)).native===null,'Only the current calendar revision returns the follow link.');
   check(!await due(),'No immediate second publication is due.');
@@ -139,7 +140,7 @@ async function run(raw){
     ['Lost scheduling authority','demoted'],
     ['Inventory rate limit','unavailable'],
     ['Conflicting second read','raced'],
-    ['Edit after inventory and detail reads','lateEdit'],
+    ['Name-only edit between inventory and first detail read','lateEdit'],
     ['Duplicate listing','ok',{},[{...old,id:'900000000000000392'}]],
     ['Different creator','ok',{creator_id:player,creator:{id:player}}],
     ['Different native ID','ok',{id:'900000000000000393'}],
@@ -153,6 +154,8 @@ async function run(raw){
     await reset({...old,...change},mode,other);
     await advance();
     check(await unchanged()&&(await receipt(january))?.state==='held',label+' holds without an edit.');
+    if(mode==='lateEdit')check((await provider()).eventCalls.join(' ')==='inventory read',
+      'A first detail read that differs from inventory stops the write despite intact links.');
   }
   await clean();
   await reset(old);
@@ -202,6 +205,7 @@ async function run(raw){
       ['Missing Olympus notice and calendar links',{description:rh.signup}],
       ['Wrong Raid-Helper target',{description:rh.notice+'\n'+rh.signup+'0'}],
       ['Signup thread passed as an Event ID',{id:links389[id].signup}],
+      ['Another native ID with the original signup and announcement links',{id:'900000000000000396'}],
       ['Wrong bot',{creator_id:VERIFY_APP_ID,creator:{id:VERIFY_APP_ID,bot:true}}],
     ];
     for(const [label,change] of badValues){
@@ -210,10 +214,27 @@ async function run(raw){
       check(await unchanged()&&(await receipt(id))?.state==='held',label+' cannot authorize a transfer edit.');
       await sql('DELETE FROM site_settings WHERE key=?',key(id)).run();
     }
-    await reset(rh.listing);
+    await reset(rh.listing,id===friday?'oneDetail':'postLimit');
     const signal=await measured('Combined calendar preflight',()=>calendarSignals384(env,true));
     check(signal.calendar===1,'Calendar continuation wakes for an approved external date.');
     await measured('Raid-Helper adoption',dispatch);
+    const delivered=await provider();
+    check(delivered.eventCalls.join(' ')==='inventory read patch read',
+      'An edit requires one inventory, one detail check before PATCH and one readback.');
+    if(id===saturday){
+      const pending=await receipt(id);
+      check(pending?.state==='pending'&&pending.pending&&pending.native===rh.listing.id&&
+        delivered.writes.length===1&&delivered.listing.description.includes(rh.url),
+        'A successful PATCH with rate-limited readback retains its pending intent.');
+      await provider({mode:'ok'});
+      await retryNow(id);
+      await measured('Reconcile a rate-limited readback',dispatch);
+      const confirmed=await provider(),settled=await receipt(id);
+      check(confirmed.eventCalls.join(' ')==='inventory read patch read inventory read'&&
+        confirmed.writes.length===1&&settled.state==='synced'&&!settled.pending&&settled.digest===pending.pending&&
+        await row(transfer(id))===paired&&await rsvps()===signup,
+        'Fresh inventory and one exact read settle the original PATCH without another edit or signup change.');
+    }
     const adopted=await receipt(id),view=await provider(),text=view.listing.description;
     check(adopted?.state==='synced'&&adopted.native===rh.listing.id&&view.writes.length===1&&
       text.includes(rh.signup)&&text.includes(rh.url)&&text.includes(rh.notice)&&!text.includes('@'),

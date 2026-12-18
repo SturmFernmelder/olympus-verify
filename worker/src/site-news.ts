@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".390", date: "2026-12-17", lines: [
+    "Olympus checks an existing Discord event just before editing it. If Discord delays confirmation, Olympus reads the same listing again without reposting it."
+  ]},
   {build: ".389", date: "2026-12-17", lines: [
     "The original December 18, December 19 and January 1 listings in Discord Events follow the Olympus calendar. Existing signup links, replies and Discord follows stay in place."
   ]},
