@@ -98,6 +98,10 @@ export async function handleSite(
   if ((m === "GET" || m === "HEAD") && (path === "/" || path === "/index.html")) {
     if (!schemaReady) return page(env, request, build, { flash: { kind: "updating" } }, 503);
     const returnTo = siteEntryReturn(url);
+    // An event can be opened from a bookmark or from another fragment on the
+    // same page. A redirect here would discard the latter's actual target.
+    if (returnTo && /^community\/calendar\/[\w-]{22}$/.test(returnTo))
+      return page(env, request, build, {calendarEntry: returnTo});
     if (returnTo) return new Response(null, { status: 303, headers: securityHeaders(new Headers({ Location: siteReturnLocation(returnTo) })) });
     return page(env, request, build);
   }

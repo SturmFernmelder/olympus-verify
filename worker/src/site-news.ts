@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".393", date: "2026-12-18", lines: [
+    "Raid leaders can plan around eligible Raid-Helper replies by role. Only you can confirm your Olympus RSVP, and leaders still choose the roster.",
+    "Use Copy event link to share a date. After Olympus announces it in Discord, anyone with the link can preview the title, time, duration and artwork."
+  ]},
   {build: ".392", date: "2026-12-18", lines: [
     "The two original weekend raid lists keep signup order and preferences. Leaders can protect a place while you confirm your own RSVP privately in Olympus.",
     "Use Set my character name in Olympus Forever to set your server nickname. Your Discord account and verification stay the same."

@@ -6,6 +6,7 @@ import { privacyBoundSiteEnv, privacySiteFailure } from './privacy-serving-autho
 import { loginHeaders, policyShell } from './policy-render';
 import { errorRef, heldCause } from './log';
 import { siteEntryReturn, siteLoginLocation } from './site-return';
+import type { EventPreview393 } from './event-preview393';
 import { charterAccessTrace, noteCharterError } from './charter-access-log';
 
 const AUTH_PATHS = new Set(['/auth/login', '/auth/callback']);
@@ -26,7 +27,7 @@ const FLASH: Record<string, string> = {
   privacy_held: 'Your sign-in could not be completed while account controls are updating. Please try again later.',
 };
 
-export function siteSignIn(request: Request, status = 200, flash?: string, cookies: string[] = [], animation = false): Response {
+export function siteSignIn(request: Request, status = 200, flash?: string, cookies: string[] = [], animation = false, preview?:EventPreview393): Response {
   const privacyLink = flash === 'denied' || flash === 'not_member'
     ? ' <a href="/privacy/access">Connect to your account data</a>.' : '';
   const note = flash && Object.hasOwn(FLASH, flash) ? `<p role="status">${FLASH[flash]}${privacyLink}</p>` : '';
@@ -42,17 +43,20 @@ export function siteSignIn(request: Request, status = 200, flash?: string, cooki
   const headers = loginHeaders();
   for (const value of cookies) headers.append('Set-Cookie', value);
   // Owner's entry-page simplification (18 Oct 2026): policy URLs remain public for Discord's application links.
-  return new Response(request.method === 'HEAD' ? null : policyShell('Enter Olympus', body, { policyNavigation: false, loginPresentation: true }), { status, headers });
+  return new Response(request.method === 'HEAD' ? null : policyShell('Enter Olympus', body, { policyNavigation: false, loginPresentation: true, preview }), { status, headers });
 }
 
-/** One public, nonpersonal branding bit only. Missing/unavailable/malformed settings retain stills.
- * Legal readers remain database-free; this lookup never reads a session, member or private setting.
- */
+/** Only an explicit event deep link can request the limited .393 projection.
+ * A failed preview never prevents sign-in. Legal readers remain database-free. */
 export async function siteSignInWithMedia(request:Request,env:Env,status=200,flash?:string,cookies:string[]=[]):Promise<Response>{
-  if(request.headers.get('Save-Data')?.trim().toLowerCase()==='on')return siteSignIn(request,status,flash,cookies,false);
+  let preview:EventPreview393|undefined;
+  if(status===200&&!flash&&!cookies.length&&request.method==='GET'&&siteEntryReturn(new URL(request.url))?.startsWith('community/calendar/')){
+    try{preview=await (await import('./event-preview393')).eventPreview393(request,env);}catch{/* Retain generic branding. */}
+  }
+  if(request.headers.get('Save-Data')?.trim().toLowerCase()==='on')return siteSignIn(request,status,flash,cookies,false,preview);
   let animation=false;
   try{const row=await env.DB.prepare("SELECT value FROM site_settings WHERE key='loginAnimation' AND value='1'").first<{value:string}>();animation=row?.value==='1';}catch{}
-  return siteSignIn(request,status,flash,cookies,animation);
+  return siteSignIn(request,status,flash,cookies,animation,preview);
 }
 
 /** Called only after the canonical host check. Public policies/assets are handled before this boundary. */

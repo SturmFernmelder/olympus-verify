@@ -22,11 +22,11 @@ function localName(raw:string){
 }
 function describe([choice,raw,status,role,preference,starts]:Entry,e:CalendarEvent219){
  const name=localName(raw),prefix=label(choice)+' · '+name+' · ';
- const base={name,role:order.indexOf(choice)};
+ const base={name,role:order.indexOf(choice),moved:status!==null&&starts!==e.starts_at};
  if(status===null)return {...base,priority:0,text:prefix+'Awaiting confirmation'};
  const reply=status==='no'?'absent':status==='tentative'?(preference==='bench'?'bench':'tentative'):
    role==='damage'&&(preference==='melee'||preference==='ranged')?preference:role??'yes';
- const moved=starts!==e.starts_at;
+ const moved=base.moved;
  const different=reply==='damage'? !['melee','ranged'].includes(choice):
    reply==='yes'? !['melee','ranged','tank','healer'].includes(choice):reply!==choice;
  const note=moved?' (previous time)':different?' (different)':'';
@@ -61,8 +61,6 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
    a.role-b.role||a.name.localeCompare(b.name)||a.text.localeCompare(b.text));
  const live=entries.length-earlier.length,pages=Math.max(1,Math.ceil(entries.length/10));
  if(!Number.isSafeInteger(page)||page<1||page>pages)stale343();
- const pending=entries.filter(x=>x.priority===0).length;
- const review=entries.filter(x=>x.priority===1).length;
  const links=[{label:'Original signup post',url:'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+external.id+'/'+external.id}];
  if(r.action){
    const op=r.action[0]!,selected=entries.filter(x=>x.manage&&x.key===r.action.slice(11).split(':')[0]);
@@ -89,17 +87,30 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
    }
    return {lines,actions,links};
  }
+ // 18 Dec 2026: automatically count intentions on each private read, never
+ // write a reply or allocate capacity. Count once before slicing pages. An
+ // earlier snapshot, hidden account or any Olympus answer cannot add a player.
+ const pending=entries.filter(x=>x.priority===0);
+ const previous=entries.filter(x=>x.priority===1&&x.moved).length;
+ const conflicts=entries.filter(x=>x.priority===1&&!x.moved).length;
+ const sameTime=external.ends===e.starts_at+60*e.duration_min;
+ const byRole=order.map((_,i)=>pending.filter(x=>x.role===i).length);
+ const active=byRole.slice(0,4).reduce((sum,n)=>sum+n,0);
  const lines=[
    'Private handoff · '+page+'/'+pages+' · '+safeDiscordText219(e.title,80),
    'Raid-Helper only · '+unmatched+' of '+external.usable+' unique supported responses have no Olympus reply.',
-   'Eligible · '+pending+' awaiting personal confirmation · '+(live-pending)+' retained Olympus replies ('+review+' different or before a time change).',
-   'Held · '+(external.usable-live)+' private or without confirmed local eligibility ('+(unmatched-pending)+' Raid-Helper only) · '+
+   'Raid-Helper only · '+pending.length+' awaiting personal confirmation · '+(unmatched-pending.length)+' private or awaiting eligibility.',
+   ...(sameTime?[
+     'Planning only · '+active+' active requests · '+order.slice(0,4).map((role,i)=>label(role)+' '+byRole[i]).join(' · '),
+     'Other requests · Bench '+byRole[5]+' · Tentative '+byRole[4]+' · Absent '+byRole[6],
+   ]:['Planning paused. Confirm both end times before counting availability.']),
+   'Olympus replies kept · '+(live-pending.length)+' visible in both lists · '+previous+' at a previous time · '+conflicts+' different at this time.',
+   'Excluded · '+(external.usable-live)+' private or without confirmed local eligibility across both lists · '+
      external.queued+' queued · '+external.duplicateRows+' duplicate rows · '+(external.skipped-external.duplicateRows-external.queued)+' unsupported or incomplete.',
-   'Original order · '+r.reserved+' reserved places · '+earlier.length+' earlier replies unavailable for comparison. Only the player can confirm a preference.'
+   'Protected history keeps original order. '+earlier.length+' earlier records unavailable for comparison.',
+   'Requests do not assign seats. '+r.reserved+' places reserved by leaders. Reservations can overlap these requests. Only the player can confirm an Olympus RSVP.'
  ];
  if(r.releaseOnly)lines.push('Signups are closed. Only existing holds can be released.');
- if(external.ends!==null&&external.ends!==e.starts_at+60*e.duration_min)
-   lines.push('The end times differ. Review both schedules before relying on availability.');
  lines.push(...entries.slice((page-1)*10,page*10).map(x=>x.text));
  const actions=[];
  if(page>1)actions.push({label:'Previous 10',value:'page:'+(page-1)});

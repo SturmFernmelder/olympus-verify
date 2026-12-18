@@ -23,8 +23,14 @@ module.exports=()=>{
        const signUps=[s,...Array.from({length:17},(_,j)=>({...other(j+1),className:j%2?'Healer':'Tank'})),other(14)];
        signUps[15].status='queued';
        if(mode==='changed')signUps[1].className='Melee';
+       if(mode==='roles391'){
+         signUps[1].className='Melee';
+         signUps[2].className='Tentative';
+         signUps[3].className='Bench';
+         signUps[4].className='Absence';
+       }
        return Response.json({id,serverId:guild,channelId:id,channelType:'post',startTime:mode==='moved'?startTime+60:startTime,
-         endTime:startTime+14400,title:'Untrusted source @everyone',signUps});
+         endTime:startTime+(mode==='end391'?7200:14400),title:'Untrusted source @everyone',signUps});
      }
      const signUps=mode==='duplicate'?[s,s]:mode==='mixed'?[s,other(1),other(2),other(2),other(2),
        {...other(3),status:'alternate'},{...other(4),className:'Unknown'},{...s,userId:'bad'}]:

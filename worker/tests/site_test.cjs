@@ -79,7 +79,7 @@ function freshDb(schemaPath = path.join(root, "schema.sql")) {
 const transpile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const cache = {};
 function load(name) { if (name === "node:async_hooks" || name === "./node:async_hooks") return require("node:async_hooks");
-  const file = path.join(root, "src", name.replace(/^\.\//, "") + ".ts");
+  const file = path.join(root, "src", name.replace(/^\.\//, "") + (name.endsWith(".js") ? "" : ".ts"));
   if (cache[file]) return cache[file].exports;
   const mod = { exports: {} };
   cache[file] = mod;
@@ -541,8 +541,8 @@ async function legacySchemaHeld(old) {
       && admitted.status === 303 && admitted.headers.get("Location") === destination && !!cookiesFrom(admitted)["__Host-olg"]);
     const signedIn = await call("GET", entryPath, { who: member });
     const legacy = await call("GET", destination, { who: member });
-    check(".228 admitted visitors reach the same fragment directly and the old signed-in fragment remains usable",
-      signedIn.status === 303 && signedIn.headers.get("Location") === destination
+    check(".393 admitted visitors receive the exact event in boot and the old signed-in fragment remains usable",
+      signedIn.status === 200 && (await bootOf(signedIn)).boot.calendarEntry === route
       && /no-store/.test(signedIn.headers.get("Cache-Control")) && (await bootOf(legacy)).boot !== null);
     const invalidStart = await start("/auth/login?return=%2F%2Foutside.example&return=vote");
     const defaultResult = await complete(invalidStart, { code: "code-" + member, to: "vote" });

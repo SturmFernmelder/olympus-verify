@@ -844,7 +844,9 @@ code.case-value { font-size: 1.05rem; letter-spacing: 0.04em; word-break: break-
 .event-creator,.rp-event .rp-host { overflow-wrap:anywhere; }
 .event-creator strong { color:#ffe3a2; }
 .event-follow { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin:12px 0; color:#ded5c6; font-size:.88rem; }
-.event-follow span { flex:1 1 14rem; }
+.event-follow span { flex:1 1 14rem; min-width:0; }
+.event-follow:empty,.event-follow [role="status"]:empty { display:none; }
+.event-follow input { width:100%; min-width:0; }
 .btn.small.event-discord { font-size:15px; min-height:38px; max-width:100%; white-space:normal; text-align:center; }
 .card.event .event-discord { margin-left:auto; }
 .card.event .details.event-itinerary,.rp-overview .details.event-itinerary {

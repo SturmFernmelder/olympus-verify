@@ -7,6 +7,9 @@ import {announceEvent384,eventNoticeDue384,eventNoticeExpiry384,eventNoticeFree3
 import {autoAuthority384} from '../src/event-scope384';
 import {privacySubjectKey} from '../src/privacy-serving-authority';
 import {sign} from '../src/site-core';
+import {memberSiteGate} from '../src/site-access';
+import {siteMemberLink} from '../src/site-return';
+import {forumPayload342} from '../src/raid-forum342';
 import {calendarSignals384} from '../src/raid-series336';
 import {distribute384} from '../src/event-dispatch384';
 import {activityLines388,describe387} from '../src/event-description387';
@@ -35,6 +38,9 @@ async function run(raw,integrated=false){
  const meter=countingD1(raw);
  const env=await setup(meter.native),db=env.DB,checks=[];
  const check=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);};
+ const link=e=>siteMemberLink(env.SITE_HOST,'community/calendar/'+e.id);
+ const guest=(url,headers={},method='GET')=>memberSiteGate(new Request(url,{headers,method}),env,'/');
+ const generic=async e=>(await (await guest(typeof e==='string'?e:link(e))).text()).includes('property="og:title" content="Olympus — World of Warcraft: Forever"');
  const at=Math.floor(Date.now()/1000);
  await db.prepare('INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,0,0)').bind(officer).run();
  const create=async(name,community=false,created=Math.max(at,1797529800),title='Hyjal Summit')=>{
@@ -219,10 +225,29 @@ async function run(raw,integrated=false){
  check(body.components[0].components[0].url.includes(tanaris.id)&&body.components[0].components[1].url==='https://discord.com/events/'+guild+'/'+native,'Both direct links point at this exact date.');
  check(!await due(tanaris)&&await send(tanaris)==='posted'&&(await provider()).length===1,'An unchanged event stays untouched, even when explicitly replayed.');
  const q=await receipt(tanaris);
+ meter.start();
+ const landing=await guest(link(tanaris),{'User-Agent':'Discordbot/2.0'}),html=await landing.text(),budget=meter.stop();
+ check(landing.status===200&&budget.length<=6&&html.includes('property="og:title" content="'+tanaris.title+'"')&&
+   html.includes('property="og:url" content="'+link(tanaris)+'"')&&html.includes('name="twitter:title" content="'+tanaris.title+'"')&&
+   html.includes('1 hr 30 min')&&html.includes('/auth/login?return=community%2Fcalendar%2F'+tanaris.id)&&
+   landing.headers.get('Cache-Control')==='no-store, no-transform'&&landing.headers.get('Content-Security-Policy').includes("script-src 'none'")&&
+   !/Sun Captain|sun_captain|Transmog|<script|@everyone|example\.org/.test(html)&&![officer,q.message,native].some(x=>html.includes(x)),
+   'Known announcement previews title and time only, in at most six physical statements including admission, without a roster, author, instructions or private boot.');
+ check((await (await guest(link(tanaris),{'Save-Data':'on'})).text())===html&&
+   !(await (await guest(link(tanaris),{},'HEAD')).text()),'Browser and bot get the same metadata, including with Save-Data. HEAD is empty.');
+ check(await generic(link(tanaris)+'%2Froster')&&await generic(link(tanaris)+'&to=apply')&&await generic(link(tanaris)+'&private=1')&&
+   await generic(link(tanaris).replace('https://olympus.roachcouncil.com','https://unrelated.example'))&&
+   await generic(existing)&&await generic(staff)&&await generic(test),'Unpublished, test, staff, extra query, roster and foreign host requests stay generic.');
+ await db.prepare('UPDATE privacy_provider_messages SET cleanup_requested=1 WHERE operation_id=?').bind(key(tanaris)).run();
+ check(await generic(tanaris),'A known announcement under cleanup is immediately withdrawn from previews.');
+ await db.prepare('UPDATE privacy_provider_messages SET cleanup_requested=0,channel_id=? WHERE operation_id=?').bind(raid,key(tanaris)).run();
+ check(await generic(tanaris),'The wrong channel cannot stand in for an event announcement.');
+ await db.prepare('UPDATE privacy_provider_messages SET channel_id=? WHERE operation_id=?').bind(news,key(tanaris)).run();
  check(q.state==='pinged'&&q.message===sent[0].id&&!JSON.stringify(q).includes(officer)&&!/Tanaris|Captain|sun_captain/i.test(JSON.stringify(q)),'Public receipt stores no creator, title or details.');
  check(!await db.prepare('SELECT 1 FROM community_events WHERE id=? AND '+eventNoticeFree384('community_events.id')).bind(tanaris.id).first(),'Manual publication cannot race a claimed notice.');
 
  const rescheduled=await update(tanaris,'Beach party · Updated');
+ check(await generic(rescheduled),'The last announcement cannot expose unposted calendar edits.');
  await provider('tampered');
  check(await due(rescheduled)&&await send(rescheduled)==='held'&&(await provider()).length===1,'Foreign edits hold the original pointer. Nothing is overwritten or reposted.');
  await provider('lost');
@@ -231,11 +256,15 @@ async function run(raw,integrated=false){
  check(await due(rescheduled)&&await send(rescheduled)==='posted'&&(await provider()).length===2&&!await due(rescheduled),'Reconciliation reads the edited message without touching it again.');
  const cancelled=await update(rescheduled,'Beach party','cancelled');
  check(await due(cancelled)&&await send(cancelled)==='posted'&&!await due(cancelled),'A cancellation edits the original announcement and retires its links.');
+ check(await generic(cancelled),'Cancelled events lose their public preview even with a current notice receipt.');
  const changes=(await provider()).slice(1);
  check(changes.length===2&&changes[1].body.components.length===0&&!JSON.stringify(changes[1].body).includes('Created by')&&changes.every(c=>c.method==='PATCH'&&c.id===q.message&&
   c.body.allowed_mentions.parse.length===0&&!JSON.stringify(c.body).includes('@everyone')),'All edits suppress mentions and target exactly the original ID.');
  const hyjal=await create('newraid');
  check(await due(hyjal)&&await send(hyjal,null)==='pinged','A newly scheduled real date can announce while a native listing is pending.');
+ const card=await (await guest(link(hyjal))).text();
+ check(card.includes('icon-spell_nature_forceofnature.jpg')&&card.includes(hyjal.title)&&!card.includes('summoning stone'),
+   'An announced raid gets its own approved Hyjal art without exposing the itinerary.');
  const msg=(await provider()).at(-1);
  check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&msg.body.embeds[0].description.includes('Meet at the summoning stone.')&&
   msg.body.components[0].components.length===1,'Raid announcement includes the public details and omits unverified native links.');
@@ -318,6 +347,22 @@ async function run(raw,integrated=false){
  const race=await create('race');
  await announceEvent384(env,race,null,async()=>{await update(race,'New title');return true;});
  check((await provider()).length===before,'Races with another publisher or calendar edit before claim produce no send.');
+ const forum=await create('forum',false,undefined,'Onyxia & "Friends"');
+ const info=await db.prepare('SELECT account_incarnation birth,session_version version FROM site_users WHERE discord_id=?').bind(officer).first();
+ const forumEntry={...forum,starts_at:forum.starts,duration_min:90,retain:forum.ends+86400};
+ const token=await forumPayload342(env,forumEntry),nonce='x'.repeat(22),threadId='900000000000000099';
+ const proof=await sign(env.COOKIE_SECRET,'raid-forum342',JSON.stringify([forum.id,officer,info.birth,null,info.version,1,forum.starts,at,nonce,token]));
+ const posted={state:'posted',revision:1,starts:forum.starts,retain:forumEntry.retain,due:at,nonce,token,proof,threadId,messageId:threadId};
+ const fkey='raid-forum342:'+forum.id;
+ await db.prepare('INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(fkey,JSON.stringify(posted)).run();
+ const forumPage=await (await guest(link(forum))).text();
+ check(forumPage.includes('Onyxia &amp; &quot;Friends&quot;')&&forumPage.includes('icon-inv_misc_head_dragon_black.jpg'),
+   'A current signed forum post with no separate notice has an escaped title and matching Onyxia art.');
+ for(const change of [{proof:'forged'},{refreshPending:{}},{state:'queued'},{messageId:'900000000000000880'}]){
+   await db.prepare('UPDATE site_settings SET value=? WHERE key=?').bind(JSON.stringify({...posted,...change}),fkey).run();
+   check(await generic(forum),'Uncertain forum evidence is withheld · '+Object.keys(change)[0]);
+ }
+ check(await generic(failed)&&await generic(refused),'Lost and refused notices cannot authorize a preview.');
  const denied=await create('denial');
  await announceEvent384(env,denied,null,async()=>{
   await db.prepare("INSERT INTO privacy_denial_markers VALUES(?,unixepoch(),unixepoch()+31536000,'rejected_guild_application_or_membership')")
@@ -325,6 +370,7 @@ async function run(raw,integrated=false){
   return true;
  });
  check(!await receipt(denied)&&(await provider()).length===before,'An intervening erasure denial marker prevents the notice before claim.');
+ check(await generic(hyjal),'A privacy denial hides previously published metadata.');
  await db.prepare('UPDATE community_events SET retain_until=unixepoch()-1 WHERE id=?').bind(hyjal.id).run();
  await eventNoticeExpiry384(env);
  const entry=await db.prepare('SELECT * FROM privacy_provider_messages WHERE operation_id=?').bind(key(hyjal)).first();

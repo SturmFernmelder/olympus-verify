@@ -83,6 +83,32 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
      other.status===409&&!/Local[0-9]|Original signup post|Private handoff/.test(JSON.stringify(other.data))&&
      (await get(officerCookie,'handoff',2)).status===409&&(await get(officerCookie,'handoff',1,3)).status===409);
    const allLines=async()=>JSON.stringify([await view(o),await view(o,'page:2')]);
+   const tally='Planning only · 11 active requests · Tank 5 · Healer 5 · Melee 0 · Ranged 1';
+   check('The complete private plan is identical across pages, never adds an existing No or withheld account',
+     one.lines.includes(tally)&&two.lines.includes(tally)&&lines.includes('4 private or awaiting eligibility')&&
+     lines.includes('1 visible in both lists · 0 at a previous time · 1 different at this time')&&
+     lines.includes('0 places reserved by leaders')&&!JSON.stringify(ordinary).includes('Planning only'));
+   await fixture('roles391');
+   const roles=await allLines();
+   check('Active roles, bench, tentative and absent are distinct intentions with no automatic seat or RSVP',
+     roles.includes('8 active requests · Tank 3 · Healer 3 · Melee 1 · Ranged 1')&&
+     roles.includes('Bench 1 · Tentative 1 · Absent 1')&&await replies()===before);
+   await sql('UPDATE characters SET verified_at=NULL WHERE discord_id=?',member(1)).run();
+   const withheld=await allLines();
+   check('An unverified account drops out of both the names and role breakdown until it requalifies',
+     withheld.includes('7 active requests · Tank 3 · Healer 3 · Melee 0 · Ranged 1')&&
+     !withheld.includes('Local1 ·')&&withheld.includes('5 private or awaiting eligibility'));
+   await sql('UPDATE characters SET verified_at=2 WHERE discord_id=?',member(1)).run();
+   await fixture('end391');
+   const changedEnd=await allLines();
+   check('When durations disagree the organizer cannot mistake a stale count for current availability',
+     changedEnd.includes('Planning paused')&&!changedEnd.includes('active requests'));
+   await fixture('ok');
+   await sql('UPDATE community_event_signups SET rsvp_starts_at=? WHERE event_id=?',starts-60,id).run();
+   const movedReply=await allLines();
+   check('A response at the previous time is separate from current differences and never added to the plan',
+     movedReply.includes(tally)&&movedReply.includes('1 at a previous time · 0 different at this time'));
+   await sql('UPDATE community_event_signups SET rsvp_starts_at=? WHERE event_id=?',starts,id).run();
    await sql("UPDATE community_event_signups SET write_nonce=? WHERE event_id=? AND discord_id=?",'w'.repeat(22),id,member(11)).run();
    check('Different write nonce keeps an old opt-in private',!(await allLines()).includes('Local11'));
    await sql("UPDATE community_event_signups SET write_nonce=? WHERE event_id=? AND discord_id=?",nonce,id,member(11)).run();

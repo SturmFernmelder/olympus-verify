@@ -18,6 +18,7 @@ import {activityLines388,eventTitle388} from './event-description387';
 
 export {eventNoticeFree384};
 const news='1578862259348832431';
+export const announcementChannel384=(community:boolean)=>community?news:FOREVER_RAID_CHANNEL;
 const snow=(v:unknown):v is string=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const empty=(v:unknown)=>Array.isArray(v)&&!v.length;
@@ -246,7 +247,7 @@ async function edit(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt,
 export async function announceEvent384(env:Env,e:Event384,native:string|null,authorize:()=>Promise<boolean>,expected?:string|null):Promise<Outcome>{
  if(!forumEnabled342(env)||!env.DISCORD_BOT_TOKEN||!/^[\w-]{22}$/.test(e.id)||!snow(e.actor)||
     native!==null&&!snow(native))return 'skipped';
- const key=prefix+e.id,channel=e.community?news:FOREVER_RAID_CHANNEL;
+ const key=prefix+e.id,channel=announcementChannel384(e.community);
  const source=await env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?1) previous,
    CASE WHEN e.status='scheduled' THEN ${creatorVisible386('e')} ELSE 0 END visible
    FROM community_events e WHERE e.id=?2 AND e.created_by=?3 AND e.revision=?4`)

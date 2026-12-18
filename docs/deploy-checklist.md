@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .393 · Private raid planning and shared event previews · 18 December 2026
+
+- Compare each original signup list and the current Olympus answers before and after release. Preserve every original record, seat, standby selection, group and personal confirmation. Leave both original posts and all mentions alone.
+- Open the private Raid-Helper roster in the planner and the Discord hub for each date. Check the totals across pages against unique eligible replies without an Olympus answer. Keep standby, tentative and absent separate from active roles. A protected record preserves order. Only a leader reservation or acceptance uses a place. Recheck mismatched times, withdrawals and eligibility changes without sending reminders.
+- Copy an announced date from the event page and from the address bar. Read the anonymous HTML for the shared link and check the title, Central start, duration, canonical address and event artwork against the current announcement. Do this without posting to any channel. Check that an unpublished date, a private page, a roster link and a cancelled date use the generic sign-in metadata. Event details, names and responses stay behind sign-in.
+- Verify direct sign-in, old fragment bookmarks and navigation away from a shared link on both desktop and mobile. Old Discord messages keep their original URLs and may retain cached previews. Roll back the Worker, assets and policy mirrors together if needed. There is no migration or command registration.
+
 ## Build .392 · Protected replies and server nicknames · 18 December 2026
 
 - Before and after deployment compare the original two signup lists by account, position, provider time and preference. Compare every active Olympus response, decision, reminder, group and date. Keep both original posts open through their final dates. Preserve the existing transition setting and never create an RSVP for someone else.
