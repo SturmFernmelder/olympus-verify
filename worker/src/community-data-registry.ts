@@ -6,9 +6,9 @@ import type {Env} from './env';
 // design and bookmark aggregates and bounded pages for preferences, absences,
 // optional specs, the account's own inbox settings and boss progress, including previews.
 // Each paged projection includes one overflow sentinel. One additional
-// aggregate covers both protected Raid-Helper dates.
+// aggregate covers both protected Raid-Helper dates, plus one weekly vote.
 export const RAID_COPY_PAGES354 = 64;
-export const RAID_COPY_ROWS354 = 1016 + 6 + 5 * RAID_COPY_PAGES354;
+export const RAID_COPY_ROWS354 = 1016 + 7 + 5 * RAID_COPY_PAGES354;
 
 export type Eraser = (env: Env, discordId: string) => D1PreparedStatement[];
 /** .74: a feature's section of the account copy: its statements, and the shaper that reads exactly their results, in order. */

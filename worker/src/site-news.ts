@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".394", date: "2026-12-18", lines: [
+    "Open Weekly availability from Raid planner to tell organizers when you can raid in your own time zone. Choose any combination of 40, 20 and 10 players. You can change or withdraw your answer anytime.",
+    "Organizers can compare full raid windows in their local time and see returning raiders by size. Sign up separately for each date."
+  ]},
   {build: ".393", date: "2026-12-18", lines: [
     "Raid leaders can plan around eligible Raid-Helper replies by role. Only you can confirm your Olympus RSVP, and leaders still choose the roster.",
     "Use Copy event link to share a date. After Olympus announces it in Discord, anyone with the link can preview the title, time, duration and artwork."

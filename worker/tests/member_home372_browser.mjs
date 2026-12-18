@@ -42,6 +42,38 @@ async function scenario(width,token) {
     check('Resources retains useful links',!!nav?.querySelector('a[href="#/addons"]'));
     for(const link of ['guide/member','guide/officer','roles','governance','organization','treasury-plan'])
       check('Hidden in Resources '+link,!nav.querySelector('a[href="#/'+link+'"]'));
+    find('.week394-invite').click();
+    await wait('Weekly poll',()=>all('.week394 .wa-grid button').length===168);
+    const weekly=label=>all('.week394 button').find(b=>b.textContent.startsWith(label));
+    const myZone=find('select[aria-label="My time zone"]');
+    check('All time zones',myZone.options.length>400);
+    myZone.value='America/Chicago';myZone.dispatchEvent(new Event('change'));
+    find('.wa-sizes input').click();
+    weekly('Add hours').click();
+    check('Weekend range adds eight hours',all('.wa-grid button[aria-pressed="true"]').length===8);
+    weekly('Undo').click();
+    check('Undo local edit',all('.wa-grid button[aria-pressed="true"]').length===0);
+    weekly('Add hours').click();
+    const fits=()=>document.documentElement.scrollWidth<=innerWidth+1;
+    check('Availability editor fits',fits());
+    weekly('Save my hours').click();
+    await wait('Weekly save',()=>weekly('Update my hours'));
+    check('Saved zone and hours',find('select[aria-label="My time zone"]').value==='America/Chicago'&&all('.wa-grid button[aria-pressed="true"]').length===8);
+    weekly('Organizer results').click();
+    await wait('Raid size cards',()=>all('.wa-summaries button').length===3);
+    check('Most popular four-hour window',find('.wa-summaries strong').textContent==='2 / 40');
+    check('Same size prior attendance first',find('.wa-list li strong').textContent==='Test returning');
+    all('.wa-summaries button')[1].click();
+    check('One-hour response does not inflate four-hour count',!find('.wa-list li'));
+    const length=find('select[aria-label="Full raid length"]');
+    length.value='1';length.dispatchEvent(new Event('change'));
+    check('One-hour window includes one eligible response',find('.wa-list li strong').textContent==='Test brief');
+    check('Results fit',fits());
+    weekly('My hours').click();
+    weekly('Withdraw answer').click();
+    all('.week394 button').find(b=>b.textContent==='Withdraw').click();
+    await wait('Withdrawal',()=>find('.week394').textContent.includes('Answer withdrawn'));
+    check('Ordinary response clears privileged data',!weekly('Organizer results')&&!find('.wa-list'));
     location.hash='#/community';
     const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
     const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
@@ -90,7 +122,7 @@ const {meta}=await import('data:text/javascript;base64,'+Buffer.from(source.outp
 const now=Math.floor(Date.now()/1000);
 const boot={signedIn:true,inServer:true,now,user:{id:'100000000000000001',username:'Fixture',canVote:true},settings:{applicationsOpen:true,newsOn:true},
   applicationEditorProof:'test-only',meta:meta(),votes:[],friends:[],reserved:[],nominatedFor:[],application:null,
-  community:{capabilities:{applicantWrite:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
+  community:{capabilities:{applicantWrite:true,armyRead:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
 const raids=[1,2,3].map(i=>({id:'raid'+i,title:'Practice '+i,openPlaces:i,startsAt:new Date((now+86400*i)*1000),signupClosesAt:new Date((now+3600*i)*1000)}));
 const notices=[{title:'Expired',postedAt:now-100,until:now-1},{title:'Upcoming',postedAt:now+10000,until:now+50000},{title:'Signup news',postedAt:now-10,until:now+3600}].map(x=>({...x,body:'Test notice'}));
 const items=['Fixture Leader','Fixture Member'].map((character,i)=>({character,id:'10000000000000000'+(i+2),lane:'member',status:'submitted',level:57,raiding:i===0,raidLeading:i===0}));
@@ -120,6 +152,18 @@ const server=http.createServer(async(req,res)=>{
     let body='';for await(const part of req){body+=part;if(body.length>24000){res.writeHead(413).end();return;}}
     try{const ok=active?.receive(route.split('/')[2],route.split('/')[3],JSON.parse(body));res.writeHead(ok?200:400).end();}
     catch{res.writeHead(400).end();}return;
+  }
+  if(route==='/api/community/raid-planning'&&req.method==='POST'){
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const body=JSON.parse(raw),scope='fixture-weekly-394',saved=body.mode==='save';
+    const ok=body.action==='weekly394' && (body.mode==='read'||(body.viewer===scope&&
+      (saved?body.revision===0&&body.hours.length===168&&body.sizes.join()==='40':body.revision===1&&body.mode==='withdraw')));
+    const voter={sizes:[40],zone:'America/Chicago',hours:body.hours,updated:now};
+    const answer={ok,viewer:scope,account:boot.user.id,revision:saved?1:0,mine:saved?voter:null,
+      zones:['UTC',...Intl.supportedValuesOf('timeZone')],organizer:body.mode!=='withdraw',
+      responses:saved?[{...voter,name:'Fixture',history:[]},{...voter,name:'Test returning',history:[40]},
+        {...voter,name:'Test brief',sizes:[20],hours:'1'+'0'.repeat(167),history:[]}]:[]};
+    res.writeHead(ok?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(answer));return;
   }
   if(req.method==='GET'&&route.startsWith('/api/')){
     const json=route==='/api/community/raid-schedule'?{raids}:route==='/api/news'&&url.searchParams.get('view')==='announcements'?{notices}:

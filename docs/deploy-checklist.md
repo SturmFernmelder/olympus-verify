@@ -2,6 +2,11 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .394 · Weekly raid availability · 18 December 2026
+
+- Verify the home and Raid planner links and the signed-in weekly poll. Test saving, editing, stale versions, withdrawal, account export and erasure in isolated D1. Ordinary respondents see their own answer only. Verify the organizer view with a time zone change, overnight availability and the daylight saving transition weeks. Check prior attendance by recorded size and viewer rights.
+- After qualification and a fresh verified backup, publish the exact merge. Read the live poll and compare existing raid records. Do not submit a member answer, assign seats or post a Discord announcement. No schema migration is needed. To roll back, redeploy the preceding qualified commit and preserve the scoped answers for safe account export and erasure handling.
+
 ## Build .393 · Private raid planning and shared event previews · 18 December 2026
 
 - Compare each original signup list and the current Olympus answers before and after release. Preserve every original record, seat, standby selection, group and personal confirmation. Leave both original posts and all mentions alone.
