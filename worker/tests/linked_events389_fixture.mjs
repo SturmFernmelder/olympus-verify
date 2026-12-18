@@ -95,9 +95,13 @@ async function run(raw){
   const advance=()=>advanceLinked389(env);
   async function previewLinked(e){
     const link=siteMemberLink(env.SITE_HOST,'community/calendar/'+e.id);
-    const visible=async()=>(await (await memberSiteGate(new Request(link),env,'/')).text()).includes('property="og:title" content="'+title+'"');
+    // Match the spacing and divider in the two scheduled weekend titles.
+    const previewTitle=e.id===friday?'Fri Dec 18 · 8 PM CT · Hyjal Summit 20 · PRIME B · Leader | Workman’s Raids':
+      e.id===saturday?'Sat Dec 19 · 8 PM CT · Barrow Deeps 10 · PRIME B1 · Leader | Workman’s Raids':title;
+    await sql('UPDATE community_events SET title=? WHERE id=?',previewTitle,e.id).run();
+    const visible=async()=>(await (await memberSiteGate(new Request(link),env,'/')).text()).includes('property="og:title" content="'+previewTitle+'"');
     check(!await visible(),'A synchronized listing alone cannot authorize public link metadata.');
-    const content=contentOf({id:e.id,title,starts_at:e.starts,duration_min:240},{guild,channel:raid,host:env.SITE_HOST});
+    const content=contentOf({id:e.id,title:previewTitle,starts_at:e.starts,duration_min:240},{guild,channel:raid,host:env.SITE_HOST});
     const hash=await hashOf({content,components:componentsOf(e.id,1,env.SITE_HOST,false,true),allowed_mentions:{parse:[]}});
     const message=links389[e.id].notice??'900000000000000399';
     await sql(`INSERT INTO community_event_deliveries(event_id,purpose,event_revision,starts_at,guild_id,channel_id,
@@ -123,6 +127,7 @@ async function run(raw){
     await sql("UPDATE community_event_deliveries SET event_revision=1,frozen_content='replaced' WHERE event_id=?",e.id).run();
     check(!await visible(),'A stale frozen body fails closed even with matching receipt identifiers.');
     await sql('DELETE FROM community_event_deliveries WHERE event_id=?',e.id).run();
+    await sql('UPDATE community_events SET title=? WHERE id=?',title,e.id).run();
   }
   const dispatch=()=>distribute384(env);
   const jan=await seed(january);

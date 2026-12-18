@@ -243,6 +243,11 @@ async function run(raw,integrated=false){
  await db.prepare('UPDATE privacy_provider_messages SET cleanup_requested=0,channel_id=? WHERE operation_id=?').bind(raid,key(tanaris)).run();
  check(await generic(tanaris),'The wrong channel cannot stand in for an event announcement.');
  await db.prepare('UPDATE privacy_provider_messages SET channel_id=? WHERE operation_id=?').bind(news,key(tanaris)).run();
+ for(const unsafeTitle of ['Raids | @everyone','Raids | example.org','Raid||spoiler||','Verification | code']){
+   await db.prepare('UPDATE community_events SET title=? WHERE id=?').bind(unsafeTitle,tanaris.id).run();
+   check(await generic(tanaris),'The series divider cannot hide a mention, link, markup or sensitive text.');
+ }
+ await db.prepare('UPDATE community_events SET title=? WHERE id=?').bind(tanaris.title,tanaris.id).run();
  check(q.state==='pinged'&&q.message===sent[0].id&&!JSON.stringify(q).includes(officer)&&!/Tanaris|Captain|sun_captain/i.test(JSON.stringify(q)),'Public receipt stores no creator, title or details.');
  check(!await db.prepare('SELECT 1 FROM community_events WHERE id=? AND '+eventNoticeFree384('community_events.id')).bind(tanaris.id).first(),'Manual publication cannot race a claimed notice.');
 

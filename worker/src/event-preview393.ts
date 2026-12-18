@@ -104,7 +104,11 @@ export async function eventPreview393(request:Request,env:Env):Promise<EventPrev
   // Decline a title containing secrets, mentions, IDs or links. Never borrow
   // text, names or artwork from the event details, RSVP list or an organizer.
   const title=e.title.normalize('NFKC');
-  if(!title||title.length>80||title.trim()!==title||eventTitle388(title)!==title||
+  // A spaced pipe separates the raid name and series in both Workman's
+  // announcements. Screen across it as whitespace, then keep the published
+  // punctuation in the HTML-escaped title. Inline pipes still fail closed.
+  const screened=title.replace(/ \| /g,' ');
+  if(!title||title.length>80||title.trim()!==title||eventTitle388(screened)!==screened||
      /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(title))return;
   const start=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',weekday:'short',
     month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(e.starts_at*1000);
