@@ -76,8 +76,10 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
      other.status===409&&!/Local[0-9]|Original signup post|Private handoff/.test(JSON.stringify(other.data))&&
      (await get(officerCookie,'handoff',2)).status===409&&(await get(officerCookie,'handoff',1,3)).status===409);
    await fixture('changed');
-   check('A later GET reads changed upstream preferences without another connection or RSVP',
-     (await get(officerCookie)).data.lines.join(' ').includes('Melee · Local1 · Awaiting confirmation'));
+   const changed=(await get(officerCookie)).data,more=(await get(officerCookie,'handoff',1,2)).data;
+   const fresh=[...changed.lines,...more.lines].join('\n');
+   check('A later GET reads changed upstream preferences across pages without another connection or RSVP',
+     fresh.includes('Melee · Local1 · Awaiting confirmation')&&!fresh.includes('Tank · Local1 · Awaiting confirmation'));
    for(const mode of ['failed','denied','moved']){
      await fixture(mode);
      check('The organizer sees no stale live handoff on '+mode,(await get(officerCookie)).status===409);
