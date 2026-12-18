@@ -42,11 +42,16 @@ async function run(raw){
   const due=async()=>!!(await sql('SELECT '+linkedSignal389()+' due').first('due'));
   const row=async k=>(await sql('SELECT value FROM site_settings WHERE key=?',k).first())?.value;
   const receipt=async id=>JSON.parse(await row(key(id))??'null');
-  // Move just the fixture's signed retry deadline. D1's real clock and all
-  // signatures, permissions, projections and unknown-effect guards stay active.
-  const retryNow=async id=>{
+  // D1's real clock cannot jump. Move the fixture's retry deadline and,
+  // only for the active raid, carry its signed copy across the start time.
+  const retryNow=async(id,running)=>{
     const {seal,...q}=await receipt(id);
     q.after=Math.floor(Date.now()/1000)-1;
+    if(running){
+      const copy=['copy',running.name,Date.parse(running.scheduled_start_time)/1000,
+        Date.parse(running.scheduled_end_time)/1000,running.description];
+      q.digest=await sign(env.COOKIE_SECRET,'linked-projection389',JSON.stringify([guild,id,copy]));
+    }
     const replacement=await sign(env.COOKIE_SECRET,'linked-receipt389',JSON.stringify([guild,id,q]));
     await sql('UPDATE site_settings SET value=? WHERE key=?',JSON.stringify({...q,seal:replacement}),key(id)).run();
   };
@@ -246,6 +251,36 @@ async function run(raw){
     }
     await clear(id);
   }
+  // After the raid starts, only the byline-removal path may touch the
+  // authenticated listing. Preserve its channel, status, schedule and seats.
+  const live=await seed(saturday);
+  await reset(live.listing);
+  await advance();
+  const before=(await provider()).listing,signup=await rsvps(),paired=await row(transfer(saturday));
+  check((await receipt(saturday)).named&&before.description.includes(creator),'Saturday was linked while still scheduled.');
+  const began=Math.floor(Date.now()/1000)-3600,ends=began+14400;
+  const running={...before,status:2,scheduled_start_time:iso(began),scheduled_end_time:iso(ends)};
+  await reset(running);
+  await sql("UPDATE community_events SET starts_at=?,ends_at=?,revision=revision+1,details='Late calendar edit.' WHERE id=?",
+    began,ends,saturday).run();
+  await retryNow(saturday,running);
+  await advance();
+  check(!await due()&&await unchanged(),'Ordinary calendar edits cannot change a running event.');
+  await sql('UPDATE community_events SET created_by=NULL WHERE id=?',saturday).run();
+  check((await calendarSignals384(env,true)).calendar===1,'Erasure still schedules redaction after the raid starts.');
+  await reset({...running,description:running.description+'\nUnrelated edit.'});
+  await advance();
+  check(await unchanged()&&(await receipt(saturday)).named,'Redaction cannot overwrite a changed active listing.');
+  await reset(running,'demoted');
+  await retryNow(saturday);
+  await measured('Active raid privacy redaction',dispatch);
+  const redacted=await provider(),body=redacted.listing.description,proof=await receipt(saturday);
+  check(!proof.named&&proof.reason==='redacted'&&redacted.writes.length===1&&redacted.writes[0].id===running.id&&
+    Object.keys(redacted.writes[0].body).join(',')==='description'&&redacted.listing.status===2&&
+    redacted.listing.scheduled_start_time===iso(began)&&redacted.listing.scheduled_end_time===iso(ends)&&
+    body.includes(live.signup)&&body.includes(live.url)&&body.includes(live.notice)&&
+    !/Sun Captain|sun_captain|summoning stone|Late calendar|@/.test(body)&&await rsvps()===signup&&await row(transfer(saturday))===paired,
+    'The active event keeps its ID, clock, original links, status and signups with only anonymous directions.');
   return checks;
 }
 export default {async fetch(request,env){

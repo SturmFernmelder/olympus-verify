@@ -21,7 +21,7 @@ const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID==
 const concealed=()=>`(e.created_by IS NULL OR (e.created_by='${owner}' AND NOT ${creatorVisible386('e')}))`;
 const due=()=>`FROM community_events e LEFT JOIN site_settings l ON l.key='${prefix}'||e.id
  WHERE e.id IN (${linkedDates389}) AND ((${autoScope384} AND e.created_by='${owner}') OR
-  (e.retain_until>unixepoch() AND e.starts_at>unixepoch() AND CASE WHEN json_valid(l.value)
+  (e.retain_until>unixepoch() AND e.ends_at>unixepoch() AND CASE WHEN json_valid(l.value)
     THEN json_extract(l.value,'$.named')=1 END AND ${concealed()}))
  AND l.updated_by IS NULL AND (l.value IS NULL OR CASE WHEN json_valid(l.value) THEN
    json_extract(l.value,'$.after')<=unixepoch() OR
@@ -106,7 +106,7 @@ const iso=(at:number)=>new Date(at*1000).toISOString();
 async function concealedNow(env:Env,id:string,raw:string){
  return !!await env.DB.prepare(`SELECT 1 FROM community_events e
    JOIN site_settings l ON l.key='${prefix}'||e.id AND l.value=?2 AND l.updated_by IS NULL
-   WHERE e.id=?1 AND e.retain_until>unixepoch() AND e.starts_at>unixepoch() AND ${concealed()}`)
+   WHERE e.id=?1 AND e.retain_until>unixepoch() AND e.ends_at>unixepoch() AND ${concealed()}`)
    .bind(id,raw).first();
 }
 function anonymous(id:string){
@@ -158,7 +158,7 @@ export async function advanceLinked389(env:Env){
  let stage='source';
  try{
    const s=await source(env,id,raw);
-   const redact=q.named&&q.native&&q.digest&&q.venue&&await concealedNow(env,id,raw);
+   const redact=!!(q.named&&q.native&&q.digest&&q.venue)&&await concealedNow(env,id,raw);
    if(!redact&&(!s||s.revision!==revision||!valid(s)))return finish('held',stage);
    const identity=redact?q.issuer:await issuer(env,s!);
    if(q.issuer&&q.issuer!==identity)return finish('held','organizer');
@@ -169,7 +169,7 @@ export async function advanceLinked389(env:Env){
    stage='permission';
    await nativeBot349(env,false,true);
    stage='inventory';
-   const original=await linkedRead389(env,id,q.native??null,desired??{name:'',starts:0,ends:0});
+   const original=await linkedRead389(env,id,q.native??null,desired??{name:'',starts:0,ends:0},redact);
    const plan=desired??{...original,description:anonymous(id)};
    const target=await projection(env,id,plan);
    const venue=await mac(env,id,['venue',original.native,original.venue]);
@@ -181,7 +181,7 @@ export async function advanceLinked389(env:Env){
    // checks keep the same ID and venue and never adopt a replacement.
    q={...q,native:original.native,venue,issuer:identity,digest,pending:undefined};
    stage='current';
-   const current=async()=>enabled(env)&&original.starts>now()&&(redact?await concealedNow(env,id,raw):
+   const current=async()=>enabled(env)&&(redact?original.ends:original.starts)>now()&&(redact?await concealedNow(env,id,raw):
      !!s&&s.starts>now()&&JSON.stringify(await source(env,id,raw))===JSON.stringify(s)&&valid(s));
    const named=plan.description.startsWith('👤');
    const confirm=async()=>{
@@ -195,7 +195,7 @@ export async function advanceLinked389(env:Env){
    if(!redact&&!await authorize())return finish('held','access');
    const intent:Receipt={...q,state:'pending',pending:target,after:now()+180,named:q.named||named};
    raw=await save(env,id,raw,intent);
-   if(JSON.stringify(await exactLinked389(env,id,original.native))!==JSON.stringify(original))return finish('held','changed');
+   if(JSON.stringify(await exactLinked389(env,id,original.native,redact))!==JSON.stringify(original))return finish('held','changed');
    if(!await current())return finish('held',stage);
    const body={
      ...(original.name!==plan.name?{name:plan.name}:{}),
@@ -212,9 +212,9 @@ export async function advanceLinked389(env:Env){
    }
    if(sent.status!==200)return finish('pending',stage);
    stage='readback';
-   const reply=linkedResponse389(id,original.native,sent.value);
+   const reply=linkedResponse389(id,original.native,sent.value,redact);
    if(reply.venue!==original.venue||await projection(env,id,reply)!==target)return finish('pending',stage);
-   const read=await exactLinked389(env,id,original.native);
+   const read=await exactLinked389(env,id,original.native,redact);
    if(JSON.stringify(reply)!==JSON.stringify(read))return finish('pending',stage);
    return confirm();
  }catch(err){
