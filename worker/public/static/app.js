@@ -3535,6 +3535,7 @@
       feat("events") && h("section", {class:"frame mt homePlanner370"},
         h("div",{class:"plaque"},h("h2",{text:"Raid planner"}),h("a",{class:"btn small",href:"#/community/raid-planner",text:"Open raid planner"})),
         h("p",{text:"Find a raid, check open roster places or plan your next run in Olympus Forever."}),
+        can("armyRead") && weeklyInvite394(),
         raids),
       guild && h("section",{class:"frame mt"},
         h("div",{class:"plaque"},h("h2",{text:"Guild news"}),h("a",{class:"btn small",href:"#/news",text:"All guild news"})),
@@ -6994,6 +6995,8 @@
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
     { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && can("armyRead"), icon: "icon-clock",
       description: "Browse Olympus Forever raid dates and open places. Verified guild members can sign up." },
+    { key: "raid-availability", label: "Weekly availability", href: "#/community/raid-availability", visible: () => feat("events") && can("armyRead"), icon: "pos-raider",
+      description: "Tell raid organizers which hours work for you each week for 40, 20 and 10 players." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "pos-raider",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",
@@ -7138,20 +7141,39 @@
     if (!newsOn()) { add(body, h("p", { text: "Town Crier dispatches are switched off." })); return; }
     return communityNews(body);
   };
+  function weeklyInvite394() {
+    return h("a",{class:"week394-invite",href:"#/community/raid-availability"},
+      h("img",{src:"/static/wow/pos-raid_leader.png",alt:"",width:36,height:36}),
+      h("span",null,h("strong",{text:"When can you raid?"})," Choose your weekly hours for 40, 20 and 10 players."),
+      h("span",{class:"btn small",text:"Weekly availability"}));
+  }
   ROUTES.community = async function community(main, parts) {
     const sub = parts[0] || "";
     if (!anyCommunity() && sub !== "army" && !(sub === "" && can("armyRead"))) {
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const basicReader = (sub === "army" || sub === "raid-planner" || (sub === "calendar" && parts[1] === "new") || sub === "") && can("armyRead");
+    const basicReader = (sub === "raid-availability" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && parts[1] === "new") || sub === "") && can("armyRead");
     const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
     add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
     main.appendChild(body);
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
+    if (sub === "raid-availability" && feat("events") && can("armyRead")) {
+      const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
+      const live = () => S.signedIn && !S.denied && S.user === user && COM() === context &&
+        revision === decisionActorRevision && currentRoute() === route && body.isConnected && can("armyRead") && feat("events");
+      try {
+        const {mountWeekly394} = await import("/static/weekly-availability394.js");
+        if (live()) await mountWeekly394(body, { h, api, live, account:user.id });
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "Weekly availability could not open.", () => render()));
+      }
+      return;
+    }
     if (sub === "raid-planner" && feat("events") && can("armyRead")) {
+      if (!parts[1]) add(body,weeklyInvite394());
       add(body,raidReminder392());
       const user = S.user, context = COM(), route = currentRoute();
       const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;

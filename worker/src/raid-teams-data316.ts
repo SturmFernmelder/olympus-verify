@@ -1,4 +1,5 @@
 import {raidFeedRows348} from './raid-feeds-data348';
+import {weeklyCopy394} from './raid-weekly-data394';
 import {links389} from './raid-linked-config389';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
@@ -120,9 +121,11 @@ const ownRows = `
      'draft',json_extract(value,'$.draft'),'sharedWith',json_extract(value,'$.display'),'layouts',json_extract(value,'$.gallery'),'expiresAt',json_extract(value,'$.retain')))
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:designer354:*' HAVING COUNT(*)>0)
   UNION ALL ${raidFeedRows348}
-  UNION ALL SELECT 'raidPreferences',json_group_array(json_object('zone',json_extract(value,'$.zone'),
-     'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain')))
-    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0`;
+  UNION ALL SELECT entry,value FROM (
+    SELECT 'raidPreferences' AS entry,json_group_array(json_object('zone',json_extract(value,'$.zone'),
+     'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain'))) AS value
+    FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0
+    UNION ALL ${weeklyCopy394})`;
 function copy(env: Env, subject: string, markerKey?:string): ExportPlan {
   if(markerKey!==undefined&&!/^[\w-]{43}$/.test(markerKey))throw Error('privacy_copy_unconfirmed');
   return {

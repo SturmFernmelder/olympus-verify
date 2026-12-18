@@ -29,7 +29,15 @@ export async function captureWebRaidPlanner340(env:Env, ctx:CommunityContext):Pr
 }
 export async function webPlannerScope340(env:Env,actor:GuildActor219){
  if(!originalWebRaidPlanner340(env,actor))throw Error('Open your signed-in planner.');
- const identity=new TextEncoder().encode(JSON.stringify(['web-raid-draft-scope',actor.guild,actor.id,actor.birth,actor.generation]));
+ return plannerScope(actor.guild,actor.id,actor.birth,actor.generation);
+}
+// A form binding for the broader website audience. This cannot create a raid actor.
+export function weeklyViewer394(ctx:CommunityContext){
+ const {subject}=captureCommunitySubject(ctx.subject!);
+ return plannerScope(OLYMPUS_FOREVER_ID,subject.discordId,subject.accountIncarnation,subject.privacyGeneration);
+}
+async function plannerScope(guild:string,id:string,birth:string,generation:string|null){
+ const identity=new TextEncoder().encode(JSON.stringify(['web-raid-draft-scope',guild,id,birth,generation]));
  return b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',identity))).slice(0,22);
 }
 /** Stable per-account creation key, including across cookie signing-key rotation. */
