@@ -12,6 +12,7 @@ import {checkReview350} from './raid_review350_runtime.mjs';
 import {checkClients350} from './raid_clients350_runtime.mjs';
 import {checkReserves343} from './raid_reserves343_runtime.mjs';
 import {checkImport343} from './raid_import343_runtime.mjs';
+import {checkPending392} from './raid_pending392_runtime.mjs';
 import {checkLockouts343} from './raid_lockouts343_runtime.mjs';
 import {checkBosses357} from './raid_bosses357_runtime.mjs';
 import {checkTemplates343} from './raid_templates343_runtime.mjs';
@@ -93,6 +94,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    ({o,r}=await actor());
    await checkReserves343(env,check,o,r);
    await checkImport343(env,check,api,officerCookie,regularCookie,o,r);
+   await checkPending392(env,check,api,officerCookie,regularCookie,o,r);
    await checkLockouts343(env,check,o,r);
    await checkBosses357(env,check,o,r,api,officerCookie,regularCookie);
    await checkUnsigned344(env,check,o,r);

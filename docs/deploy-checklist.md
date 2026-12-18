@@ -2,6 +2,14 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .392 · Protected replies and server nicknames · 18 December 2026
+
+- Before and after deployment compare the original two signup lists by account, position, provider time and preference. Compare every active Olympus response, decision, reminder, group and date. Keep both original posts open through their final dates. Preserve the existing transition setting and never create an RSVP for someone else.
+- Wait for the normal scheduled reads of both original announcements. Verify the first positions, entry times, role preferences, standby and absence replies in private storage, including held replies. Missing or changed provider data must leave the original place available for review. Confirm both transfer references and original message IDs. Check the previously missed integer receipt against the same nonce and schedule. Exercise stale, conflicting, inaccessible and erased cases only in fixtures.
+- Open the private comparison on each date. Eligible members can review their own reply on the home page and in /raid hub. Leaders can open Raid-Helper roster, choose Plan beside an eligible name, and reserve a place or keep the player on standby. A role preference alone never promises a seat. A reservation counts against capacity. A personal No or a leader decision supersedes it. Do not change live replies or holds in acceptance.
+- Check the single Forever reminder receipt in site_settings under forever:nickname-reminder:392. Only confirmed records a successful message readback. If sending is uncertain, inspect the original channel and never reset the receipt or send a replacement. Open Set my character name and cancel the form. Use fixtures for nickname changes, duplicate submissions, hierarchy refusals and permission checks.
+- No schema change. For a rollback, suspend organizer seat decisions first if reservations exist. Older builds do not count these holds. Preserve the transfer records, privacy cleanup and reminder receipt. Prefer a forward correction.
+
 ## Build .391 · Raid-Helper roster handoff · 18 December 2026
 
 - Limit the recurring comparison to the original Hyjal and Barrow Deeps signup posts paired with the 18 and 19 December raids in Forever. Keep both posts open. Check the existing Olympus notices for separate source totals, an original-post link and a matching readback receipt. A held source must never look like an empty roster. No sends or mentions.

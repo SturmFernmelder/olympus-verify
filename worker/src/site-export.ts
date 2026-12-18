@@ -385,9 +385,9 @@ export async function exportMyData(request: Request, env: Env, user: SiteUser, a
   const eventHistory = eventCursor !== undefined ? start.plan : await prepareEventChanges(env, subject);
   const decisionHistory = contributionCursor !== undefined ? start.plan : await prepareContributionDecisions(env, subject);
   if (!history || !eventHistory || !decisionHistory) return apiJson({ error: "invalid_cursor" }, 400);
-  const plan = communityExportPlan(env, id);
   const privacyCopy=env.PRIVACY_ERASURE_ENABLED==='true'||env.PRIVACY_RETENTION_ENABLED==='true';
   const markerKey=await privacySubjectKey(env,id);
+  const plan = communityExportPlan(env, id, markerKey);
   const privacyStatements=!privacyCopy?[]:[
     env.DB.prepare('SELECT state,hold_reason,staff_access,created_at,completed_at,retain_until FROM privacy_serving_jobs WHERE subject_id=?1 ORDER BY created_at,operation_id LIMIT 1001').bind(id),
     env.DB.prepare("SELECT purpose,state,cleanup_requested,created_at,updated_at,retain_until FROM privacy_provider_messages WHERE EXISTS(SELECT 1 FROM json_each(subjects)x WHERE json_extract(x.value,'$.id')=?1) ORDER BY created_at,operation_id LIMIT 1001").bind(id),

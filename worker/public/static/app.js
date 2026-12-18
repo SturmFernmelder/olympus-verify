@@ -3439,6 +3439,43 @@
       S.signedIn && feat("contributions") && can("applicantWrite") ? h("a", {class:"btn",href:"#/community/dues",text:"View my reference and receipts"}) : null);
   }
 
+  // The optional provider check runs beside the page, never in sign-in or the
+  // calendar read. Nothing about the reply goes in a URL or browser storage.
+  function raidReminder392() {
+    const user=S.user, id=user?.id, context=COM(), route=currentRoute(), revision=decisionActorRevision;
+    if (!S.signedIn || S.denied || !id || id!==context.subject?.discordId || !feat("events") ||
+        !can("confirmedGuildData") || !(nowSec()<BOOT.raidLegacyUntil)) return null;
+    const panel=h("section",{class:"frame mt raidReminder392",hidden:true,"aria-label":"Your Raid-Helper replies"});
+    const live=()=>panel.isConnected && S.signedIn && !S.denied && S.user===user && S.user.id===id &&
+      decisionActorRevision===revision && currentRoute()===route && COM()===context && can("confirmedGuildData") && feat("events");
+    api("GET","/api/community/raid-planner/tools?view=pending",undefined,{live}).then(({account,viewer,pending})=>{
+      if (!live() || account!==id || !/^[\w-]{22}$/.test(viewer) || !Array.isArray(pending) ||
+          !pending.length || pending.length>2 || nowSec()>=BOOT.raidLegacyUntil) return;
+      const rows=pending.map(e=>{
+        const when=fmtDateTime(e.startsAt), tools=h("div"), preference=h("span",{text:e.choice});
+        const open=h("button",{type:"button",class:"btn",text:"Review my reply","aria-label":"Review my reply for "+e.title+", "+when});
+        open.addEventListener("click",async()=>{
+          if (!live() || open.disabled) return;
+          open.disabled=true;
+          try {
+            const {mountGuildPlanning340}=await import("/static/raid-planning340.js");
+            if (!live()) return;
+            const details=mountGuildPlanning340(tools,{api,live,eventId:e.id,transferViewer:viewer});
+            open.remove(); preference.remove();
+            details.querySelector("summary").focus();
+          } catch {
+            if (live()) { open.disabled=false; open.textContent="Retry review"; }
+          }
+        });
+        return h("div",{class:"panel"},h("div",{class:"btn-row"},h("strong",{text:e.title}),h("span",{text:when}),preference,open),tools);
+      });
+      add(panel,[h("h2",{text:"Your Raid-Helper replies"}),
+        h("p",{text:"Review and confirm each reply to add it to Olympus. Raid leaders offer seats separately."}),rows]);
+      panel.hidden=false;
+    }).catch(()=>{}); // An unavailable check says nothing about the member's RSVP.
+    return panel;
+  }
+
   ROUTES[""] = function home(main) {
     const flash = flashBox();
     if (S.signedIn) add(main, h("p", { class: "muted small", "data-ruleset-identity": "current", text: rulesetIdentity() }));
@@ -3465,6 +3502,7 @@
     add(main, [
       h("section", { class: "welcome mt" }, ownAvatar(actor), h("h1", { text: `Welcome, ${discordIdentity(actor)}` })),
       flash,
+      raidReminder392(),
       h("div", { class: "grid two mt homePriorities372" },
         h("section",{class:"card homeApplication370"},
           h("div", {class:"card-head"}, icon("icon-apply"), h("h2", {text:"Application"})),
@@ -7097,6 +7135,7 @@
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
     if (sub === "raid-planner" && feat("events") && can("armyRead")) {
+      add(body,raidReminder392());
       const user = S.user, context = COM(), route = currentRoute();
       const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
       try {
@@ -7140,6 +7179,7 @@
       return;
     }
     if (sub === "calendar" && feat("events")) {
+      if (!parts[1]) add(body,raidReminder392());
       if (body && body.classList) body.classList.add("calendar-view"); // round 5: the calendar pages' phone target sizes (app.css, community .96 block)
       // .98: the organizer's pages live beside the member's (the Worker decides who may write; the page shows the refusal)
       if (parts[1] && parts[2] === "edit") return organizerEditEvent(body, parts[1]);

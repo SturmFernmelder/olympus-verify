@@ -94,6 +94,11 @@ async function run(raw){
     const current=await read(),orig=copy(first);
     const receipt=async()=>JSON.parse(await row('raid-tools343:sync391:'+id));
     const accepted=await receipt();
+    const snapshot=async()=>(await sql("SELECT key,value,updated_by FROM site_settings WHERE key GLOB ? ORDER BY key",'raid-tools343:legacy392:'+id+':*').all()).results;
+    const saved=await snapshot();
+    check(saved.length===7&&saved.every(x=>!x.updated_by&&!/Vendor secret|Private provider note|81000000000000000|Hidden player/.test(JSON.stringify(x)))&&
+      saved.some(x=>JSON.parse(x.value).origin==='bench'&&JSON.parse(x.value).position===5&&JSON.parse(x.value).entered===starts-3596),
+      'Protected original order includes the bench and absences without copying names, notes or IDs.');
     check(accepted.state==='synced'&&accepted.message===notice&&accepted.revision===1&&accepted.proof===current.result_code&&
       accepted.retain===connection.retain&&accepted.counts.replies===7&&accepted.counts.held===0&&
       !/Vendor secret|Private provider note|81000000000000000|Hidden player/.test(JSON.stringify(accepted)),
@@ -130,6 +135,11 @@ async function run(raw){
           'No stale provider counts when the source is '+mode+'.');
       }
       await setting(local,{mode:'finish',nonce});
+      const earlier=await snapshot(),empty=await tick('empty'),afterEmpty=await snapshot();
+      check(total(empty,0)&&afterEmpty.length===earlier.length&&afterEmpty.every((x,n)=>{
+        const next=JSON.parse(x.value),prev=JSON.parse(earlier[n].value);
+        return !next.latest&&next.origin===prev.origin&&next.position===prev.position&&next.plan===prev.plan;
+      }),'Empty provider read suppresses current prompts and retains the original order.');
       const back=await tick();
       check(total(back),'Existing connections continue during finish mode.');
       await setting(local,{mode:'local',nonce});

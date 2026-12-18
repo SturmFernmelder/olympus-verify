@@ -46,6 +46,8 @@ import {effective348,signupLabels348} from './raid-preferences348';
 import {roomPriority356} from './raid-desks356';
 import {operations343,tools343,available356} from './raid-ops343';
 import {pairedDate391} from './raid-handoff391';
+import {privateReminders392} from './raid-legacy-view392';
+import {foreverNicknameButton392} from './forever-nickname392';
 import {OpsInput343} from './raid-ops-types343';
 import {confirmSeat374,pendingSeats374} from './raid-offers374';
 import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirmation374';
@@ -70,9 +72,11 @@ function parsed(i:Interaction,a:GuildActor219){
  const m=CID.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(cardshow):([\w-]{22}):([1-9]\d{0,8}):([1-9]):([\w-]{16})$/.exec(id)??/^r222:([0-9]{17,20}):([0-9]{10}):(ry|rn):([A-Za-z0-9_-]{22}):([0-9]{1,9}):([0-9]{1,3}):([A-Za-z0-9_-]{22})$/.exec(id);if(!m||m[1]!==a.id||Number(m[2])<=now()||Number(m[2])>a.deadline||Number(m[6])>100)throw Error('This private control has expired. Open the raid hub again.');
  return {action:m[3]!,id:m[4]!,revision:Number(m[5]),page:Number(m[6]),target:m[7],until:Number(m[2])};
 }
-function cid(a:GuildActor219,action:string,event?:CalendarEvent219,page=1,target?:string){return ['r222',a.id,a.deadline,action,event?.id??'-',event?.revision??0,page,...(target?[target]:[])].join(':');}
+function cid(a:GuildActor219,action:string,event?:Pick<CalendarEvent219,'id'|'revision'>,page=1,target?:string){return ['r222',a.id,a.deadline,action,event?.id??'-',event?.revision??0,page,...(target?[target]:[])].join(':');}
 const button=(label:string,id:string,style=2):Button222=>({type:2,style,label,custom_id:id});
 const row=(...components:(Button222|Select222)[]):HubRow222=>({type:1,components});
+const transferButton392=(a:GuildActor219,event:Pick<CalendarEvent219,'id'|'revision'>,label='Raid-Helper RSVP')=>
+  button(label,cid(a,'opsview',event,tools343.findIndex(t=>t.key==='transfer')+1),1);
 function selected(i:Interaction,type=3){const values=i.data?.values;if(i.type!==3||i.data?.component_type!==type||!Array.isArray(values)||values.length!==1||typeof values[0]!=='string')throw Error('Choose one current option.');return values[0];}
 function modalFields(i:Interaction,keys:readonly string[],limit=500){
  const out:Record<string,string>={};const rows=i.data?.components;if(!Array.isArray(rows)||rows.length!==keys.length)throw Error('The form is incomplete.');
@@ -526,10 +530,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(toggle);else components.push(row(toggle));
   }
-  const paired=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&event.signup_cutoff>now()&&
-    await pairedDate391(env,event.id,event.starts_at).catch(()=>false);
+  const reviewHolds=mayAssign&&!manager?.delegated&&event.starts_at>now();
+  const paired=a.guild===OLYMPUS_FOREVER_ID&&event.status==='scheduled'&&(event.signup_cutoff>now()||reviewHolds)&&
+    await pairedDate391(env,event.id,event.starts_at,reviewHolds).catch(()=>false);
   if(paired){
-   const transfer=button('Raid-Helper RSVP',cid(a,'opsview',event,tools343.findIndex(t=>t.key==='transfer')+1),1);
+   const transfer=transferButton392(a,event);
    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
    if(spare)spare.components.push(transfer);
    else if(components.length<5)components.push(row(transfer));
@@ -575,14 +580,35 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   const nav:Button222[]=[button('Find raid or ID…',cid(a,'find'),1),button(history?'Upcoming raids':'Raid history',cid(a,history?'hub':'history'))];
   if(p.page>1)nav.push(button('Previous events',cid(a,view,undefined,p.page-1)));
   if(events.length>5&&p.page<100)nav.push(button('More events',cid(a,view,undefined,p.page+1)));
-  if(roles.scheduleRaid)nav.push(button(staff&&a.guild!==OLYMPUS_FOREVER_ID?'Schedule an event…':'Schedule a raid…',cid(a,'create'),1));components.push(row(...nav));
+  if(roles.scheduleRaid)nav.push(button(staff&&a.guild!==OLYMPUS_FOREVER_ID?'Schedule an event…':'Schedule a raid…',cid(a,'create'),1));
+  const home=a.guild===OLYMPUS_FOREVER_ID&&p.action==='hub'&&p.page===1;
+  if(home)nav.push(foreverNicknameButton392());
+  components.push(row(...nav));
   components.push(row(teamHubButton(a),button('Raid preparation',cid(a,'prep')),...(communityFeatures(env).has('attendance')?[button('My attendance totals',cid(a,'mystats'))]:[]),
    ...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule conflicts',cid(a,'conflicts'))]:[]),...(staff?[extraRaidButton330(a)]:[])));
   if(a.guild===OLYMPUS_FOREVER_ID){
    const forum=foreverRaidForumLink332(a.guild,i.guild_id);
    components.push(row(availabilityButton331(a),walletButton339(a),raidExportButton331(a,'calendar'),...(staff?[seriesIndex336(a)]:[]),
      ...(forum?[{type:2 as const,style:5,label:'Forever #raid-signups',url:forum}]:[])));
-   if(!history)components.push(raidTimeTools341(a));
+   if(!history){
+    const tools=raidTimeTools341(a);
+    if(home){
+     note='Please use your WoW character name as your server nickname in Olympus Forever.';
+     // The private hub has two free buttons. Open the existing, actor-bound
+     // transfer review, even if its date is beyond the first calendar page.
+     const pending=await privateReminders392(env,a).catch(()=>[]);
+     if(pending.length){
+      const lines=pending.map((e,n)=>{
+       const label='Review RSVP '+(n+1);
+       tools.components.push(transferButton392(a,e,label));
+       return '**'+label+'** · <t:'+e.startsAt+':f> · '+safeDiscordText219(e.title,100)+' · '+e.choice;
+      });
+      note=['**Your Raid-Helper replies still need confirmation in Olympus.**',...lines,
+        'Review each reply before adding it. Seats are offered separately.',note].join('\n');
+     }
+    }
+    components.push(tools);
+   }
   }
  }
  if(p.action==='choose'){const id=eventId219(selected(i));return raidHub222(env,a,{...i,type:2,data:{name:'raid',options:[{type:3,name:'find',value:id}]}});}

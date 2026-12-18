@@ -1,4 +1,5 @@
 import {raidFeedRows348} from './raid-feeds-data348';
+import {links389} from './raid-linked-config389';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
 import {registerCommunityData, RAID_COPY_PAGES354, RAID_COPY_ROWS354, type ExportPlan} from './community-data-registry';
@@ -53,6 +54,25 @@ function shapeRaidRows354(rows:readonly Entry354[]) {
   }
   return {records};
 }
+// .392: updated_by exists only while a place is reserved. Always use the
+// exact keyed subject, even for a reservation. Neither the stored key nor
+// provider references, action tokens or unrelated JSON belong in the copy.
+const protectedDates392=JSON.stringify(Object.keys(links389).filter(id=>links389[id].signup));
+const replies392="('tank','healer','melee','ranged','bench','tentative','absent')";
+const legacyCopy392=`SELECT 'raidHelperSignups',json_group_array(json_object(
+    'eventId',d.value,'startsAt',h.value->>'starts','originalReply',h.value->>'origin',
+    'latestReply',h.value->>'latest','position',h.value->>'position','enteredAt',h.value->>'entered',
+    'plan',h.value->>'plan','observedAt',h.updated_at,'expiresAt',h.value->>'retain'))
+  FROM json_each('${protectedDates392}') d JOIN site_settings h
+    ON h.key='raid-tools343:legacy392:'||d.value||':'||?2
+  WHERE (h.updated_by IS NULL OR h.updated_by=?1) AND h.value->>'origin' IN ${replies392}
+    AND (h.value->>'latest' IS NULL OR h.value->>'latest' IN ${replies392})
+    AND h.value->>'plan' IN ('protected','reserved','standby','released')
+    AND json_type(h.value,'$.position')='integer' AND h.value->>'position' BETWEEN 1 AND 500
+    AND json_type(h.value,'$.entered')='integer' AND h.value->>'entered' BETWEEN 1 AND 253402300799
+    AND json_type(h.value,'$.starts')='integer' AND h.value->>'starts' BETWEEN 1 AND 253402300799
+    AND json_type(h.value,'$.retain')='integer' AND h.value->>'retain' BETWEEN unixepoch()+1 AND 253402300799
+    AND typeof(h.updated_at)='integer' AND h.updated_at BETWEEN 1 AND 253402300799 HAVING count(*)>0`;
 // D1 permits five terms per compound SELECT. Nest the inbox, bookmarks, boss
 // board and additional specs so both privacy paths still take one snapshot.
 const ownRows = `
@@ -94,7 +114,8 @@ const ownRows = `
     'primary',json_extract(value,'$.spec'),'additional',json_extract(value,'$.extras')))
     FROM (SELECT value,(row_number() OVER (ORDER BY key)-1)/64 AS page
      FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:spec355:*'
-     ORDER BY key LIMIT ${64*RAID_COPY_PAGES354+1}) GROUP BY page)
+     ORDER BY key LIMIT ${64*RAID_COPY_PAGES354+1}) GROUP BY page
+  UNION ALL ${legacyCopy392})
   UNION ALL SELECT 'raidDesigns',json_group_array(json_object('categories',json_extract(value,'$.document'),
      'draft',json_extract(value,'$.draft'),'sharedWith',json_extract(value,'$.display'),'layouts',json_extract(value,'$.gallery'),'expiresAt',json_extract(value,'$.retain')))
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:designer354:*' HAVING COUNT(*)>0)
@@ -102,9 +123,10 @@ const ownRows = `
   UNION ALL SELECT 'raidPreferences',json_group_array(json_object('zone',json_extract(value,'$.zone'),
      'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain')))
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0`;
-function copy(env: Env, subject: string): ExportPlan {
+function copy(env: Env, subject: string, markerKey?:string): ExportPlan {
+  if(markerKey!==undefined&&!/^[\w-]{43}$/.test(markerKey))throw Error('privacy_copy_unconfirmed');
   return {
-    statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject)],
+    statements:[env.DB.prepare(`SELECT entry,value FROM (${ownRows}) ORDER BY entry`).bind(subject,markerKey??null)],
     shape:results=>shapeRaidRows354(results[0]!.results.map(raw=>{const r=raw as {entry:string;value:string};return {entry:r.entry,value:JSON.parse(r.value)};})),
     packed:{selectSql:ownRows,maxRows:RAID_COPY_ROWS354,shape:shapeRaidRows354},
   };

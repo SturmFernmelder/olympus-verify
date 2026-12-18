@@ -249,8 +249,8 @@ function operationDirectory357(body,sections,tools,open){
  filter();input.focus();
 }
 
-export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged}){
- const details=node("details",undefined,"panel"),summary=node("summary",eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
+export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,live=()=>true,onCreateReady,onCalendarMode,onSignupWindowChanged,transferViewer}){
+ const details=node("details",undefined,"panel"),summary=node("summary",transferViewer?"My Raid-Helper RSVP":eventId?"Signup, roster and organizer tools":"Guild raid templates and points");
  const status=node("p","","muted small"),navigation=node("div",undefined,"btn-row"),body=node("div",undefined,"stack");
  status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
  let seq=0,busy=false,started=false,current=null,mode=eventId?"signup":"templates",lastPage=1,lastRound=0;
@@ -276,10 +276,12 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  function action(label,view){navigation.append(button(label,()=>load(view)));}
  function connected391(){
    return !!original391(eventId)&&!!viewer&&current?.viewer===viewer&&current.eventId===eventId&&
-     current.handoff===true&&current.signupOpen===true&&current.tools?.some(t=>t.key==="transfer");
+     current.handoff===true&&(current.signupOpen===true||!transferViewer&&current.manager===true&&current.handoffManager===true)&&
+     current.tools?.some(t=>t.key==="transfer");
  }
  function nav(){
    navigation.replaceChildren();
+   if(transferViewer)return;
    if(eventId){action("My signup","signup");
     if(connected391()){
       const opened=seq;
@@ -323,7 +325,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        const row=node("div",undefined,"btn-row"),list=node("ul");
        contents.replaceChildren();
        for(const line of v.lines){
-         if(/^(Tank|Healer|Melee|Ranged|Tentative|Bench|Absent|Unknown) · /.test(line))list.append(node("li",line));
+         if(/^(?:#\d+ · )?(Tank|Healer|Melee|Ranged|Tentative|Bench|Absent|Unknown) · /.test(line))list.append(node("li",line));
          else contents.append(node("p",line,line.startsWith("Private handoff · ")?"":"muted small"));
        }
        if(list.childElementCount)contents.append(list);
@@ -335,7 +337,8 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        if(!valid())return;
        if(e?.status===401||e?.status===403){reopen391();return;}
        contents.replaceChildren(node("p","Comparison unavailable. Check the original post before assigning seats. Your Olympus signup is unchanged."),
-         button("Retry comparison",()=>{if(valid())compare();}));
+         button("Retry comparison",()=>{if(valid())compare();}),
+         button("Review existing holds",()=>{if(valid()&&connected391())operations("transfer");}));
      }
    }
    compare();
@@ -345,8 +348,17 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   body.replaceChildren();status.textContent="Loading…";nav();
   try{const pending=view==="templates"?initialPresets:null;if(pending)initialPresets=null;
    const v=await (pending||read(view,{page:String(page),round:String(round)}));if(!active(n))return;
+   if(transferViewer&&transferViewer!==v.viewer){reopen391();return;}
    if(eventId&&viewer&&viewer!==v.viewer&&view!=="signup"){reopen391();return;}
    viewer=v.viewer;
+   // The member pressed Review. Recheck this account and the current date
+   // before opening the same preview as the planner's transfer button.
+   if(transferViewer&&view==="signup"){
+     current=v;
+     if(!details.open)return;
+     if(!connected391()){status.textContent="This transfer is no longer available. Check your calendar.";return;}
+     return operations("transfer");
+   }
    status.textContent="";render(view,v,page,round);
    if(uncertainDraft?.viewer!==viewer)uncertainDraft=null;
    if(uncertainDraft?.mode===view&&Object.keys(uncertainDraft.values).length){
@@ -657,7 +669,8 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        form(body,def.title,input,()=>operations(key,"form",Object.fromEntries(input.map(({id,c})=>[id,c.value]))));
      }
      const footer=node("div",undefined,"btn-row");
-     footer.append(button("Refresh this tool",()=>operations(key)),button("All raid operations",()=>operations()));
+     footer.append(button("Refresh this tool",()=>operations(key)));
+     if(!transferViewer)footer.append(button("All raid operations",()=>operations()));
      body.append(footer);
    },()=>body.append(button("Check this tool again",()=>operations(key)),button("Refresh raid",()=>load("signup"))));
  }
@@ -916,6 +929,11 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   initialPresets.then(v=>{if(live()){onCalendarMode?.(v.calendarMode);onCreateReady(v.organizer?openCreate:null);}},()=>{initialPresets=null;if(live())onCreateReady(null);});
  }
  details.addEventListener("toggle",()=>{
+   if(transferViewer){
+     if(!details.open){if(!busy)++seq;body.replaceChildren();}
+     else if(!busy)load("signup");
+     return;
+   }
    if(details.open&&!started){started=true;load(mode);return;}
    const preview=body.querySelector('[data-handoff="preview"]');
    if(!details.open){++handoffRead;preview?.replaceChildren();}
@@ -924,5 +942,6 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    if(transfer&&!details.open){transfer.textContent="";body.replaceChildren(transfer);}
    else if(transfer&&!busy)load("signup");
  });
+ if(transferViewer&&original391(eventId))details.open=true;
  return details;
 }

@@ -1,7 +1,7 @@
 /** Verify owns these commands in the main guild. Replies are ephemeral. Only an
  * explicitly armed one-shot reminder uses the configured public raid channel;
  * local/live registration checks never create a raid or send a test notice. */
-import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID} from './forever-discord';
+import {isRaidInteraction, foreverRaidMode, OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {previewRaid380,scheduleModal380} from './raid-schedule380';
 import {foreverRaidForumLink332} from './forever-discord';
 import type { Env } from './env';
@@ -138,7 +138,19 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
  const privateUpdate=capturePrivateComponent280(env,i,signedAt,'hub');
  if(!defer||typeof i.token!=='string'||i.token.length<20||i.token.length>2048||!/^[A-Za-z0-9_.-]+$/.test(i.token))return i.type===4?json({type:8,data:{choices:[]}}):reply('This command could not start. Run the command again.');
  let a:GuildActor219;
- try{a=await captureGuildActor219(env,i,now(),signedAt);}catch{return i.type===4?json({type:8,data:{choices:[]}}):reply(isRaidInteraction(i)&&foreverRaidMode(env)?'This raid needs a current PRIME character link and verified Asmongold rank. Check My status in the Asmongold verification channel, then reopen /raid here.':'Verify a character and sign in on the Olympus website first. This command needs a current, eligible site account in this server.');}
+ try{a=await captureGuildActor219(env,i,now(),signedAt);}catch{
+  if(i.type===4)return json({type:8,data:{choices:[]}});
+  const text=isRaidInteraction(i)&&foreverRaidMode(env)?
+    'This raid needs a current PRIME character link and verified Asmongold rank. Check My status in the Asmongold verification channel, then reopen /raid here.':
+    'Verify a character and sign in on the Olympus website first. This command needs a current, eligible site account in this server.';
+  // The nickname form is open to new Forever members independently of raid eligibility (.392).
+  if(i.type===2&&isRaidHub222(i)&&i.guild_id===OLYMPUS_FOREVER_ID&&validForeverInstall(env)&&foreverRaidMode(env)){
+    const {foreverNicknameButton392}=await import('./forever-nickname392');
+    return reply(text+'\n\nPlease use your WoW character name as your Olympus Forever server nickname. You can set it here before verification.',
+      {components:[{type:1,components:[foreverNicknameButton392()]}]});
+  }
+  return reply(text);
+ }
  if(rateLimited('gc219:'+a.id,30,60))return i.type===4?json({type:8,data:{choices:[]}}):reply('Too many guild commands in one minute. Wait a moment before trying again.');
  try{
   if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));

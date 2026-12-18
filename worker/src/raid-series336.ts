@@ -6,6 +6,7 @@ import {now} from './db';
 import {communityFeatures,randomToken} from './community-context';
 import {guildActorBatch219,guildActorFence219,guildOrganizerMemberNow219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
+import {nicknameSignal392} from './forever-reminder392';
 import {discordMemberFenceSql} from './discord-member-fence219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {sign} from './site-core';
@@ -48,10 +49,11 @@ export async function calendarSignals384(env:Env,series:boolean){
  if(!series&&!calendar)return null;
  // Keep each branch below D1's expression depth limit within a single statement.
  const {results}=await env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+
-    (calendar?calendar.calendarDue384:'0')+' calendar'+(calendar?' UNION ALL SELECT 0,1 WHERE '+calendar.formatSignal387()+
-      ' UNION ALL SELECT 0,1 WHERE '+calendar.linkedSignal389():''))
-  .all<{series:number;calendar:number}>();
- return {series:results[0]!.series,calendar:results.some(r=>r.calendar)?1:0};
+    (calendar?calendar.calendarDue384:'0')+' calendar, '+nicknameSignal392(env)+' nickname'+
+    (calendar?' UNION ALL SELECT 0,1,0 WHERE '+calendar.formatSignal387()+
+      ' UNION ALL SELECT 0,1,0 WHERE '+calendar.linkedSignal389():''))
+  .all<{series:number;calendar:number;nickname:number}>();
+ return {series:results[0]!.series,calendar:results.some(r=>r.calendar)?1:0,nickname:results[0]!.nickname};
 }
 const proof=(env:Env,id:string,actor:string,birth:string,generation:string|null,profile:string)=>sign(env.COOKIE_SECRET,'weekly-raid-series-336',JSON.stringify([id,actor,birth,generation,profile]));
 export {proof as seriesProof349};

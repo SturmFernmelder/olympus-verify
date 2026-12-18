@@ -6,6 +6,12 @@ module.exports=()=>{
    if(u.origin==='https://discord.com'&&p==='/__fixture/import343'){input=await request.json();return Response.json(true);}
    if(!input)return;
    const id=input.thread??'800000000000034315';
+   if(input.second&&u.origin==='https://discord.com'&&[id,input.second].some(t=>p==='/channels/'+t)){
+     assert.equal(request.method,'GET');
+     const second=p==='/channels/'+input.second;
+     return Response.json({type:11,id:second?input.second:id,parent_id:forum,guild_id:guild,
+       thread_metadata:{locked:second&&input.mode==='locked',archived:!second&&input.mode==='archived'}});
+   }
    if(u.origin==='https://raid-helper.xyz'){
      assert.equal(request.method,'GET');assert.equal(p,'/api/v4/events/'+id);
      assert.equal(u.search,'');assert(!request.headers.has('Authorization')&&!request.headers.has('Cookie'));

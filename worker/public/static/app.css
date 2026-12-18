@@ -2159,6 +2159,11 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
 .homeGuildNews372 details p {max-width:75ch}
 .homeDates370,.reviewRow370,.reviewAnswers370 {display:grid;align-items:center;gap:.65rem 1rem}
 .homeDates370 {grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));align-items:stretch}
+.raidReminder392,.raidReminder392 .panel,.raidReminder392 .btn-row>* {min-width:0;overflow-wrap:anywhere}
+.raidReminder392 .panel+.panel {margin-top:.75rem}
+.raidReminder392 .btn-row>strong {flex:1 1 12rem}
+.raidReminder392 .btn {white-space:normal;min-height:44px;max-width:100%}
+@media(max-width:480px){.raidReminder392 .btn-row>.btn {flex:1 1 100%}}
 .homeRaid370,.reviewRow370 {border:1px solid var(--line);border-radius:5px;background:linear-gradient(115deg,#18171d,#10101b);padding:.9rem 1rem;text-decoration:none;min-width:0;overflow-wrap:anywhere}
 .homeRaid370 {display:flex;flex-direction:column;gap:.6rem;box-shadow:inset 0 1px #a18b5b44}
 .homeRaid370 time {color:var(--blue);font-size:.96rem}

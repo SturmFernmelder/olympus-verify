@@ -1,6 +1,7 @@
 /** 18 December 2026. The original two signup threads belong to Raid-Helper.
  * Project public source totals onto our own two existing announcements.
- * No vendor writes, source names, stored participants or implicit RSVPs. */
+ * .392 protects original order privately. No vendor writes, source names
+ * or implicit RSVPs. */
 import type {Env} from './env';
 import {now} from './db';
 import type {boardAccess391} from './raid-board343';
@@ -11,6 +12,7 @@ import {FOREVER_RAID_SIGNUPS as forum,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID 
 import {memberAllows,raidViewerAllows341} from './raid-poll-audience340';
 import {modeOf} from './raid-transition356';
 import {fetchTransfer391} from './raid-transfer-source391';
+import {captureLegacy392} from './raid-legacy392';
 
 type Access=NonNullable<Awaited<ReturnType<typeof boardAccess391>>>;
 type Date391={id:string;message_id:string;starts_at:number;duration_min:number;actor:string;created_by:string;revision:number};
@@ -37,11 +39,11 @@ function connection(raw:string,signup:string){
 export function paired391(raw:string,signup:string,starts:number){
  return connection(raw,signup)?.starts===starts;
 }
-export async function pairedDate391(env:Env,id:string,starts:number){
+export async function pairedDate391(env:Env,id:string,starts:number,reviewHolds=false){
  const pair=links389[id];
- if(!pair?.signup||starts!==pair.starts||starts<=now())return false;
+ if(!pair?.signup||starts<=now()||starts!==pair.starts&&!reviewHolds)return false;
  const raw=await env.DB.prepare('SELECT '+handoffRaw391+' proof').bind(id).first<string>('proof');
- return !!raw&&paired391(raw,pair.signup,starts);
+ return !!raw&&paired391(raw,pair.signup,pair.starts);
 }
 
 async function readable(env:Env,id:string,access:Access,actor:string){
@@ -65,8 +67,9 @@ export async function handoff391(env:Env,e:Date391,access:Access):Promise<Handof
  if(source.starts!==e.starts_at||e.starts_at!==link.starts||e.starts_at+e.duration_min*60!==link.ends)return held;
  try{
    if(!await readable(env,link.signup,access,e.actor))return held;
-   const data=await fetchTransfer391(link.signup,e.starts_at);
+   const observed=now(),data=await fetchTransfer391(link.signup,e.starts_at);
    if(data.ends!==link.ends)return held;
+   await captureLegacy392(env,e,data,raw,handoffRaw391,observed);
    const count=(choice:string)=>Array.from(data.byId.values()).filter(v=>v===choice).length;
    const counts={replies:data.usable+data.skipped,tank:count('tank'),healer:count('healer'),melee:count('melee'),
      ranged:count('ranged'),bench:count('bench'),tentative:count('tentative'),absent:count('absent'),held:data.skipped};

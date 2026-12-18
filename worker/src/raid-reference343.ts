@@ -9,8 +9,8 @@ import type {CalendarEvent219} from './guild-calendar219';
 import {OpsInput343} from './raid-ops-types343';
 
 export function stale343():never{throw new OpsInput343('The raid or its settings changed. Refresh this tool and review the current details.');}
-// External references are public event IDs only. No participant list, account
-// ID, imported name or private report credential survives the request.
+// Pairing settings contain public event IDs only. The two protected lists
+// keep a separate short-lived, keyed preference record in raid-legacy392.
 export async function reference343(env:Env,a:GuildActor219,e:CalendarEvent219,tool:'transfer'|'loot',value:string){
  const key='raid-tools343:'+tool+':'+e.id;
  const [current]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(key)]);
@@ -46,5 +46,5 @@ export async function reference343(env:Env,a:GuildActor219,e:CalendarEvent219,to
    if(changed?.meta.changes!==1)stale343();
  }
  const hasStoredPair=tool==='transfer'&&typeof prior?.data==='string'&&prior.data.length>0;
- return {valid,manager,token,assert,commit,hasStoredPair};
+ return {valid,manager,token,assert,commit,hasStoredPair,raw};
 }

@@ -28,6 +28,8 @@ import { openRenameHold, reapplyText } from "./rename-review";
 import { captureLaneConfig, FRESH_AUDIT, laneClock, LEGACY_BAN_ALLOWANCE, type LaneCapture } from "./full-release-roles";
 import { appendLinkBlock } from "./link"; // .186: the Olympus Link code, last in the two code replies; off, the very same string
 import { isNicknameInteraction233,handleNicknameInteraction233 } from './member-nickname233';
+import { isForeverNickname392 } from './forever-discord';
+import { handleForeverNickname392 } from './forever-nickname392';
 import type {RoleRequestReceipt280} from './role-reconcile242';
 async function requestRoleReconciliation242(...args:Parameters<typeof import('./role-reconcile242').requestRoleReconciliation242>){if(currentNativeVerification242(args[0]))return (await import('./role-reconcile242')).requestRoleReconciliation242(...args);}
 async function kickRoleWork242(...args:Parameters<typeof import('./role-reconcile242').kickRoleWork242>){if(currentNativeVerification242(args[0]))return (await import('./role-reconcile242')).kickRoleWork242(...args);}
@@ -152,6 +154,7 @@ export async function handleInteraction(env: Env, i: Interaction, defer?: Defer,
   const roleDispatch=originalDispatch??captureBetaRoleDispatch(env);
   const lane = captureLaneConfig(env); // Revision 4 (A1): before any await; passed on, never re-read
   if (i.type === 1) return json({ type: 1 }); // PING
+  if (isForeverNickname392(i)) return handleForeverNickname392(env,i,defer);
   // .58: every admitted interaction names the configured guild; one without a guild_id (a DM, a user-installed context)
   // used to pass this guard and could open a code request (Codex's probe, 1 Oct 01:35 UTC).
   if (i.guild_id !== env.GUILD_ID) return reply("This bot only serves Olympus.");
