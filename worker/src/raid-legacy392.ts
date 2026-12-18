@@ -65,6 +65,20 @@ export async function captureLegacy392(env:Env,e:Snapshot,s:Source,raw:string,gu
 }
 
 export type PendingLegacy392={id:string;title:string;revision:number;choice:string};
+// Use the same transaction and successful edit nonce as both calendar
+// editors. Keep the original start, source, plan version and observation
+// time intact. A later start must not age out either half of the pairing,
+// and a shorter date must not retain preferences past its cleanup window.
+export function retimeLegacy392(env:Env,id:string,nonce:string){
+ if(!isLinked389(id)||!links389[id]?.signup)return [];
+ return [env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.retain',
+   CASE WHEN key=?3 THEN e.retain_until ELSE min(e.retain_until,e.ends_at+86400) END)
+   FROM community_events e WHERE e.id=?1 AND e.nonce=?2 AND e.status='scheduled'
+   AND ((key=?3 AND updated_by IS NULL AND value->>'data'=?5)
+     OR (key GLOB ?4 AND value->>'source'=?5))`)
+   .bind(id,nonce,'raid-tools343:transfer:'+id,prefix+id+':*',links389[id]!.signup!)];
+}
+
 export async function pendingLegacy392(env:Env,account:string):Promise<PendingLegacy392[]>{
  const pairs=Object.entries(links389).filter(([,l])=>l.signup&&l.starts>now());
  if(!pairs.length||!validForeverInstall(env)||await transitionMode356(env)==='local')return [];

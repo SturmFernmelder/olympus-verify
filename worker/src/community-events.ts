@@ -121,7 +121,7 @@ const placesHeld = (env: Env, eventExpr: string) => `(SELECT COUNT(*) FROM commu
   JOIN community_events held374 ON held374.id=o.event_id WHERE o.event_id = ${eventExpr}
   AND (CASE WHEN ${interest376('held374')} THEN o.decision='accepted'
        ELSE (o.status='yes' OR (${offerSql374("o","held374.starts_at")})) END) AND ${eventParticipantSql226(env,"o.discord_id")})`;
-import {legacyPlaces392,withdrawLegacy392} from './raid-legacy392';
+import {legacyPlaces392,withdrawLegacy392,retimeLegacy392} from './raid-legacy392';
 /** Stage 2: the qualifying accepted sign-ups also hold places (Codex finding 2): the capacity cannot go below them. */
 const acceptedHeld = (env: Env, eventExpr: string,except?:string) => `((SELECT COUNT(*) FROM community_event_signups a WHERE a.event_id = ${eventExpr} AND a.decision = 'accepted' AND ${eventParticipantSql226(env,"a.discord_id")})+${legacyPlaces392(eventExpr,except)})`;
 const inCalendar = (idExpr: string) => `(EXISTS (SELECT 1 FROM community_event_signups cs WHERE cs.discord_id = ${idExpr}) OR EXISTS (SELECT 1 FROM community_event_attendance ca WHERE ca.discord_id = ${idExpr}))`;
@@ -961,6 +961,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
            AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")} AND ?10 >= ${compositionSeats333}))
            AND ${fenceSql("confirmedGuildData", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
       ).bind(eventId, revision, me, ctx.subject!.sessionVersion, next.title, next.details, next.startsAt, next.durationMin, endsAt, next.capacity, roleTargetsText(next.roleTargets), endsAt + EVENT_RETENTION_S, nonce, t, roleFlag(viewer), ctx.subject!.expiresAt, ...war.values),
+      ...retimeLegacy392(env,eventId,nonce),
       eventDeliveryChanged(env, eventId, nonce),
       eventReminderChanged(env, eventId, nonce),
       historyStatement(env, eventId, "updated", me, t, changed, nonce),

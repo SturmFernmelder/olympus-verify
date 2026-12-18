@@ -4,7 +4,7 @@ import {readCalendar219} from '../src/guild-calendar219';
 import {operations343} from '../src/raid-ops343';
 import {links389} from '../src/raid-linked-config389';
 import {privacySubjectKey} from '../src/privacy-serving-authority';
-import {legacyPrefix392,legacyPlaces392} from '../src/raid-legacy392';
+import {legacyPrefix392,legacyPlaces392,retimeLegacy392} from '../src/raid-legacy392';
 import {clearSettingsAttribution348} from '../src/raid-feeds-data348';
 import {decideRaidSignup307} from '../src/guild-roster-decisions307';
 
@@ -160,7 +160,14 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    check('Visibility change invalidates the earlier anonymous release',await denied(()=>view(o,hidden.actions[1].value)));
    const add=who=>sql("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?,?,'yes',?,unixepoch(),?)",id,who,starts,nonce).run();
    await add(alternate);
-   await sql('UPDATE community_events SET starts_at=starts_at+600,ends_at=ends_at+600 WHERE id=?',id).run();
+   const changeTime=(seconds,stamp)=>env.DB.batch([
+     sql('UPDATE community_events SET starts_at=starts_at+?1,ends_at=ends_at+?1,retain_until=retain_until+?1,nonce=?2 WHERE id=?3',seconds,stamp,id),
+     ...retimeLegacy392(env,id,stamp)]);
+   const keptUntil=async limit=>sql("SELECT count(*) n FROM site_settings WHERE key IN (?,?,?) AND value->>'retain'=? AND value->>'starts'=?",...keys,transfer,limit,starts).first('n');
+   const delayed=await changeTime(172800,'l'.repeat(22));
+   check('Postponing past the initial cleanup keeps both histories and the pairing, with the same original start',
+     delayed[1].meta.changes===3&&await keptUntil(ends+3*86400)===3&&
+     (await env.DB.batch(retimeLegacy392(env,id,'s'.repeat(22))))[0].meta.changes===0);
    check('A move cannot lend a protected spot to someone else before restoring the original date',await held()===1);
    const moved=(await readCalendar219(env,o,id))[0];
    const local=(actor,v='view')=>operations343(env,actor,moved,'transfer',v,{});
@@ -174,7 +181,8 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
      release.label.startsWith('Release hold ')&&await denied(()=>local(r,release.value))&&
      await denied(()=>view(o,release.value))&&await held()===1&&!!await local(o,release.value)&&
      await denied(()=>local(o,release.value))&&await held()===0);
-   await sql('UPDATE community_events SET starts_at=starts_at-600,ends_at=ends_at-600 WHERE id=?',id).run();
+   await changeTime(-172800,'e'.repeat(22));
+   check('Moving back shortens the retention window again',await keptUntil(ends+86400)===3);
    await view(o,(await select((await view(o)).actions.find(x=>x.label.startsWith(original)))).value);
    await fixture('failed');
    const outage=await view(o);

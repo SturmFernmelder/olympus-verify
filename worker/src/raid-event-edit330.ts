@@ -1,4 +1,5 @@
 import {scheduledCutoff341,pausedAt341,pauseRow341,deadlineRows332,signupLead332} from './raid-signup-deadline332';
+import {retimeLegacy392} from './raid-legacy392';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import type { Env } from './env';
 import { now } from './db';
@@ -72,7 +73,7 @@ export async function editGuildRaid330(env:Env,actor:GuildActor219,event:Calenda
      WHERE e.id=?1 AND e.revision=?2 AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at>${DB_NOW}
      AND e.retain_until>${DB_NOW} AND ?3>${DB_NOW}${clock} AND (${permit.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,actor,5)}`)
      .bind(...values,...permit.values);
-  const sql=[update,eventDeliveryChanged(env,event.id,nonce,!form),eventReminderChanged(env,event.id,nonce),
+  const sql=[update,...(form?retimeLegacy392(env,event.id,nonce):[]),eventDeliveryChanged(env,event.id,nonce,!form),eventReminderChanged(env,event.id,nonce),
     historyStatement(env,event.id,form?'updated':'cancelled',actor.id,at,fields,nonce),
     env.DB.prepare('INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?4 AND nonce=?6)')
       .bind(at,actor.id,form?'community.event_updated':'community.event_cancelled',event.id,form?JSON.stringify({fields}):null,nonce)];
