@@ -139,6 +139,9 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    check('Visibility change invalidates the earlier anonymous release',await denied(()=>view(o,hidden.actions[1].value)));
    const add=who=>sql("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?,?,'yes',?,unixepoch(),?)",id,who,starts,nonce).run();
    await add(alternate);
+   await sql('UPDATE community_events SET starts_at=starts_at+600,ends_at=ends_at+600 WHERE id=?',id).run();
+   check('A move cannot lend a protected spot to someone else before restoring the original date',await held()===1);
+   await sql('UPDATE community_events SET starts_at=starts_at-600,ends_at=ends_at-600 WHERE id=?',id).run();
    const accept=who=>decideRaidSignup307(env,o,event,o.deadline,who,0,'accepted');
    check('Protected seat blocks another offer',!await accept(alternate)&&await held()===1);
    await add(person);

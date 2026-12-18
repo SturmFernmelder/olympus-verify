@@ -32,6 +32,7 @@ async function provider(request){
     if(mode==='limited')return new Response(null,{status:429});
     if(mode==='badJSON')return new Response('{');
     const roles=['Tank','Healer','Melee','Ranged','Bench','Tentative','Absence'];
+    if(mode==='empty')roles.length=0;
     if(mode==='extra'||mode==='lost')roles.push('Tank');
     const signUps=roles.map((className,i)=>({userId:String(810000000000000000n+BigInt(i)),className,status:'primary',
       position:i+1,entryTime:starts-3600+i,

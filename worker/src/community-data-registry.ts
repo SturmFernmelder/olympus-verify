@@ -5,18 +5,20 @@ import type {Env} from './env';
 // 1,005 pre-profile records, ten profiles and one draft, one invitation aggregate,
 // design and bookmark aggregates and bounded pages for preferences, absences,
 // optional specs, the account's own inbox settings and boss progress, including previews.
-// Each paged projection includes one overflow sentinel.
+// Each paged projection includes one overflow sentinel. One additional
+// aggregate covers both protected Raid-Helper dates.
 export const RAID_COPY_PAGES354 = 64;
-export const RAID_COPY_ROWS354 = 1016 + 5 + 5 * RAID_COPY_PAGES354;
+export const RAID_COPY_ROWS354 = 1016 + 6 + 5 * RAID_COPY_PAGES354;
 
 export type Eraser = (env: Env, discordId: string) => D1PreparedStatement[];
 /** .74: a feature's section of the account copy: its statements, and the shaper that reads exactly their results, in order. */
 export type ExportPlan = { statements: D1PreparedStatement[]; shape: (results: D1Result[]) => Record<string, unknown>;
   /** Optional fixed own-only SELECT returning bounded entry/value rows, bound to account ?1.
+   * Only raid_teams also binds the server-derived subject marker at ?2.
    * This is a data projection, never an admission, ACK or execution capability. */
   packed?: { selectSql: string; maxRows: number; shape: (rows: readonly {entry: string; value: unknown}[]) => Record<string, unknown> };
 };
-export type Exporter = (env: Env, discordId: string) => ExportPlan;
+export type Exporter = (env: Env, discordId: string, markerKey?: string) => ExportPlan;
 const registry: Array<{ name: string; erase: Eraser; export: Exporter }> = [];
 
 /** Every feature registers once at module load; nothing may store member data without an eraser and an exporter. */
@@ -50,8 +52,8 @@ export function communityScopedEraseStatements(env: Env, discordId: string, name
  * feature name, so site-export.ts runs them in the SAME admitted batch as the keeper's own statements: one transaction,
  * one instant, the whole copy or a refusal.
  */
-export function communityExportPlan(env: Env, discordId: string): ExportPlan {
-  const parts = registry.map((r) => ({ name: r.name, plan: r.export(env, discordId) }));
+export function communityExportPlan(env: Env, discordId: string, markerKey?: string): ExportPlan {
+  const parts = registry.map((r) => ({ name: r.name, plan: r.export(env, discordId, r.name==='raid_teams'?markerKey:undefined) }));
   return {
     statements: parts.flatMap((p) => p.plan.statements),
     shape: (results) => {
@@ -68,12 +70,12 @@ export function communityExportPlan(env: Env, discordId: string): ExportPlan {
 /** Closed selected own-copy families for an existing independently admitted
  * export. This adds no identity, consent or execution authority. Preserve the
  * caller's original single-transaction proof and final read fence. */
-export function communityScopedExportPlan(env: Env, discordId: string, names: readonly string[]): ExportPlan {
+export function communityScopedExportPlan(env: Env, discordId: string, names: readonly string[], markerKey?: string): ExportPlan {
   if (!Array.isArray(names) || names.length < 1 || new Set(names).size !== names.length) throw Error('community_scoped_export_invalid');
   const parts = names.map(name => {
     const item = registry.find(row => row.name === name);
     if (!item) throw Error('community_scoped_export_missing');
-    return { name, plan: item.export(env, discordId) };
+    return { name, plan: item.export(env, discordId, name==='raid_teams'?markerKey:undefined) };
   });
   const statements = parts.flatMap(p => p.plan.statements);
   return { statements, shape: results => {
@@ -90,17 +92,18 @@ export function communityScopedExportPlan(env: Env, discordId: string, names: re
  * provide fragments; callers do not supply SQL or an account override. Each JSON
  * value stays one bounded record, rather than aggregating a history into one cell.
  * The consumer retains its original grant and the same admitted transaction/fence. */
-export function communityPackedExportPlan(env: Env, discordId: string, names: readonly string[]): ExportPlan {
+export function communityPackedExportPlan(env: Env, discordId: string, names: readonly string[], markerKey?: string): ExportPlan {
   if (!Array.isArray(names) || names.length < 1 || new Set(names).size !== names.length) throw Error('community_packed_export_invalid');
   const parts = names.map(name => {
     const item = registry.find(row => row.name === name);
     if (!item) throw Error('community_packed_export_missing');
-    const packed = item.export(env, discordId).packed;
+    const packed = item.export(env, discordId, name==='raid_teams'?markerKey:undefined).packed;
     if (!packed || typeof packed.selectSql !== 'string' || typeof packed.shape !== 'function' || !Number.isSafeInteger(packed.maxRows) || packed.maxRows < 1 || packed.maxRows > (name==='raid_teams'?RAID_COPY_ROWS354:1002)) throw Error('community_packed_export_unqualified');
     return { name, packed };
   });
   const sql = parts.map((p, i) => 'SELECT ' + i + ' AS family,p.entry,p.value FROM (' + p.packed.selectSql + ') p').join(' UNION ALL ') + ' ORDER BY family,entry';
-  return { statements: [env.DB.prepare(sql).bind(discordId)], shape: results => {
+  const bindings=names.includes('raid_teams')?[discordId,markerKey??null]:[discordId];
+  return { statements: [env.DB.prepare(sql).bind(...bindings)], shape: results => {
     if (results.length !== 1 || results[0]?.success !== true || !Array.isArray(results[0].results) || results[0].results.length > parts.reduce((n, p) => n + p.packed.maxRows, 0)) throw Error('privacy_copy_unconfirmed');
     const grouped: {entry: string; value: unknown}[][] = parts.map(() => []);
     for (const raw of results[0].results) {

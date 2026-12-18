@@ -135,6 +135,11 @@ async function run(raw){
           'No stale provider counts when the source is '+mode+'.');
       }
       await setting(local,{mode:'finish',nonce});
+      const earlier=await snapshot(),empty=await tick('empty'),afterEmpty=await snapshot();
+      check(total(empty,0)&&afterEmpty.length===earlier.length&&afterEmpty.every((x,n)=>{
+        const next=JSON.parse(x.value),prev=JSON.parse(earlier[n].value);
+        return !next.latest&&next.origin===prev.origin&&next.position===prev.position&&next.plan===prev.plan;
+      }),'Empty provider read suppresses current prompts and retains the original order.');
       const back=await tick();
       check(total(back),'Existing connections continue during finish mode.');
       await setting(local,{mode:'local',nonce});

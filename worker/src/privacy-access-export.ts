@@ -38,9 +38,9 @@ export async function exportPrivacyAccess(request:Request,env:Env):Promise<Respo
  if(collection!=='copy')return exportPrivacyHistory(env,grant,collection,cursor);
  const marker=await privacySubjectKey(env,id);
  const expected=['refs','directory','events','trials','restrictions','departures','contributions','news','event_delivery','event_reminders','privacy_access','councillor_verification','ruleset_publication','discord_directory_visibility','news_webhook','member_nickname','treasury242','raid_teams'].sort();
- if(JSON.stringify(communityDataNames().slice().sort())!==JSON.stringify(expected)||communityExportPlan(env,id).statements.length!==42)throw new FormError('privacy_catalog_unqualified',503);
+ if(JSON.stringify(communityDataNames().slice().sort())!==JSON.stringify(expected)||communityExportPlan(env,id,marker).statements.length!==42)throw new FormError('privacy_catalog_unqualified',503);
  // .247 qualifies the audit-backed receipt family without adding private payment details to this curated copy.
- const selected=communityPackedExportPlan(env,id,['discord_directory_visibility','news_webhook','member_nickname','raid_teams']);
+ const selected=communityPackedExportPlan(env,id,['discord_directory_visibility','news_webhook','member_nickname','raid_teams'],marker);
  if(selected.statements.length!==1)throw new FormError('privacy_catalog_unqualified',503);
  const prepared=await Promise.all(PRIVACY_COPY_HISTORY_COLLECTIONS.map(c=>preparePrivacyHistory(env,grant,c,null,limit)));
  // Four base and four community singleton slots. Every preview has count + 26-row sentinel cap.

@@ -29,11 +29,21 @@ export async function captureLegacy392(env:Env,e:Snapshot,s:Source,raw:string,gu
  const link=isLinked389(e.id)&&links389[e.id];
  if(!link||!link.signup||s.id!==link.signup||s.starts!==link.starts||s.ends!==link.ends||
     e.actor!==owner||e.created_by!==owner||e.message_id!==link.notice||e.starts_at!==link.starts||
-    e.starts_at+e.duration_min*60!==link.ends||!s.history.size||!validForeverInstall(env))return;
+    e.starts_at+e.duration_min*60!==link.ends||!validForeverInstall(env))return;
  const pair=JSON.parse(JSON.parse(raw)[0]);
  if(pair.data!==link.signup||pair.starts!==link.starts||pair.retain<=now()||!/^[\w-]{22}$/.test(pair.nonce))return;
  const rows=await Promise.all(Array.from(s.history,async([account,x])=>
    [account,await privacySubjectKey(env,account),x.position,x.entered,x.choice]));
+ if(!rows.length){
+   // An empty readable list suppresses stale prompts. Earlier records and
+   // organizer reservations stay available for private review.
+   await env.DB.prepare(`UPDATE site_settings SET value=json_remove(value,'$.latest'),updated_at=?4
+    WHERE key GLOB '${prefix}'||?1||':*' AND updated_at<=?4 AND value->>'nonce'=?2 AND ${guard}=?3
+     AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND revision=?5 AND status='scheduled'
+      AND starts_at=?6 AND ends_at=?7 AND created_by=?8 AND starts_at>unixepoch())`)
+     .bind(e.id,pair.nonce,raw,observed,e.revision,link.starts,link.ends,owner).run();
+   return;
+ }
  // One bounded insert/update. Keep every existing decision and the first
  // source observation. Missing entries simply stop receiving fresh prompts.
  await env.DB.prepare(`WITH incoming AS MATERIALIZED (
@@ -92,13 +102,14 @@ export function withdrawLegacy392(env:Env,id:string,who:string,nonce:string){
 
 // A leader decision on the actual RSVP supersedes the planning hold. An
 // acceptance trades its own hold for a seat atomically. An explicit No always
-// wins. Signup limits, RSVPs, and the normal seat confirmation timer stand.
+// wins. Count by immutable event ID even through a time change, so an edit
+// cannot temporarily lend a protected spot to a second player.
 export function legacyPlaces392(event:string,except?:string){
  return `(SELECT count(*) FROM site_settings h392
  JOIN community_events day392 ON day392.id=${event}
  LEFT JOIN community_event_signups r392 ON r392.event_id=day392.id AND r392.discord_id=h392.updated_by
  WHERE h392.key GLOB '${prefix}*' AND h392.key GLOB '${prefix}'||day392.id||':*' AND h392.updated_by IS NOT NULL
- AND day392.starts_at=CAST(h392.value->>'starts' AS INTEGER) AND day392.ends_at>unixepoch()
+ AND day392.ends_at>unixepoch()
  AND h392.value->>'plan'='reserved' AND r392.status IS NOT 'no' AND r392.decision IS NULL AND coalesce(r392.decision_revision,0)=0
  ${except?'AND h392.updated_by<>'+except:''})`;
 }
