@@ -467,4 +467,75 @@ export async function checkGuildPlanner340(root,check){
  read('Check this tool again').click();await until(()=>root.textContent.includes('You already responded in Olympus.'));
  check('the current RSVP readback does not offer a second transfer',postCount===beforeTransfer+2&&
    last.value==='view'&&last.tool==='transfer'&&!read('Confirm my healer RSVP'));
+
+ // Two historical threads have an automatic organizer-only comparison.
+ // Opening, paging and refreshing it must never submit a provider or RSVP action.
+ {
+   const friday='rW5OoYQFUuI77e8u_TOOFQ',saturday='wgDtefn8l4WV1-sFnCa7fA';
+   const post=id=>'https://discord.com/channels/1578862258392408185/'+id+'/'+id;
+   const original=post('1580752485042233465'),other=post('1580752989419864275');
+   let count=0,attempts=0,reviewer=true,paired=true,answer='ok',release;
+   function mountPair(eventId){
+     root.replaceChildren();
+     const panel=mountGuildPlanning340(root,{eventId,api:async(method,url,data)=>{
+       const q=new URL(url,location.href).searchParams;
+       if(method==='GET'&&q.get('view')==='signup')return {viewer,eventId,revision:6,manager:reviewer,handoff:paired,handoffManager:reviewer&&paired,
+         tools:[{key:'transfer',label:transfer}],signupOpen:true,signupCutoff:forumStart,targets:[],questions:[],assigned:[],starts:forumStart};
+       if(method==='GET'&&q.get('view')==='roster')return {viewer,rows:[]};
+       if(method==='GET'&&q.get('view')==='handoff'){
+         count++;
+         if(q.get('event')!==eventId||q.get('revision')!=='6'||answer==='down')throw Error('held');
+         const page=Number(q.get('page'));
+         const data={viewer:answer==='switched'?'other':viewer,eventId,revision:answer==='stale'?4:6,page,next:page===1?2:null,
+           original:answer==='wrong'?other:eventId===friday?original:other,
+           lines:['Private handoff · '+page+'/2','Healer · Example '+page+' <img src=x> · Awaiting confirmation'],
+           actions:[{label:'Unexpected action',value:'unauthorized'}]};
+         if(answer==='delay')await new Promise(done=>{release=done;});
+         return data;
+       }
+       attempts++;
+       if(method!=='POST'||data.tool!=='transfer'||data.value!=='view')throw Error('unexpected write');
+       return {title:transfer,lines:['Your response is healer.'],actions:[{label:'Confirm my healer RSVP',value:'confirm'}],
+         links:[original,other,'https://softres.it/raid/example'].map(url=>({url,label:'External link'}))};
+     }});
+     panel.open=true;return panel;
+   }
+   const panel=mountPair(friday);
+   await until(()=>read('Next 10'));
+   check('the paired date reads a separate named list without creating a signup or rendering markup',
+     count===1&&attempts===0&&!!read('Raid-Helper roster')&&!!read('Save targets')&&
+     root.querySelector('li')?.textContent.includes('Example 1 <img src=x>')&&!root.querySelector('img')&&
+     read('Original signup post')?.href===original&&!read('Unexpected action'));
+   read('Next 10').click();await until(()=>read('Previous 10'));
+   check('organizer pagination performs a fresh read with the original revision',count===2&&!attempts&&
+     root.textContent.includes('Example 2')&&!root.textContent.includes('Example 1'));
+   panel.open=false;await until(()=>!root.textContent.includes('Example 2'));
+   answer='down';panel.open=true;await until(()=>read('Retry comparison'));
+   check('a provider failure leaves editing and signup controls usable',count===3&&!attempts&&!read('Save targets').disabled&&!!read('My signup'));
+   for(const reason of ['wrong','stale']){
+     answer=reason;read('Retry comparison').click();await until(()=>read('Retry comparison'));
+     check('rejects a '+reason+' roster comparison without retaining a previous roster',!read('Original signup post')&&!root.querySelector('li'));
+   }
+   answer='delay';read('Retry comparison').click();await until(()=>!!release);
+   answer='ok';read('Raid-Helper roster').click();await until(()=>read('Confirm my healer RSVP'));
+   release();await new Promise(r=>setTimeout(r,15));
+   check('a delayed read cannot replace the selected tool or allow arbitrary transfer links',attempts===1&&!root.textContent.includes('Example 1')&&
+     read('Original signup post')?.href===original&&root.querySelectorAll('a').length===1);
+   read('Roster notes').click();await until(()=>read('Next 10'));
+   check('private notes and the organizer handoff are visibly separate',!!root.querySelector('[data-handoff="preview"] li')&&
+     root.textContent.includes('No current signups on this page.'));
+   answer='switched';read('Refresh comparison').click();await until(()=>read('Check current access'));
+   check('a viewer change clears the comparison and previous organizer controls',!root.querySelector('li')&&!read('Roster notes')&&!read('Raid-Helper roster'));
+   answer='ok';mountPair(saturday);await until(()=>read('Original signup post'));
+   check('Saturday links only its own original',read('Original signup post').href===other);
+   const before=count;
+   reviewer=false;mountPair(friday);await until(()=>read('My Raid-Helper RSVP'));
+   check('a member sees their own shortcut without prefetching the organizer list',count===before&&attempts===1&&!read('Raid-Helper roster'));
+   read('My Raid-Helper RSVP').click();await until(()=>read('Confirm my healer RSVP'));
+   check('the personal shortcut reads only and awaits the player’s own confirmation',attempts===2&&!root.querySelector('a'));
+   reviewer=true;mountPair(id);await until(()=>read('Save targets'));
+   check('a third date cannot opt into the two-date handoff',!read('Raid-Helper roster')&&count===before);
+   paired=false;mountPair(friday);await until(()=>read('Save targets'));
+   check('a disconnected date stays on the normal signup path',!read('Raid-Helper roster')&&count===before&&attempts===2);
+ }
 }

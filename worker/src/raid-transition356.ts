@@ -13,7 +13,7 @@ import {OpsInput343,type OpsView343} from './raid-ops-types343';
 const key='raid-transition356:forever';
 const modes={open:'Parallel calendars',finish:'Existing transfers only',local:'Olympus only'};
 type Mode=keyof typeof modes;
-const modeOf=(raw:string|null):Mode=>{
+export const modeOf=(raw:string|null):Mode=>{
  if(raw===null)return 'open';
  const value=JSON.parse(raw);
  if(!value||typeof value.nonce!=='string'||typeof value.mode!=='string'||!Object.hasOwn(modes,value.mode)||!/^[\w-]{22}$/.test(value.nonce))throw held();

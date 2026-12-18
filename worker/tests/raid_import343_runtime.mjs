@@ -4,6 +4,7 @@ import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {forumOperation342} from '../src/raid-forum342';
 import {operations343} from '../src/raid-ops343';
+import {checkHandoff391} from './raid_handoff391_runtime.mjs';
 
 export async function checkImport343(env,check,api,officerCookie,regularCookie,o,r){
  const db=env.DB,id='transfer343'.padEnd(22,'t'),source='800000000000034315',at=Math.floor(Date.now()/1000),start=at+86400;
@@ -16,6 +17,7 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
  const refused=async task=>{try{await task();return false;}catch{return true;}};
  await db.prepare("INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until) VALUES(?1,?1,'Imported raid','Held notes',?2,60,?2+3600,?3,?4,?4,?2+86400)").bind(id,start,o.id,at).run();
  try{
+   await checkHandoff391(env,check,api,officerCookie,regularCookie,o,r);
    await fixture('ok');
    const e=(await readCalendar219(env,o,id))[0],call=(a,key,value='view',f={})=>operations343(env,a,e,key,value,f);
    const om=await menu(o),rm=await menu(r);

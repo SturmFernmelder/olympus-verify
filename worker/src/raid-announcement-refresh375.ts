@@ -12,7 +12,8 @@ import {guildReaderUnavailableSql} from './guild-roster-directory';
 import {deliveryOrganizer350} from './guild-command-authority219';
 import {isSiteAdmin,sign} from './site-core';
 import {assistant373,assistantSql373} from './raid-assistants373';
-import {boardRoom355} from './raid-board343';
+import {boardAccess391} from './raid-board343';
+import {handoff391,handoffRaw391,recordHandoff391} from './raid-handoff391';
 import {forumEnabled342} from './raid-forum342';
 import {forumPreview342} from './raid-forum-provider342';
 import {deliveryRoles350,snow343} from './raid-resources343-provider';
@@ -117,7 +118,7 @@ async function rosterMatches382(env:Env,e:Receipt382,m:unknown,p:Proof382) {
   if(m.flags!==undefined&&(typeof m.flags!=='number'||!Number.isSafeInteger(m.flags)||m.flags<0||(m.flags&4)))return false;
   const b=m.embeds[0];
   if(m.embeds.length!==1||!record(b)||!raidEmbedKeys383(b,['type','flags','title','color','fields','footer','description'])||
-    b.description!==undefined&&(typeof b.description!=='string'||!b.description.length||b.description.length>600)||
+    b.description!==undefined&&(typeof b.description!=='string'||!b.description.length||b.description.length>1024)||
     b.type!==undefined&&b.type!=='rich'||b.flags!==undefined&&b.flags!==0||b.title!==title382||b.color!==color382||
     !record(b.footer)||!keys(b.footer,['text','id'])||b.footer.text!==footer382||
     (b.footer.id!==undefined&&(!Number.isSafeInteger(b.footer.id)||(b.footer.id as number)<0)))return false;
@@ -224,7 +225,8 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     const body=payload(e),target=await hashOf(body);
     const path='/channels/'+channel+'/messages/'+e.message_id;
     const projecting=!!e.scoped&&e.status==='scheduled'&&!e.closed;
-    if(!await boardRoom355(env,e.actor,projecting)){
+    const access=await boardAccess391(env,e.actor,projecting);
+    if(!access){
       leased=await scrub382(env,e,receipt,args);
       return;
     }
@@ -234,26 +236,31 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     const permit=await authority(env,e);
     if(!forumEnabled342(env))return;
     if(!permit){leased=await scrub382(env,e,receipt,args);return;}
-    const snapshot=projecting?await raidSnapshot382(env,e.id,e.revision):null;
+    const handoff=projecting&&e.public_details!==null?await handoff391(env,e,access):null;
+    // Keep Discord's 6,000 character cap even at full roster size. The
+    // source summary is part of the same signed embed as the local roster.
+    const budget=handoff?4850:5200;
+    const snapshot=projecting?await raidSnapshot382(env,e.id,e.revision,budget):null;
     if(projecting&&(!snapshot||!readRosterFields382(snapshot.fields,5200)))return;
-    // The roster cap is 5,200. With title and footer this leaves room for
-    // a 500-character public description even with activity icons added.
-    const description=snapshot&&e.public_details?activityLines388(e.public_details,false,600):'';
-    if(description.length>600)return;
+    const itinerary=snapshot&&e.public_details?activityLines388(e.public_details,false,600):'';
+    const description=[itinerary,handoff?.copy].filter(Boolean).join('\n\n');
+    if(description.length>(handoff?1024:600))return;
     const roster=snapshot?await proof382(env,e,e.revision,target,snapshot.digest,description):'-';
     const intended={revision:e.revision,hash:target,roster};
     // Sibling predicates retain one atomic check without nesting the creator
     // privacy condition below D1's already deep delivery permission tree.
     const guard=`(${receipt}) AND (${member}) AND (${permit})
+      AND (?21 IS NULL OR (${handoffRaw391}=?21 AND unixepoch()<?22))
       AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND (${publicDetails()}) IS ?20)
       AND EXISTS(SELECT 1 ${source} WHERE (${eligible})
         AND (e.id=?1 AND e.revision=?11 AND e.starts_at=?12 AND e.duration_min=?13 AND e.title=?14)
         AND (e.status=?15 AND e.created_by=?16 AND ${cutoff}=?17)
         AND (${rosterVersion}=?18 AND ${rosterScope}=?19))`;
-    const version=[e.revision,e.starts_at,e.duration_min,e.title,e.status,e.created_by,e.closed,e.roster_version,e.scoped,e.public_details];
+    const version=[e.revision,e.starts_at,e.duration_min,e.title,e.status,e.created_by,e.closed,e.roster_version,e.scoped,e.public_details,
+      handoff?.raw??null,handoff?.retain??null];
     const token=`refresh375:${randomToken()}:${seen.revision}:${seen.hash}:${e.revision}:${target}:${seen.roster}:${roster}`;
-    const claim=await db.prepare(`UPDATE community_event_deliveries SET result_code=?21,updated_at=unixepoch()
-      WHERE ${guard} AND updated_at=?22 AND ${refreshIdle375('')}`)
+    const claim=await db.prepare(`UPDATE community_event_deliveries SET result_code=?23,updated_at=unixepoch()
+      WHERE ${guard} AND updated_at=?24 AND ${refreshIdle375('')}`)
       .bind(...args,e.result_code,...version,token,e.updated_at).run();
     leased=claim.meta.changes===1;
     if(!leased)return;
@@ -265,11 +272,12 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     }
     // A new edit, erasure or assistant revocation leaves the lease for a
     // later exact read. Never mark the superseded revision current.
-    if(snapshot&&(await raidSnapshot382(env,e.id,e.revision))?.digest!==snapshot.digest)return;
+    if(snapshot&&(await raidSnapshot382(env,e.id,e.revision,budget))?.digest!==snapshot.digest)return;
     const result=e.status==='cancelled'?'cancelled375':e.closed?'closed375':snapshot?`published382:${e.roster_version}:${roster}`:'published';
-    await db.prepare(`UPDATE community_event_deliveries SET event_revision=?11,starts_at=?12,
-      frozen_content=?21,payload_hash=?22,result_code=?23,updated_at=unixepoch() WHERE ${guard}`)
+    const saved=await db.prepare(`UPDATE community_event_deliveries SET event_revision=?11,starts_at=?12,
+      frozen_content=?23,payload_hash=?24,result_code=?25,updated_at=unixepoch() WHERE ${guard}`)
       .bind(...args,token,...version,body.content,target,result).run();
+    if(handoff&&saved.meta.changes===1)await recordHandoff391(env,e,handoff,result);
   } finally {
     // A blocked venue, a rate limit or a mismatched message must not hold
     // another date behind it. No failed preflight changes the receipt.

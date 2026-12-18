@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".391", date: "2026-12-18", lines: [
+    "The December 18 and 19 raid cards show separate Raid-Helper totals. Open the raid to confirm your own reply or check the original post. An existing Olympus reply keeps priority.",
+    "Organizers can review unmatched replies privately. Standby and tentative replies stay separate from assigned seats."
+  ]},
   {build: ".390", date: "2026-12-17", lines: [
     "Olympus checks an existing Discord event just before editing it. If Discord delays confirmation, Olympus reads the same listing again without reposting it."
   ]},

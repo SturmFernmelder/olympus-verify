@@ -24,23 +24,51 @@ import {forumOperation342,forumEnabled342,ForumInput342} from './raid-forum342';
 
 import {operations343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
+import {OLYMPUS_FOREVER_ID} from './forever-discord';
+import {links389} from './raid-linked-config389';
+import {handoffRaw391,paired391} from './raid-handoff391';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
-const reads=['templates','operation','signup','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
+const reads=['templates','operation','signup','handoff','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
 const edits=['confirmSeat374','assistants373','operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
 async function eventRead(env:Env,a:GuildActor219,id:unknown){
  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
  return (await readCalendar219(env,a,id))[0];
 }
+// The signup view only checks the local pairing. A slow or unavailable
+// provider must never block ordinary signup controls or populate a cache.
+async function activeHandoff391(env:Env,e:CalendarEvent219){
+ const link=links389[e.id];
+ if(!link?.signup||e.status!=='scheduled'||e.starts_at<=now()||e.signup_cutoff<=now()||
+    link.starts!==e.starts_at||link.ends!==e.starts_at+60*e.duration_min)return null;
+ const proof=await env.DB.prepare(`SELECT ${handoffRaw391} proof FROM community_events
+   WHERE id=?1 AND revision=?2 AND status='scheduled' AND starts_at>unixepoch() AND retain_until>unixepoch()`)
+   .bind(e.id,e.revision).first<string>('proof');
+ if(!proof||!paired391(proof,link.signup,e.starts_at))return null;
+ return {proof,original:'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+link.signup+'/'+link.signup};
+}
+async function previewHandoff391(env:Env,a:GuildActor219,e:CalendarEvent219,page:number){
+ const pair=await activeHandoff391(env,e);
+ if(!pair||page>50||!await retainedRaidOrganizer331(env,a,e,6))return null;
+ // No browser-supplied tool, operation, token or fields. Only a successful
+ // private comparison produces the exact link. Never return write controls.
+ const result=await operations343(env,a,e,'transfer',page===1?'view':'page:'+page,{});
+ if(!result.links?.some(link=>link.url===pair.original)||
+    (await activeHandoff391(env,e))?.proof!==pair.proof)return null;
+ return {eventId:e.id,revision:e.revision,lines:result.lines,original:pair.original,page,
+   next:result.actions?.some(x=>x.value==='page:'+(page+1))?page+1:null};
+}
 async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:string,page:number,round:number){
  if(view==='signup'){
-   const staff=!!await retainedRaidOrganizer331(env,a,e,6,true),form=eventForm338(e);
+   const manager=await retainedRaidOrganizer331(env,a,e,6,true),staff=!!manager,form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
+   const tools=(await available356(env,a,staff)).map(({key,label})=>({key,label}));
+   const handoff=tools.some(t=>t.key==='transfer')&&!!await activeHandoff391(env,e).catch(()=>null);
    return {eventId:e.id,revision:e.revision,copy,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
      signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
      canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,
      canForum:staff&&e.own===1&&forumEnabled342(env),
-     tools:(await available356(env,a,staff)).map(({key,label})=>({key,label})),
+     tools,handoff,handoffManager:handoff&&staff&&!manager?.delegated,
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
      questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
@@ -132,7 +160,9 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
     }else if(view==='templates')data={...await websitePresets340(env,actor),calendarMode:await transitionMode356(env).catch(()=>'local')};
     else if(view==='wallet')data=await webWallet340(env,actor,page);
     else {const e=await eventRead(env,actor,u.searchParams.get('event'));if(!e)return apiJson({error:'raid_unavailable'},404);
-     data=await currentEvent340(env,actor,e,view,page,integer340(Number(r),0,20));}
+     if(view==='handoff')data=u.searchParams.get('revision')===String(e.revision)
+       ?await previewHandoff391(env,actor,e,page).catch(()=>null):null;
+     else data=await currentEvent340(env,actor,e,view,page,integer340(Number(r),0,20));}
    }
    if(!data||!await currentGuildActor219(env,actor))return conflict();
    return apiJson(write?data:{...data as Record<string,unknown>,viewer:await webPlannerScope340(env,actor)});

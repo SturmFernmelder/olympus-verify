@@ -2,6 +2,15 @@ import {raidArt357} from "./raid-art357.js";
 const path="/api/community/raid-planning";
 const pendingKey="olympus.raidPlanner.pendingSchedule";
 const outcomeNames=["present","late","left_early","absent","excused","unknown"];
+// These are the two original Forever threads, never arbitrary provider URLs.
+const threads391=new Map([["rW5OoYQFUuI77e8u_TOOFQ","1580752485042233465"],["wgDtefn8l4WV1-sFnCa7fA","1580752989419864275"]]);
+function original391(id){
+ const thread=threads391.get(id);
+ return thread?"https://discord.com/channels/1578862258392408185/"+thread+"/"+thread:null;
+}
+function originalLink391(url){
+ const a=node("a","Original signup post","btn");a.href=url;a.rel="noopener noreferrer";a.target="_blank";return a;
+}
 
 function node(tag,text,cls){
  const el=document.createElement(tag);
@@ -246,6 +255,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  status.setAttribute("role","status");details.append(summary,status,navigation,body);container.append(details);
  let seq=0,busy=false,started=false,current=null,mode=eventId?"signup":"templates",lastPage=1,lastRound=0;
  let draftKey=null,preparingSchedule=false,uncertainDraft=null,viewer=null,initialPresets=null,focusCreate=false;
+ let handoffRead=0;
  const active=n=>live()&&details.isConnected&&n===seq;
  // Keep the exact request under review in the page. A blocking browser
  // prompt could outlive the tab or leave the organizer unsure if it saved.
@@ -264,9 +274,20 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   body.append(dialog);dialog.showModal();back.focus();
  }
  function action(label,view){navigation.append(button(label,()=>load(view)));}
+ function connected391(){
+   return !!original391(eventId)&&!!viewer&&current?.viewer===viewer&&current.eventId===eventId&&
+     current.handoff===true&&current.signupOpen===true&&current.tools?.some(t=>t.key==="transfer");
+ }
  function nav(){
    navigation.replaceChildren();
-   if(eventId){action("My signup","signup");action("Raid rolls","rolls");action("Raid points","points");
+   if(eventId){action("My signup","signup");
+    if(connected391()){
+      const opened=seq;
+      navigation.append(button(current.handoffManager?"Raid-Helper roster":"My Raid-Helper RSVP",()=>{
+        if(active(opened)&&details.open&&connected391())operations("transfer");
+      }));
+    }
+    action("Raid rolls","rolls");action("Raid points","points");
     if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}
     if(mayDelegate())navigation.append(button("Raid assistants",()=>assistants()));
     if(current?.tools?.length&&current.viewer===viewer)navigation.append(button("Raid operations",()=>operations()));
@@ -275,11 +296,56 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    action("My points history","wallet");
  }
  const read=(view,extra={})=>api("GET",path+"?"+new URLSearchParams({view,...(eventId?{event:eventId}:{}),...extra}),undefined,{live});
+ function reopen391(){
+   ++seq;current=null;viewer=null;uncertainDraft=null;draftKey=null;nav();
+   status.textContent="Your account or access changed. Open your signup again to check your access.";
+   body.replaceChildren(button("Check current access",()=>load("signup")));
+ }
+ // Fetch the comparison separately so a failed provider read never blocks
+ // the signup or writes an RSVP. Drop private rows when the tools close.
+ function showHandoff391(){
+   if(!connected391()||!current.manager||!current.handoffManager)return;
+   const panel=node("section",undefined,"panel stack"),contents=node("div");
+   panel.dataset.handoff="preview";panel.setAttribute("aria-label","Private Raid-Helper comparison");
+   heading(panel,"Raid-Helper roster");panel.append(contents);body.prepend(panel);
+   const opened=seq,account=viewer,source=current;
+   const visible=()=>active(opened)&&details.open&&panel.isConnected&&!busy&&current===source&&viewer===account;
+   async function compare(page=1){
+     if(!visible())return;
+     const attempt=++handoffRead,valid=()=>attempt===handoffRead&&visible();
+     contents.replaceChildren(node("p","Comparing with the original signup…","muted small"));
+     try{
+       const v=await read("handoff",{revision:String(source.revision),page:String(page)});
+       if(!valid())return;
+       if(v?.viewer!==account){reopen391();return;}
+       if(v.eventId!==eventId||v.revision!==source.revision||v.original!==original391(eventId)||v.page!==page||
+          !Array.isArray(v.lines)||!v.lines.length||!v.lines.every(line=>typeof line==="string"))throw Error();
+       const row=node("div",undefined,"btn-row"),list=node("ul");
+       contents.replaceChildren();
+       for(const line of v.lines){
+         if(/^(Tank|Healer|Melee|Ranged|Tentative|Bench|Absent|Unknown) · /.test(line))list.append(node("li",line));
+         else contents.append(node("p",line,line.startsWith("Private handoff · ")?"":"muted small"));
+       }
+       if(list.childElementCount)contents.append(list);
+       if(page>1)row.append(button("Previous 10",()=>{if(valid())compare(page-1);}));
+       if(v.next===page+1&&page<50)row.append(button("Next 10",()=>{if(valid())compare(page+1);}));
+       row.append(button("Refresh comparison",()=>{if(valid())compare(page);}),originalLink391(v.original));
+       contents.append(row);
+     }catch(e){
+       if(!valid())return;
+       if(e?.status===401||e?.status===403){reopen391();return;}
+       contents.replaceChildren(node("p","Comparison unavailable. Check the original post before assigning seats. Your Olympus signup is unchanged."),
+         button("Retry comparison",()=>{if(valid())compare();}));
+     }
+   }
+   compare();
+ }
  async function load(view=mode,page=1,round=0){
   if(busy||!live())return;const n=++seq;mode=view;lastPage=page;lastRound=round;
   body.replaceChildren();status.textContent="Loading…";nav();
   try{const pending=view==="templates"?initialPresets:null;if(pending)initialPresets=null;
    const v=await (pending||read(view,{page:String(page),round:String(round)}));if(!active(n))return;
+   if(eventId&&viewer&&viewer!==v.viewer&&view!=="signup"){reopen391();return;}
    viewer=v.viewer;
    status.textContent="";render(view,v,page,round);
    if(uncertainDraft?.viewer!==viewer)uncertainDraft=null;
@@ -297,6 +363,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  async function write(data,view=mode,after,onError){
   if(busy||!live())return;
   busy=true;const n=++seq;
+  body.querySelector('[data-handoff="preview"]')?.remove();
   for(const control of details.querySelectorAll("button,input,textarea,select"))control.disabled=true;
   status.textContent=data.action==="assistants373"&&["list","review"].includes(data.operation)?"Checking raid assistants…":
     data.action==="operation343"?"Checking raid operations…":data.action==="forumPreview"?"Checking the signup post…":"Saving…";
@@ -405,7 +472,12 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    }
    const fromDirectory=body.querySelector(".raid-tools357");
    return write({action:"operation343",tool:key,value,fields,revision:current.revision},"signup",v=>{
-     nav();body.replaceChildren();status.textContent="";heading(body,v.title);
+     nav();body.replaceChildren();status.textContent="";
+     if(key==="transfer"){
+       const title=node("h3");title.dataset.handoff="transfer";body.append(title);
+       if(!details.open)return;
+       title.textContent=v.title;
+     }else heading(body,v.title);
      if(fromDirectory&&details.open&&document.activeElement===document.body){
        const title=body.firstElementChild;title.tabIndex=-1;title.focus();
      }
@@ -427,6 +499,10 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
      }
      const row=node("div",undefined,"btn-row");
      for(const link of v.links||[]){
+       if(key==="transfer"){
+         if(connected391()&&current.handoffManager&&link.url===original391(eventId))row.append(originalLink391(link.url));
+         continue;
+       }
        const native=key==="native"&&/^https:\/\/discord\.com\/events\/1578862258392408185\/[1-9]\d{16,19}$/.test(link.url);
        const archived=key==="archive"&&/^https:\/\/discord\.com\/channels\/1578862258392408185\/([1-9]\d{16,19})\/\1$/.test(link.url);
        const item=key==="itemlookup"&&/^https:\/\/www\.wowhead\.com\/forever\/item=[1-9]\d{0,6}$/.test(link.url);
@@ -729,6 +805,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  }
  function signup(v){
   current=v;nav();
+  showHandoff391();
   if(v.copy){
    draftKey=pendingKey+"."+v.viewer;
    const copy=sub("Copy raid setup");
@@ -787,6 +864,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
    return;
   }
   if(view==="roster"||view==="responses"){
+   if(view==="roster")showHandoff391();
    for(const x of v.rows){heading(body,x.name);if(view==="roster")body.append(node("p",[x.class_name,x.spec,x.decision,x.note].filter(Boolean).join(" · ")||"No declaration"));
     else for(const p of x.answers)body.append(node("p",p.question+" — "+p.answer));}
    if(!v.rows.length)body.append(node("p",view==="roster"?"No current signups on this page.":"No private answers on this page."));more(v,view,page);return;
@@ -837,6 +915,14 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   initialPresets=read("templates");
   initialPresets.then(v=>{if(live()){onCalendarMode?.(v.calendarMode);onCreateReady(v.organizer?openCreate:null);}},()=>{initialPresets=null;if(live())onCreateReady(null);});
  }
- details.addEventListener("toggle",()=>{if(details.open&&!started){started=true;load(mode);}});
+ details.addEventListener("toggle",()=>{
+   if(details.open&&!started){started=true;load(mode);return;}
+   const preview=body.querySelector('[data-handoff="preview"]');
+   if(!details.open){++handoffRead;preview?.replaceChildren();}
+   else if(preview){preview.remove();showHandoff391();}
+   const transfer=body.querySelector('[data-handoff="transfer"]');
+   if(transfer&&!details.open){transfer.textContent="";body.replaceChildren(transfer);}
+   else if(transfer&&!busy)load("signup");
+ });
  return details;
 }
