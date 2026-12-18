@@ -276,7 +276,8 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  function action(label,view){navigation.append(button(label,()=>load(view)));}
  function connected391(){
    return !!original391(eventId)&&!!viewer&&current?.viewer===viewer&&current.eventId===eventId&&
-     current.handoff===true&&current.signupOpen===true&&current.tools?.some(t=>t.key==="transfer");
+     current.handoff===true&&(current.signupOpen===true||!transferViewer&&current.manager===true&&current.handoffManager===true)&&
+     current.tools?.some(t=>t.key==="transfer");
  }
  function nav(){
    navigation.replaceChildren();

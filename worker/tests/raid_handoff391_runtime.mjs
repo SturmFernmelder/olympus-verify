@@ -128,6 +128,27 @@ export async function checkHandoff391(env,check,api,officerCookie,regularCookie,
    const i=results.findIndex(x=>x.status==='fulfilled');
    check('A second use cannot move or release the planned place',await denied(()=>view(o,holds[i].value)));
    const person=[r.id,member(1)][i],alternate=[member(1),r.id][i];
+   const original='Plan #'+(i+1)+' ';
+   for(const marker of ['signupPause341','signupDeadline332']){
+     const rule=marker==='signupPause341'?[marker]:[marker,1500];
+     await sql("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?,'updated',NULL,unixepoch(),?)",id,JSON.stringify(rule)).run();
+     const closed=(await readCalendar219(env,o,id))[0];
+     const run=(actor,value='view')=>operations343(env,actor,closed,'transfer',value,{});
+     const list=await run(o),menu=await run(o,list.actions.find(x=>x.label.startsWith(original)).value);
+     const release=menu.actions.find(x=>x.label.startsWith('Release planning hold'));
+     check(marker+' preserves organizer navigation and closes all new plans and confirmations',
+       closed.signup_cutoff<=Math.floor(Date.now()/1000)&&release&&menu.actions.length===2&&
+       list.actions.filter(x=>x.label.startsWith('Plan #')).length===1&&
+       !(await run(r)).actions.some(x=>x.label.startsWith('Confirm my'))&&
+       (await get(officerCookie,'signup')).data.handoffManager&&!(await get(regularCookie,'signup')).data.handoff&&
+       JSON.stringify(await shortcut(o)).includes('Signups are closed')&&await denied(()=>run(o,holds[1-i].value)));
+     check(marker+' allows one signed release, never a different actor, replay, stale write or RSVP',
+       await denied(()=>run(r,release.value))&&await held()===1&&!!await run(o,release.value)&&
+       await held()===0&&await denied(()=>run(o,release.value))&&await denied(()=>view(o,holds[1-i].value))&&await replies()===before);
+     await sql("DELETE FROM community_event_changes WHERE event_id=? AND json_extract(fields,'$[0]')=?",id,marker).run();
+     const again=await select((await view(o)).actions.find(x=>x.label.startsWith(original)));
+     await view(o,again.value);
+   }
    await sql("UPDATE site_settings SET value=? WHERE key='discordDirectoryHidden'",
      JSON.stringify({[person]:'discord-only-optout-v1',[member(16)]:'discord-only-optout-v1'})).run();
    const privateAction=(await view(o)).actions.find(x=>x.label.startsWith('Review private hold'));

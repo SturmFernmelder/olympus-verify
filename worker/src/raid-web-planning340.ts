@@ -38,7 +38,7 @@ async function eventRead(env:Env,a:GuildActor219,id:unknown){
 // provider must never block ordinary signup controls or populate a cache.
 async function activeHandoff391(env:Env,e:CalendarEvent219){
  const link=links389[e.id];
- if(!link?.signup||e.status!=='scheduled'||e.starts_at<=now()||e.signup_cutoff<=now()||
+ if(!link?.signup||e.status!=='scheduled'||e.starts_at<=now()||
     link.starts!==e.starts_at||link.ends!==e.starts_at+60*e.duration_min)return null;
  const proof=await env.DB.prepare(`SELECT ${handoffRaw391} proof FROM community_events
    WHERE id=?1 AND revision=?2 AND status='scheduled' AND starts_at>unixepoch() AND retain_until>unixepoch()`)
@@ -63,7 +63,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
    const tools=(await available356(env,a,staff)).map(({key,label})=>({key,label}));
-   const handoff=tools.some(t=>t.key==='transfer')&&!!await activeHandoff391(env,e).catch(()=>null);
+   const handoff=(e.signup_cutoff>now()||staff&&!manager?.delegated)&&tools.some(t=>t.key==='transfer')&&!!await activeHandoff391(env,e).catch(()=>null);
    return {eventId:e.id,revision:e.revision,copy,starts:e.starts_at,signupCutoff:e.signup_cutoff,closed:e.status!=='scheduled'||e.starts_at<=now(),
      signupPaused:e.signup_paused_at!=null,signupDeadline:e.signup_deadline,signupOpen:e.status==='scheduled'&&e.starts_at>now()&&e.signup_cutoff>now(),
      canChangeWindow:staff&&e.status==='scheduled'&&e.starts_at>now()&&(e.signup_deadline??0)>now()&&e.signup_paused_at!==0,

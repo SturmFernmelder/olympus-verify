@@ -7,7 +7,7 @@ import {safeDiscordText219} from './guild-utilities219';
 type Transfer=Awaited<ReturnType<typeof fetchTransfer391>>;
 type Entry=[string,string,string|null,string|null,string|null,number|null,string?,string?,string?,number?];
 type Plan={origin:string;position:number;entered:number;plan:string;version:string};
-type Review={ref:Awaited<ReturnType<typeof reference343>>;action:string;missing:string;reserved:number;
+type Review={ref:Awaited<ReturnType<typeof reference343>>;action:string;missing:string;reserved:number;releaseOnly:boolean;
  update:(subject:string,version:string,plan:string)=>Promise<void>};
 const order=['tank','healer','melee','ranged','tentative','bench','absent'];
 const labels=new Map([...order,'yes','damage'].map(k=>[k,k[0].toUpperCase()+k.slice(1)]));
@@ -47,8 +47,9 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
      manage:!decision&&['reserved','standby'].includes(plan.plan),
      text:'#'+plan.position+' · Earlier '+label(plan.origin)+' · Missing from current list · '+(decision||plan.plan)};
    const key=plan&&subject?plan.version+String(row.priority)+String(row.role):'';
-   const manage=!!key&&external.ends===e.starts_at+60*e.duration_min&&(
-     row.priority===0&&x[0]!=='absent'||plan?.plan==='reserved'&&!decision&&x[2]!=='no');
+   const manage=!!key&&!decision&&x[2]!=='no'&&(
+     plan?.plan==='reserved'||plan?.plan==='standby'||
+     !r.releaseOnly&&external.ends===e.starts_at+60*e.duration_min&&row.priority===0&&x[0]!=='absent');
    let text=row.text;
    if(plan){
      const state=decision?'Olympus '+decision:x[2]==='no'?'Withdrawn':
@@ -74,9 +75,10 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
      {code:'h',plan:'reserved',label:'Reserve one place',enabled:item.role<4&&item.priority===0&&p.plan!=='reserved'},
      {code:'j',plan:'standby',label:'Keep on standby',enabled:item.priority===0&&item.role!==6&&p.plan!=='standby'},
      {code:'k',plan:'released',label:'Release planning hold',enabled:p.plan==='reserved'||p.plan==='standby'}
-   ].filter(x=>x.enabled);
+   ].filter(x=>x.enabled&&(x.code==='k'||!r.releaseOnly&&external.ends===e.starts_at+60*e.duration_min));
    if(op==='m'){
-     lines.push('Reserve counts against capacity until you release it, the player says No or a seat decision replaces it. Standby frees any held place. Only the player can RSVP.');
+     lines.push(r.releaseOnly?'Signups are closed. You can release an existing hold until the raid starts.':
+       'Reserve counts against capacity until you release it, the player says No or a seat decision replaces it. Standby frees any held place. Only the player can RSVP.');
      for(const x of options)actions.push({label:x.label+(item.priority===4?'': ' · #'+p.position),value:await r.ref.token(x.code,item.key)});
    }else{
      const next=options.find(x=>x.code===op);
@@ -94,6 +96,7 @@ export async function privateHandoff391(e:CalendarEvent219,external:Transfer,pag
      external.queued+' queued · '+external.duplicateRows+' duplicate rows · '+(external.skipped-external.duplicateRows-external.queued)+' unsupported or incomplete.',
    'Original order · '+r.reserved+' reserved places · '+earlier.length+' earlier replies unavailable for comparison. Only the player can confirm a preference.'
  ];
+ if(r.releaseOnly)lines.push('Signups are closed. Only existing holds can be released.');
  if(external.ends!==null&&external.ends!==e.starts_at+60*e.duration_min)
    lines.push('The end times differ. Review both schedules before relying on availability.');
  lines.push(...entries.slice((page-1)*10,page*10).map(x=>x.text));

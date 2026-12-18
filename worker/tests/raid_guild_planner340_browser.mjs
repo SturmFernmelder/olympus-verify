@@ -474,13 +474,13 @@ export async function checkGuildPlanner340(root,check){
    const friday='rW5OoYQFUuI77e8u_TOOFQ',saturday='wgDtefn8l4WV1-sFnCa7fA';
    const post=id=>'https://discord.com/channels/1578862258392408185/'+id+'/'+id;
    const original=post('1580752485042233465'),other=post('1580752989419864275');
-   let count=0,attempts=0,reviewer=true,paired=true,answer='ok',release;
+   let count=0,attempts=0,reviewer=true,paired=true,answer='ok',release,signupOpen=true;
    function mountPair(eventId){
      root.replaceChildren();
      const panel=mountGuildPlanning340(root,{eventId,api:async(method,url,data)=>{
        const q=new URL(url,location.href).searchParams;
        if(method==='GET'&&q.get('view')==='signup')return {viewer,eventId,revision:6,manager:reviewer,handoff:paired,handoffManager:reviewer&&paired,
-         tools:[{key:'transfer',label:transfer}],signupOpen:true,signupCutoff:forumStart,targets:[],questions:[],assigned:[],starts:forumStart};
+         tools:[{key:'transfer',label:transfer}],signupOpen,signupCutoff:forumStart,targets:[],questions:[],assigned:[],starts:forumStart};
        if(method==='GET'&&q.get('view')==='roster')return {viewer,rows:[]};
        if(method==='GET'&&q.get('view')==='handoff'){
          count++;
@@ -528,6 +528,9 @@ export async function checkGuildPlanner340(root,check){
    check('a viewer change clears the comparison and previous organizer controls',!root.querySelector('li')&&!read('Roster notes')&&!read('Raid-Helper roster'));
    answer='ok';mountPair(saturday);await until(()=>read('Original signup post'));
    check('Saturday links only its own original',read('Original signup post').href===other);
+   signupOpen=false;mountPair(friday);await until(()=>read('Original signup post'));
+   check('paused signups keep the organizer comparison and release shortcut',!!read('Raid-Helper roster')&&read('Original signup post').href===original);
+   signupOpen=true;
    const before=count;
    reviewer=false;mountPair(friday);await until(()=>read('My Raid-Helper RSVP'));
    check('a member sees their own shortcut without prefetching the organizer list',count===before&&attempts===1&&!read('Raid-Helper roster'));

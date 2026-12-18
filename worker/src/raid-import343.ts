@@ -71,8 +71,13 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
           ORDER BY v.id DESC LIMIT 1),1)`:''}
    )
    `;
+ // Releasing an existing hold is a roster decision, not a signup. Only
+ // matched organizers may review holds until the start. Fresh reservations
+ // and moves to standby still require an open window at the write itself.
+ const releaseOnly=!!page&&e.signup_cutoff<=now();
  const allowed=`WHERE e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.status='scheduled'
-    AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch() AND e.starts_at>unixepoch() AND ${cutoffSql332()}>unixepoch()
+    AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch() AND e.starts_at>unixepoch()
+    AND ${cutoffSql332()}${releaseOnly?'<=':'>'}unixepoch()
     AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
     AND ${qualifiesSql('?5')} AND (${manager.sql}) AND EXISTS(SELECT 1 FROM site_settings v
       WHERE v.key='raid-tools343:transfer:'||e.id AND v.updated_by IS NULL AND json_extract(v.value,'$.nonce')=?7
@@ -107,6 +112,7 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
  if(page){
    if(row.transition===undefined||modeOf(row.transition)==='local'||!row.roster||row.unmatched===undefined)stale343();
    const update=async(subject:string,version:string,plan:string)=>{
+     if(releaseOnly&&plan!=='released')stale343();
      const n=args.length,who='?'+(n+1),prior='?'+(n+2),next='?'+(n+3),mode='?'+(n+4),until='?'+(n+5);
      // Re-evaluate the same eligibility, visibility, actor, event, pairing,
      // capacity, and previous plan in the update. No synthetic signup.
@@ -127,7 +133,7 @@ async function reconciliation344(env:Env,a:GuildActor219,e:CalendarEvent219,nonc
        .bind(...args,subject,version,plan,row.transition,Number(action.slice(1,11)))]);
      if(write.meta.changes!==1)throw new OpsInput343('The plan, access or available places changed. Refresh the comparison. No RSVP was written.');
    };
-   return privateHandoff391(e,external,page,row.roster,row.unmatched,{ref,action,update,reserved:row.reserved??0,missing:row.missing??'[]'});
+   return privateHandoff391(e,external,page,row.roster,row.unmatched,{ref,action,update,releaseOnly,reserved:row.reserved??0,missing:row.missing??'[]'});
  }
  return [
    'Organizer comparison · '+(row.eligible-row.answered)+' awaiting personal confirmation · '+row.answered+' already answered in Olympus (including '+row.withdrawals+' No) · '+(external.usable-row.eligible)+' without confirmed local eligibility.',
@@ -150,7 +156,9 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  const locked=isLinked389(e.id)&&!!links389[e.id].signup&&links389[e.id].ends>now()&&ref.hasStoredPair;
  if(locked&&(value==='form'||value.startsWith('c')))stale343();
  const planning=/^[mhjk]/.test(value);
- if(planning&&(!paired||!active||!ref.valid))stale343();
+ const reviewClosed=paired&&!active&&e.status==='scheduled'&&e.starts_at>now()&&
+    (value==='view'||!!page||/^[mk]/.test(value));
+ if(planning&&(!paired||(!active&&!reviewClosed)||!ref.valid))stale343();
  const actions:NonNullable<OpsView343['actions']>=[];
  const lines=['Only a matching Discord account can confirm its own preference. Existing Olympus responses and seat decisions are preserved.'];
  if(value.startsWith('c')&&value.slice(11,12)===':'){
@@ -167,7 +175,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
     actions.push({label:'Disconnect this source',value:await ref.token('c','')});
  }
  const id=setup?value==='form'?fields.id!:value.slice(11).split(':')[0]!:connected;
- if(!id||!active){
+ if(!id||(!active&&!reviewClosed)){
     if(value!=='view')stale343();
     lines.push(!active?'Transfers close with signups.':mode==='finish'?'No matching source. Use your Olympus signup.':ref.manager?'Enter the numeric Raid-Helper event ID to review the pairing.':'The organizer has not connected a matching Raid-Helper event.');
     return {title,lines,actions,form:!locked&&mode==='open'&&active&&ref.manager};
@@ -205,6 +213,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
      links=result.links;
    }
  }
+ if(reviewClosed)return {title,lines,actions,links};
  if(existing?.results.length)lines.push('You already responded in Olympus. Your current response takes priority.');
  else if(!mine)lines.push('No unique supported response for this Discord account. Use the normal Olympus signup.');
  else{
