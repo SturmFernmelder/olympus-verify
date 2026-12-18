@@ -15,6 +15,8 @@ import {forumEnabled342} from './raid-forum342';
 import {autoKind384,autoScope384,autoAuthority384,noTransfer384} from './event-scope384';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 import {creatorVisible386} from './event-creator386';
+import {isLinked389} from './raid-linked-config389';
+import {linkedStatus389} from './raid-linked389';
 import {describe387} from './event-description387';
 import {nativeCopy387,eventsPath349,inventory349,NativeCollision384,nativeBot349,nativeDigest349,nativePayload349,ownedNative349,readNative349,
   type NativePlan349} from './raid-native349-provider';
@@ -87,7 +89,7 @@ function transfer384(s:Source):string|undefined{
      entry.starts!==s.starts||!Number.isSafeInteger(entry.retain)||entry.retain<=now())throw changed();
   return entry.data;
 }
-const canPublish=(s:Source)=>s.status==='scheduled'&&!s.closed&&!s.paired&&
+const canPublish=(s:Source)=>!isLinked389(s.id)&&s.status==='scheduled'&&!s.closed&&!s.paired&&
   s.starts>now()&&s.starts<=now()+366*86400&&[s.starts,s.ends].every(Number.isSafeInteger)&&
   s.ends-s.starts>=900&&s.ends-s.starts<=43200&&plainName(s.name);
 const identity=(s:Source)=>[guild,bot,s.id,s.actor,s.birth,s.generation];
@@ -285,6 +287,7 @@ const statusView=(q:Receipt):OpsView343=>({title,lines:[message352(q),...issue35
 
 // This is a signed local receipt, never fresh evidence of provider access.
 export async function listingSummary350(env:Env,id:string,revision:number,raw:string|null){
+  if(isLinked389(id))return (await linkedStatus389(env,id,revision)).line;
   if(!raw)return 'No listing receipt. Preview an unpaired date in Discord Scheduled Event.';
   const q=await parse(env,id,raw);
   if(q.mode==='live')return q.revision===revision?'Linked receipt. Open Discord Scheduled Event to verify the original.':
@@ -297,6 +300,11 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const [row]=await guildActorBatch219(env,a,[source(env,e.id,await privacySubjectKey(env,a.id))]);
   const s=row?.results[0] as Source|undefined;
   if(!s||s.actor!==a.id||s.birth!==a.birth||s.version!==a.version||s.generation!==a.generation||s.revision!==e.revision)throw changed();
+  if(isLinked389(s.id)){
+    if(value!=='view')throw changed();
+    const linked=await linkedStatus389(env,s.id,s.revision);
+    return {title,lines:[linked.line],actions:[refresh],links:links(linked.native??null)};
+  }
   const q=s.raw===null?null:await parse(env,s.id,s.raw);
   if(q&&q.issuer!==await issuer(env,s))throw changed();
   if(value==='recover'&&q)return statusView(await recover(env,s,q,a));
@@ -581,6 +589,7 @@ export async function nativeLink384(env:Env,id:string,revision:number):Promise<s
 // calendar date. It does not override a previous manual stop, unsuccessful
 // delivery, conflicting inventory or transfer to another publisher.
 export async function ensureNative384(env:Env,id:string,revision:number):Promise<NativeResult384>{
+  if(isLinked389(id))return {state:'existing'};
   if(!enabled(env)||!valid.test(id)||!Number.isSafeInteger(revision))return {state:'held',stage:'source'};
   let stage:Stage385='source';
   try{

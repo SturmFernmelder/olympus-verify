@@ -13,7 +13,7 @@ export const eventsPath349=server+'/scheduled-events';
 const location='World of Warcraft · Olympus Forever';
 const obj=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const iso=(at:number)=>new Date(1000*at).toISOString();
-const seconds=(v:unknown)=>{
+export const seconds349=(v:unknown)=>{
   if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.0{1,6})?(?:Z|\+00:00)$/.test(v))return NaN;
   const n=Date.parse(v)/1000;
   return Number.isSafeInteger(n)&&iso(n).slice(0,19)===v.slice(0,19)?n:NaN;
@@ -49,7 +49,7 @@ export const nativePayload349=(p:NativePlan349,id:string,mark:string)=>({
   entity_metadata:{location},privacy_level:2,entity_type:3,channel_id:null,description:description(id,mark)
 });
 
-export async function nativeBot349(env:Env,creating:boolean){
+export async function nativeBot349(env:Env,creating:boolean,foreign=false){
   const [self,group,member]=await Promise.all(['/users/@me',server,server+'/members/'+bot].map(p=>discord(env,'GET',p)));
   const b=self.value,m=member.value;
   // No channel overwrite can grant a guild-level permission. Use the common
@@ -57,8 +57,8 @@ export async function nativeBot349(env:Env,creating:boolean){
   const has=(bit:bigint)=>memberAllows(bot,group.value,m,{guild_id:guild,id:guild,permission_overwrites:[]},1n<<bit);
   if(self.status!==200||!obj(b)||b.id!==bot||b.bot!==true||group.status!==200||member.status!==200||
     !obj(m)||!obj(m.user)||m.user.bot!==true||!Array.isArray(m.roles)||holdsForeverQuarantine338(m.roles)||
-    m.communication_disabled_until!=null||!(has(44n)||!creating&&has(33n)))
-    throw new OpsInput343('Check Create Events on Olympus Verify in Forever and resolve any moderator hold. No permission changes are made here.');
+    m.communication_disabled_until!=null||!(foreign?has(33n):has(44n)||!creating&&has(33n)))
+    throw new OpsInput343('Check '+(foreign?'Manage':'Create')+' Events on Olympus Verify in Forever and resolve any moderator hold. No permission changes are made here.');
 }
 
 export async function readNative349(env:Env,id:string,mark:string,expected:string,copy?:string,prior?:{digest:string;copy?:string}){
@@ -80,7 +80,7 @@ export async function ownedNative349(env:Env,id:string,mark:string,expected:stri
      v.entity_type!==3||v.channel_id!==null||v.privacy_level!==2||v.recurrence_rule!=null||v.image!=null||
      !await matches387(env,id,mark,v.description,copy)||!obj(v.entity_metadata)||v.entity_metadata.location!==location||
      typeof v.name!=='string'||!v.name||v.name.length>80||typeof v.status!=='number'||![1,2,3,4].includes(v.status))throw unavailable();
-  const starts=seconds(v.scheduled_start_time),ends=seconds(v.scheduled_end_time);
+  const starts=seconds349(v.scheduled_start_time),ends=seconds349(v.scheduled_end_time);
   if(!(ends>starts))throw unavailable();
   const p={starts,ends,name:v.name};
   return {...p,id:v.id,status:v.status,copy,digest:await nativeDigest349(env,p)};
