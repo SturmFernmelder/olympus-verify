@@ -28,6 +28,8 @@ module.exports=()=>{
       if(mode==='limits')return new Response(null,{status:429});
       if(mode==='foreign')return Response.json({...current,author:{id:member,bot:true}});
       if(mode==='drift')return Response.json({...current,content:'Unexpected revision'});
+      if(mode==='driftItinerary')return Response.json({...current,
+        embeds:current.embeds.map(e=>({...e,description:'Other meeting place'}))});
       if(mode==='stringScan'||mode==='negativeScan')return Response.json({...current,
         embeds:current.embeds.map(e=>({...e,content_scan_version:mode==='stringScan'?'4':-1}))});
       if(mode==='extraFooter')return Response.json({...current,

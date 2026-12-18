@@ -27,7 +27,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
   };
   try{
     await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-      VALUES(?1,?1,'Sunday return','Private preparation note',?2,180,?2+10800,?3,unixepoch(),unixepoch(),?2+10800+2592000)`).bind(id,start,o.id).run();
+      VALUES(?1,?1,'Sunday return','Meet at Hyjal / bring water. @everyone https://example.org',?2,180,?2+10800,?3,unixepoch(),unixepoch(),?2+10800+2592000)`).bind(id,start,o.id).run();
     const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',raidRole:'healer',revision:0},'PUT',env);
     const original=await replies(),preview=await api(officerCookie,'/events/discord?eventId='+id,null,'GET',env);
     const published=await post('/events/discord/publish',{eventId:id,revision:1,opId:'p'.repeat(22),payloadHash:preview.data.payloadHash});
@@ -39,6 +39,9 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
       (await visibilityState382(base,r,id,1))?.shown&&await visibility382(base,r,id,1,'hide')===false&&await replies()===original);
     ok('Embed Links is required before adding the roster',!(await tick('noembed')).edited);
     const upgraded=await tick(),first=await read(),shown=JSON.stringify(upgraded.current.embeds);
+    ok('the existing announcement projects the public calendar itinerary with signed fields and no free-text links or mentions',
+      upgraded.current.embeds[0]?.description?.includes('Meet at Hyjal / bring water.')&&!/@everyone|example\.org/.test(shown)
+      &&!JSON.stringify(first).includes('bring water'));
     ok('current legacy publication gets one silent in-place roster without changing its approval or signups',
       upgraded.created===1&&upgraded.edited===1&&upgraded.current.content===before.current.content&&
       JSON.stringify(upgraded.current.components)===JSON.stringify(before.current.components)&&
@@ -49,7 +52,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     await edit(1,{durationMin:240});
     ok('the announcement hint recognizes a stale published revision',
       !!await db.prepare('SELECT 1 WHERE '+announcementDue375).first());
-    for(const mode of ['quarantine','limits','foreign','drift','driftFields','stringScan','negativeScan','extraFooter']){
+    for(const mode of ['quarantine','limits','foreign','drift','driftFields','driftItinerary','stringScan','negativeScan','extraFooter']){
       const refused=await tick(mode),held=await read();
       ok('an announcement holds on '+mode+' and keeps the prior message',refused.edited===1&&held.state==='posted'&&
         held.message_id===old.message_id&&held.claim_nonce===old.claim_nonce&&held.payload_hash===old.payload_hash&&
@@ -153,12 +156,17 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     ok('the automatic sweep applies the approved edit in place without dropping the roster',
       renewed.created===1&&renewed.edited===15&&renewed.current.content.includes('Reviewed correction')&&
       JSON.stringify(renewed.current.embeds)===shown&&(await read()).message_id===old.message_id);
-    const cancelled=await post('/events/cancel',{eventId:id,revision:8});
+    await edit(8,{details:'Gather under the south arch.'});
+    const revised=await tick();
+    ok('a details-only edit replaces the itinerary and leaves all signup fields and IDs intact',
+      revised.current.embeds[0].description.includes('south arch')&&!JSON.stringify(revised.current).includes('bring water')
+      &&revised.current.id===old.message_id&&revised.created===1&&revised.edited===16&&await replies()===kept);
+    const cancelled=await post('/events/cancel',{eventId:id,revision:9});
     await db.prepare('UPDATE community_events SET starts_at=unixepoch()-1,ends_at=unixepoch()-1+duration_min*60 WHERE id=?').bind(id).run();
     const stopped=await tick(),receipt=await read();
     ok('a cancellation still clears the verified roster after the start without deleting or posting again',
       cancelled.status===200&&stopped.current.content.includes('Raid cancelled')&&!stopped.current.components.length&&!stopped.current.embeds.length&&
-      receipt.cleanup_requested===1&&receipt.message_id===old.message_id&&stopped.edited===16&&stopped.created===1&&
+      receipt.cleanup_requested===1&&receipt.message_id===old.message_id&&stopped.edited===17&&stopped.created===1&&
       !(await tick()).unexpected&&await replies()===kept);
   }finally{
     await db.batch(['community_event_signups','community_event_changes','community_event_deliveries','community_events'].map(table=>

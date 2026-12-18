@@ -8,21 +8,47 @@ import { palette357,raidTheme357,raidIcon357,readTheme357 } from './raid-theme35
 import {fieldsDigest382,validFields382,type Snapshot382} from './raid-snapshot382';
 import {raidEmbedKeys383,readRosterFields382,type RosterField382} from './raid-roster-view382';
 import {siteMemberLink} from './site-return';
+import {sign} from './site-core';
+import {activityLines388} from './event-description387';
 
-export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string;display375?:CardDisplay375;roster382?:string};
+export type ForumEvent342 = {id:string;revision:number;starts_at:number;duration_min:number;title:string;display375?:CardDisplay375;roster382?:string;publicDetails388?:string|null};
 type Result = {state:'posted'|'refused'|'unknown';threadId?:string;messageId?:string};
 const forum = {guild:OLYMPUS_FOREVER_ID,channel:FOREVER_RAID_SIGNUPS,host:''};
 const isObject = (v:unknown):v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
 const snow = (v:unknown):v is string => typeof v==='string' && /^[1-9]\d{16,19}$/.test(v);
 const empty = (v:unknown) => Array.isArray(v) && v.length===0;
 
-/** Only the same public fields as the announcement. Never include the raid's
- * free-form preparation, signup answers, participants or organizer identity. */
+/** Preserve this exact title/time representation. Signed historical approval,
+ * archive and board receipts all use these bytes, including the UTC name. */
 export function forumPreview342(e:ForumEvent342):{name:string;content:string} {
   if(typeof e.title!=='string'||!e.title.length||e.title.length>80||e.title.trim()!==e.title||
     /[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069\uFEFF]|@(?:everyone|here)|<[@#]/iu.test(e.title))
     throw Error('Choose a plain raid title without mentions before scheduling a forum post.');
   return {name:new Date(e.starts_at*1000).toISOString().slice(0,10)+' UTC · '+e.title,content:contentOf(e,forum)};
+}
+
+// Calendar parity (17 Dec 2026). Only the explicit, fenced public projection
+// can add details. A calendar row's raw details property is never a fallback.
+function withDetails388(e:ForumEvent342,base:string){
+  const raw=e.publicDetails388;
+  if(!raw)return base;
+  if(typeof raw!=='string'||raw.length>500)throw Error('invalid_public_raid_notes');
+  const copy=activityLines388(raw,false,600);
+  return copy?base+'\n\n'+copy:base;
+}
+export function forumDisplay388(e:ForumEvent342){
+  const base=forumPreview342(e).content;
+  const preview=withDetails388(e,base);
+  return {name:heading375(e),content:preview===base?base:base+'\n\n**Added on verified roster refresh**'+preview.slice(base.length)};
+}
+// Store only an independent MAC. Neither a new format nor a directory
+// opt-out invalidates an organizer's existing title/time approval.
+const bodyMac388=(env:Env,id:string,thread:string,revision:number,text:string)=>
+  sign(env.COOKIE_SECRET,'forum-copy388',JSON.stringify([forum.guild,forum.channel,id,thread,revision,text]));
+export function copySeal388(env:Env,e:ForumEvent342,thread:string,display?:CardDisplay375){
+  const base=display?editedBody375(e,display).content:forumPreview342(e).content;
+  const content=!display||display==='open'?withDetails388(e,base):base;
+  return base!==content?bodyMac388(env,e.id,thread,e.revision,content):undefined;
 }
 
 function allowed(env:Env,e:ForumEvent342,redacting=false):boolean {
@@ -57,7 +83,6 @@ function activeThread(t:Record<string,unknown>,name:string,archived=false):boole
     t.thread_metadata.archived===archived && t.thread_metadata.locked===false;
 }
 
-// The shared notice still carries only the previously approved title and time.
 // These controls are identical for every player and contain no RSVP state.
 // Buttons on a .380 or earlier starter stay valid until the next calendar edit.
 function signupRows381(id:string,revision:number):ActionRow[]{
@@ -73,8 +98,7 @@ function signupRows381(id:string,revision:number):ActionRow[]{
   ]},actions];
 }
 
-// Only the signed public title and time are placed inside this embed. The
-// existing immutable art catalogue is selected locally from the title. A
+// The existing immutable art catalogue is selected locally from the title. A
 // room without Embed Links receives the same text and controls without art.
 function publicCard381(content:string,eventId:string,fields?:RosterField382[]){
   const title=/^\*\*(.+)\*\*\n/.exec(content)?.[1]?.replace(/\\(.)/gu,'$1');
@@ -130,8 +154,8 @@ function openStarter381(m:unknown,thread:string,e:ForumEvent342,content:string){
 export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown,archived=false){
   const preview=forumPreview342(e);
   return threadIdentity(t)&&t.id===id&&(activeThread(t,preview.name,archived)||activeThread(t,heading375(e),archived))&&
-    (openStarter381(m,id,e,preview.content)||
-     openStarter381(m,id,e,editedBody375(e,'open').content)||
+    (openStarter381(m,id,e,withDetails388(e,preview.content))||
+     openStarter381(m,id,e,withDetails388(e,editedBody375(e,'open').content))||
      ((e.display375==='closed'||e.starts_at<=now())&&starter(m,id,editedBody375(e,'closed').content,[])));
 }
 function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:string|false=false,fields?:RosterField382[]):boolean {
@@ -156,7 +180,9 @@ export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Pr
     const {id,revision,starts_at,duration_min,title}=event;
     const e={id,revision,starts_at,duration_min,title};
     if(!allowed(env,e))return refused;
-    const {name,content}=forumPreview342(e);
+    // No free text or roster on POST. Only a verified, settled thread may
+    // receive either projection through the signed refresh below.
+    const {name,content}=forumDisplay388(e);
     // Offer Hide from the first frame, before the first roster refresh.
     const components=rosterRows382(e);
     const path='/guilds/'+forum.guild,channel='/channels/'+forum.channel;
@@ -188,7 +214,7 @@ export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Pr
 }
 
 /** Only the presentation changes. Both representations derive from the
- * authorized public fields. No mention, RSVP, note or private link is carried. */
+ * authorized public fields. No mention, RSVP note or private link is carried. */
 export type CardDisplay375='open'|'closed'|'cancelled';
 // Friday evening in Chicago is already Saturday in UTC. Keep the thread
 // date on the same local day as the weekly plan and let Discord localize the time.
@@ -207,7 +233,7 @@ function editedBody375(e:ForumEvent342,mode:CardDisplay375) {
   return {content,components:mode==='open'?signupRows381(e.id,e.revision):[],allowed_mentions:{parse:[]}};
 }
 
-type Prior375={revision:number;starts:number;retain:number;display375?:CardDisplay375;roster382?:string;token:string};
+type Prior375={revision:number;starts:number;retain:number;display375?:CardDisplay375;roster382?:string;token:string;copy388?:string};
 const currentThread375=(t:unknown,id:string):t is Record<string,unknown>&{id:string;name:string}=>
   threadIdentity(t)&&t.id===id&&typeof t.name==='string'&&!!t.name&&activeThread(t,t.name);
 
@@ -231,13 +257,16 @@ async function matchPrevious375(env:Env,id:string,thread:string,m:unknown,prior:
   }
   const e={id,title,duration_min,revision:prior.revision,starts_at:prior.starts,roster382:prior.roster382};
   const body=editedBody375(e,mode);
-  const content=prior.display375?body.content:forumPreview342(e).content;
+  const base=prior.display375?body.content:forumPreview342(e).content;
+  if(prior.copy388&&(mode!=='open'||!text.startsWith(base+'\n\n')||
+      prior.copy388!==await bodyMac388(env,id,thread,e.revision,text)))return false;
+  const content=prior.copy388?text:base;
   return mode==='open'?openStarter381(m,thread,e,content)&&await signed(prior,e):starter(m,thread,content,[]);
 }
 
-/** Loss of organizer access may only subtract our own signed projection.
- * Reconstruct the exact old card, keep its original text and two RSVP rows
- * and verify the unchanged starter if a previous scrub lost its response. */
+/** Loss of organizer access may only subtract our own signed projections.
+ * Keep the original approved title/time and RSVP controls. Verify the
+ * reduced starter as well if a previous scrub lost its response. */
 export async function clearRoster382<P extends Prior375>(env:Env,id:string,thread:string,prior:P[],
     signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>,current:()=>Promise<boolean>):Promise<P|null>{
   if(!validForeverInstall(env)||!snow(thread)||!prior.length)return null;
@@ -246,17 +275,19 @@ export async function clearRoster382<P extends Prior375>(env:Env,id:string,threa
   const [self,g,bot,c,t,m]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,
     '/channels/'+forum.channel,path,msg].map(p=>discord(env,'GET',p)));
   if([self,g,bot,c].some(r=>r.status!==200)||!isObject(self.value)||self.value.id!==VERIFY_APP_ID||
-    self.value.bot!==true||!usableForum(c.value)||!raidPublisherAllows342(g.value,bot.value,c.value)||
-    !memberAllows(VERIFY_APP_ID,g.value,bot.value,c.value,1n<<14n))return null;
+    self.value.bot!==true||!usableForum(c.value)||!raidPublisherAllows342(g.value,bot.value,c.value))return null;
   if(t.status!==200||!currentThread375(t.value,thread)||m.status!==200||!isObject(m.value))return null;
   for(const p of prior){
-    if(!p.roster382||p.display375&&p.display375!=='open')continue;
-    const clean={...p,roster382:undefined};
+    if(!(p.roster382||p.copy388)||p.display375&&p.display375!=='open')continue;
+    const clean={...p,roster382:undefined,copy388:undefined};
     if(await matchPrevious375(env,id,thread,m.value,clean,signed))return p;
     if(!await matchPrevious375(env,id,thread,m.value,p,signed))continue;
-    const content=starterText381(id,m.value,readFields382(m.value)??undefined);
+    const text=starterText381(id,m.value,readFields382(m.value)??undefined);
+    const content=p.copy388?text?.split('\n\n')[0]:text;
     if(!content||!await current())return null;
-    const patch=await discord(env,'PATCH',msg,publicBody381(content,signupRows381(id,p.revision),id));
+    const themed=Array.isArray(m.value.embeds)&&m.value.embeds.length>0;
+    const rich=themed&&memberAllows(VERIFY_APP_ID,g.value,bot.value,c.value,1n<<14n)?id:false;
+    const patch=await discord(env,'PATCH',msg,publicBody381(content,signupRows381(id,p.revision),rich,themed));
     if(patch.status!==200||!await matchPrevious375(env,id,thread,patch.value,clean,signed))return null;
     const verify=await discord(env,'GET',msg);
     if(verify.status===200&&await matchPrevious375(env,id,thread,verify.value,clean,signed))return p;
@@ -270,10 +301,11 @@ export async function clearRoster382<P extends Prior375>(env:Env,id:string,threa
 export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342,id:string,mode:CardDisplay375,
   prior:P[],signed:(p:Prior375,e:ForumEvent342)=>Promise<boolean>,stage:(observed:P,rich:boolean)=>Promise<boolean>,
   current:()=>Promise<boolean>,snapshot?:Snapshot382,keepOriginal=false) {
-  const redacting=mode!=='open'&&prior.some(p=>p.roster382);
+  const redacting=mode!=='open'&&prior.some(p=>p.roster382||p.copy388);
   if(!allowed(env,e,redacting)||!snow(id))return false;
   const target=editedBody375(e,mode);
   if(keepOriginal)target.content=forumPreview342(e).content;
+  if(mode==='open')target.content=withDetails388(e,target.content);
   const path='/channels/'+id,msg=path+'/messages/'+id,guild='/guilds/'+forum.guild;
   const [self,g,bot,room,t,m]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,
     '/channels/'+forum.channel,path,msg].map(p=>discord(env,'GET',p)));
@@ -283,7 +315,11 @@ export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342
   let observed:P|undefined;
   for(const item of prior)if(await matchPrevious375(env,e.id,id,m.value,item,signed)){observed=item;break;}
   if(!observed)return false;
-  const name=keepOriginal?t.value.name:heading375(e);
+  // A moderator's label must not block an opt-out or roster update. Only
+  // normalize our own UTC heading on an unchanged open occurrence. Compare
+  // to the committed revision, not an in-flight PATCH awaiting readback.
+  const sameOpen=mode==='open'&&prior[0]?.revision===e.revision&&(prior[0].display375??'open')==='open';
+  const name=sameOpen&&t.value.name!==forumPreview342(e).name?t.value.name:heading375(e);
   const rich=mode==='open'&&memberAllows(VERIFY_APP_ID,g.value,bot.value,room.value,1n<<14n)?e.id:false;
   const fields=rich?snapshot?.fields:undefined;
   if(mode==='open')target.components=rosterRows382(e);

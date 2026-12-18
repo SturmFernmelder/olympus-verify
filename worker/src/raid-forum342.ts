@@ -15,19 +15,26 @@ import {discordMemberFenceSql} from './discord-member-fence219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {forumIdle348,forumDefaultsSql348} from './raid-preferences348';
-import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,sendForum342,type ForumEvent342} from './raid-forum-provider342';
+import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,forumDisplay388,copySeal388,sendForum342,type ForumEvent342} from './raid-forum-provider342';
+import {autoKind384,noTransfer384} from './event-scope384';
+import {creatorVisible386} from './event-creator386';
 
 const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{16,19}$/;
 type Source=ForumEvent342&{status:string;cutoff:number;retain:number;closed:number;actor:string;birth:string;version:number;generation:string|null};
 type Identity=Pick<Source,'actor'|'birth'|'version'|'generation'>;
 type State='none'|'queued'|'stale'|'claimed'|'posted'|'unknown'|'refused';
-type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string;display375?:CardDisplay375;refreshAfter?:number;refreshPending?:Entry;roster382?:string;clearSeal382?:string;checked382?:number;generation382?:number;marker382?:number};
+type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string;display375?:CardDisplay375;refreshAfter?:number;refreshPending?:Entry;roster382?:string;clearSeal382?:string;checked382?:number;generation382?:number;marker382?:number;copy388?:string;ct388?:true};
 type Operation={action:'forumPreview'|'forumSchedule'|'forumCancel';due?:number;token?:string};
 type View={state:State;paired?:boolean;refreshing?:boolean;due?:number;url?:string;token:string;name:string;content:string};
 export class ForumInput342 extends Error {}
 const closed=()=>new Error('Reopen the current raid as its original organizer in Olympus Forever.');
 export const forumEnabled342=(env:Env)=>env.EVENT_DISCORD_DELIVERY==='on'&&communityFeatures(env).has('events')&&destination(env)?.guild===OLYMPUS_FOREVER_ID;
-const eventSql=`SELECT e.id,e.title,e.revision,e.starts_at,e.duration_min,e.status,e.publication_closed closed,
+// The same public calendar and creator policy as Discord Events. Repeat
+// the check with the exact text in the last D1 guard before sending.
+const publicDetails388=()=>`CASE WHEN (e.op_id=e.id OR e.op_id GLOB 'series336:*')
+  AND e.status='scheduled' AND e.publication_closed=0 AND ${autoKind384}
+  AND ${noTransfer384} AND ${creatorVisible386('e')} THEN e.details END`;
+const eventSql=()=>`SELECT e.id,e.title,e.revision,e.starts_at,e.duration_min,e.status,e.publication_closed closed,${publicDetails388()} publicDetails388,
   ${cutoffSql332()} cutoff,e.retain_until retain,e.created_by actor,u.account_incarnation birth,u.session_version version,p.generation
   FROM community_events e JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=e.created_by
   WHERE e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
@@ -89,7 +96,7 @@ const future=` AND ${noPair349} AND e.status='scheduled' AND e.publication_close
 export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation):Promise<View>{
  if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id)||!await guildStaffNow219(env,a))throw closed();
  const key=prefix+id,db=env.DB;
- const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql).bind(id),db.prepare(
+ const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql()).bind(id),db.prepare(
    `SELECT (SELECT value FROM site_settings WHERE key=?2) value,NOT ${noPair349} AS paired`).bind(id,key)]);
  const record=records?.results[0] as {value:string|null;paired:number}|undefined;
  if(!record)throw closed();
@@ -100,7 +107,7 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  const prior=raw===null?null:parse(raw);
  const state:State=prior?.state==='queued'&&(paired||!await stillValid(env,e,prior))?'stale':prior?.state??'none';
  let preview;
- try{preview=forumPreview342(e);}catch(err){
+ try{preview=forumDisplay388(e);}catch(err){
    if(state==='none')throw new ForumInput342('Use a plain raid title without mentions for a forum post.');
    preview={name:'',content:''}; // An edited title must never strand an earlier cancellation.
  }
@@ -197,7 +204,7 @@ export async function advanceForum342(env:Env){
    return 'expired';
  }
  if(entry.state!=='queued'||entry.due>now())return 'idle';
- const e=await db.prepare(eventSql).bind(id).first<Source>();
+ const e=await db.prepare(eventSql()).bind(id).first<Source>();
  // An edit may land between selection and this read. Leave a valid
  // timer for the refresh lane instead of burning its only publication.
  if(e&&e.status==='scheduled'&&e.revision>entry.revision&&now()-entry.due<1800)return 'held';
@@ -229,7 +236,8 @@ export async function advanceForum342(env:Env){
  if(result.state==='posted'){
    if(result.threadId&&result.threadId===result.messageId&&snow.test(result.threadId)&&
       await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID).catch(()=>false)){
-     const receipt=JSON.stringify({...claimed,...result});
+     const posted:Entry={...claimed,...result,ct388:true};
+     const receipt=JSON.stringify(posted);
      const mark=db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
        WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire,receipt);
      const alerts=alertQueue370(env,id,receipt);
@@ -246,14 +254,16 @@ export async function advanceForum342(env:Env){
 // Keep it usable during the raid, even after the RSVP deadline.
 export async function reactionPost348(env:Env,id:string,revision:number){
  if(!forumEnabled342(env)||!idPattern.test(id))return null;
- const s=await env.DB.prepare('SELECT * FROM ('+eventSql+') LEFT JOIN site_settings t ON t.key=?2 WHERE NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=?1)')
+ const s=await env.DB.prepare('SELECT * FROM ('+eventSql()+') LEFT JOIN site_settings t ON t.key=?2 WHERE NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=?1)')
    .bind(id,prefix+id).first<Source&{value:string|null}>();
  if(!s?.value||s.status!=='scheduled'||s.closed||s.revision!==revision||s.starts_at+s.duration_min*60<=now())return null;
  const q=parse(s.value);
  if(q.state!=='posted'||q.revision!==revision||q.starts!==s.starts_at||q.retain!==s.retain||
     q.due<=0||q.due>now()||q.due>s.starts_at-300||!q.threadId||!snow.test(q.threadId)||q.threadId!==q.messageId||
     !await approved(env,s,q))return null;
- return {thread:q.threadId,event:{id:s.id,title:s.title,revision:s.revision,starts_at:s.starts_at,duration_min:s.duration_min,display375:q.display375,roster382:q.roster382}};
+ if(q.copy388&&q.copy388!==await copySeal388(env,s,q.threadId,q.display375))return null;
+ return {thread:q.threadId,event:{id:s.id,title:s.title,revision:s.revision,starts_at:s.starts_at,duration_min:s.duration_min,display375:q.display375,roster382:q.roster382,
+   ...(q.copy388?{publicDetails388:s.publicDetails388}:{})}};
 }
 
 export async function forumButton342(env:Env,id:string,rev:number,thread:string,message:string){
@@ -274,10 +284,12 @@ const cardMode375=`CASE WHEN e.status='cancelled' THEN 'cancelled'
 const latestRoster382=`COALESCE((SELECT MAX(h.id) FROM community_event_changes h WHERE h.event_id=e.id
     AND h.action='updated' AND json_extract(h.fields,'$[0]') IN ('raidGroup376','raidVisibility382')),0)`;
 const clearSeal382=(env:Env,id:string,x:Entry)=>sign(env.COOKIE_SECRET,'forum-roster-clear382',
- JSON.stringify([id,x.threadId,x.messageId,x.token,x.proof,x.nonce,x.starts,x.retain,x.revision,x.display375,x.roster382]));
+ JSON.stringify([id,x.threadId,x.messageId,x.token,x.proof,x.nonce,x.starts,x.retain,x.revision,x.display375,x.roster382,
+   ...(x.copy388?[x.copy388]:[])]));
 const liveOwner382=`e.publication_closed=0 AND u.in_server=1 AND u.denied=0
     AND (p.subject_id IS NULL OR p.state='active')`;
 const rosterPresent382=`CASE WHEN json_valid(f.value) THEN
+      json_type(f.value,'$.copy388')='text' OR json_type(f.value,'$.refreshPending.copy388')='text' OR
       json_type(f.value,'$.roster382')='text' OR json_type(f.value,'$.refreshPending.roster382')='text' END`;
 const refreshSource375=`FROM site_settings f JOIN community_events e ON f.key='raid-forum342:'||e.id
   LEFT JOIN site_users u ON u.discord_id=e.created_by LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
@@ -295,7 +307,7 @@ const refreshDue375=`${refreshSource375} AND CASE WHEN json_valid(f.value) THEN
       COALESCE(json_extract(f.value,'$.display375'),'open')<>${cardMode375}
       OR json_type(f.value,'$.refreshPending')='object'
       OR (e.status='scheduled' AND ${cardMode375}='open' AND (
-        json_extract(f.value,'$.generation382') IS NOT e.signup_generation
+        json_extract(f.value,'$.ct388') IS NOT 1 OR json_extract(f.value,'$.generation382') IS NOT e.signup_generation
         OR json_extract(f.value,'$.marker382') IS NOT ${latestRoster382}
         OR COALESCE(json_extract(f.value,'$.checked382'),0)<=unixepoch()-300))
     WHEN 'queued' THEN e.status='scheduled' AND json_extract(f.value,'$.revision')<e.revision
@@ -308,7 +320,7 @@ const queuedSeries375=`(json_extract(f.value,'$.series') IS NULL OR EXISTS(
 export async function advanceForumRefresh375(env:Env){
  if(!forumEnabled342(env))return 'disabled';
  const db=env.DB;
- const e=await db.prepare(`SELECT f.key,f.value,e.id,e.title,e.duration_min,e.revision,e.starts_at,e.retain_until retain,
+ const e=await db.prepare(`SELECT f.key,f.value,e.id,e.title,e.duration_min,e.revision,e.starts_at,e.retain_until retain,${publicDetails388()} publicDetails388,
    e.created_by actor,u.account_incarnation birth,u.session_version version,p.generation,e.status,e.publication_closed closed,
    ${cutoffSql332()} cutoff,${cardMode375} mode,COALESCE((${liveOwner382}),0) live382,e.signup_generation generation382,${latestRoster382} marker382 ${refreshDue375}
      ORDER BY CASE WHEN json_extract(f.value,'$.state')='queued' AND json_extract(f.value,'$.due')<=unixepoch()+300
@@ -350,7 +362,7 @@ export async function advanceForumRefresh375(env:Env){
    if(queued||!q.threadId||q.threadId!==q.messageId)return 'held';
    const sealed:Entry[]=[];
    for(const x of [q.refreshPending,q])if(x&&x.state==='posted'&&x.threadId===q.threadId&&x.messageId===q.threadId&&
-      x.roster382&&x.clearSeal382===await clearSeal382(env,e.id,x))sealed.push(x);
+      (x.roster382||x.copy388)&&x.clearSeal382===await clearSeal382(env,e.id,x))sealed.push(x);
    const seen=await clearRoster382(env,e.id,q.threadId,sealed,
      async(p,card)=>p.token===await payload(env,{...card,retain:p.retain}),
      async()=>!!await db.prepare('SELECT 1 FROM site_settings WHERE key=? AND value=? AND unixepoch()<?').bind(e.key,wire,retryAt).first());
@@ -358,19 +370,24 @@ export async function advanceForumRefresh375(env:Env){
    const clean={...seen,checked382:now(),refreshAfter:now()+600};
    delete clean.refreshPending;
    delete clean.roster382;
+   delete clean.copy388;
    delete clean.clearSeal382;
    return (await db.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?')
      .bind(JSON.stringify(clean),e.key,wire).run()).meta.changes?'redacted':'raced';
  }
  const fence=discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID));
- const guard=`EXISTS(SELECT 1 ${refreshSource375} AND ${liveOwner382} AND e.id=?1 AND f.value=?2 AND e.created_by=?4
+ // Balance independent predicates under D1's expression depth limit. Keep
+ // the projection check and all existing guards in the same atomic write.
+ const guard=`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND (${publicDetails388()}) IS ?15)
+   AND EXISTS(SELECT 1 ${refreshSource375} AND (${liveOwner382}) AND (e.id=?1 AND f.value=?2 AND e.created_by=?4
    AND u.session_version=?5 AND e.revision=?6 AND e.starts_at=?7 AND e.duration_min=?8
-   AND e.retain_until=?9 AND e.title=?10 AND ${cardMode375}=?11 AND ${fence} AND ${noPair349}
-   AND e.signup_generation=?12 AND ${latestRoster382}=?13 AND unixepoch()<?14 ${queued?'AND '+queuedSeries375+' AND '+cutoffSql332()+'>MAX(unixepoch(),json_extract(f.value,\'$.due\'))':''})`;
- const args=()=>[e.id,wire,e.key,e.actor,e.version,e.revision,e.starts_at,e.duration_min,e.retain,e.title,e.mode,e.generation382,e.marker382,retryAt];
+   AND e.retain_until=?9 AND e.title=?10) AND ${cardMode375}=?11 AND (${fence}) AND ${noPair349}
+   AND (e.signup_generation=?12 AND ${latestRoster382}=?13 AND unixepoch()<?14)
+   ${queued?'AND '+queuedSeries375+' AND '+cutoffSql332()+'>MAX(unixepoch(),json_extract(f.value,\'$.due\'))':''})`;
+ const args=()=>[e.id,wire,e.key,e.actor,e.version,e.revision,e.starts_at,e.duration_min,e.retain,e.title,e.mode,e.generation382,e.marker382,retryAt,e.publicDetails388??null];
  const save=async(next:Entry)=>{
    const json=JSON.stringify(next);
-   const saved=await db.prepare(`UPDATE site_settings SET value=?15,updated_at=unixepoch()
+   const saved=await db.prepare(`UPDATE site_settings SET value=?16,updated_at=unixepoch()
      WHERE key=?3 AND value=?2 AND ${guard}`).bind(...args(),json).run();
    if(saved.meta.changes!==1)return false;
    wire=json;return true;
@@ -384,19 +401,24 @@ export async function advanceForumRefresh375(env:Env){
    return await save(next)?'queued':'raced';
  }
  if(!q.threadId||!snow.test(q.threadId)||q.threadId!==q.messageId||q.due>now()||q.due>e.starts_at-300)return 'held';
- // Keep the original signed calendar approval, thread name and artwork on
+ // Keep the original signed calendar approval and artwork on
  // pure roster edits. The independent HMAC covers exactly the public fields.
  const keepOriginal=e.mode==='open'&&!q.display375&&e.revision===q.revision&&q.token===next.token;
  if(!keepOriginal)next.display375=e.mode;
+ next.ct388=true;
+ next.copy388=await copySeal388(env,e,q.threadId,next.display375);
+ // Discord's 6000-character cap covers author, title, description and
+ // all roster fields. Let the existing roster renderer summarize overflow.
+ const snapshotNow=()=>raidSnapshot382(env,e.id,e.revision,next.copy388?4900:5200);
  if(e.mode==='open'&&(!q.checked382||q.checked382<now()-240))await setupRaidIcons382(env).catch(()=>undefined);
- const snapshot=e.mode==='open'?await raidSnapshot382(env,e.id,e.revision):null;
+ const snapshot=e.mode==='open'?await snapshotNow():null;
  if(e.mode==='open'&&!snapshot)return 'held';
  next.checked382=now();
  next.generation382=e.generation382;
  next.marker382=e.marker382;
  if(snapshot)next.roster382=snapshot.digest;
  else delete next.roster382;
- if(snapshot&&q.roster382===snapshot.digest&&!q.refreshPending&&q.token===next.token&&
+ if(snapshot&&q.ct388&&q.copy388===next.copy388&&q.roster382===snapshot.digest&&!q.refreshPending&&q.token===next.token&&
     q.revision===e.revision&&(q.display375??'open')==='open'){
    return await save(next)?'unchanged':'raced';
  }
@@ -420,8 +442,8 @@ export async function advanceForumRefresh375(env:Env){
    async(observed,rich)=>{
      if(!await valid())return false;
      if(!rich)delete next.roster382;
-     else if(!snapshot||(await raidSnapshot382(env,e.id,e.revision))?.digest!==snapshot.digest)return false;
-     if(rich)next.clearSeal382=await clearSeal382(env,e.id,next);
+     else if(!snapshot||(await snapshotNow())?.digest!==snapshot.digest)return false;
+     if(rich||next.copy388)next.clearSeal382=await clearSeal382(env,e.id,next);
      else delete next.clearSeal382;
      return save({...observed,refreshPending:next,refreshAfter:retryAt});
    },

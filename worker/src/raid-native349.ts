@@ -30,7 +30,7 @@ const links=(id:string|null)=>id?[{label:'Open Discord event',url:url(id)}]:unde
 const stamp=(n:number)=>new Date(n*1000).toISOString().slice(0,16).replace('T',' ')+' UTC';
 const when=(p:NativePlan349)=>stamp(p.starts)+' · '+(p.ends-p.starts)/60+' minutes';
 
-type Source=NativePlan349&{id:string;revision:number;actor:string;birth:string;generation:string|null;version:number;
+type Source=NativePlan349&{id:string;revision:number;edit:number;actor:string;birth:string;generation:string|null;version:number;
   closed:number;status:string;paired:number;raw:string|null;automatic:number;community:number;transfer:string|null;
   details?:string;capacity?:number|null;creator?:string|null;handle?:string|null;shared?:number};
 // Only a fixed stage is sealed with a refused/held receipt. Neither response
@@ -45,7 +45,7 @@ const checks350={
   rejected:'Discord refused the request. Compare the title, date and location with the original before trying again.',
   forbidden:'Discord denied publication. Ask a moderator to check the bot’s current event permissions.'
 };
-type Receipt={retryAt?:number;copy?:string;draft?:string;formatted?:true;reservedStart?:number;automatic?:true;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+type Receipt={retryAt?:number;copy?:string;draft?:string;formatted?:true;reservedStart?:number;automatic?:true;pendingEdit?:number;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
 type Review={a:GuildActor219;until:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
@@ -56,7 +56,12 @@ const scheduledActor=`(${autoKind384}) AND u.in_server=1 AND u.denied=0
   AND NOT EXISTS(SELECT 1 FROM members m WHERE m.discord_id=e.created_by AND m.banned=1)`;
 const manualActor=`${qualifiesSql('e.created_by')}
   AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=e.created_by AND c.status='member' AND c.verified_at IS NOT NULL)`;
+// Only organizer edits that advance the date revision count. RSVP, seat,
+// reminder and other metadata records in this same table cannot qualify.
 const source=(env:Env,id:string,marker:string|null=null,automatic=false)=>env.DB.prepare(`SELECT e.id,e.title name,e.revision,e.starts_at starts,e.ends_at ends,
+  COALESCE((SELECT c.id FROM community_event_changes c WHERE c.event_id=e.id AND c.action='updated' AND c.actor IS NOT NULL
+    AND json_extract(c.fields,'$[0]') IN ('title','details','startsAt','durationMin','capacity','roleTargets',
+       'signupDeadline','compositionTargets','attendanceTags339','status') ORDER BY c.id DESC LIMIT 1),0) edit,
   e.created_by actor,e.status,e.publication_closed closed,u.account_incarnation birth,u.session_version version,p.generation,
   ${automatic?1:0} automatic,e.op_id='community370:'||e.id community,
   e.details,e.capacity,(${autoKind384}) shared,u.username handle,
@@ -216,7 +221,7 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
             result.id=written.id;
             // Only the verified successful write response can grant one
             // later GET. A missing or malformed write reply cannot do so.
-            const pending:Receipt={...result,pendingStatus:stop?terminal:1};
+            const pending:Receipt={...result,pendingEdit:s.edit,pendingStatus:stop?terminal:1};
             try{
               const read=await readNative349(env,s.id,mark,written.id,copy.copy,id&&q?q:undefined);
               if(read.status===written.status&&read.digest===written.digest&&read.copy===written.copy)
@@ -431,24 +436,36 @@ async function redactNative387(env:Env,id:string,raw:string,q:Receipt){
 }
 
 // Consume the sealed read allowance before any external I/O. A crash,
-// moderator hold, expired authority, changed occurrence or second outage
-// leaves the receipt available for manual inspection only. No delivery here.
+// moderator hold, expired authority or second outage leaves the receipt
+// available for manual inspection only. No delivery here.
 async function confirm352(env:Env,id:string,raw:string,q:Receipt){
   if(!q.pendingStatus||q.mode!=='unknown'||q.at>now()-30)return 'idle';
-  const pending={...q,pendingStatus:undefined};
+  const pending={...q,pendingStatus:undefined,pendingEdit:undefined};
   const claim=await save(env,id,raw,pending);
   if(!q.id||!snow343(q.id)||q.at<now()-5400)return 'unknown';
   try{
     const s=await source(env,id,null,q.automatic).first<Source>();
-    if(!s||s.raw!==claim||s.revision!==q.revision||s.paired||
+    if(!s||s.raw!==claim||s.paired||
        q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return 'unknown';
     const live=q.pendingStatus===1;
-    if(live?(!canPublish(s)||q.target!==await nativeDigest349(env,s)):q.target!=='')return 'unknown';
+    const newer=s.revision!==q.revision;
+    if(newer){
+      // A second edit may arrive before Discord serves the first one (17 Dec
+      // 2026). Confirm only a signed, still-public original. Keep q.revision:
+      // the new schedule needs its own inventory and approval checks next tick.
+      if(!live||!q.draft||!s.shared||s.creator==null||!canPublish(s)||
+         !Number.isSafeInteger(s.revision)||s.revision<=q.revision)return 'unknown';
+      // Role targets and signup rules can change without altering a single
+      // Discord field. Require a new organizer edit beyond the sealed cursor
+      // in that case. An unexplained revision bump remains held.
+      if(q.target===await nativeDigest349(env,s)&&q.draft===(await description387(env,s,q.mark)).copy&&
+         (q.pendingEdit===undefined||!Number.isSafeInteger(q.pendingEdit)||!Number.isSafeInteger(s.edit)||s.edit<=q.pendingEdit))return 'unknown';
+    }else if(live?(!canPublish(s)||q.target!==await nativeDigest349(env,s)):q.target!=='')return 'unknown';
     await Promise.all([authorize(env,s),nativeBot349(env,false)]);
     const record=await readNative349(env,id,q.mark,q.id,q.draft);
-    if(record.status!==q.pendingStatus||record.digest!==(live?q.target:q.digest))return 'unknown';
+    if(record.status!==q.pendingStatus||record.digest!==(live?q.target:q.digest)||record.copy!==q.draft)return 'unknown';
     await current(env,s,claim);
-    if(live&&!canPublish(s))return 'unknown';
+    if(live&&(!canPublish(s)||record.starts<=now()))return 'unknown';
     const confirmed:Receipt={...pending,copy:q.draft,draft:undefined,formatted:true,mode:live?'live':'closed',digest:record.digest,target:''};
     await save(env,id,claim,confirmed);
     return confirmed.mode;
@@ -540,7 +557,7 @@ export async function calendarLink386(env:Env,e:{
   if(!enabled(env)||!e.native_raw||!e.created_by||!e.creator_birth||e.creator_version===null)return null;
   try{
     const link=await receipt384(env,{
-      id:e.id,name:e.title,starts:e.starts_at,ends:e.ends_at,revision:e.revision,
+      id:e.id,name:e.title,starts:e.starts_at,ends:e.ends_at,revision:e.revision,edit:0,
       actor:e.created_by,birth:e.creator_birth,generation:e.creator_generation,version:e.creator_version,
       raw:e.native_raw,community:e.community,automatic:1,status:'scheduled',closed:0,paired:0,transfer:null
     });

@@ -9,6 +9,7 @@ import {privacySubjectKey} from '../src/privacy-serving-authority';
 import {sign} from '../src/site-core';
 import {calendarSignals384} from '../src/raid-series336';
 import {distribute384} from '../src/event-dispatch384';
+import {activityLines388,describe387} from '../src/event-description387';
 import {countingD1} from './d1_statement_budget.mjs';
 import {VERIFY_APP_ID,OLYMPUS_FOREVER_ID as guild,ASMONGOLD_ID as source,FOREVER_RAID_CHANNEL as raid} from '../src/forever-discord';
 
@@ -48,14 +49,17 @@ async function run(raw,integrated=false){
  const receipt=async e=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key(e)).first())?.value??'null');
  const due=async e=>!!await db.prepare('SELECT 1 FROM community_events e WHERE e.id=?1 AND '+eventNoticeDue384).bind(e.id).first();
  const send=(e,n=native)=>announceEvent384(env,e,n,()=>autoAuthority384(env,e));
- // Reconstruct a provider message and signed receipt with the .384 embed,
+ // Reconstruct a provider message and signed receipt with a .384 or .386 embed,
  // but keep the real fixture's message ID, privacy custody and native link.
- const legacy=async(e,{body,id,channel})=>{
+ const legacy=async(e,{body,id,channel},v386=false)=>{
   const {format,byline,...q}=await receipt(e);
   const listing=q.native?'Follow in Discord for updates. ':'';
   const details=e.community?'• Transmog competition\n• PvP event\n• Simon says event\n• Then at the end we try to kill Anacronos.':
    listing+'Sign up on Olympus to request a seat.';
-  const description=`<t:${e.starts}:F> – <t:${e.ends}:t>  ·  <t:${e.starts}:R>\n\n`+details;
+  const description=v386?
+    `📅 <t:${e.starts}:F> – <t:${e.ends}:t>  ·  ⏰ <t:${e.starts}:R>\n👤 **Created by** Sun Captain (\`sun_captain\`)\n\n📝 Sign up on Olympus to request a seat.`:
+    `<t:${e.starts}:F> – <t:${e.ends}:t>  ·  <t:${e.starts}:R>\n\n`+details;
+  if(v386)Object.assign(q,{format:386,byline:true});
   await provider('legacy',{id,channel,description});
   const {title,color}=body.embeds[0];
   q.digest=await sign(env.COOKIE_SECRET,'event-announce384',JSON.stringify([guild,channel,e.id,body.content,title,color,description,body.components]));
@@ -129,6 +133,9 @@ async function run(raw,integrated=false){
   check(both.listing==='live'&&both.notice==='pinged'&&writes.length===2&&writes[0].native&&writes[1].channel===raid&&
    writes[1].body.components[0].components[1].url.endsWith('/'+writes[0].id)&&writes[1].body.components[0].components[0].url.includes(fresh.id),
    'New raid publishes one native date and one linked raid-announcement mention on the same pass.');
+  check(writes.every(w=>w.native?w.body.description.includes('⚔️ Meet at the summoning stone.'):
+    w.body.embeds[0].description.includes('⚔️ Meet at the summoning stone.')),
+    'New raid announcements and Discord Events include the same public instructions.');
   await legacy(fresh,writes[1]);
   const raidUpgrade=await measured('Existing raid upgrade',()=>distribute384(env));
   const raidWrites=await provider('reset');
@@ -230,8 +237,17 @@ async function run(raw,integrated=false){
  const hyjal=await create('newraid');
  check(await due(hyjal)&&await send(hyjal,null)==='pinged','A newly scheduled real date can announce while a native listing is pending.');
  const msg=(await provider()).at(-1);
- check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&!JSON.stringify(msg.body).includes('Meet at the summoning stone.')&&
-  msg.body.components[0].components.length===1,'Raid announcement omits the long description and unverified native links.');
+ check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&msg.body.embeds[0].description.includes('Meet at the summoning stone.')&&
+  msg.body.components[0].components.length===1,'Raid announcement includes the public details and omits unverified native links.');
+ await legacy(hyjal,msg,true);
+ const beforeUpgrade=(await provider()).length;
+ check(await due(hyjal)&&await send(hyjal,null)==='posted'&&!await due(hyjal)&&
+   (await receipt(hyjal)).format===388&&await send(hyjal,null)==='posted','A .386 announcement is upgraded once and leaves no follow-up work.');
+ const upgrades=(await provider()).slice(beforeUpgrade);
+ check(upgrades.length===1&&upgrades[0].method==='PATCH'&&upgrades[0].id===msg.id&&
+   upgrades[0].body.embeds[0].description.includes('⚔️ Meet at the summoning stone.')&&
+   !upgrades[0].body.allowed_mentions.parse.length&&!JSON.stringify(upgrades[0].body).includes('@')&&upgrades[0].reactions[0].count===3,
+   'Upgrade adds the public raid instructions on the same post while keeping reactions and suppressing all mentions.');
  await db.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?,json_object('mode','live','revision',1,'id',?),unixepoch())`)
   .bind('raid-native349:'+hyjal.id,native).run();
  check(await due(hyjal)&&await send(hyjal)==='posted'&&!await due(hyjal),'A later proven listing adds the event button quietly.');
@@ -242,12 +258,39 @@ async function run(raw,integrated=false){
  const hidden=(await provider()).at(-1);
  check(hidden.id===msg.id&&hidden.method==='PATCH'&&!hidden.body.allowed_mentions.parse.length&&
    JSON.stringify(hidden.body.components)===JSON.stringify(linked.body.components)&&
-   !/Created by|Captain|sun_captain/.test(JSON.stringify(hidden.body)),'The original raid message loses both the display name and the handle.');
+   !/Created by|Captain|sun_captain|summoning stone/.test(JSON.stringify(hidden.body)),'Opt-out removes the author and free text together, as on Discord Events.');
  const privateEvent=await create('hidden',true);
  await provider('missing-name');
  check(await send(privateEvent)==='pinged'&&!JSON.stringify((await provider()).at(-1).body).includes('Created by'),
    'Opt-out does not block an initial event announcement or require a public display name.');
  await show();
+ const weekly=await create('weekly',false,undefined,'Workman’s 10/20 · 2–6 pm');
+ const attendees='800000000000000388';
+ await db.batch([
+   db.prepare("UPDATE community_events SET op_id='series336:example:2027-01-03T14:00' WHERE id=?").bind(weekly.id),
+   db.prepare("INSERT INTO site_users(discord_id,first_login,last_login) VALUES(?,0,0)").bind(attendees),
+   db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,write_nonce) VALUES(?,?,'yes',?,unixepoch(),'abcdefghijklmnopqrstuv')").bind(weekly.id,attendees,weekly.starts)
+ ]);
+ const responses=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(weekly.id).all()).results);
+ const original=await responses();
+ await provider('ok');
+ const sentBefore=(await provider()).length;
+ check(await send({...weekly,details:'Stale agenda'})==='held'&&!await receipt(weekly)&&(await provider()).length===sentBefore,
+   'A scheduler cannot post a raid with an itinerary different from the current row.');
+ check(await due(weekly)&&await send(weekly)==='pinged','A new recurring calendar date is admitted once.');
+ const revised={...weekly,revision:2,details:'• Hyjal 10/20, 2–6 pm EST, 50% ready.\n🎯 Target = first boss\nhttps://example.org @everyone <@'+attendees+'>\n!verify dummy'};
+ await db.prepare('UPDATE community_events SET details=?,revision=revision+1 WHERE id=?').bind(revised.details,weekly.id).run();
+ check(await due(revised)&&await send({...revised,details:weekly.details})==='held'&&(await provider()).length===sentBefore+1,
+   'The edit claim also rejects stale raid details even with the correct revision.');
+ check(await send(revised)==='posted'&&!await due(revised)&&await responses()===original,'Changing only the public details updates a weekly raid without changing the signup.');
+ const [firstDate,secondDate]=(await provider()).slice(sentBefore),embed=secondDate.body.embeds[0];
+ const expected='🏔️ Hyjal 10/20, 2–6 pm EST, 50% ready.\n🎯 Target = first boss';
+ check(firstDate.id===secondDate.id&&secondDate.method==='PATCH'&&!secondDate.body.allowed_mentions.parse.length&&
+   embed.title==='⚔️ '+weekly.title&&embed.description.includes(expected)&&!/@|example.org|dummy|800000000000/.test(JSON.stringify(embed)),
+   'A silent details edit preserves title punctuation, player-supplied emoji and times while filtering unsafe content.');
+ const checklist='a\n'.repeat(249)+'z';
+ check(activityLines388(checklist,true)===checklist&&describe387({id:weekly.id,community:true,details:checklist,
+   mark:'123456789012',capacity:null,duration:90,creator:'Captain'}).includes(checklist),'Long checklists lose decoration before any instructions.');
  const privateRace=await create('privateRace',true);
  check(await announceEvent384(env,privateRace,null,async()=>{await hide();return true;})==='held'&&!await receipt(privateRace),
    'Directory privacy is checked again inside the send claim.');

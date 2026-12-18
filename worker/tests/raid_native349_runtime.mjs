@@ -1,4 +1,4 @@
-import {advanceNative349,native349} from '../src/raid-native349';
+import {advanceNative349,ensureNative384,native349,nativeLink384} from '../src/raid-native349';
 import {checkNative384} from './raid_native384_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
 import {readCalendar219} from '../src/guild-calendar219';
@@ -72,6 +72,90 @@ async function checkDelayedCreation(env,check,o,at,before){
       !after.unexpected&&done.id===created.last.id&&done.mode==='closed'&&!done.pendingStatus);
   }finally{
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
+  }
+}
+
+async function checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie){
+  const db=env.DB,id='rapid388'.padEnd(22,'c'),key='raid-native349:'+id,start=at+2*86400;
+  const receipt=async()=>JSON.parse(await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value'));
+  const signups=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(id).all()).results);
+  const edit=async(revision,changes)=>{
+    const res=await api(officerCookie,'/events/update',{eventId:id,revision,...changes},'POST',env);
+    check('Calendar accepts rapid edit '+revision,res.status===200&&res.data.event.revision===revision+1);
+  };
+  await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
+    VALUES(?1,?1,'First ascent','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,start,o.id,at).run();
+  try{
+    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',raidRole:'healer',revision:0},'PUT',env);
+    const original=await signups(),before=await provider('limited-readback');
+    const creation=await ensureNative384(env,id,1),post=await receipt();
+    check('A successful POST awaiting its GET holds one listing with an existing signup',
+      signup.status===200&&JSON.parse(original).length===1&&creation.state==='unknown'&&post.pendingStatus===1&&
+      post.id===(await provider()).last.id&&post.draft&&post.revision===1);
+    const startsAt=new Date((start+3600)*1000).toISOString();
+    await edit(1,{startsAt});
+    await ageReceipt(env,id,post);
+    await provider('ok');
+    const result=await advanceNative349(env),first=await receipt(),verified=await provider();
+    check('A later time cannot inherit the link while the exact old listing is confirmed read-only',
+      result==='live'&&first.revision===1&&first.id===post.id&&first.copy===post.draft&&first.digest===post.target&&
+      !first.pendingStatus&&verified.trace.join()==='detail'&&verified.writes===before.writes+1&&
+      !await nativeLink384(env,id,2)&&(await ensureNative384(env,id,2)).state==='held'&&await seriesDue336(env));
+    await provider('lost-readback');
+    const moved=await advanceNative349(env),patch=await receipt(),sent=await provider();
+    check('The next tick updates the same clock exactly once and requires separate confirmation',
+      moved==='unknown'&&patch.revision===2&&patch.id===post.id&&patch.pendingStatus===1&&
+      sent.trace.join()==='detail,inventory,patch,detail'&&sent.last.scheduled_start_time===startsAt);
+    await edit(2,{details:'Meet at the fountain.'});
+    for(const mode of ['foreign','wrong-id','drift','quarantine']){
+      await ageReceipt(env,id,patch);
+      await provider(mode);
+      const held=await advanceNative349(env),after=await provider();
+      check('Newer notes do not override '+mode+' during delayed confirmation',
+        held==='unknown'&&!(await receipt()).pendingStatus&&await advanceNative349(env)==='idle'&&
+        after.writes===sent.writes&&after.posts===sent.posts&&!await nativeLink384(env,id,3));
+    }
+    await ageReceipt(env,id,patch);
+    await provider('ok');
+    const confirmed=await advanceNative349(env),second=await receipt();
+    check('An intervening description edit leaves the verified prior time queued for a fresh pass',
+      confirmed==='live'&&second.revision===2&&second.copy===patch.draft&&second.digest===patch.target&&
+      (await provider()).trace.join()==='detail'&&!await nativeLink384(env,id,3)&&await seriesDue336(env));
+    await provider('ok');
+    const updated=await advanceNative349(env),last=await provider();
+    check('The original listing catches up with only a description PATCH and every saved signup unchanged',
+      updated==='live'&&await advanceNative349(env)==='idle'&&await nativeLink384(env,id,3)===post.id&&
+      last.trace.join()==='detail,inventory,patch,detail'&&last.patch.join()==='description'&&
+      last.last.id===post.id&&last.last.scheduled_start_time===startsAt&&last.last.description.includes('Meet at the fountain.')&&
+      last.posts===before.posts+1&&last.writes===before.writes+3&&!last.unexpected&&await signups()===original);
+    await edit(3,{durationMin:105});
+    await provider('lost-readback');
+    const delayed=await advanceNative349(env),duration=await receipt();
+    check('A delayed duration PATCH seals the current organizer edit',
+      delayed==='unknown'&&duration.pendingStatus===1&&duration.revision===4&&duration.pendingEdit>0);
+    await edit(4,{roleTargets:{tank:1,healer:2,damage:7}});
+    await ageReceipt(env,id,duration);
+    await provider('ok');
+    const prior=await advanceNative349(env),baseline=await receipt();
+    check('A role-target edit advances the calendar without invalidating the confirmed Discord copy',
+      prior==='live'&&baseline.revision===4&&baseline.id===post.id&&baseline.copy===duration.draft&&
+      baseline.digest===duration.target&&!await nativeLink384(env,id,5)&&(await provider()).trace.join()==='detail');
+    await provider('ok');
+    check('The scheduler checks that identical target without another PATCH',
+      await advanceNative349(env)==='unchanged'&&await nativeLink384(env,id,5)===post.id&&
+      (await provider()).trace.join()==='detail'&&(await provider()).writes===last.writes+1);
+    await edit(5,{startsAt:new Date((start+7200)*1000).toISOString()});
+    await provider('ok');
+    const next=await advanceNative349(env),after=await provider();
+    check('The next clock edit still updates the original listing once without touching signups',
+      next==='live'&&await nativeLink384(env,id,6)===post.id&&after.posts===last.posts&&after.writes===last.writes+2&&
+      after.last.id===post.id&&after.last.scheduled_start_time===new Date((start+7200)*1000).toISOString()&&
+      await advanceNative349(env)==='idle'&&await signups()===original);
+  }finally{
+    await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
+      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
   }
 }
@@ -261,6 +345,7 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('Native receipt is removed only after the retained occurrence expires',await advanceNative349(env)==='expired'&&
       !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first());
     await checkDelayedCreation(env,check,o,at,final);
+    await checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie);
     await checkNative384(env,check,o,provider,api,regularCookie);
   }finally{
     await provider('off');

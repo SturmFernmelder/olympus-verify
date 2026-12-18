@@ -17,6 +17,14 @@ module.exports=()=>{
         assert.equal(controls.length,4);
         message.components=[{type:1,components:controls}];
         mode='ok';
+      }else if(input.mode==='renameOnly'){
+        thread.name='Meet in the officer lobby';
+      }else if(input.mode==='priorUtc'){
+        const lines=message.embeds[0].description.split('\n');
+        const start=Number(lines[1].match(/^<t:(\d+):F>/)[1]);
+        thread.name=new Date(start*1000).toISOString().slice(0,10)+' UTC · '+lines[0].slice(2,-2);
+        message.embeds[0].description=lines.slice(0,3).join('\n');
+        mode='theme';
       }else if(input.mode==='pauseEdit'){
         pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};
       }else if(input.mode==='observeEdit'){
@@ -41,7 +49,8 @@ module.exports=()=>{
     assert.equal(u.origin,'https://discord.com');
     if(request.method==='GET'){
       if(p==='/guilds/'+g)return Response.json({id:g,owner_id:'800000000000034199',
-        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':mode==='theme'?'83968':'67584'}]});
+        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':
+          mode==='theme'||mode==='loseResponse'&&message?.embeds.length?'83968':'67584'}]});
       if(p==='/guilds/'+g+'/members/'+bot)return Response.json({user:{id:bot,bot:true},pending:false,roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
       if(p==='/channels/'+forum)return Response.json({id:forum,guild_id:g,type:mode==='wrong'?0:15,
         flags:mode==='tags'?16:0,available_tags:[],permission_overwrites:mode==='denied'?[{type:0,id:role,allow:'0',deny:'2048'}]:[]});

@@ -20,8 +20,12 @@ import {cutoffSql332} from './raid-signup-deadline332';
 
 import {raidSnapshot382,fieldsDigest382,type Snapshot382} from './raid-snapshot382';
 import {raidEmbedKeys383,readRosterFields382} from './raid-roster-view382';
+import {autoKind384} from './event-scope384';
+import {creatorVisible386} from './event-creator386';
+import {activityLines388} from './event-description387';
 
 type Notice = {
+  public_details:string|null;
   publisher:number;
   id:string; revision:number; title:string; starts_at:number; duration_min:number; roster_version:string; scoped:number; created_by:string;
   status:'scheduled'|'cancelled'; closed:number; actor:string; actor_account_incarnation:string;
@@ -54,6 +58,10 @@ const projected=`(d.result_code GLOB 'published382:*' OR
 // visibility grant or withdrawal. Periodically re-evaluate other standing
 // changes and rotate a single eligible announcement per sweep.
 const rosterScope="(e.op_id=e.id OR e.op_id GLOB 'series336:*')";
+// An existing button announcement may be paired with a Raid-Helper thread.
+// Project the same public itinerary without borrowing its signup authority.
+const publicDetails=()=>`CASE WHEN ${rosterScope} AND ${autoKind384} AND ${creatorVisible386('e')}
+  AND e.status='scheduled' AND NOT ${cutoff} THEN e.details END`;
 const rosterVersion=`(e.signup_generation||'.'||COALESCE((SELECT MAX(j.id) FROM community_event_changes j WHERE j.event_id=e.id),0))`;
 const due=`${custody} AND ${refreshIdle375('d.')} AND CASE WHEN ${publisher} THEN (e.revision>d.event_revision
   OR d.result_code GLOB 'refresh375:*'
@@ -81,12 +89,15 @@ const footer382='Choose this date in /raid hub to manage your signup and visibil
 const empty=(v:unknown)=>Array.isArray(v)&&!v.length;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const keys=(r:Record<string,unknown>,allowed:string[])=>Object.keys(r).every(k=>allowed.includes(k));
-const embeds382=(snapshot:Snapshot382|null)=>snapshot?[{title:title382,color:color382,fields:snapshot.fields,footer:{text:footer382}}]:[];
+const embeds382=(snapshot:Snapshot382|null,description:string)=>snapshot?[{
+  title:title382,color:color382,...(description?{description}:{}),fields:snapshot.fields,footer:{text:footer382}
+}]:[];
 
 // Keep the organizer-approved content hash intact. A separate signed receipt
 // binds the roster to this one Discord message without storing names in D1.
-const proof382=(env:Env,e:Receipt382,revision:number,hash:string,digest:string)=>
-  sign(env.COOKIE_SECRET,'announcement-roster382',JSON.stringify([guild,channel,e.id,e.message_id,revision,hash,digest]));
+const proof382=(env:Env,e:Receipt382,revision:number,hash:string,digest:string,description:string)=>
+  sign(env.COOKIE_SECRET,'announcement-roster382',JSON.stringify([guild,channel,e.id,e.message_id,revision,hash,digest,
+    ...(description?[description]:[])]));
 
 function matches(m:unknown,e:Receipt382,body:Payload){
   if(!ownMessage(m,venue,bot)||m.id!==e.message_id)return false;
@@ -105,14 +116,15 @@ async function rosterMatches382(env:Env,e:Receipt382,m:unknown,p:Proof382) {
   if(p.roster==='-')return empty(m.embeds);
   if(m.flags!==undefined&&(typeof m.flags!=='number'||!Number.isSafeInteger(m.flags)||m.flags<0||(m.flags&4)))return false;
   const b=m.embeds[0];
-  if(m.embeds.length!==1||!record(b)||!raidEmbedKeys383(b,['type','flags','title','color','fields','footer'])||
+  if(m.embeds.length!==1||!record(b)||!raidEmbedKeys383(b,['type','flags','title','color','fields','footer','description'])||
+    b.description!==undefined&&(typeof b.description!=='string'||!b.description.length||b.description.length>600)||
     b.type!==undefined&&b.type!=='rich'||b.flags!==undefined&&b.flags!==0||b.title!==title382||b.color!==color382||
     !record(b.footer)||!keys(b.footer,['text','id'])||b.footer.text!==footer382||
     (b.footer.id!==undefined&&(!Number.isSafeInteger(b.footer.id)||(b.footer.id as number)<0)))return false;
   const fields=readRosterFields382(b.fields,5200);
   if(!fields)return false;
   const digest=await fieldsDigest382(env,e.id,p.revision,fields);
-  return p.roster===await proof382(env,e,p.revision,p.hash,digest);
+  return p.roster===await proof382(env,e,p.revision,p.hash,digest,typeof b.description==='string'?b.description:'');
 }
 
 // Until the PATCH settles, accept exactly the last verified body or the
@@ -193,7 +205,7 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
   if(!forumEnabled342(env)||!env.DISCORD_BOT_TOKEN)return;
   const db=env.DB;
   const e=await db.prepare(`SELECT e.id,e.revision,e.title,e.starts_at,e.duration_min,e.created_by,e.status,${cutoff} closed,
-    ${rosterVersion} roster_version,${rosterScope} scoped,(${publisher}) publisher,
+    ${rosterVersion} roster_version,${rosterScope} scoped,(${publisher}) publisher,${publicDetails()} public_details,
     d.actor,d.actor_account_incarnation,d.session_version,p.generation,d.message_id,d.event_revision,d.claim_nonce,d.op_id,
     d.frozen_content,d.payload_hash,d.result_code,d.updated_at ${source} WHERE ${due} ORDER BY d.updated_at,d.event_id LIMIT 1`).first<Notice>();
   if(!e)return;
@@ -224,20 +236,29 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     if(!permit){leased=await scrub382(env,e,receipt,args);return;}
     const snapshot=projecting?await raidSnapshot382(env,e.id,e.revision):null;
     if(projecting&&(!snapshot||!readRosterFields382(snapshot.fields,5200)))return;
-    const roster=snapshot?await proof382(env,e,e.revision,target,snapshot.digest):'-';
+    // The roster cap is 5,200. With title and footer this leaves room for
+    // a 500-character public description even with activity icons added.
+    const description=snapshot&&e.public_details?activityLines388(e.public_details,false,600):'';
+    if(description.length>600)return;
+    const roster=snapshot?await proof382(env,e,e.revision,target,snapshot.digest,description):'-';
     const intended={revision:e.revision,hash:target,roster};
-    const guard=`${receipt} AND ${member} AND (${permit}) AND EXISTS(SELECT 1 ${source} WHERE ${eligible}
-      AND e.id=?1 AND e.revision=?11 AND e.starts_at=?12 AND e.duration_min=?13 AND e.title=?14
-      AND e.status=?15 AND e.created_by=?16 AND ${cutoff}=?17
-      AND ${rosterVersion}=?18 AND ${rosterScope}=?19)`;
-    const version=[e.revision,e.starts_at,e.duration_min,e.title,e.status,e.created_by,e.closed,e.roster_version,e.scoped];
+    // Sibling predicates retain one atomic check without nesting the creator
+    // privacy condition below D1's already deep delivery permission tree.
+    const guard=`(${receipt}) AND (${member}) AND (${permit})
+      AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND (${publicDetails()}) IS ?20)
+      AND EXISTS(SELECT 1 ${source} WHERE (${eligible})
+        AND (e.id=?1 AND e.revision=?11 AND e.starts_at=?12 AND e.duration_min=?13 AND e.title=?14)
+        AND (e.status=?15 AND e.created_by=?16 AND ${cutoff}=?17)
+        AND (${rosterVersion}=?18 AND ${rosterScope}=?19))`;
+    const version=[e.revision,e.starts_at,e.duration_min,e.title,e.status,e.created_by,e.closed,e.roster_version,e.scoped,e.public_details];
     const token=`refresh375:${randomToken()}:${seen.revision}:${seen.hash}:${e.revision}:${target}:${seen.roster}:${roster}`;
-    const claim=await db.prepare(`UPDATE community_event_deliveries SET result_code=?20,updated_at=unixepoch()
-      WHERE ${guard} AND updated_at=?21 AND ${refreshIdle375('')}`).bind(...args,e.result_code,...version,token,e.updated_at).run();
+    const claim=await db.prepare(`UPDATE community_event_deliveries SET result_code=?21,updated_at=unixepoch()
+      WHERE ${guard} AND updated_at=?22 AND ${refreshIdle375('')}`)
+      .bind(...args,e.result_code,...version,token,e.updated_at).run();
     leased=claim.meta.changes===1;
     if(!leased)return;
     if(seen.hash!==target||seen.roster!==roster){
-      const reply=await discord(env,'PATCH',path,{...body,embeds:embeds382(snapshot),attachments:[]});
+      const reply=await discord(env,'PATCH',path,{...body,embeds:embeds382(snapshot,description),attachments:[]});
       if(reply.status!==200||!matches(reply.value,e,body)||!await rosterMatches382(env,e,reply.value,intended))return;
       const readback=await discord(env,'GET',path);
       if(readback.status!==200||!matches(readback.value,e,body)||!await rosterMatches382(env,e,readback.value,intended))return;
@@ -247,7 +268,7 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     if(snapshot&&(await raidSnapshot382(env,e.id,e.revision))?.digest!==snapshot.digest)return;
     const result=e.status==='cancelled'?'cancelled375':e.closed?'closed375':snapshot?`published382:${e.roster_version}:${roster}`:'published';
     await db.prepare(`UPDATE community_event_deliveries SET event_revision=?11,starts_at=?12,
-      frozen_content=?20,payload_hash=?21,result_code=?22,updated_at=unixepoch() WHERE ${guard}`)
+      frozen_content=?21,payload_hash=?22,result_code=?23,updated_at=unixepoch() WHERE ${guard}`)
       .bind(...args,token,...version,body.content,target,result).run();
   } finally {
     // A blocked venue, a rate limit or a mismatched message must not hold

@@ -8947,6 +8947,21 @@
   for (const [k, v] of Object.entries(ORGANIZER_ERRORS)) if (!(k in COMMUNITY_ERRORS)) COMMUNITY_ERRORS[k] = v; // the member wording of a shared code stays
   const localDT = (sec) => { const d = new Date(sec * 1000); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   const fromLocalDT = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
+  // Keep the two editors in sync. Only flag a single, explicit English
+  // date outside the event in every time zone (UTC−12 through UTC+14).
+  function writtenDate388(text, start, end) {
+    const dates = [...text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[ \t]+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b(?:,?[ \t]+(20\d{2})\b)?/gi)];
+    if (dates.length !== 1) return "";
+    const m = dates[0], after = text.slice((m.index ?? 0) + m[0].length);
+    // Skip ranges, clock times and raid sizes such as “Jan 10-man”.
+    if (/^(?:[:./]\d|%|[ \t]*(?:[-–—/]|to\b|through\b)[ \t]*(?:man\b|\d{1,2}\b(?!:|\s*[ap]m\b)))/i.test(after)) return "";
+    const month = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[1].slice(0,3).toLowerCase()) / 3;
+    for (let day = Math.floor((start - 12*3600)/86400); day <= Math.floor((end + 14*3600)/86400); day++) {
+      const d = new Date(day * 86400000);
+      if (d.getUTCMonth() === month && d.getUTCDate() === Number(m[2]) && (!m[3] || d.getUTCFullYear() === Number(m[3]))) return "";
+    }
+    return m[0];
+  }
   /** .126: calendar edits must preserve the saved instant, including the second occurrence of a repeated hour. */
   function eventStartControl(initial, raid = false) {
     const original = initial ? sec(initial.startsAt) : null;
@@ -8990,7 +9005,7 @@
     const choices = fieldBox("ev-occurrence", "Clock change occurrence", occurrence);
     choices.hidden = true;
     const preview = h("p", { class: "muted small", "aria-live": "polite" });
-    let cache = null, priorMode = "local", error = "", known = null;
+    let cache = null, priorMode = "local", error = "", known = null, selected = null;
     const inputKey = () => `${mode.value}|${start.value}|${readZone()}`;
     const parts = (value) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
@@ -9049,6 +9064,7 @@
       return cache;
     }
     function value() {
+      selected = null;
       const state = refresh();
       if (error || !state || state.values.length === 0) return null;
       let t = state.values[0];
@@ -9060,12 +9076,13 @@
       if (known && known.key === state.key && Math.floor(known.seconds / 60) * 60 === t) t = known.seconds;
       else if (original !== null && Math.floor(original / 60) * 60 === t) t = original;
       preview.textContent = label(t);
+      selected = t;
       return t;
     }
     for (const input of raid ? [day, clock] : [start]) {
       const update = () => {
         if (raid) start.value = day.value && clock.value ? day.value+"T"+clock.value : "";
-        cache = null; known = null; choices.hidden = true;
+        cache = null; known = null; selected = null; choices.hidden = true;
       };
       input.addEventListener("input", () => { update(); preview.textContent = "Check the start time before saving."; });
       input.addEventListener("change", () => { update(); value(); });
@@ -9089,7 +9106,7 @@
       fieldBox("ev-time", "Start time", clock, {required:true}),
       choices, preview,
     ] : [zoneField, fieldBox("ev-start", "Starts", start, { required: true }), choices, preview];
-    return { start, fields, value, error: () => error,
+    return { start, fields, value, selected: () => selected, error: () => error,
       errorField: () => choices.hidden ? (raid && day.value ? "ev-time" : "ev-start") : "ev-occurrence",
       freeze: (on) => { start.disabled = on; mode.disabled = on; occurrence.disabled = on;
         if (raid) { day.disabled = on; clock.disabled = on; search.disabled = on; } } };
@@ -9193,13 +9210,16 @@
     });
     const save = h("button", { class: "btn", type: "submit", text: initial ? "Save changes" : "Schedule" });
     const dirtyMark = h("span", { class: "badge warn", text: "unsaved", hidden: true });
+    const reminder = h("p", { role:"status", class:"small", "data-date-check":"true" });
+    const warning = noticeBox("warn", "icon-warning", reminder);
     const form = h("form", { class: raid ? "stack rc-fields381" : "stack", novalidate: true },
-      h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events. Keep private information out of the title and details. Announcements may also show the creator’s username." }),
+      h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events, announcements and signup posts. Announcements may also show the creator’s username. Keep private information out of the title and details." }),
       fieldBox("ev-title", "Title", title, { required: true, hint: `Up to ${EVENT_LIMITS.titleMax} characters.` }),
       fieldBox("ev-details", "Details", details, { hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
       meta?.fields,
       time.fields,
       fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
+      warning,
       fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
       h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row rc-targets381" }, targetFields)),
       h("div", { class: "savebar static" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
@@ -9215,6 +9235,20 @@
       err.hidden = false;
       err.focus();
     };
+    function reviewDate() {
+      const start = time.selected(), minutes = Number(duration.value);
+      const valid = start !== null && Number.isInteger(minutes) && minutes >= EVENT_LIMITS.durationMin && minutes <= EVENT_LIMITS.durationMax;
+      const end = start + minutes*60;
+      const conflict = valid && (writtenDate388(title.value, start, end) || writtenDate388(details.value, start, end));
+      const moved = valid && initial && (start !== sec(initial.startsAt) || minutes !== initial.durationMin);
+      const message = [conflict && ("“" + conflict + "” falls outside the scheduled date. Check the date before saving."),
+        moved && "Check any times in the title and details. They stay as written."].filter(Boolean).join(" ");
+      if (reminder.textContent !== message) reminder.textContent = message;
+      warning.hidden = !message;
+    }
+    form.addEventListener("input", reviewDate);
+    form.addEventListener("change", reviewDate);
+    reviewDate();
     const markDirty = () => setDirty("community-event", true, dirtyMark);
     form.addEventListener("input", markDirty);
     form.addEventListener("change", markDirty);
