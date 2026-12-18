@@ -7,7 +7,7 @@ const {buildSync}=require('esbuild');
 const {Miniflare,convertV4MiniflareOptions,Log,LogLevel}=require('miniflare');
 const guild='1578862258392408185',bot='1550176895671341076',leader='1578862258501460035',botRole='800000000000000389';
 const scope='/guilds/'+guild,events=scope+'/scheduled-events';
-let mode='ok',actor,listing,inventory,writes=[],reads=[];
+let mode='ok',actor,listing,inventory,writes=[],reads=[],eventCalls=[];
 const unexpected=[];
 async function provider(request){
   const {method}=request,url=new URL(request.url),p=url.pathname.replace(/^\/api\/v10/,'');
@@ -17,9 +17,9 @@ async function provider(request){
     const command=await request.json();
     if(command.reset){
       ({actor,listing,inventory=[],mode='ok'}=command);
-      writes=[];reads=[];
+      writes=[];reads=[];eventCalls=[];
     }else if(command.mode)mode=command.mode;
-    return Response.json({listing,writes,reads});
+    return Response.json({listing,writes,reads,eventCalls});
   }
   if(method==='GET'){
     reads.push(p);
@@ -30,13 +30,23 @@ async function provider(request){
     if(p===scope+'/members/'+bot)return Response.json({user:{id:bot,bot:true},
       roles:mode==='quarantine'?[botRole,'1579159787281850475']:[botRole]});
     if(p===scope+'/members/'+actor)return Response.json({user:{id:actor,bot:false},roles:mode==='demoted'?[]:[leader]});
-    if(p===events)return mode==='unavailable'?new Response(null,{status:429}):Response.json([listing,...inventory]);
+    if(p===events){
+      eventCalls.push('inventory');
+      return mode==='unavailable'?new Response(null,{status:429}):Response.json([listing,...inventory]);
+    }
     if(p===events+'/'+listing.id){
-      const changed=mode==='raced'||(mode==='lateEdit'&&reads.filter(r=>r===p).length===2);
-      return Response.json(changed?{...listing,description:'Unrelated replacement'}:listing);
+      eventCalls.push('read');
+      if(mode==='raced')return Response.json({...listing,description:'Unrelated replacement'});
+      if(mode==='lateEdit')return Response.json({...listing,name:'Different event with the same links'});
+      // The original .389 pass ran out of reads before the edit. Allow one
+      // detail verification before PATCH and simulate a separate readback limit.
+      if(mode==='oneDetail'&&!writes.length&&reads.filter(r=>r===p).length>1||
+         mode==='postLimit'&&writes.length)return new Response(null,{status:429});
+      return Response.json(listing);
     }
   }
   if(method==='PATCH'&&p===events+'/'+listing.id){
+    eventCalls.push('patch');
     const body=await request.json();
     writes.push({id:listing.id,body});
     if(mode==='dropped')return new Response(null,{status:502});

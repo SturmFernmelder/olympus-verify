@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .390 · Linked event readback · 17 December 2026
+
+- Keep the three signed original IDs from .389. Verify the full inventory and a single final detail read agree before any edit. Require a readback of the new copy before recording success. A deferred read must never resend an uncertain edit.
+- Re-run the linked event Workerd checks, including a late provider edit, a rate-limited confirmation and an independent next pass. On rollout compare all three revisions, existing links, message IDs and response hashes. Never replay an announcement or clear an original receipt.
+- No migration. A rollback preserves the same receipts and may resume the earlier read holds.
+
 ## Build .389 · Original Discord Events · 17 December 2026
 
 - The owner authorized calendar edits on three existing Forever listings. Require Manage Events, a unique original, the actual creator, a full public occurrence, two matching reads and the original signup references. Compare each confirmed event ID with its public calendar date. Do not change a Raid-Helper roster, native ownership, visibility, status, location, cover, follow list or channel message to do this.
