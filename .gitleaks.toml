@@ -489,3 +489,13 @@ condition = "AND"
 paths = ['''^worker/tests/event_notice384_fixture\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-384$''']
+
+# This fixed local HMAC input signs synthetic linked-event receipts only.
+# Keep all other credentials, files and scan rules covered.
+[[allowlists]]
+description = "Synthetic cookie signing input for the isolated linked events fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/linked_events389_fixture\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-389$''']

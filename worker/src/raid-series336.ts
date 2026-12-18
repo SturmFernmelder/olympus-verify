@@ -48,7 +48,8 @@ export async function calendarSignals384(env:Env,series:boolean){
  if(!series&&!calendar)return null;
  // Keep each branch below D1's expression depth limit within a single statement.
  const {results}=await env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+
-    (calendar?calendar.calendarDue384:'0')+' calendar'+(calendar?' UNION ALL SELECT 0,1 WHERE '+calendar.formatSignal387():''))
+    (calendar?calendar.calendarDue384:'0')+' calendar'+(calendar?' UNION ALL SELECT 0,1 WHERE '+calendar.formatSignal387()+
+      ' UNION ALL SELECT 0,1 WHERE '+calendar.linkedSignal389():''))
   .all<{series:number;calendar:number}>();
  return {series:results[0]!.series,calendar:results.some(r=>r.calendar)?1:0};
 }

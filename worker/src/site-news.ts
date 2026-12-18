@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".389", date: "2026-12-17", lines: [
+    "The original December 18, December 19 and January 1 listings in Discord Events follow the Olympus calendar. Existing signup links, replies and Discord follows stay in place."
+  ]},
   {build: ".388", date: "2026-12-17", lines: [
     "Public raid cards and announcements now show the calendar itinerary. New signup threads use the Central date, and Discord shows the start in your time zone.",
     "Calendar updates edit the original posts without repeating the announcement ping. Your existing signups stay in place."

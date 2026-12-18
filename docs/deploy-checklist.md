@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .389 · Original Discord Events · 17 December 2026
+
+- The owner authorized calendar edits on three existing Forever listings. Require Manage Events, a unique original, the actual creator, a full public occurrence, two matching reads and the original signup references. Compare each confirmed event ID with its public calendar date. Do not change a Raid-Helper roster, native ownership, visibility, status, location, cover, follow list or channel message to do this.
+- Run `node tests/linked_events389_workerd_test.cjs` in worker. Check the two transfers, January 1, conflicting events, a permission hold, concurrent change, uncertain write and a repeat pass. Compare reply and assignment fingerprints before and after rollout.
+- Check the signed raid-linked389 receipts after the scheduled passes. A pending edit allows readback only. Never clear the earlier native receipt or replace an event to resolve a hold. Roll back the Worker bundle if needed, leaving all receipts intact. No schema migration.
+
 ## Build .388 · Calendar and Discord consistency · 17 December 2026
 
 - Compare every scheduled calendar entry by its ID, start and end in UTC, public itinerary, duration, publication receipts and reply fingerprints. Compare native listings separately from signup threads. Exclude tests and other teams from public changes. Keep existing Raid-Helper and organizer-owned listings under their original ownership.

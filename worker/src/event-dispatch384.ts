@@ -10,6 +10,9 @@ import {advanceNative349,nativeFormatDue387,ensureNative384,nativeLink384} from 
 import {forumEnabled342} from './raid-forum342';
 import {validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {errorRef} from './log';
+import {linkedDates389} from './raid-linked-config389';
+import {advanceLinked389,linkedSignal389} from './raid-linked389';
+export {linkedSignal389};
 
 const prefix='event-check384:';
 const enabled=(env:Env)=>validForeverInstall(env)&&env.FOREVER_RAID_CHANNEL_ID===FOREVER_RAID_CHANNEL&&
@@ -23,7 +26,7 @@ const suppressed=`CASE WHEN json_valid(attempt.value) THEN json_extract(attempt.
   AND (${collision} OR COALESCE(json_extract(attempt.value,'$.duplicate'),0)=1) ELSE 0 END`;
 const receipt=`(SELECT value FROM site_settings prior WHERE prior.key='${eventNoticeKey384}'||e.id)`;
 const nativeDue=`(${autoScope384} AND NOT EXISTS(SELECT 1 FROM site_settings n
-  WHERE n.key='raid-native349:'||e.id) AND ${noTransfer384} AND NOT (${suppressed}))`;
+  WHERE n.key='raid-native349:'||e.id) AND (${noTransfer384} AND e.id NOT IN (${linkedDates389})) AND NOT (${suppressed}))`;
 const due=`FROM community_events e LEFT JOIN site_settings attempt ON attempt.key='${prefix}'||e.id
   WHERE e.created_by IS NOT NULL AND e.retain_until>unixepoch() AND
     (attempt.key IS NULL OR (json_valid(attempt.value) AND
@@ -54,6 +57,8 @@ export async function distribute384(env:Env){
  if(!e){
    const update=await advanceNative349(env,true);
    if(update!=='idle')return update;
+   const linked=await advanceLinked389(env);
+   if(linked!=='idle')return linked;
    await db.prepare(`DELETE FROM site_settings WHERE key IN(SELECT key FROM site_settings WHERE ${stale} LIMIT 10)`).run();
    await eventNoticeExpiry384(env);
    return 'idle';
