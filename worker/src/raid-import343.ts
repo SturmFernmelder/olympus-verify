@@ -213,7 +213,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
      links=result.links;
    }
  }
- if(reviewClosed)return {title,lines,actions,links};
+ if(reviewClosed||e.signup_cutoff<=now()||e.starts_at<=now())return {title,lines,actions,links};
  if(existing?.results.length)lines.push('You already responded in Olympus. Your current response takes priority.');
  else if(!mine)lines.push('No unique supported response for this Discord account. Use the normal Olympus signup.');
  else{
