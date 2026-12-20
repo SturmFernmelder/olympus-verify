@@ -59,10 +59,10 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar'
     // Produce a real app-owned poll and team occurrence before opening their website controls.
     const fixture={...env,DB:db};
     const ownerCookie=await login('raid-owner-test-only');
+    await checkTitan400({fixture,check,api,ownerCookie,officerCookie:mm,memberCookie:lm,officer:member});
     await checkAvailability331(fixture,check,member,leader);
     await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
     await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form,(req,cfg)=>worker.fetch(req,{...cfg,DB:rawDB},ctx));
-    await checkTitan400({fixture,check,api,ownerCookie,officerCookie:mm,memberCookie:lm,officer:member});
     return;
   }
   await checkTeamDiscord330({...env,DB:db},check,id,first,member,leader);

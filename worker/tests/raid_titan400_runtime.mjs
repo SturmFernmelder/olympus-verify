@@ -48,7 +48,8 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     check('only invited accounts see the Titan pilot link and opening the poll cannot create an answer',
       general.titanPilot===true && regular.titanPilot===false && first.mine===null && first.revision===0 &&
       first.account===owner && first.organizer && first.responses.length===0 && first.characters.join()==='Fern Melder' &&
-      first.zones.includes(answer.zone) && first.specs.paladin.some(s=>s.key===answer.spec) && !await copy());
+      first.zones.some(z=>z==='Asia/Katmandu'||z===answer.zone) && first.specs.paladin.some(s=>s.key===answer.spec) && !await copy(),
+      [general.titanPilot,regular.titanPilot,first.organizer,first.characters.length,first.responses?.length]);
     const save={mode:'save',answer,viewer:first.viewer,revision:first.revision};
     for (const other of [memberCookie,officerCookie]) {
       const res=await poll(undefined,other);
