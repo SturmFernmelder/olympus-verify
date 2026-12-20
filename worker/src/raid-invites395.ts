@@ -67,17 +67,17 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  }
  const list=b.op==='list',send=b.op==='send';
  if(!list&&(b.op!=='preview'&&!send||b.revision!==revision))return conflict();
- const manager=await raidOrganizerFence307(env,a,e,list?6:16);
+ const manager=await raidOrganizerFence307(env,a,e,list?6:8);
  if(!manager)return list?apiJson({ok:true,account,viewer,revision,pending:[],canInvite:false}):
    apiJson({error:'invite_leader',message:'Only an organizer of this raid can send invitations.'},403);
  const args=[e.id,revision,e.starts_at,prefix+e.id+':',account];
- const allowed=`${scope} AND ${raid} AND ${qualifiesSql('?5')} AND (${manager.sql})`;
+ const allowed=`${scope} AND ${raid} AND ${qualifiesSql('?5')}`;
  if(list){
    const [data]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} name,
       COALESCE(json_extract(iv.value,'$.delivery'),'private') delivery
      FROM community_events e JOIN site_settings iv ON iv.key GLOB ?4||'*'
      JOIN site_users u ON iv.updated_by=u.discord_id
-     WHERE ${allowed} AND ${available} AND ${eligible(env)} AND ${noReply}
+     WHERE ${allowed} AND (${manager.sql}) AND ${available} AND ${eligible(env)} AND ${noReply}
      ORDER BY name,iv.key`).bind(...args,...manager.values)]);
    return apiJson({ok:true,account,viewer,revision,canInvite:true,pending:data!.results});
  }
@@ -87,7 +87,7 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  const snap=pool(env,false),params=[...args,user,role];
  const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";
  const [read]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${snap} roster,${marker} version
-    FROM community_events e WHERE ${scope} AND ${raid} AND ${qualifiesSql('?5')}`).bind(...params)]);
+    FROM community_events e WHERE ${allowed} AND (${manager.sql})`).bind(...params,...manager.values)]);
  const row=read?.results[0] as {roster:string;version:string|null}|undefined;
  if(!row)return conflict();
  const players=JSON.parse(row.roster);
@@ -109,16 +109,21 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  const refs=JSON.stringify([{id:a.id,g:a.generation},{id:user,g:generation}]);
  const key=args[3]+randomToken();
  const db=env.DB;
+ const blockers=[await privacySubjectKey(env,a.id),await privacySubjectKey(env,user)];
+ // Channel and participant checks may take time. Recheck leadership last
+ // and rebind the live appointment inside the same invitation claim.
+ const fresh=await raidOrganizerFence307(env,a,e,16);
+ if(!fresh)return conflict();
  const [invitation,notice]=await guildActorBatch219(env,a,[
    db.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
     SELECT ?11,json_object('starts',?3,'revision',?2,'retain',${cutoffSql332()},
       'choice',?7,'birth',json_extract(json_extract(?9,'$[0]'),'$[3]'),
       'generation',json_extract(json_extract(?9,'$[0]'),'$[4]'),'delivery','held'),?6,unixepoch()
-    FROM community_events e WHERE ${allowed} AND ${guildActorFence219(env,a,5)} AND unixepoch()<?8
+    FROM community_events e WHERE ${allowed} AND (${fresh.sql}) AND ${guildActorFence219(env,a,5)} AND unixepoch()<?8
      AND ${snap}=?9 AND ${marker} IS ?12 AND e.title=?15
      AND NOT EXISTS(SELECT 1 FROM privacy_denial_markers WHERE subject_key IN (?13,?14) AND retain_until>unixepoch())
      AND NOT EXISTS(SELECT 1 FROM privacy_provider_messages WHERE operation_id=?10)`)
-    .bind(...params,until,row.roster,operation,key,row.version,await privacySubjectKey(env,a.id),await privacySubjectKey(env,user),e.title,...manager.values),
+    .bind(...params,until,row.roster,operation,key,row.version,...blockers,e.title,...fresh.values),
    db.prepare(`INSERT INTO privacy_provider_messages(operation_id,purpose,subjects,channel_id,state,created_at,updated_at,retain_until)
      SELECT ?1,'event_publication',?2,?3,'claimed',unixepoch(),unixepoch(),unixepoch()+${PRIVACY_REPLAY}
       WHERE changes()=1`).bind(operation,refs,channel)
@@ -140,7 +145,7 @@ async function notify(env:Env,e:CalendarEvent219,user:string,operation:string,ke
    if(knownRefusal(r.status))state='refused';
    const m=r.value;
    if(r.status===200&&ownMessage(m,{guild,channel,host:''},bot)){
-     sent=exactContent(m,content)&&exactComponents(m,components)&&m.mention_everyone===false&&
+     sent=(m.nonce==null||m.nonce===payload.nonce)&&exactContent(m,content)&&exactComponents(m,components)&&m.mention_everyone===false&&
        Array.isArray(m.mention_roles)&&!m.mention_roles.length&&Array.isArray(m.mentions)&&m.mentions.length===1&&m.mentions[0]?.id===user;
      // An unrelated bot message must never become an erasure target.
      if(sent){pointer=m.id;state='known';}
