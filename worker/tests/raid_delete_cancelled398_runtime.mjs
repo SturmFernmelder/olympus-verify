@@ -274,6 +274,10 @@ async function run(raw,ctx){
   await denied(status+' series anchor',anchorProof,{},[409]);
   await denied(status+' series occurrence',childProof,{},[409]);
  }
+ const orphan=uid(),otherChild=await seed({parent:orphan}),otherProof=await proof(otherChild);
+ await seed({changes:[['seriesMember336',orphan],['seriesTemplate336','independent-signature','{}']]});
+ await controlsOff('Orphaned template on the same series',otherChild);
+ await denied('A separate signature does not detach a surviving template',otherProof,{},[409]);
  const template=uid(),templatedChild=await seed({parent:template});
  const templateProof=await proof(templatedChild);
  await seed({changes:[['seriesTemplate336',template,{}]]});

@@ -25,7 +25,11 @@ const detached = `h.action='updated' AND h.actor IS NULL AND json_array_length(h
   AND (e.op_id=e.id OR substr(e.op_id,1,33)='series336:'||${series}||':')
   AND NOT EXISTS(SELECT 1 FROM site_settings w WHERE instr(w.key,${series})>0 OR ${reference("w.value",series)})
   AND NOT EXISTS(SELECT 1 FROM community_event_changes t WHERE json_extract(t.fields,'$[0]')='seriesTemplate336'
-    AND json_extract(t.fields,'$[1]')=${series})`;
+    AND (json_extract(t.fields,'$[1]')=${series}
+      OR EXISTS(SELECT 1 FROM community_event_changes m WHERE m.event_id=t.event_id
+        AND json_extract(m.fields,'$[0]')='seriesMember336' AND json_extract(m.fields,'$[1]')=${series})
+      OR EXISTS(SELECT 1 FROM community_events owner WHERE owner.id=t.event_id
+        AND substr(owner.op_id,1,33)='series336:'||${series}||':')))`;
 
 // Deliberately allow only known harmless history. An old time change hides
 // the original end, so keep that date for retention instead of guessing.
