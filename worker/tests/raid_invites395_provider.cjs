@@ -7,10 +7,10 @@ module.exports=()=>{
    if(u.origin!=='https://discord.com')return null;
    if(p==='/__fixture/invite395')return Response.json(sends);
    const token=request.headers.get('Authorization');
-   if(token!=='Bot i395'&&token!=='Bot i395held'&&token!=='Bot i395wrong')return null;
+   if(!['Bot i395','Bot i395held','Bot i395wrong','Bot i396former'].includes(token))return null;
    if(request.method==='GET'){
      if(p==='/users/@me')return Response.json({id:bot,bot:true});
-     if(p==='/guilds/'+guild)return Response.json({id:guild,owner_id:officer,roles:[{id:guild,permissions:'84992'}]});
+     if(p==='/guilds/'+guild)return Response.json({id:guild,owner_id:token==='Bot i396former'?regular:officer,roles:[{id:guild,permissions:'84992'}]});
      if(p==='/channels/'+channel)return Response.json({id:channel,guild_id:guild,type:0,name:'raid-announcements',permission_overwrites:[]});
      const m=/^\/guilds\/(\d+)\/members\/(\d+)$/.exec(p);
      if(m&&[regular,officer,bot].includes(m[2]))return Response.json({user:{id:m[2],bot:m[2]===bot,username:'Fixture'},
@@ -20,8 +20,9 @@ module.exports=()=>{
      const payload=await request.json();
      sends.push(payload);
      if(token==='Bot i395held')return Response.json({},{status:503});
-     return Response.json({...payload,content:token==='Bot i395wrong'?'Unrelated notice':payload.content,channel_id:channel,author:{id:bot,bot:true},id:'800000000000039501',type:0,
-       attachments:[],mention_everyone:false,mention_roles:[],mentions:[{id:regular}]});
+     const self=payload.content.includes('<@'+officer+'>');
+     return Response.json({...payload,content:token==='Bot i395wrong'?'Unrelated notice':payload.content,channel_id:channel,author:{id:bot,bot:true},id:self?'800000000000039601':'800000000000039501',type:0,
+       attachments:[],mention_everyone:false,mention_roles:[],mentions:[{id:self?officer:regular}]});
    }
    return Response.json({},{status:404});
  };

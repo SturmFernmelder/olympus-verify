@@ -97,7 +97,7 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
     host.hidden = false;
   }
 
-  function manager({ viewer, revision, pending, canInvite }) {
+  function manager({ viewer, revision, pending, canInvite, selfTestOnly, canSelfTest }) {
     if (!Array.isArray(pending) || typeof canInvite !== "boolean" || !Number.isSafeInteger(revision)) throw Error();
     if (revision !== event.revision) return hold("This raid changed. Reload the page to review the new schedule before inviting anyone.");
     const pendingList = h("div", {class:"inv395-list"},
@@ -106,44 +106,57 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
         if (!text(p.name) || !Object.hasOwn(delivery, p.delivery)) throw Error();
         return h("li", null, h("span", {text:p.name}), h("span", {class:"muted", text:delivery[p.delivery]}));
       })) : null);
+    if (selfTestOnly && canSelfTest !== true) {
+      body.replaceChildren(h("p", {text:"Only the server owner can test invitations. Create an empty, one-off TEST ONLY raid with the #raid-leads staff preview. Each test raid allows one invitation."}), pendingList);
+      return;
+    }
     if (!canInvite) {
       body.replaceChildren(h("p", {text:"Invitations are closed for this raid."}), pendingList);
       return;
     }
-    const recipient = h("input", {type:"text", autocomplete:"off", maxlength:24, placeholder:"Discord ID or <@mention>"});
+    const test = canSelfTest === true;
+    const recipient = test ? h("select", {"aria-label":"Test delivery"},
+      h("option", {value:"silent", text:"Website only"}),
+      h("option", {value:"mention", text:"Website + one Discord mention"})) :
+      h("input", {type:"text", autocomplete:"off", maxlength:24, placeholder:"Discord ID or <@mention>"});
     const picked = h("span", {class:"muted small", role:"status"});
     const role = rolePicker("Suggested role", "", "Let them choose");
-    const search = picker({ allowTyped:false, placeholder:"Search Discord by name…", label:"Find a Discord member",
+    const search = test ? null : picker({ allowTyped:false, placeholder:"Search Discord by name…", label:"Find a Discord member",
       isCurrent:() => live() && search.isConnected && !editor.hidden,
       onPick:person => {
         recipient.value = person.key;
         picked.textContent = "Selected · " + person.label;
       } });
     recipient.addEventListener("input", () => { picked.textContent = ""; });
-    search.addEventListener("input", () => { recipient.value = ""; picked.textContent = ""; });
+    search?.addEventListener("input", () => { recipient.value = ""; picked.textContent = ""; });
     const editor = h("div", {class:"inv395-body"},
-      h("p", {text:"Invite one verified player in Olympus Forever. They answer for themselves. You assign seats separately."}),
+      h("p", {text:test ? "Server owner self-test · Only you can receive this invitation. Choose how to test delivery." :
+        "Invite one verified player in Olympus Forever. They answer for themselves. You assign seats separately."}),
       h("div", {class:"inv395-fields"},
-        h("div", null, h("span", {text:"Find a Discord member"}), search),
-        h("label", null, "Or paste their ID or mention", recipient),
+        test ? h("label", null, "Test delivery", recipient) : [
+          h("div", null, h("span", {text:"Find a Discord member"}), search),
+          h("label", null, "Or paste their ID or mention", recipient)],
         h("label", null, "Suggested role", role)),
       picked, h("div", {class:"btn-row"}, button("Preview invitation", preview)));
     body.replaceChildren(editor, pendingList);
     async function preview() {
-      const user = idFrom(recipient.value);
-      if (!/^[1-9]\d{16,19}$/.test(user) || user === account) {
+      const user = test ? account : idFrom(recipient.value);
+      if (!/^[1-9]\d{16,19}$/.test(user) || (!test && user === account)) {
         status.textContent = "Select another player or paste their numeric Discord ID or mention.";
         recipient.focus();
         return;
       }
       const fields = {viewer, event:event.id, revision, user, role:role.value};
+      if (test) fields.selfTest = recipient.value;
+      const silent = fields.selfTest === "silent";
       body.replaceChildren();
       status.textContent = "Checking the player and raid…";
       try {
         const answer = await request("preview", fields);
         if (!live()) return;
         if (!valid(answer) || answer.viewer !== viewer || !text(answer.name) || !text(answer.title) ||
-          !text(answer.token) || !text(answer.channel) || !future(answer.startsAt, nowSec()) ||
+          answer.selfTest !== fields.selfTest || answer.channel !== (silent ? null : "#raid-announcements") ||
+          !text(answer.token) || !future(answer.startsAt, nowSec()) ||
           Date.parse(answer.startsAt) !== Date.parse(event.startsAt) || answer.title !== event.title)
           return hold("We couldn’t verify the raid, recipient and account together. Check your invitations before continuing.");
         const cancel = button("Cancel", () => {
@@ -154,8 +167,10 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
         body.replaceChildren(h("div", {class:"card gold inv395-review"},
           h("h3", {text:answer.title}), when(answer.startsAt),
           h("strong", {text:answer.name + " · " + user}),
-          h("p", {text:fields.role ? "Suggested role · " + roles[fields.role] : "They choose their role."}),
-          h("p", {text:"This mentions only this player in " + answer.channel + " and adds a request on their Olympus home page. Others in the channel can see the invitation."}),
+          h("p", {text:fields.role ? "Suggested role · " + roles[fields.role] : test ? "Choose your role when you reply." : "They choose their role."}),
+          h("p", {text:silent ? "Website only. Your invitation will appear on your Olympus home page. No Discord message will be sent." :
+            test ? "This posts one public TEST ONLY message in #raid-announcements, mentions only you and adds an invitation to your Olympus home page." :
+            "This mentions only this player in " + answer.channel + " and adds a request on their Olympus home page. Others in the channel can see the invitation."}),
           h("div", {class:"btn-row"}, button("Send invitation", () => send(fields, answer.token)), cancel)));
         cancel.focus();
       } catch (error) {
@@ -171,8 +186,10 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       try {
         const result = await request("send", {...fields, token});
         if (!live()) return;
-        if (!valid(result) || !["sent","held"].includes(result.delivery)) throw Error();
-        await load(result.delivery === "sent" ? "Invitation saved. Discord mention sent." :
+        const silent = fields.selfTest === "silent";
+        if (!valid(result) || !(silent ? result.delivery === "private" : ["sent","held"].includes(result.delivery))) throw Error();
+        await load(silent ? "Test invitation saved on your Olympus home page. No Discord message sent." :
+          result.delivery === "sent" ? "Invitation saved. Discord mention sent." :
           "The website invitation is active. Discord delivery is unconfirmed. Don’t send it again.");
       } catch (error) {
         if (live()) hold(!error?.status || uncertain(error) ?

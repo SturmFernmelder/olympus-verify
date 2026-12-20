@@ -1,7 +1,7 @@
 export async function checkInvites395({env,check,api,regularCookie,officerCookie,o,r}){
  const db=env.DB,at=Math.floor(Date.now()/1000);
  const request=(op,body={},cookie=officerCookie,held=false)=>api(cookie,'/raid-planning',
-    {action:'invite395',op,...body},'POST',{...env,DISCORD_BOT_TOKEN:held==='wrong'?'i395wrong':held?'i395held':'i395'});
+    {action:'invite395',op,...body},'POST',{...env,DISCORD_BOT_TOKEN:held==='former'?'i396former':held==='wrong'?'i395wrong':held?'i395held':'i395'});
  const good=async(...args)=>{
    const res=await request(...args);
    if(!res.data?.ok)throw Error('invite395 '+args[0]+' '+res.status+' '+res.data?.error+' '+res.data?.message);
@@ -17,6 +17,8 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
    const {viewer,revision,canInvite}=await good('list',arg);
    const player=await good('list',arg,regularCookie);
    const base={event,user:r.id,role:'healer',viewer,revision};
+   if(!held)check('an ordinary raid rejects the owner self-test flag',
+     (await request('preview',{...base,user:o.id,selfTest:'mention'})).status!==200);
    check('only current organizer can invite a different eligible player',canInvite&&!player.canInvite&&!player.pending.length&&
      (await request('preview',{...base,viewer:player.viewer,user:o.id},regularCookie)).status===403&&
      (await request('preview',{...base,user:o.id})).status===409);
@@ -63,5 +65,68 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
      db.prepare('DELETE FROM site_settings WHERE key GLOB ?1').bind('raid-tools343:invite354:'+event+':*'),
      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(event),
      db.prepare('DELETE FROM community_events WHERE id=?').bind(event)]);
+ }
+ // An invitation is consumed by either answer. Test the two personal choices
+ // on separate dates, with one real Discord-shaped POST across both dates.
+ const initial=(await posts()).length;
+ for(const selfTest of ['mention','silent']){
+   const ping=selfTest==='mention',event=('owner396'+selfTest).padEnd(22,'z'),arg={event};
+   const sql=(query,...values)=>db.prepare(query).bind(...values);
+   const replyRow=()=>sql('SELECT discord_id,status,raid_role,decision FROM community_event_signups WHERE event_id=?',event).first();
+   const invites='raid-tools343:invite354:'+event+':*',operation='raid-invite395:'+event+':*';
+   await sql(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,capacity,created_by,created_at,updated_at,retain_until)
+     VALUES(?1,?1,'TEST ONLY · Invitation check',?2,60,?2+3600,20,?3,?4,?4,?2+86400)`,event,at+(ping?86400:172800),o.id,at).run();
+   if(ping){
+     const unmarked=await good('list',arg);
+     check('a test title alone cannot authorize owner delivery',unmarked.selfTestOnly&&!unmarked.canSelfTest);
+   }
+   await sql("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',unixepoch(),?)",
+     event,o.id,JSON.stringify(['raidCard381','Web planner','','organizer','1581033163721805924'])).run();
+   const {viewer,revision,selfTestOnly,canSelfTest}=await good('list',arg);
+   const base={event,user:o.id,role:'healer',viewer,revision,selfTest};
+   check('an empty owner-created staff test date allows only the owner as recipient',selfTestOnly&&canSelfTest&&
+     (await request('preview',{...base,user:r.id})).status!==200&&
+     (await request('preview',{event,viewer,revision,user:r.id,role:'healer'})).status!==200);
+   const preview=await good('preview',base),send={...base,token:preview.token};
+   check('self-test mode is explicit and cannot be changed after preview',preview.selfTest===selfTest&&
+     preview.channel===(ping?'#raid-announcements':null)&&
+     (await request('send',{...send,selfTest:ping?'silent':'mention'})).status!==200);
+   if(ping){
+     check('live loss of guild ownership invalidates the reviewed delivery',
+       !(await good('list',arg,officerCookie,'former')).canSelfTest&&
+       (await request('send',send,officerCookie,'former')).status!==200);
+     await sql(`INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at)
+       SELECT id,?1,'yes',starts_at,unixepoch() FROM community_events WHERE id=?2`,r.id,event).run();
+     check('a signup between review and send stops the self-test without disturbing it',
+       (await request('send',send)).status!==200&&(await replyRow()).discord_id===r.id&&(await posts()).length===initial);
+     await sql('DELETE FROM community_event_signups WHERE event_id=? AND discord_id=?',event,r.id).run();
+   }
+   const result=await good('send',send),pending=await good('list',arg);
+   check('a test invitation does not RSVP or allow a repeat delivery',result.delivery===(ping?'sent':'private')&&
+     pending.pending.length===1&&!pending.canSelfTest&&!await replyRow()&&(await request('send',send)).status!==200);
+   const sent=await posts(),msg=sent[initial];
+   check('both test modes together produce one explicit owner-only mention',sent.length===initial+1&&
+     msg.content.includes('TEST ONLY')&&msg.content.includes('<@'+o.id+'>')&&!msg.content.includes('@everyone')&&
+     JSON.stringify(msg.allowed_mentions)===JSON.stringify({parse:[],users:[o.id]}));
+   if(ping){
+     const receipt=await sql('SELECT state,subjects FROM privacy_provider_messages WHERE operation_id GLOB ?',operation).first();
+     const refs=JSON.parse(receipt.subjects);
+     check('the same sender and recipient appear once in message custody',receipt.state==='known'&&refs.length===1&&refs[0].id===o.id);
+   }
+   const own=await good('inbox'),mine=own.invitations.find(i=>i.id===event);
+   check('the test appears only on the owner home page',mine?.suggestedRole==='healer'&&
+     !(await good('inbox',{},regularCookie)).invitations.some(i=>i.id===event));
+   const reply={event,viewer:own.viewer,key:mine.key,choice:ping?'healer':'absent'};
+   await good('reply',reply);
+   const answer=await replyRow();
+   check('the owner can '+(ping?'confirm':'decline')+' exactly once without a seat or a new ping',
+     answer.discord_id===o.id&&answer.status===(ping?'yes':'no')&&(!ping||answer.raid_role==='healer')&&
+     answer.decision!=='accepted'&&(await request('reply',{...reply,choice:'melee'})).status===409&&
+     !(await good('inbox')).invitations.some(i=>i.id===event)&&(await posts()).length===initial+1);
+   await db.batch([sql('DELETE FROM privacy_provider_messages WHERE operation_id GLOB ?',operation),
+     sql('DELETE FROM site_settings WHERE key GLOB ?',invites),
+     sql('DELETE FROM community_event_signups WHERE event_id=?',event),
+     sql('DELETE FROM community_event_changes WHERE event_id=?',event),
+     sql('DELETE FROM community_events WHERE id=?',event)]);
  }
 }
