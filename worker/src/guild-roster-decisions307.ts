@@ -10,11 +10,12 @@ import { siteAdmins } from './site-core';
 import { OLYMPUS_FOREVER_ID } from './forever-discord';
 import { assistant373, assistantSql373 } from './raid-assistants373';
 import { creatorKind394, creatorKindSql394 } from './creator-edit394';
+import { delegatedDates399, repeatNoShows399 } from './raid-attendance399';
 import type { Env } from './env';
 
-type Manager = { sql:string; values:readonly string[]; delegated?:true };
+type Manager = { sql:string; values:readonly string[]; delegated?:true; officerOwnDates?:boolean };
 type Roles = Awaited<ReturnType<typeof guildCalendarRolesNow219>>;
-type Signup = { discord_id:string; label:string; decision:string|null; decision_revision:number };
+type Signup = { discord_id:string; label:string; decision:string|null; decision_revision:number; repeat_no_shows:number|null };
 const ID=/^[1-9]\d{16,19}$/;
 const EVENT_OPEN=`e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at>${DB_NOW} AND e.retain_until>${DB_NOW}`;
 
@@ -34,7 +35,7 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   if (own && organizerIds(env).has(a.id)) return {sql:'e.created_by=?5',values:[]};
   const roles=displayRoles??await guildCalendarRolesNow219(env,a.id,a.guild);
   if (roles.council) return {sql:'1',values:[]};
-  if (own && roles.officer) return {sql:'e.created_by=?5',values:[]};
+  if (own && roles.officer) return {sql:'e.created_by=?5',values:[],officerOwnDates:true};
   if (purpose==='edit' && own && a.guild===OLYMPUS_FOREVER_ID && creatorKind394(roles,eligible.raid,eligible.community))
     return {sql:'e.created_by=?5 AND '+creatorKindSql394(roles,'e'),values:[]};
   const war=await eventWarHeadForAccount(env,a.id);
@@ -42,7 +43,7 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   // All organizer statements bind the signed actor at ?5. A seat decision's
   // ?3 is the player being decided, never the assistant doing the deciding.
   if (includeAssistant && a.guild===OLYMPUS_FOREVER_ID && await assistant373(env,a.id,event.id)) {
-    return {sql:assistantSql373('e.id','?5'),values:[],delegated:true};
+    return {sql:assistantSql373('e.id','?5'),values:[],delegated:true,officerOwnDates:roles.officer};
   }
   return null;
 }
@@ -58,11 +59,26 @@ export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEve
 
 /** The picker contains only actual, currently eligible signups. The optional
  * subject read obtains the revision that will be shown on the decision menu. */
-export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string,waitlist=false):Promise<Signup[]> {
+export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string,waitlist=false,attendanceStaff=false):Promise<Signup[]> {
   if (!Number.isSafeInteger(page)||page<1||page>100||!Number.isSafeInteger(until)||until>a.deadline||until<=now()||(subject!==undefined&&!ID.test(subject))) return [];
   const permitted=await manager(env,a,event,8);
   if (!permitted) return [];
-  const results=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.discord_id,${eventParticipantNameSql226(env,'u')} AS label,s.decision,s.decision_revision
+  // .399: permission to assist today does not cover yesterday's raid. Check
+  // its grant, revocation and continuing eligibility independently in D1.
+  let history='NULL';
+  if ((attendanceStaff || permitted.delegated) && a.guild===OLYMPUS_FOREVER_ID && communityFeatures(env).has('attendance')) {
+    let scope=permitted.sql;
+    if (organizerIds(env).has(a.id)) scope='1';
+    else if (permitted.delegated || permitted.officerOwnDates) {
+      const delegated=await delegatedDates399(env,a.id,'?5');
+      scope=attendanceStaff && permitted.officerOwnDates ? `(e.created_by=?5 OR ${delegated})` : delegated;
+    }
+    history=`CASE WHEN (e.op_id=e.id OR e.op_id GLOB 'series336:*')
+        AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
+        AND s.status IN ('yes','tentative') AND s.rsvp_starts_at=e.starts_at
+      THEN ${repeatNoShows399('s.discord_id',scope)} END`;
+  }
+  const results=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT s.discord_id,${eventParticipantNameSql226(env,'u')} AS label,s.decision,s.decision_revision,${history} AS repeat_no_shows
     FROM community_event_signups s JOIN community_events e ON e.id=s.event_id JOIN site_users u ON u.discord_id=s.discord_id
     WHERE e.id=?1 AND e.revision=?2 AND (?3 IS NULL OR s.discord_id=?3) AND ${DB_NOW}<?4 AND ${EVENT_OPEN}
     AND (${permitted.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)} AND ${eventParticipantSql226(env,'s.discord_id')}

@@ -1,6 +1,8 @@
 // Run in the genuine D1 fixture via node scripts/qualification-workerd.cjs --group raidPlanner.
 import {metadataFields219} from '../src/guild-calendar-metadata219';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
+import {checkDiscordNoShow399} from './raid_discord_no_show399_runtime.mjs';
+import {checkAttendance399} from './raid_attendance399_runtime.mjs';
 
 export async function checkNoShows398({env,check,api,officerCookie,regularCookie,o,r,id,sizes,event}){
   const db=env.DB, sql=(q,...a)=>db.prepare(q).bind(...a);
@@ -58,6 +60,8 @@ export async function checkNoShows398({env,check,api,officerCookie,regularCookie
     check('repeat history counts recurring raids only for organizers who can review them',
       another.data.results?.[0]?.result==='ok' && repeat.noShowCount===2 && !!repeat.lastOtherNoShowAt &&
       (await read(20,officerOnly)).noShowCount===1 && original===await snapshot() && await sizes([]));
+    await checkAttendance399({env,check,api,officerCookie,regularCookie,officerOnly,o,r,id,event,enrolled,post,ref});
+    await checkDiscordNoShow399({env,check,o,r,id,event});
     await sql(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
       VALUES(?,?,'updated',unixepoch(),'["attendance219"]')`,second,o.id).run();
     check('locking attendance retains the mark and refuses edits',

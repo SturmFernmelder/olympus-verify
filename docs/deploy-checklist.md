@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .399 · Raid attendance overview · 20 December 2026
+
+- Verify the attendance overview from the raid planner and calendar. Compare by player and date with the completed raids the viewer may review. The existing 30-day retention after each raid applies. Private team calendars and ordinary events stay separate.
+- Use local D1 fixtures for two confirmed no-shows across different dates, a correction, an ordinary absence, an unanswered seat, a changed signup, stale pagination and loss of authority. Check the website roster and private Discord seat picker before approval. The public card and other players must receive no warning or history.
+- Capture and restore a private D1 backup. No migration, backfill, new permission, message or scheduled job is needed. After deployment compare the individual attendance records, replies, assignments, schedules and provider receipts. Check the signed-in overview, current seat reviews, public routes, first cron, audit attribution and RT-16 without recording attendance or sending messages.
+- For code rollback use the verified .398 calendar build with the same bindings. Keep all deletion guards and current attendance receipts intact. No data restore is required.
+
 ## Build .398 · Cancelled listings and raid no-shows · 20 December 2026
 
 - Use synthetic dates and real local D1 for the cancelled listing workflow. Test role, session and account changes, same-start replacements, raw dependencies, detached repeats, concurrent arrivals, repeated operations and rollback. Check desktop and mobile confirmation, dismissals and uncertain replies. Exercise explicit no-shows, corrections, availability of history and recording permissions without writing real attendance.

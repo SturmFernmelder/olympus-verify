@@ -10,6 +10,7 @@ import { cutoffSql332 } from "./raid-signup-deadline332";
 import { isoToSeconds, secondsToIso } from "./community-time";
 import { consumeRateLimit280, rateLimitHeaders280 } from "./soft-rate-limit280";
 import { schedulingAuthority370 } from "./community-events";
+import { canReviewAttendance399 } from "./raid-attendance399";
 import { raidOptions381 } from "./raid-meta381";
 import { creatorKindSql394 } from "./creator-edit394";
 
@@ -75,7 +76,8 @@ export async function raidSchedule370(request: Request, env: Env, ctx: Community
     const permission = await schedulingAuthority370(env, ctx);
     const result = await admittedRead(env, ctx, permission.roster ? "confirmedGuildData" : "applicantWrite", [standing]);
     if (result === FENCE_REFUSED || !result[0]!.results.length) return denied();
-    return apiJson({ canScheduleEvent: permission.event, canScheduleRaid: permission.raid, viewer: permission.viewer });
+    return apiJson({ canScheduleEvent: permission.event, canScheduleRaid: permission.raid, viewer: permission.viewer,
+      canReviewAttendance: await canReviewAttendance399(env,ctx,permission.creator) });
   }
 
   // Use the server's clock for the homepage. The month grid uses the viewer's

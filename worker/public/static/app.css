@@ -1779,6 +1779,41 @@ select.rp-attendance-state:has(option[value="absent"]:checked) { border-left:4px
 select.rp-attendance-state:has(option[value="no_show"]:checked) { border-left:4px solid #efab5a; }
 .rp-no-show-history { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-top:.3rem; }
 .rp-no-show-history:empty { display:none; }
+.repeat399 {
+  display:block; width:fit-content; margin:.3rem 0; padding:.2rem .5rem; border-left:3px solid #efa450;
+  color:#ffda97; background:#3e2c1b; font:600 .85rem/1.4 "Segoe UI",system-ui,sans-serif;
+  white-space:normal; overflow-wrap:anywhere;
+}
+.history399 { min-width:0; font:400 .94rem/1.45 "Segoe UI",system-ui,sans-serif; }
+.history399 .rp-stats { grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); }
+.history399 .rp-stats strong { color:var(--gold-soft); }
+.history399 .rp-stats div:nth-child(3) strong { color:#8cebd2; }
+.history399 .rp-stats div:nth-child(n+4) strong { color:#ffcb91; }
+.history399 .rp-roster { grid-template-columns:1.4fr .8fr 1.3fr 1.1fr auto; }
+.history399-list { margin:.65rem auto; }
+.history399 details { margin:.45rem 0; border:1px solid #514739; background:rgba(12,12,19,.72); }
+.history399 summary,.history399 li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.6rem; align-items:center; padding:.75rem; overflow-wrap:anywhere; }
+.history399 summary { grid-template-columns:1rem minmax(0,1fr) minmax(0,1.4fr); cursor:pointer; color:var(--gold-soft); }
+.history399 summary::before { content:"+"; font-size:1.2rem; }
+.history399 details[open] summary::before { content:"−"; }
+.history399 summary:hover,.history399 details[open] summary { background:rgba(255,209,0,.06); }
+.history399 small { display:block; margin-top:.15rem; color:var(--muted); }
+.history399-counts { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.35rem; font-size:.85rem; }
+.history399 ul { margin:0; padding:0; }
+.history399 li { border-top:1px solid var(--line); }
+.history399 details > :is(a,p) { margin:.65rem .75rem; }
+@media(max-width:980px) {
+  .history399 .rp-roster { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .history399 .rp-roster label:first-child { grid-column:1/-1; }
+}
+@media(max-width:670px) {
+  .history399 summary { grid-template-columns:1rem minmax(0,1fr); }
+  .history399-counts { grid-column:2; justify-content:flex-start; }
+  .history399 .rp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:480px) {
+  .history399 .rp-roster { grid-template-columns:minmax(0,1fr); }
+}
 select.rp-attendance-state:has(option[value="excused"]:checked) { border-left:4px solid #91b6fa; }
 .rp-decide { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:6px; }
 .rp-decide select { min-width:0; }

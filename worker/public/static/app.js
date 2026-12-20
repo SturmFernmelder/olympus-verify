@@ -1968,6 +1968,7 @@
     const staffCommunity = { trials: "Trials", departures: "Departures", cases: "Restriction cases", ledger: "Contribution ledger", inbox: "Private requests", claims: "Character claims" };
     if (head === "admin") return `Admin · ${sub === "community" && own(staffCommunity, detail) ? staffCommunity[detail] : own(staff, sub || "") ? staff[sub || ""] : "Overview"}`;
     if (head === "community") {
+      if (sub === "raid-attendance") return "Community · Raid attendance";
       const eventActions = { edit: "Edit event", attendance: "Attendance", discord: "Discord announcement" };
       const event = sub === "calendar" && detail ? (detail === "new" ? "New event" : own(eventActions, action) ? eventActions[action] : "Event details") : "";
       return `Community · ${event || communitySection(sub || "")?.label || "Not here"}`;
@@ -7274,6 +7275,10 @@
     // .181: aggregate Army reads use ordinary account standing; all other Community gates remain below.
     if (sub === "army") { if (!can("armyRead")) { add(body, noticeBox("warn", "icon-warning", h("p", { text: "Army access is not available for this account’s current standing. Reload the page to check your current access." }))); return; } return communityArmyReview(body); }
     if (!communityReader()) { add(body, standingNotice()); return; }
+    if (sub === "raid-attendance" && parts.length === 1 && feat("events") && feat("attendance")) {
+      if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; }
+      return raidAttendanceOverview399(body);
+    }
     if (sub === "leadership") return communityLeadership(body); // .114
     if (sub === "census" && feat("census")) { if (!can("confirmedGuildData")) { add(body, memberActionNotice()); return; } return communityCensus(body); }
     if (sub === "directory" && feat("directory")) return communityDirectory(body);
@@ -8197,6 +8202,33 @@
     }
     return h("div", { class: "card event" }, head, eventDetails(e), kv);
   }
+  const attendanceLink399 = () => h("a", { class:"btn small", href:"#/community/raid-attendance", text:"Attendance & no-shows" });
+  async function raidAttendanceOverview399(body) {
+    const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
+    const live = () => S.signedIn && !S.denied && S.user === user && COM() === context && context.subject?.discordId === user?.id &&
+      currentRoute() === route && decisionActorRevision === revision && body.isConnected && can("confirmedGuildData") && feat("events") && feat("attendance");
+    const reload = h("button", {type:"button", class:"btn small", text:"Refresh", onclick:load});
+    const host = h("div", {class:"history399"});
+    add(body,frame("Raid attendance & no-shows",h("div",{class:"btn-row"},
+      h("a",{class:"btn small",href:"#/community/raid-planner",text:"Raid planner"}),
+      h("a",{class:"btn small",href:"#/community/calendar",text:"Calendar"}),reload),host));
+    async function load() {
+      if (!live() || reload.disabled) return;
+      reload.disabled = true;
+      host.replaceChildren(h("p",{role:"status",text:"Reading raid attendance…"}));
+      try {
+        const {mountAttendance399} = await import("/static/attendance-overview399.js");
+        if (live()) await mountAttendance399(host, { h, api, live, eventHref, serverLabel394, fmtShort });
+      } catch (err) {
+        if (!live()) return;
+        host.replaceChildren(readFailureBox(err,"Could not load the full attendance history.",load));
+        if (err?.status === 403 || err?.status === 503) refreshCommunity({live});
+      } finally {
+        if (live()) reload.disabled = false;
+      }
+    }
+    await load();
+  }
   async function communityCalendar(body) {
     const DAY = 86400;
     let from = nowSec(), to = from + 31 * DAY;
@@ -8212,6 +8244,7 @@
       if (!body.isConnected) return;
       scheduleLink.hidden = !access.canScheduleEvent;
       scheduleRaid.hidden = !access.canScheduleRaid;
+      if (feat("attendance") && can("confirmedGuildData") && access.canReviewAttendance === true) scheduleRaid.after(attendanceLink399());
     }).catch(() => {});
     const load = async (restart) => {
       const gen = ++generation;
@@ -8828,9 +8861,14 @@
     const columns = ["Member", "Answer", "Character", "Role", "Roster"];
     const tbody = h("tbody");
     const byRow = new WeakMap();
+    // .399: use only the private, Worker-qualified count for this signup. Ordinary absences never qualify.
+    const reviewing = e.isRaid && e.canManage && e.status === "scheduled" && can("confirmedGuildData") && feat("attendance") && sec(e.startsAt) > nowSec();
+    const repeat = s => reviewing && s.ref && !s.changedSinceRsvp && (s.status === "yes" || s.status === "tentative") &&
+      Number.isSafeInteger(s.repeatNoShows) && s.repeatNoShows >= 2;
     const decisionFilter = selectOf([{ key: "all", label: "All signups" }, { key: "undecided", label: "Awaiting assignment" },
       { key: "accepted", label: "All accepted" }, { key:"confirmed",label:"Confirmed seats" },
       ...(e.isRaid&&e.canManage?[{key:"pending",label:"Awaiting confirmation"},{key:"flagged",label:"Follow up"},{key:"expired",label:"Expired offers"}]:[]),
+      ...(reviewing ? [{key:"repeat",label:"Repeat no-shows (2+)"}] : []),
       { key: "bench", label: "Officer waitlist" }, { key: "declined", label: "Declined" }], "all", {placeholder:null});
     decisionFilter.setAttribute("aria-label", "Filter roster by officer decision");
     const table = organizerActionTable(columns, tbody, { stacked: true, hidden: true });
@@ -9016,7 +9054,13 @@
           if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity({ live: () => owned() && contextRead === readSeq }); // A pending newer reread owns the table before its response replaces the rows.
         }
       });
-      return h("td", null, state,limit, h("div",{class:"rp-decide"},pick,saveBtn));
+      const warning = repeat(s) && h("a",{class:"repeat399",href:"#/community/raid-attendance",
+        text:`Repeat no-show · ${s.repeatNoShows} prior raids · Review history`});
+      if (warning) {
+        warning.id = "repeat399-" + nextRow;
+        pick.setAttribute("aria-describedby",warning.id);
+      }
+      return h("td", null, state,limit, warning, h("div",{class:"rp-decide"},pick,saveBtn));
     };
     const put = (rows) => {
       for (const s of rows) {
@@ -9049,6 +9093,7 @@
           choice==="pending"&&signup.offer&&!offerExpired374(signup.offer)||
           choice==="flagged"&&signup.offer?.flagged&&!offerExpired374(signup.offer)||
           choice==="expired"&&signup.offer&&offerExpired374(signup.offer)||
+          choice==="repeat"&&repeat(signup)||
           signup.status!=="no"&&choice===(signup.decision||"undecided");
         tr.hidden = !matches ||
           (selectedClasses.size>0&&!selectedClasses.has(signup.signupClass||"unknown")) ||
@@ -9854,7 +9899,7 @@
         catch (ex) { if (codeOf(ex) === "cursor_stale") { toast(COMMUNITY_ERRORS.cursor_stale); await draw(); return; } status.textContent = explain(ex, "The list could not be read."); }
         finally { more.disabled = false; updateProgress(); }
       });
-      holder.appendChild(frame(`Attendance: ${e ? e.title : "event"}`, h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(id), text: "Back to the event" }), e && e.canManage ? h("a", { class: "btn small", href: `${eventHref(id)}/edit`, text: "Edit" }) : null),
+      holder.appendChild(frame(`Attendance: ${e ? e.title : "event"}`, h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(id), text: "Back to the event" }), e?.isRaid && sec(e.startsAt) + e.durationMin * 60 <= nowSec() && attendanceLink399(), e && e.canManage ? h("a", { class: "btn small", href: `${eventHref(id)}/edit`, text: "Edit" }) : null),
         e && !started ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? "This event is cancelled; nothing is recorded." : ORGANIZER_ERRORS.event_not_started })) : null,
         data.attendanceLocked ? noticeBox("info", "icon-clock", h("p", {text:"Attendance is locked. You can still review these records."})) : null,
         h("p", { class: "muted small", text: "Attendance is informational. It never changes a role, rank or seat." }),

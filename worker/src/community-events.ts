@@ -1,5 +1,6 @@
 import {deleteCancelled398, deleteControls398} from './calendar-delete398';
 import {availableEventId398} from './event-tombstone398';
+import { overview399, signupWarnings399 } from './raid-attendance399';
 import {ownRecordedConfig339} from './raid-attendance-copy339';
 import { attendanceFence397, reviewAttendance397, staleImport397 } from './attendance-import397';
 import { finishedRaid398, markedNoShow398, noShowColumns398, noShowFence398, noShowReceipt398, type ConfirmedSeat398 } from './raid-no-show398';
@@ -673,7 +674,14 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       const spec = APPLICATION_SPECS_219[cls]!.find(v => v.key === r.spec);
       return { signupClass:cls, ...(spec ? { signupSpec:spec.key } : {}) };
     };
+    // The assistant grant applies only to this date. Independently prove
+    // any rights on the assistant's own earlier raids for the history read.
+    const warnings = event.canEditGroups && event.canManage && ctx.features.has('attendance')
+      ? await signupWarnings399(env,ctx,shown.assistantEvent && !viewer.organizer
+        ? withRoles(shown,await rolesOnce(env,ctx)) : shown,e) : new Map<string,number>();
+    if (warnings===FENCE_REFUSED) return refusal(env,request,'confirmedGuildData');
     const signup = ({ r }: typeof ordered[number]) => ({
+      ...(warnings.has(r.discord_id) ? { repeatNoShows:warnings.get(r.discord_id) } : {}),
       ...declared(r), groupNumber: r.party, offer: viewer.id === r.discord_id || (event.canManage && proved) ? offer(r) : null,
       ...(refs ? { ref: r.ref, decisionRevision: r.decision_revision } : {}),
       displayName: r.display_name, status: r.status, character: r.character_name, raidRole: r.raid_role,
@@ -1054,6 +1062,13 @@ export async function cancelEvent(request: Request, env: Env, ctx: CommunityCont
 }
 
 // ---------- attendance ----------
+export async function attendanceOverview399(request: Request, env: Env, ctx: CommunityContext) {
+  const no = await gate(request,env,ctx,'attendance');
+  if (no) return no;
+  if (!ctx.features.has('events')) return featureOff();
+  const viewer = viewerOf(ctx);
+  return overview399(request,env,ctx,viewer.organizer ? viewer : withRoles(viewer,await rolesOnce(env,ctx)));
+}
 type UnionRow = { discord_id: string; ref: string; display_name: string | null; rsvp: RsvpStatus | null; state: AttendanceState | null; source: string | null; reason_code: ReasonCode | null; recorded_at: number | null; revision: number | null; write_nonce: string | null };
 const staffRow = (r: UnionRow) => ({ ref: r.ref, displayName: r.display_name, rsvp: r.rsvp, attendance: r.state ? { state: r.state, source: r.source, reasonCode: r.reason_code, recordedAt: secondsToIso(r.recorded_at!), revision: r.revision } : null });
 const currentOccurrenceStart226 = '(SELECT e.starts_at FROM community_events e WHERE e.id=?1 AND e.starts_at<=unixepoch())';
