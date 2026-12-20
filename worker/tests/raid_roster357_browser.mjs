@@ -199,7 +199,7 @@ export async function checkRoster357(root, check) {
     const group=async()=>{
       const raid={...e,signupGeneration:12,isRaid:true,openInterest:true,canEditGroups:true,capacity:20,counts:{...e.counts,yes:29,confirmed:6,accepted:7}};
       const seats=Array.from({length:6},(_,i)=>({ref:"seat"+i,status:"yes",decision:"accepted",displayName:"Person "+i,character:"Player "+i,
-        ...(i?{}:{signupClass:"mage"}),raidRole:i?"healer":"damage",groupNumber:i===5?null:1}));
+        ...(i?{}:{signupClass:"mage",signupSpec:"frost"}),raidRole:i?"healer":"damage",groupNumber:i===5?null:1}));
       const unconfirmed={displayName:"Pending offer",ref:"offer",status:"tentative",decision:"accepted",offer};
       const mount=async(ev,layout=seats)=>{
         app.replaceChildren(eventCard(ev,false),signupsPanel(e.id,[unconfirmed,seats[0]],"next",ev,null,layout));
@@ -208,7 +208,7 @@ export async function checkRoster357(root, check) {
       const board=()=>app.querySelector(".rg-board"), parties=()=>[...board().querySelectorAll(".rg-party")];
       const select=i=>board().querySelector('[data-seat="'+i+'"]');
       for(const [capacity,total] of [[40,8],[10,2],[12,3]]){
-        await mount({...raid,capacity,canEditGroups:false,canManage:false},seats.map(({ref,signupClass,...row})=>row));
+        await mount({...raid,capacity,canEditGroups:false,canManage:false},seats.map(({ref,signupClass,signupSpec,...row})=>row));
         check("read-only "+capacity+"-player board has every group including partial groups without management controls",
           parties().length===total&&board().querySelectorAll(".rg-party li").length===capacity&&!board().querySelector("select,button,[data-raider-class]"));
       }
@@ -240,6 +240,31 @@ export async function checkRoster357(root, check) {
         raid.signupGeneration++;
         return Response.json({saved:true});
       };
+      app.querySelector(".comp394-open > summary").click();
+      await until(()=>app.querySelector(".comp394"));
+      const draft=app.querySelector(".comp394"), slot=i=>draft.querySelector('[data-slot="'+i+'"]');
+      const score=()=>draft.querySelector(".cp-rating b").textContent;
+      const inDraft=label=>[...draft.querySelectorAll('button')].find(b=>b.textContent===label);
+      const pick=key=>draft.querySelector('[data-choice="'+key+'"]').click();
+      const fits=el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1;
+      check("draft follows the full confirmed projection with visible builds and no pending offers",
+        draft.querySelectorAll(".cp-party").length===4&&slot(0).textContent.includes("Frost")&&
+        slot(5).textContent.includes("Ungrouped")&&!draft.textContent.includes("Pending offer")&&fits(draft));
+      const original=score();
+      slot(6).click();pick("warrior");pick("protection");pick("tank");
+      check("draft editor including specialization tiles fits the viewport",fits(draft.querySelector("dialog")));
+      inDraft("Add to draft").click();
+      check("draft addition updates the rating and the role recommendations immediately",score()!==original&&
+        slot(6).textContent.includes("Protection")&&!draft.querySelector(".cp-needs").textContent.includes("tank"));
+      slot(6).click();type(draft.querySelector(".cp-move select"),"0");inDraft("Move / swap").click();
+      check("draft swaps keep live groups untouched",slot(0).textContent.includes("Protection")&&slot(6).textContent.includes("Frost")&&
+        select(0).value==="1"&&control("Save groups").disabled&&saves.length===0&&reads===0);
+      slot(0).click();inDraft("Remove").click();inDraft("Undo").click();
+      check("removal is reversible and all party tiles fit",slot(0).textContent.includes("Protection")&&[...draft.querySelectorAll(".cp-seat")].every(fits));
+      type(draft.querySelector('[aria-label="Draft size"]'),"40");
+      check("40 players means eight draft groups",draft.querySelectorAll(".cp-party").length===8);
+      inDraft("Reset draft").click();
+      check("reset restores original confirmed seats and score",score()===original&&slot(0).textContent.includes("Frost")&&slot(6).textContent.includes("Add"));
       type(select(5),"1");
       check("overfull draft is blocked until both sides of the move are ready",control("Save groups").disabled&&!!board().querySelector(".rg-over"));
       type(select(0),"2");
@@ -247,7 +272,7 @@ export async function checkRoster357(root, check) {
       saveGroups.click();saveGroups.click();
       await until(()=>reads===1&&select(0)&&!select(0).disabled);
       check("one batch saves just the two group changes at the displayed revision and reads them back",
-        saves.length===1&&saves[0].revision===raid.revision&&saves[0].signupGeneration===12&&saves[0].eventId===e.id&&
+        !draft.isConnected&&saves.length===1&&saves[0].revision===raid.revision&&saves[0].signupGeneration===12&&saves[0].eventId===e.id&&
         JSON.stringify(saves[0].groups)===JSON.stringify([{ref:"seat0",groupNumber:2},{ref:"seat5",groupNumber:1}])&&
         !saves[0].entries&&parties()[1].textContent.includes("Player 0")&&app.querySelector(".rg-receipt").textContent.includes("saved"));
       for(const next of ["stale","lost"]){

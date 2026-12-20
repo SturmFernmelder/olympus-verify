@@ -2,11 +2,15 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
-## Build .394 · Weekly raid availability · 18 December 2026
+## Build .394 · Raid planning and team voice · 19 December 2026
+
+- Compare Chicago winter and summer starts with the local picker. Exercise edit access by creator and current scheduling role, with a stale revision and a revoked role. Test the composition draft at all three sizes without assigning players.
+- Use only the isolated Discord provider for fill-ins and team claims. Verify a confirmed, raid-only call in the last day, duplicate suppression and no automatic retry of an uncertain send. Do not test a real mention.
+- The Forever Raid Leader can claim one named division per account, using the planner or the hub link. Verify seven permission-free roles, one private category and seven rooms with limits of 43, 23 and 13. Assign A1/A2/B1/B2 and optionally delegate the matching split. Reopen to resume interrupted setup. A held action needs staff to inspect the Discord log and membership before any repair. No role or room retirement is automatic.
 
 - Verify the home and Raid planner links and the signed-in weekly poll. Test saving, editing, stale versions, withdrawal, account export and erasure in isolated D1. Ordinary respondents see their own answer only. Verify the organizer view with a time zone change, overnight availability and the daylight saving transition weeks. Check prior attendance by recorded size and viewer rights.
 - After qualification and a fresh verified backup, publish the exact merge. Read the live poll and compare existing raid records. Do not submit a member answer, assign seats or post a Discord announcement. No schema migration is needed.
-- Revert to .393 only before accepting the first answer and after confirming there are no weekly settings. Once an answer exists, qualify a forward fix disabling the poll while retaining the .394 privacy notice, account copy, expiration and erasure logic.
+- Revert to .393 only before accepting the first answer, claim or fill-in and after confirming there are no .394 settings. Once any exist, qualify a forward fix disabling the affected tool while retaining the .394 privacy notice, account copy, expiration and erasure logic.
 
 ## Build .393 · Private raid planning and shared event previews · 18 December 2026
 

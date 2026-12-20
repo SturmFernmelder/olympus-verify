@@ -78,6 +78,15 @@ export async function checkPlannerLanding340(h,root,check){
     const filterBy=(label,value)=>{const c=root.querySelector('[aria-label="'+label+'"]');c.value=value;c.dispatchEvent(new Event('change'));};
     const keyIn=key=>search.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}));
     const initialReads=requests.length;
+    const builder=by("summary","Raid composition builder");
+    builder.click();await wait(()=>root.querySelector(".comp394"));
+    filterBy("Draft size","10");
+    filterBy("Damage target","5");
+    check("standalone composition builder supports editable ten-player targets without agenda or roster changes",
+      root.querySelectorAll(".comp394 .cp-party").length===2&&root.querySelector(".cp-rating b").textContent==="0 / 100"&&
+      root.querySelector(".cp-hint").textContent.includes("1 flexible")&&requests.length===initialReads&&root.scrollWidth<=innerWidth+1);
+    check("the Discord division link states the leader requirement",link("Discord division · 40-player Raid Leaders only")?.hash==="#/community/raid-division");
+    builder.click();
     search.focus();query('scout summit');
     check('a scoped planner search can find the leader and meeting room on one raid',cards().join()==='Overnight raid');
     search.focus();query('07/10');

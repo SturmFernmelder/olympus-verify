@@ -63,7 +63,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
    const manager=await retainedRaidOrganizer331(env,a,e,6,true),staff=!!manager,form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
-   const tools=(await available356(env,a,staff)).map(({key,label})=>({key,label}));
+   const tools=(await available356(env,a,staff,manager?.delegated?undefined:e)).map(({key,label})=>({key,label}));
    const reviewHolds=staff&&!manager?.delegated;
    const handoff=(e.signup_cutoff>now()||reviewHolds)&&tools.some(t=>t.key==='transfer')&&
       (reviewHolds&&e.status==='scheduled'?await pairedDate391(env,e.id,e.starts_at,true).catch(()=>false):!!await activeHandoff391(env,e).catch(()=>null));
@@ -150,6 +150,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
  try{actor=await captureWebRaidPlanner340(env,ctx);}catch{return apiJson({error:'raid_access_unavailable',message:'Confirm that you belong to Olympus Forever and have a verified guild character, then try again.'},403);}
  try{
    const u=new URL(request.url);let data:unknown;
+   if(write&&!u.search&&body?.action==='division394')return await (await import('./raid-division394')).division394(env,actor,body);
    if(write){
     const b=body;
     if(u.search||!b||typeof b.action!=='string'||!edits.includes(b.action))throw new PlannerInput340('Choose an action from this planner.');

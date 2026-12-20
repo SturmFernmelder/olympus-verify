@@ -27,6 +27,7 @@ const brand348=require('../tests/raid_brand348_provider.cjs')();
 const hooks348=require('../tests/raid_webhooks348_provider.cjs')();
 const raidResources343=require('../tests/raid_resources343_provider.cjs')();
 const raidGroups356=require('../tests/raid_groups356_provider.cjs')();
+const raidDivision394=require('../tests/raid_division394_provider.cjs')();
 const raidCutover330=require('../tests/raid_cutover_provider330.cjs')();
 const availability331=require('../tests/raid_availability_provider331.cjs')();
 const teamAccounts=['800000000000000861','800000000000000862','800000000000000863','800000000000000864'];
@@ -48,6 +49,7 @@ async function run(){
       resourceTmpPath:path.join(out,'runtime-tmp'),resourcePersistencePath:path.join(out,'runtime-persist'),isolatedResourcePersistencePath:path.join(out,'runtime-isolated'),
       d1Databases:Object.fromEntries(kinds.map(k=>['DB_'+k,'qualification-'+k])),outboundService:async request=>{
         const u=new URL(request.url),p=u.pathname.replace(/^\/api\/v10/,'');
+        const divisionReply=await raidDivision394(request,u,p);if(divisionReply)return divisionReply;
         const announcementReply=await announcement375(request,u,p);if(announcementReply)return announcementReply;
         const nativeReply=await native349(request,u,p);if(nativeReply)return nativeReply;
         const archiveReply=await archive349(request,u,p);if(archiveReply)return archiveReply;

@@ -81,7 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
-  {build: ".394", date: "2026-12-18", lines: [
+  {build: ".394", date: "2026-12-19", lines: [
+    "Your event editor and raid planner show Chicago server time alongside local time. Open a raid roster to try a composition before assigning players.",
+    "Raid managers can preview a late call for fill-ins. Approved 40-player Raid Leaders can set up private team voice rooms from the planner.",
     "Open Weekly availability from Raid planner to tell organizers when you can raid in your own time zone. Choose any combination of 40, 20 and 10 players. You can change or withdraw your answer anytime.",
     "Organizers can compare full raid windows in their local time and see returning raiders by size. Sign up separately for each date."
   ]},

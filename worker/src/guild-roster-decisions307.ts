@@ -9,6 +9,7 @@ import { now } from './db';
 import { siteAdmins } from './site-core';
 import { OLYMPUS_FOREVER_ID } from './forever-discord';
 import { assistant373, assistantSql373 } from './raid-assistants373';
+import { creatorKind394, creatorKindSql394 } from './creator-edit394';
 import type { Env } from './env';
 
 type Manager = { sql:string; values:readonly string[]; delegated?:true };
@@ -19,11 +20,14 @@ const EVENT_OPEN=`e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.st
 
 /** Discord controls have a signed actor. Reusing a website session here would
  * lose that original actor's deadline, account birth, or privacy generation. */
-async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles,retainedRead=false,includeAssistant=!retainedRead):Promise<Manager|null> {
+async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles,purpose:'manage'|'retained'|'edit'='manage',includeAssistant=purpose!=='retained'):Promise<Manager|null> {
+  const retainedRead=purpose==='retained';
   if (!communityFeatures(env).has('events')||!retainedRead&&(event.status!=='scheduled'||event.starts_at<=now())) return null;
   const scope=retainedRead?`e.op_id NOT LIKE 'team316:%' AND e.retain_until>${DB_NOW}`:EVENT_OPEN;
-  const eligible=await env.DB.prepare(`SELECT e.created_by FROM community_events e WHERE e.id=?1 AND e.revision=?2
-    AND ${scope} AND ${qualifiesSql('?3')} AND ${guildActorFence219(env,a,3)}`).bind(eventId219(event.id),event.revision,a.id).first<{created_by:string|null}>();
+  const eligible=await env.DB.prepare(`SELECT e.created_by,
+    (e.op_id=e.id OR e.op_id GLOB 'series336:*') raid, (e.op_id='community370:'||e.id) community
+    FROM community_events e WHERE e.id=?1 AND e.revision=?2
+    AND ${scope} AND ${qualifiesSql('?3')} AND ${guildActorFence219(env,a,3)}`).bind(eventId219(event.id),event.revision,a.id).first<{created_by:string|null;raid:number;community:number}>();
   if (!eligible) return null;
   if (siteAdmins(env).has(a.id)) return {sql:'1',values:[]};
   const own=eligible.created_by===a.id;
@@ -31,6 +35,8 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   const roles=displayRoles??await guildCalendarRolesNow219(env,a.id,a.guild);
   if (roles.council) return {sql:'1',values:[]};
   if (own && roles.officer) return {sql:'e.created_by=?5',values:[]};
+  if (purpose==='edit' && own && a.guild===OLYMPUS_FOREVER_ID && creatorKind394(roles,eligible.raid,eligible.community))
+    return {sql:'e.created_by=?5 AND '+creatorKindSql394(roles,'e'),values:[]};
   const war=await eventWarHeadForAccount(env,a.id);
   if (war) return war.condition(firstWarParam);
   // All organizer statements bind the signed actor at ?5. A seat decision's
@@ -41,9 +47,10 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   return null;
 }
 export const raidOrganizerFence307=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles)=>manager(env,a,event,firstWarParam,displayRoles);
+export const raidEditFence394=(env:Env,a:GuildActor219,event:CalendarEvent219)=>manager(env,a,event,12,undefined,'edit');
 // Retained authority also guards points, exports and server tools. Delegation
 // is opt-in only for the assigned date's roster and attendance controls.
-export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,includeAssistant=false)=>manager(env,a,event,firstWarParam,undefined,true,includeAssistant);
+export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,includeAssistant=false)=>manager(env,a,event,firstWarParam,undefined,'retained',includeAssistant);
 
 export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEvent219,displayRoles:Roles):Promise<boolean> {
   return !!await manager(env,a,event,9,displayRoles);

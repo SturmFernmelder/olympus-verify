@@ -24,6 +24,7 @@ const formatter = (timeZone, options) => {
   const fmt = new Intl.DateTimeFormat("en-US",{timeZone,...options});
   return seconds => fmt.format(seconds*1000);
 };
+const serverDate394 = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const local = (timeZone,start,duration) => {
   const first = formatter(timeZone,{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
   return first(start)+" – "+first(start+duration*3600);
@@ -87,7 +88,20 @@ function myWeek(h,data,zones,device,submit) {
     if(empty&&mask.includes("1"))confirm("Replace your hours with no availability?","Save none",perform);
     else perform();
   }
+  const preview=h("details",null,h("summary",{text:"My hours in server time this week"}));
+  const converted=h("ul");
+  preview.append(converted);
+  function showServer(){
+    converted.replaceChildren();
+    if(!preview.open)return;
+    const central="America/Chicago";
+    const ranges=weeklyRanges({zone,hours:mask.join("")},central,weekMonday(central));
+    converted.append(...(ranges.length?ranges.map(r=>h("li",{text:serverDate394.format(r.start*1000)+" – "+serverDate394.format(r.end*1000)})):
+      [h("li",{text:"Select some hours to see the Chicago dates and times."})]));
+  }
+  preview.addEventListener("toggle",showServer);
   const paint=()=>{
+    showServer();
     let total=0;
     mask.forEach((bit,i)=>{
       cells[i].setAttribute("aria-pressed",String(bit==="1"));
@@ -124,7 +138,7 @@ function myWeek(h,data,zones,device,submit) {
   const clockOptions=hours.map(t=>[t,hour(t)]);
   return h("div",{class:"wa-stack"},
     h("div",{class:"wa-controls"},
-      zonePicker(h,"My time zone",zones,zone,v=>{zone=v;confirmation.hidden=true;message.textContent="Your selected hours now use "+showZone(v)+".";}),
+      zonePicker(h,"My time zone",zones,zone,v=>{zone=v;showServer();confirmation.hidden=true;message.textContent="Your selected hours now use "+showZone(v)+".";}),
       h("fieldset",{class:"wa-sizes"},h("legend",{text:"Which raids would you join?"}),sizes.map(s=>
         h("label",null,h("input",{type:"checkbox",checked:selected.has(s),onchange:e=>{
           if(e.target.checked)selected.add(s);else selected.delete(s);
@@ -137,7 +151,7 @@ function myWeek(h,data,zones,device,submit) {
       picker(h,"Until",clockOptions,end,v=>{end=Number(v);}),
       button("Add hours",()=>range(true)),button("Remove hours",()=>range(false))),
     h("div",{class:"wa-key"},totals,h("span",{text:"✓ Available"}),undo,button("Clear",()=>apply(mask.keys(),false))),
-    grid,
+    grid,preview,
     h("p",{class:"muted",text:"Only raid organizers and officers can see your name, time zone, hours and raid sizes. Your answer lasts one year. Update or withdraw it anytime. Sign up for each raid separately."}),
     h("div",{class:"btn-row"},save,decline,mine&&button("Withdraw answer",()=>confirm("Remove your entire weekly answer?","Withdraw",()=>submit("withdraw")))),
     confirmation,message);
@@ -201,6 +215,7 @@ function manager(h,answers,zones,device) {
       item.setAttribute("aria-pressed",String(Number(item.dataset.start)===chosen));
     const shortage=Math.max(size-slot.count,0);
     detail.replaceChildren(h("h3",{text:local(zone,slot.start,duration)}),
+      h("p",{text:"Server · "+serverDate394.format(slot.start*1000)+" – "+serverDate394.format((slot.start+duration*3600)*1000)}),
       h("p",null,h("strong",{text:slot.count+" available"})," · "+slot.prior+" returning · "+
         (shortage?shortage+" short of "+size:"Enough for "+size)),
       slot.count?h("ol",null,slot.people.map(p=>h("li",null,

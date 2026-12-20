@@ -51,7 +51,7 @@ async function provider(request){
    return Response.json({user:mode==='missing-name'?{id:officer}:user,
     nick:mode==='unsafe'?'@here':mode==='missing-name'?null:'Beach Organizer',roles:mode==='demoted'?[]:[role]});
   }
-  if(p==='/guilds/236932545793490944/members/'+officer)return Response.json({user:{id:officer},roles:[]});
+  if(p==='/guilds/236932545793490944/members/'+officer)return Response.json({user:{id:officer,username:'sun_captain'},roles:['1552077551839617104']});
   if(p==='/guilds/'+guild+'/members/'+bot)return Response.json({user:{id:bot,bot:true},
    roles:mode==='quarantine'?[botRole,'1579159787281850475']:[botRole]});
   if(messages.has(p)){
@@ -89,7 +89,7 @@ async function provider(request){
   cf:false,host:'127.0.0.1',port:0,logRequests:false,log:new Log(LogLevel.NONE),telemetry:{enabled:false},
   unsafeRegisterWorker:false,unsafeLocalExplorer:false,unsafeObservability:false,resourceTmpPath:path.join(out,'tmp'),
   resourcePersistencePath:path.join(out,'persist'),isolatedResourcePersistencePath:path.join(out,'isolated'),
-  d1Databases:['DB','CALENDAR'],outboundService:provider,
+  d1Databases:['DB','CALENDAR','FILL'],outboundService:provider,
  }));
  try{
   const r=await mf.dispatchFetch('https://fixture.test/'),body=await r.text();

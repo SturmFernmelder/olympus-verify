@@ -34,6 +34,7 @@ import {isRaidUtility337,utilityModal337,utility337,preparationItemButton337,rou
 import { editGuildRaid330,setGuildSignupDeadline332,setGuildSignupPause341 } from './raid-event-edit330';
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, raidOrganizerFence307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
+import { creatorKind394 } from './creator-edit394';
 import { assistant373 } from './raid-assistants373';
 
 import {isQuestion338,questionButton338,questionHub338} from './raid-signup-questions338';
@@ -255,8 +256,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(p.action==='raidops'){
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
      const priority=manager&&i.channel_id?await roomPriority356(env,i.channel_id):[];
-     const tools=await available356(env,a,!!manager);
-     const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>Number(priority.includes(y.key))-Number(priority.includes(x.key)))
+     const tools=await available356(env,a,!!manager,ev);
+     const rank=(key:string)=>key==='fill394'?2:Number(priority.includes(key));
+     const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>rank(y.key)-rank(x.key))
        .map(t=>button(t.label,cid(a,'opsview',ev,tools343.indexOf(t)+1)));
      // Reserve the fifth component row for navigation. Keep the original tool
      // indices on every button so existing private controls still resolve.
@@ -521,6 +523,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   else {
    const actions:Button222[]=staff?[button('Announcement',cid(a,'announce',event))]:[];
+   if(a.guild===OLYMPUS_FOREVER_ID&&event.own===1&&event.status==='scheduled'&&event.starts_at>now()&&
+      creatorKind394(roles,event.guild_raid,event.community_event))actions.push(button('Edit event…',cid(a,'edit',event)));
    if(a.guild===OLYMPUS_FOREVER_ID&&await retainedRaidOrganizer331(env,a,event,6))actions.push(raidExportButton331(a,'guild',event.id));
    if(actions.length)components.push(row(...actions));
   }
@@ -606,6 +610,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
       note=['**Your Raid-Helper replies still need confirmation in Olympus.**',...lines,
         'Review each reply before adding it. Seats are offered separately.',note].join('\n');
      }
+    }
+    if(roles.scheduleRaid){
+     const url='https://olympus.roachcouncil.com/?to=community%2Fraid-division';
+     if(tools.components.length<5)tools.components.push({type:2,style:5,label:'Team voice rooms',url});
+     else note+='\n[Manage team voice rooms]('+url+')';
     }
     components.push(tools);
    }

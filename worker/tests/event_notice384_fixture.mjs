@@ -14,6 +14,7 @@ import {calendarSignals384} from '../src/raid-series336';
 import {distribute384} from '../src/event-dispatch384';
 import {activityLines388,describe387} from '../src/event-description387';
 import {countingD1} from './d1_statement_budget.mjs';
+import {checkFill394} from './raid_fill394_runtime.mjs';
 import {VERIFY_APP_ID,OLYMPUS_FOREVER_ID as guild,ASMONGOLD_ID as source,FOREVER_RAID_CHANNEL as raid} from '../src/forever-discord';
 
 const officer='800000000000000302',news='1578862259348832431',native='900000000000000384';
@@ -383,6 +384,6 @@ async function run(raw,integrated=false){
  return checks;
 }
 export default {async fetch(request,env){
- try{return Response.json([...await run(env.CALENDAR,true),...await run(env.DB)]);}
+ try{return Response.json([...await run(env.CALENDAR,true),...await run(env.DB),...await checkFill394(env.FILL,setup,provider,officer)]);}
  catch(e){return new Response(String(e.stack||e),{status:500});}
 }};

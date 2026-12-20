@@ -2254,3 +2254,91 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
   .week394 .wa-summaries strong {font-size:1.12rem}
   .week394 .wa-list {padding:.65rem}
 }
+
+/* .394 · Keep draft controls visually separate from the saved raid groups. */
+.comp394-open {margin:0 0 14px; min-width:0; border:1px solid #86693a; border-radius:6px; background:#0c0c11}
+.comp394-open > summary,.comp394 .cp-help > summary {cursor:pointer; color:#ffdf91; padding:11px 13px}
+.comp394-open > summary {background:linear-gradient(#3c2f1f,#231b14); border-radius:5px; font:1.06rem var(--font)}
+.comp394,.cp-edit {font:15px/1.4 "Segoe UI",system-ui,sans-serif; color:#f1e9da; min-width:0; overflow-wrap:anywhere}
+.comp394 {display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:12px}
+.comp394 p,.cp-edit p {margin:0; font-size:.9rem}
+.comp394 .cp-note {color:#d5eafa; border-left:3px solid #6c9cbc; padding-left:9px}
+.comp394 .cp-hint,.cp-edit p {color:#c8c0b1; font-size:.83rem; margin:6px 0}
+.comp394 .cp-needs {color:#ffdc84; margin:10px 0; font-weight:600}
+.comp394 .cp-status {color:#8ee8bf}
+.comp394 .cp-status:empty {display:none}
+.comp394 .cp-heading {display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center;
+  background:#15120e; border:1px solid #765a30; border-radius:6px; padding:14px; text-shadow:0 2px 3px #000}
+.comp394 .cp-heading h3 {margin:0 0 3px; color:#ffdf86; font-size:1.38rem}
+.comp394 .cp-heading span {font-size:.91rem}
+.comp394 .cp-rating {display:grid; text-align:center; color:#ecdcb6; font-size:.82rem; padding:6px 12px;
+  border:1px solid #a38a55; background:#09080bc7; border-radius:5px}
+.comp394 .cp-rating b {font:1.35rem var(--font); color:#ffe887; white-space:nowrap}
+:is(.comp394,.cp-edit) :is(select,input) {width:auto; min-width:0; max-width:100%; height:auto; min-height:38px;
+  margin:0; font:inherit; border:1px solid #8d7244; padding:5px 8px; color:#fff4cf; background:#131215; border-radius:4px}
+:is(.comp394,.cp-edit) .cp-row {display:flex; gap:7px; flex-wrap:wrap; align-items:center}
+:is(.comp394,.cp-edit) button:not(.btn) {background:linear-gradient(#262427,#161519); border:1px solid #705d40;
+  border-radius:4px; min-height:38px; min-width:0; cursor:pointer; padding:6px 11px; color:#ffe8ad; font:inherit}
+:is(.comp394,.cp-edit) button:not(.btn):disabled {opacity:.6; cursor:default}
+:is(.comp394,.cp-edit) button:not(.btn):enabled:is(:hover,:focus-visible,[aria-pressed=true]) {
+  background:linear-gradient(#483821,#281c11); border-color:#f9cc6d; box-shadow:inset 0 0 8px #d8922e42}
+.comp394 .rp-slots {grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); margin:9px 0}
+.comp394 .rp-slot {grid-template-columns:auto minmax(0,1fr) auto; padding:7px 10px}
+.comp394 .rp-slot label {display:flex; align-items:center; gap:5px; color:#f5e5c5; font:inherit; white-space:nowrap}
+.comp394 .rp-slot select {min-height:32px; padding:3px}
+.comp394 .cp-utility,.comp394 .cp-grid {display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr))}
+.comp394 .cp-utility > div {padding:6px 9px; display:grid; align-content:start; gap:3px;
+  font-size:.82rem; background:#1f1916; border-left:2px solid #b79156; color:#e4dbce}
+.comp394 .cp-utility [data-match=true] {border-color:#62be92; background:#101e1c}
+.comp394 .cp-utility b {color:#ffde9e; font-weight:600}
+.comp394 .cp-utility [data-match=true] b {color:#98e7bd}
+.comp394 .cp-help {border-block:1px solid #695437; font-size:.87rem}
+.comp394 .cp-help > summary {padding:8px 0}
+.comp394 .cp-help p {margin:0 0 10px}
+.comp394 .cp-party {display:grid; gap:4px; padding:7px; align-content:start; background:linear-gradient(#242228,#111116);
+  border:1px solid #806039; border-radius:6px; box-shadow:inset 0 0 4px #050504}
+.comp394 .cp-party h4 {display:flex; justify-content:space-between; margin:2px 2px 6px; align-items:center; color:#ffdc81; font:1.04rem var(--font)}
+.comp394 .cp-party h4 small {font:14px "Segoe UI",system-ui,sans-serif; color:#d7cbb1}
+.comp394 button.cp-seat {display:flex; gap:8px; align-items:center; text-align:left; padding:6px 8px; min-height:52px;
+  color:var(--class-tint,#f3e8d3); border-color:#45434a; border-left:3px solid var(--class-tint,#676471);
+  background:linear-gradient(100deg,color-mix(in srgb,var(--class-tint,#888) 15%,#101016),#111116)}
+.comp394 .cp-seat :is(b,small) {display:block; line-height:1.3}
+.comp394 .cp-seat b {color:inherit; font-weight:600; font-size:.91rem}
+.comp394 .cp-seat small {color:#dbd6ce; font-size:.76rem}
+.comp394 .cp-tag {margin-left:auto; text-align:right; flex-shrink:0}
+.comp394 .cp-tag small {font-size:.7rem; color:#a7defa; margin-top:3px}
+.comp394 .cp-tag img {box-shadow:none}
+.comp394 button.cp-empty {color:#cdc6bb; border:1px dashed #605750; background:#131215; font-size:.86rem; justify-content:center}
+.cp-edit input,.cp-edit .cp-move {width:100%}
+.cp-edit .cp-choices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:12px 0}
+.cp-edit .cp-choices button {display:flex; gap:7px; align-items:center; justify-content:center; padding:8px 2px;
+  color:var(--class-tint,#efe6d6); font-size:.9rem}
+.cp-edit .cp-choices button[aria-pressed=true] {outline:2px solid #e5ba5e; outline-offset:-3px}
+.cp-edit .cp-choices button:focus-visible {outline-offset:2px; outline:2px solid #fff}
+.cp-edit .cp-move {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding-top:10px; margin-top:5px; border-top:1px solid #665333}
+@media(max-width:600px) {
+  .comp394 {padding:8px}
+  .comp394 .cp-heading {grid-template-columns:auto minmax(0,1fr); gap:8px; padding:10px}
+  .comp394 .cp-rating {grid-column:1/-1; grid-template-columns:auto auto; justify-content:space-between; align-items:center}
+  :is(.comp394,.cp-edit) :is(select,input,button:not(.btn)) {min-height:44px}
+  .cp-edit .cp-choices button {flex-direction:column; font-size:.81rem}
+  .cp-edit .cp-row {justify-content:center}
+}
+
+.division394,.division394 .dv-body {display:grid; grid-template-columns:minmax(0,1fr); gap:14px; min-width:0; overflow-wrap:anywhere}
+.division394 {font:15px/1.45 "Segoe UI",system-ui,sans-serif; color:#f3ebdd}
+.division394 :is(h2,h3,p) {margin:0}
+.division394 .dv-banner {display:flex; flex-wrap:wrap; gap:12px; align-items:center; color:#edd8aa; padding:15px;
+  background:linear-gradient(90deg,#14110ef5,#100c0bd9),url("/static/wow/molten-core.jpg") center/cover; border:1px solid #80653c}
+.division394 .dv-banner div {flex:1 1 15rem}
+.division394 .dv-layout,.division394 .dv-rooms,.division394 .dv-fields {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); gap:10px}
+.division394 .dv-layout > div,.division394 .dv-rooms a {padding:12px; border:1px solid #5b4c36; border-radius:5px;
+  background:linear-gradient(#27252a,#14141a); display:grid; gap:3px; text-align:center}
+.division394 .dv-layout strong {font:1.2rem var(--font); color:#ffdf87}
+.division394 .dv-layout small {color:#d3cab8}
+.division394 .dv-rooms a:hover {border-color:#ffde9b}
+.division394 .dv-fields {align-items:end}
+.division394 .dv-body :is(input[type=text],select) {min-height:42px; width:100%; min-width:0; margin:6px 0 0; font:inherit}
+.division394 .dv-status,.division394 .dv-confirm {color:#ffe3a7; border-left:3px solid #dcb15c; background:#272116; padding:11px}
+.division394 .dv-confirm p {margin-bottom:12px}
+.division394 progress {width:100%; accent-color:#e7ba56}

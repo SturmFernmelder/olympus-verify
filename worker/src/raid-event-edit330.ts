@@ -9,7 +9,7 @@ import { eventReminderChanged } from './community-event-reminders';
 import { eventDeliveryChanged } from './community-event-delivery';
 import { calendarStartUtc219, type CalendarEvent219 } from './guild-calendar219';
 import { guildActorBatch219, guildActorFence219, type GuildActor219 } from './guild-command-authority219';
-import { raidOrganizerFence307 } from './guild-roster-decisions307';
+import { raidEditFence394, raidOrganizerFence307 } from './guild-roster-decisions307';
 
 export async function setGuildSignupDeadline332(env:Env,actor:GuildActor219,event:CalendarEvent219,until:number,input:string):Promise<boolean>{
   if(actor.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(until)||until>actor.deadline||until<=now())return false;
@@ -50,7 +50,7 @@ export async function editGuildRaid330(env:Env,actor:GuildActor219,event:Calenda
   if(!Number.isSafeInteger(until)||until>actor.deadline||until<=now())return false;
   const at=now(),nonce=randomToken();
   // The manager predicate binds the current owner at ?5 and any War Head proof after the event values.
-  const permit=await raidOrganizerFence307(env,actor,event,form?12:7);
+  const permit=form?await raidEditFence394(env,actor,event):await raidOrganizerFence307(env,actor,event,7);
   if(!permit)return false;
   const values:(string|number)[]=[event.id,event.revision,until,nonce,actor.id,at];
   let set:string;

@@ -1,6 +1,7 @@
 // The shared event list supplies the calendar. Private charter occurrences keep their own audience.
 import {raidArt357} from "./raid-art357.js";
 import {density357,instancePicker357,raidSkin357,roleBars357} from "./raid-ui357.js";
+const serverDate394 = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const forever = "1578862258392408185";
 const signups = "https://discord.com/channels/" + forever + "/1578862259348832438";
 const announcements = "https://discord.com/channels/" + forever + "/1578863624179548270";
@@ -50,6 +51,8 @@ export function plannerSections(container, options) {
     }
   }
   loadGuildPanel();
+  if (!options.eventId) section("Raid composition builder",
+    async () => (await import("/static/raid-composition394.js")).mountRaidComposition394);
   if (!options.eventId || options.canManage) section(options.eventId ? "Roster and attendance downloads" : "Availability and raid preparation",
     async () => (await import("/static/raid-planner-tools340.js")).mountRaidPlannerTools340);
 }
@@ -96,6 +99,7 @@ function raidRow(h, item, at, discordEventLink) {
       h("b",{text:String(start.getDate())}), h("small",{text:start.toLocaleDateString(undefined,{month:"short"})})),
     h("div",{class:"rp-content"},
       h("div",{class:"rp-meta"}, h("time",{datetime:e.startsAt},h("span",{class:"sr",text:dayName(start)+" "}),when),
+        h("small",{text:"Server · "+serverDate394.format(start)}),
         h("span",{class:"rp-phase"+(open && (e.openInterest || left(e)) ? " rp-open" : ""),text:phase})),
       h("h3",null,e.scheduleOnly ? e.title : h("a",{href:link,text:e.title})),
       h("div",{class:"rp-host",text:(e.scheduleOnly ? "" : (e.raidMeta?.leader ? "Leader · "+e.raidMeta.leader : "Created by "+e.organizer.displayName) + " · ") +
@@ -164,6 +168,7 @@ export async function renderRaidPlanner(body, options) {
   const filterBox = (text, control) => h("label",null,h("span",{text}),control);
   const nav = h("nav",{"aria-label":"Raid destinations",id:"rp-links"},
     options.canUseTools && link("Raid teams","#/community/raid-teams"),
+    options.canUseTools && link("Discord division · 40-player Raid Leaders only","#/community/raid-division"),
     options.canUseTools && link("Mount Olympus rosters","#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
     link("Forever #raid-signups",signups,true),link("Forever #raid-announcements",announcements,true));
   const otherCalendar = link("Forever Raid-Helper calendar",raidHelper,true);
@@ -207,11 +212,32 @@ export async function renderRaidPlanner(body, options) {
   const controls = [search, filter, role, size, sort, reset];
   const filters = h("div",{class:"rp-filters"},searchBox,reset,moreFilters,h("div",{class:"rp-choices",id:"rp-choices"},
     filterBox("Show",filter),filterBox("Size",size),scheduleOnly ? null : filterBox("Role target",role),filterBox("Sort",sort),instances.root,density));
+  const ownDates = h("details",{hidden:true},h("summary",{text:"Dates I scheduled"}));
+  const ownList = h("div",{class:"stack"});
+  ownDates.appendChild(ownList);
+  async function moreDates(next) {
+    const pending = h("p",{role:"status",text:"Loading your dates…"});
+    ownList.appendChild(pending);
+    try {
+      const page = await api("GET","/api/community/raid-schedule?mine=1" + (next ? "&after=" + encodeURIComponent(next) : ""),undefined,{live});
+      if (!live()) return;
+      pending.remove();
+      for (const date of page.dates) ownList.appendChild(link("Edit " + date.title + " · " + new Date(date.startsAt).toLocaleString() + " · Server " + serverDate394.format(new Date(date.startsAt)), "#/community/calendar/" + encodeURIComponent(date.id) + "/edit"));
+      if (!next && !page.dates.length) ownList.appendChild(h("p",{text:"You have no upcoming dates to edit."}));
+      if (page.next) {
+        const more = button("More dates", () => { more.remove(); moreDates(page.next); });
+        ownList.appendChild(more);
+      }
+    } catch (err) {
+      if (live()) readFailureLine(pending,err,"Your dates could not be read.",() => { pending.remove(); moreDates(next); });
+    }
+  }
+  ownDates.addEventListener("toggle", () => { if (ownDates.open && !ownList.childElementCount) moreDates(); });
   desk.append(
     h("header",{class:"rp-hero"},h("div",null,h("h2",{text:"Olympus Forever raid planner"}),
       h("p",{text:scheduleOnly ? "Browse the raid schedule here. Verify your guild character to see rosters and sign up." :
         "Sign up for each date. If the raid leader offers a seat, open the raid and confirm before the deadline. Keep existing signups for paired raids."})),
-      h("div",{class:"btn-row"},schedule,advanced,newEvent),disclose("Raid links","rp-links"),nav),
+      h("div",{class:"btn-row"},schedule,advanced,newEvent),ownDates,disclose("Raid links","rp-links"),nav),
     h("div",{class:"rp-layout"},calendar,h("section",{class:"rp-agenda"},filters,
       h("div",{class:"rp-summary"},heading,status,allDays),agenda)));
   body.append(desk);
@@ -227,6 +253,7 @@ export async function renderRaidPlanner(body, options) {
       schedule.hidden = !createRaid && !basicRaid;
       advanced.hidden = !createRaid || !basicRaid;
       newEvent.hidden = access.canScheduleEvent !== true;
+      ownDates.hidden = !basicRaid || options.canUseTools;
     } catch (err) {
       if (live()) readFailureLine(permissionStatus,err,"Scheduling access could not be checked.",checkAccess);
     }

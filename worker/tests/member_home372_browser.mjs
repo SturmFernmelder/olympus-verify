@@ -78,6 +78,45 @@ async function scenario(width,token) {
     all('.week394 button').find(b=>b.textContent==='Withdraw').click();
     await wait('Withdrawal',()=>find('.week394').textContent.includes('Answer withdrawn'));
     check('Ordinary response clears privileged data',!weekly('Organizer results')&&!find('.wa-list'));
+    location.hash='#/community/raid-division';
+    const division=label=>all('.division394 button').find(b=>b.textContent===label);
+    const message=()=>find('.dv-status')?.textContent||'';
+    await wait('Division claim',()=>division('Review claim'));
+    const team=find('.division394 input');
+    team.value='@everyone';division('Review claim').click();
+    check('Invalid division names stay local',!division('Claim division')&&message().includes('valid'));
+    team.value='Silver Oak';division('Review claim').click();
+    check('The claim describes its Discord changes before confirmation',find('.dv-confirm').textContent.includes('seven roles')&&fits());
+    division('Cancel').click();division('Review claim').click();
+    const claim=division('Claim division');claim.click();claim.click();
+    await wait('Uncertain setup stops',()=>message().includes('could not be confirmed'));
+    check('A lost setup answer leaves only a readback',!!division('Check current division')&&!division('Resume setup'));
+    division('Check current division').click();
+    await wait('Readback requires explicit resume',()=>division('Resume setup'));
+    check('Reading an unfinished division does not advance it',find('.division394 progress').value===13);
+    division('Resume setup').click();
+    await wait('Setup finishes',()=>division('Review assignment'));
+    check('All seven Discord rooms fit with their names and links',all('.dv-rooms a').length===7&&fits());
+    const member=()=>{
+      find('.dv-fields input[type=text]').value='<@!100000000000000002>';
+      const group=find('.dv-fields select');
+      group.value='B1';group.dispatchEvent(new Event('change'));
+    };
+    member();find('.dv-fields input[type=checkbox]').click();
+    check('Assistants can only receive permission in a matching room',
+      [...find('[aria-label="Assistant room"]').options].map(o=>o.value).join()==='B,B1');
+    division('Review assignment').click();
+    check('Confirmation identifies all three roles and the mute permission',find('.dv-confirm p').textContent.includes('20-player B and 10-player B1')&&
+      find('.dv-confirm p').textContent.includes('mute members')&&fits());
+    division('Confirm assignment').click();
+    await wait('Assignment',()=>message()==='Assignment confirmed.');
+    member();division('Review removal').click();
+    check('Removal explicitly includes assistant access',find('.dv-confirm p').textContent.includes('delegated assistant'));
+    division('Confirm removal').click();
+    await wait('Removal',()=>message()==='Removal confirmed.');
+    division('Check current division').click();
+    await wait('Lost leadership',()=>message().includes('Access requires'));
+    check('A role refusal clears existing rooms and controls',!find('.dv-rooms')&&!division('Review assignment'));
     location.hash='#/community';
     const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
     const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
@@ -160,6 +199,25 @@ const server=http.createServer(async(req,res)=>{
   if(route==='/api/community/raid-planning'&&req.method==='POST'){
     let raw='';for await(const chunk of req)raw+=chunk;
     const body=JSON.parse(raw),scope='fixture-weekly-394',saved=body.mode==='save';
+    if(body.action==='division394'){
+      // Another tab completed 13 steps when the user explicitly checks after
+      // the first lost response. Any replay or stale revision is refused.
+      const i=active.division??0,op=['read','claim','advance','read','advance','advance','assign','remove','read'][i];
+      const viewer='fixture-division',roles=['40','20 A','20 B','10 A1','10 A2','10 B1','10 B2'];
+      const expected=op===body.op&&(op==='read'? Object.keys(body).length===2 :
+        body.viewer===viewer&&body.revision==='v'+(i-1));
+      if(!expected||!op||(op==='claim'&&body.name!=='Silver Oak')||
+          (['assign','remove'].includes(op)&&(body.user!=='100000000000000002'||body.group!=='B1'||
+            body.assistant!==(op==='assign'?'B':undefined)))){res.writeHead(409).end('{}');return;}
+      active.division=i+1;
+      if(i===2){res.writeHead(200).end('{');return;}
+      if(i===8){res.writeHead(403).end('{}');return;}
+      const steps=[0,0,0,13,14,15,15,15][i],name=i?'Silver Oak':'';
+      const rooms=roles.slice(0,Math.max(0,steps-8)).map((role,n)=>({label:name+' · '+role,
+        link:'https://discord.com/channels/1578862258392408185/10000000000000001'+n}));
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({viewer,ok:true,account:boot.user.id,
+        revision:'v'+i,name,steps,total:15,rooms,phase:i===0?'new':steps===15?'ready':'building'}));return;
+    }
     const ok=body.action==='weekly394' && (body.mode==='read'||(body.viewer===scope&&
       (saved?body.revision===0&&body.hours.length===168&&body.sizes.join()==='40':body.revision===1&&body.mode==='withdraw')));
     const voter={sizes:[40],zone:'America/Chicago',hours:body.hours,updated:now};

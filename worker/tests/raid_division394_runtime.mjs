@@ -1,0 +1,73 @@
+// Genuine Worker requests and D1. Only the Discord inventory and responses are synthetic.
+import { OLYMPUS_FOREVER_ID } from '../src/forever-discord';
+
+export async function checkDivision394({env,check,api,regularCookie,o,r}) {
+  const name='Silver Oak', user=o.id;
+  const inventory=async()=> (await fetch('https://discord.com/__fixture/division394')).json();
+  const request=(op,prior,fields={},mode='lead',headers)=>api(regularCookie,'/raid-planning',{
+    action:'division394',op,...(prior ? {viewer:prior.viewer,revision:prior.revision} : {}),...fields
+  },'POST',{...env,DISCORD_BOT_TOKEN:'d394-'+mode},headers);
+  const ok=async(op,prior,fields)=>{
+    const result=await request(op,prior,fields);
+    if(result.status!==200||result.data?.ok!==true)
+      throw Error('Division '+op+' at step '+(prior?.steps??0)+' HTTP '+result.status+' '+result.data?.error);
+    return result.data;
+  };
+  const refused=async(...args)=>[400,403,409].includes((await request(...args)).status);
+  const start=await ok('read');
+  check('a verified Forever raid leader starts with one blank division and a bound editor',
+    start.phase==='new' && start.account===r.id && typeof start.viewer==='string' && !!start.viewer &&
+    typeof start.revision==='string' && start.total===15 && start.steps===0 && !start.rooms.length);
+  check('the base leader role, standing, page version, origin, name and original account are required before setup',
+    await refused('claim',start,{name},'member') && await refused('claim',start,{name},'prime') &&
+    await refused('claim',start,{name},'timeout') && await refused('claim',start,{name},'lead',{Origin:'https://elsewhere.invalid'}) &&
+    await refused('claim',start,{name},'lead',{'X-Olympus':'1'}) && await refused('claim',start,{name:'@everyone'}) &&
+    await refused('claim',start,{name,viewer:'another-account'}) && !(await inventory()).writes.length);
+  let state=await ok('claim',start,{name});
+  check('claim reserves a single name without creating Discord resources and rejects stale setup',
+    state.phase==='building' && state.steps===0 && state.name===name && state.revision!==start.revision &&
+    await refused('advance',start) && await refused('claim',state,{name:'Another'}) &&
+    await refused('advance',state,{},'member') && !(await inventory()).writes.length);
+  const original=state;
+  for(let i=1;i<=15;i++){
+    const previous=state;
+    state=await ok('advance',previous);
+    const seen=await inventory();
+    check('division step '+i+' creates exactly one resource in order',
+      state.steps===i && state.revision!==previous.revision && seen.writes.length===i &&
+      seen.roles.length===Math.min(i,7) && seen.channels.length===Math.max(0,i-7) &&
+      state.phase===(i===15?'ready':'building'));
+  }
+  const ready=await ok('read'), created=await inventory();
+  const ids=new Set([...created.roles,...created.channels].map(x=>x.id));
+  const voice=created.channels.filter(c=>c.type===2);
+  const link=c=>'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+c.id;
+  check('completed setup survives a new request, preserves all seven room links and blocks old advances',
+    ready.phase==='ready' && ready.name===name && ready.rooms.length===7 && ids.size===15 &&
+    voice.every(c=>ready.rooms.some(v=>v.label&&v.link===link(c))) && await refused('advance',original) &&
+    (await inventory()).writes.length===15);
+  const membership={user,group:'B1',assistant:'B'};
+  check('a malformed group, non-human target or invalid user never changes Discord',
+    await refused('assign',ready,{...membership,group:'A5'}) &&
+    await refused('assign',ready,{...membership,assistant:'A2'}) &&
+    await refused('assign',ready,{...membership,user:'@everyone'}) &&
+    await refused('assign',ready,membership,'bot') && (await inventory()).writes.length===15);
+  const assigned=await ok('assign',ready,membership), granted=await inventory();
+  const seats=granted.roles.filter(role=>granted.held.includes(role.id));
+  const assistants=granted.channels.flatMap(c=>c.permission_overwrites.filter(p=>p.type===1 && p.id===user));
+  check('B1 grants three division roles and one assistant voice permission while preserving the unrelated role',
+    seats.length===3 && granted.held.includes(created.held[0]) && granted.held.length===4 &&
+    seats.map(r=>r.name).join()===['40','20 B','10 B1'].map(label=>name+' · '+label).join() &&
+    granted.channels.find(c=>c.name===name+' · 20 B')?.permission_overwrites.some(p=>p.id===user) &&
+    assistants.length===1 && (BigInt(assistants[0].allow)&4194304n)!==0n &&
+    granted.writes.length===19 && granted.writes.slice(15).every(w=>w.method==='PUT'));
+  check('removal requires the current editor and the assigned team',
+    await refused('remove',ready,{user,group:'B1'}) && await refused('remove',assigned,{user,group:'A2'}) &&
+    (await inventory()).writes.length===19);
+  await ok('remove',assigned,{user,group:'B1'});
+  const removed=await inventory();
+  check('removal clears just the tracked assignment and voice permission',
+    removed.held.join()===created.held.join() && removed.channels.every(c=>c.permission_overwrites.every(p=>p.id!==user)) &&
+    removed.writes.length===23 && removed.writes.slice(19).every(w=>w.method==='DELETE' &&
+      granted.writes.slice(15).some(add=>add.path===w.path)));
+}

@@ -111,14 +111,16 @@ export const tools343:Tool[]=[
  {key:'desks',label:'Raid workspaces',run:desks356,staff:true},
  {key:'desksadmin',label:'Forever workspace rooms',run:rooms356,form:roomsForm356,staff:true,owner:true},
  {key:'transition',label:'Raid-Helper transition',run:transition356,staff:true,owner:true},
- {key:'bosses',label:'Boss progression',run:bosses357,form:bossesForm357}
+ {key:'bosses',label:'Boss progression',run:bosses357,form:bossesForm357},
+ {key:'fill394',label:'Find raid fill-ins',run:async(env,a,e,value)=>(await import('./raid-fill394')).fill394(env,a,e,value),staff:true}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));
-export async function available356(env:Env,a:GuildActor219,staff:boolean){
+export async function available356(env:Env,a:GuildActor219,staff:boolean,event?:CalendarEvent219){
  // Keep ordinary planning available if an optional transfer setting is unreadable.
  const local=await transitionMode356(env).catch(()=>'local')==='local';
- return tools343.filter(t=>visible348(env,a,t,staff)&&(!local||t.key!=='transfer'));
+ const fill=staff&&event&&await (await import('./raid-fill394')).fillAvailable394(env,event);
+ return tools343.filter(t=>visible348(env,a,t,staff)&&(!local||t.key!=='transfer')&&(fill||t.key!=='fill394'));
 }
 function invalid():never{throw new OpsInput343('Open Raid operations again and choose a current option.');}
 export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,key:unknown,value:unknown,input:unknown){

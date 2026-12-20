@@ -125,6 +125,8 @@ const ownRows = `
     SELECT 'raidPreferences' AS entry,json_group_array(json_object('zone',json_extract(value,'$.zone'),
      'date',json_extract(value,'$.date'),'language',json_extract(value,'$.lang'),'clock',json_extract(value,'$.clock'),'expiresAt',json_extract(value,'$.retain'))) AS value
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0
+    UNION ALL SELECT 'raidDivision',json_object('name',value->>'name','createdSteps',json_array_length(value,'$.ids'),'updated',updated_at)
+      FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:division394:*'
     UNION ALL ${weeklyCopy394})`;
 function copy(env: Env, subject: string, markerKey?:string): ExportPlan {
   if(markerKey!==undefined&&!/^[\w-]{43}$/.test(markerKey))throw Error('privacy_copy_unconfirmed');
