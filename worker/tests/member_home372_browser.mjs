@@ -42,6 +42,81 @@ async function scenario(width,token) {
     check('Resources retains useful links',!!nav?.querySelector('a[href="#/addons"]'));
     for(const link of ['guide/member','guide/officer','roles','governance','organization','treasury-plan'])
       check('Hidden in Resources '+link,!nav.querySelector('a[href="#/'+link+'"]'));
+    find('.week394-invite').click();
+    await wait('Weekly poll',()=>all('.week394 .wa-grid button').length===168);
+    const weekly=label=>all('.week394 button').find(b=>b.textContent.startsWith(label));
+    const myZone=find('select[aria-label="My time zone"]');
+    check('All time zones',myZone.options.length>400);
+    myZone.value='America/Chicago';myZone.dispatchEvent(new Event('change'));
+    find('.wa-sizes input').click();
+    weekly('Add hours').click();
+    check('Weekend range adds eight hours',all('.wa-grid button[aria-pressed="true"]').length===8);
+    weekly('Undo').click();
+    check('Undo local edit',all('.wa-grid button[aria-pressed="true"]').length===0);
+    weekly('Add hours').click();
+    const fits=()=>document.documentElement.scrollWidth<=innerWidth+1;
+    check('Availability editor fits',fits());
+    weekly('Save my hours').click();
+    await wait('Weekly save',()=>weekly('Update my hours'));
+    check('Saved zone and hours',find('select[aria-label="My time zone"]').value==='America/Chicago'&&all('.wa-grid button[aria-pressed="true"]').length===8);
+    weekly('Organizer results').click();
+    await wait('Raid size cards',()=>all('.wa-summaries button').length===3);
+    check('Most popular four-hour window',find('.wa-summaries strong').textContent==='2 / 40');
+    check('Same size prior attendance first',find('.wa-list li strong').textContent==='Test returning');
+    const displayZone=find('select[aria-label="Display time zone"]');
+    displayZone.value='UTC';displayZone.dispatchEvent(new Event('change'));
+    all('.wa-summaries button')[2].click();
+    check('Quarter-hour evening remains selectable from UTC',find('.wa-list li strong').textContent==='Test Nepal'&&find('.wa-list h3').textContent.includes('12:15'));
+    all('.wa-summaries button')[1].click();
+    check('One-hour response does not inflate four-hour count',!find('.wa-list li'));
+    const length=find('select[aria-label="Full raid length"]');
+    length.value='1';length.dispatchEvent(new Event('change'));
+    check('One-hour window includes one eligible response',find('.wa-list li strong').textContent==='Test brief');
+    check('Results fit',fits());
+    weekly('My hours').click();
+    weekly('Withdraw answer').click();
+    all('.week394 button').find(b=>b.textContent==='Withdraw').click();
+    await wait('Withdrawal',()=>find('.week394').textContent.includes('Answer withdrawn'));
+    check('Ordinary response clears privileged data',!weekly('Organizer results')&&!find('.wa-list'));
+    location.hash='#/community/raid-division';
+    const division=label=>all('.division394 button').find(b=>b.textContent===label);
+    const message=()=>find('.dv-status')?.textContent||'';
+    await wait('Division claim',()=>division('Review claim'));
+    const team=find('.division394 input');
+    team.value='@everyone';division('Review claim').click();
+    check('Invalid division names stay local',!division('Claim division')&&message().includes('valid'));
+    team.value='Silver Oak';division('Review claim').click();
+    check('The claim describes its Discord changes before confirmation',find('.dv-confirm').textContent.includes('seven roles')&&fits());
+    division('Cancel').click();division('Review claim').click();
+    const claim=division('Claim division');claim.click();claim.click();
+    await wait('Uncertain setup stops',()=>message().includes('could not be confirmed'));
+    check('A lost setup answer leaves only a readback',!!division('Check current division')&&!division('Resume setup'));
+    division('Check current division').click();
+    await wait('Readback requires explicit resume',()=>division('Resume setup'));
+    check('Reading an unfinished division does not advance it',find('.division394 progress').value===13);
+    division('Resume setup').click();
+    await wait('Setup finishes',()=>division('Review assignment'));
+    check('All seven Discord rooms fit with their names and links',all('.dv-rooms a').length===7&&fits());
+    const member=()=>{
+      find('.dv-fields input[type=text]').value='<@!100000000000000002>';
+      const group=find('.dv-fields select');
+      group.value='B1';group.dispatchEvent(new Event('change'));
+    };
+    member();find('.dv-fields input[type=checkbox]').click();
+    check('Assistants can only receive permission in a matching room',
+      [...find('[aria-label="Assistant room"]').options].map(o=>o.value).join()==='B,B1');
+    division('Review assignment').click();
+    check('Confirmation identifies all three roles and the mute permission',find('.dv-confirm p').textContent.includes('20-player B and 10-player B1')&&
+      find('.dv-confirm p').textContent.includes('mute members')&&fits());
+    division('Confirm assignment').click();
+    await wait('Assignment',()=>message()==='Assignment confirmed.');
+    member();division('Review removal').click();
+    check('Removal explicitly includes assistant access',find('.dv-confirm p').textContent.includes('delegated assistant'));
+    division('Confirm removal').click();
+    await wait('Removal',()=>message()==='Removal confirmed.');
+    division('Check current division').click();
+    await wait('Lost leadership',()=>message().includes('Access requires'));
+    check('A role refusal clears existing rooms and controls',!find('.dv-rooms')&&!division('Review assignment'));
     location.hash='#/community';
     const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
     const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
@@ -90,7 +165,7 @@ const {meta}=await import('data:text/javascript;base64,'+Buffer.from(source.outp
 const now=Math.floor(Date.now()/1000);
 const boot={signedIn:true,inServer:true,now,user:{id:'100000000000000001',username:'Fixture',canVote:true},settings:{applicationsOpen:true,newsOn:true},
   applicationEditorProof:'test-only',meta:meta(),votes:[],friends:[],reserved:[],nominatedFor:[],application:null,
-  community:{capabilities:{applicantWrite:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
+  community:{capabilities:{applicantWrite:true,armyRead:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
 const raids=[1,2,3].map(i=>({id:'raid'+i,title:'Practice '+i,openPlaces:i,startsAt:new Date((now+86400*i)*1000),signupClosesAt:new Date((now+3600*i)*1000)}));
 const notices=[{title:'Expired',postedAt:now-100,until:now-1},{title:'Upcoming',postedAt:now+10000,until:now+50000},{title:'Signup news',postedAt:now-10,until:now+3600}].map(x=>({...x,body:'Test notice'}));
 const items=['Fixture Leader','Fixture Member'].map((character,i)=>({character,id:'10000000000000000'+(i+2),lane:'member',status:'submitted',level:57,raiding:i===0,raidLeading:i===0}));
@@ -120,6 +195,38 @@ const server=http.createServer(async(req,res)=>{
     let body='';for await(const part of req){body+=part;if(body.length>24000){res.writeHead(413).end();return;}}
     try{const ok=active?.receive(route.split('/')[2],route.split('/')[3],JSON.parse(body));res.writeHead(ok?200:400).end();}
     catch{res.writeHead(400).end();}return;
+  }
+  if(route==='/api/community/raid-planning'&&req.method==='POST'){
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const body=JSON.parse(raw),scope='fixture-weekly-394',saved=body.mode==='save';
+    if(body.action==='division394'){
+      // Another tab completed 13 steps when the user explicitly checks after
+      // the first lost response. Any replay or stale revision is refused.
+      const i=active.division??0,op=['read','claim','advance','read','advance','advance','assign','remove','read'][i];
+      const viewer='fixture-division',roles=['40','20 A','20 B','10 A1','10 A2','10 B1','10 B2'];
+      const expected=op===body.op&&(op==='read'? Object.keys(body).length===2 :
+        body.viewer===viewer&&body.revision==='v'+(i-1));
+      if(!expected||!op||(op==='claim'&&body.name!=='Silver Oak')||
+          (['assign','remove'].includes(op)&&(body.user!=='100000000000000002'||body.group!=='B1'||
+            body.assistant!==(op==='assign'?'B':undefined)))){res.writeHead(409).end('{}');return;}
+      active.division=i+1;
+      if(i===2){res.writeHead(200).end('{');return;}
+      if(i===8){res.writeHead(403).end('{}');return;}
+      const steps=[0,0,0,13,14,15,15,15][i],name=i?'Silver Oak':'';
+      const rooms=roles.slice(0,Math.max(0,steps-8)).map((role,n)=>({label:name+' · '+role,
+        link:'https://discord.com/channels/1578862258392408185/10000000000000001'+n}));
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({viewer,ok:true,account:boot.user.id,
+        revision:'v'+i,name,steps,total:15,rooms,phase:i===0?'new':steps===15?'ready':'building'}));return;
+    }
+    const ok=body.action==='weekly394' && (body.mode==='read'||(body.viewer===scope&&
+      (saved?body.revision===0&&body.hours.length===168&&body.sizes.join()==='40':body.revision===1&&body.mode==='withdraw')));
+    const voter={sizes:[40],zone:'America/Chicago',hours:body.hours,updated:now};
+    const answer={ok,viewer:scope,account:boot.user.id,revision:saved?1:0,mine:saved?voter:null,
+      zones:['UTC',...Intl.supportedValuesOf('timeZone')],organizer:body.mode!=='withdraw',
+      responses:saved?[{...voter,name:'Fixture',history:[]},{...voter,name:'Test returning',history:[40]},
+        {...voter,name:'Test brief',sizes:[20],hours:'1'+'0'.repeat(167),history:[]},
+        {...voter,name:'Test Nepal',zone:'Asia/Kathmandu',sizes:[10],hours:'0'.repeat(18)+'1111'+'0'.repeat(146),history:[]}]:[]};
+    res.writeHead(ok?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(answer));return;
   }
   if(req.method==='GET'&&route.startsWith('/api/')){
     const json=route==='/api/community/raid-schedule'?{raids}:route==='/api/news'&&url.searchParams.get('view')==='announcements'?{notices}:

@@ -292,6 +292,8 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
     action("Raid rolls","rolls");action("Raid points","points");
     if(current?.manager){action("Roster notes","roster");action("Signup answers","responses");action("Recurring series","series");}
     if(mayDelegate())navigation.append(button("Raid assistants",()=>assistants()));
+    if(current?.viewer===viewer&&current?.tools?.some(t=>t.key==="fill394"))
+      navigation.append(button("Find raid fill-ins",()=>operations("fill394")));
     if(current?.tools?.length&&current.viewer===viewer)navigation.append(button("Raid operations",()=>operations()));
     if(current?.canForum&&current.viewer===viewer)navigation.append(button("Signup post",()=>forum()));}
    else action("Signup templates","templates");
@@ -471,7 +473,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
      const sections=[
        ["Your raid",["access","inbox","reference","groups","transfer","exchange","timers","lockouts","bosses","links","softres","reserves","draw","prefs","feeds","invites","itemlookup","myrole","absence","labels"]],
        ["Roster and attendance",["review","explorer","unsigned","compare","clients","history","rooms","dkp","seatcleanup","datecleanup","stats"]],
-       ["Planning and publication",["desks","notes","readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
+       ["Planning and publication",["fill394","desks","notes","readiness","rollover","posts","native","archive","board","layout","profiles","profilefile","presets","webhook","vocabulary","quick","advanced","mirror","reminders"]],
        ["Server settings",["desksadmin","grouproles","transition","brand","settings","notices","settingsfile","serverapi","serverhooks"]]
      ];
      const grouped=new Set(sections.flatMap(([,keys])=>keys));

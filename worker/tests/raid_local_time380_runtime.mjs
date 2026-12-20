@@ -1,3 +1,4 @@
+import {serverTime394} from '../src/raid-server-time394';
 import {assertGuildAnswer219,executeGuildCommand219,handleGuildCommand219} from '../src/guild-commands219';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {rsvpCalendar219} from '../src/guild-calendar219';
@@ -35,6 +36,9 @@ async function held(action){
 // embeds returned by Discord controls. The external Discord fixture permits
 // member reads only. Confirmation must never send a channel post.
 export async function checkLocalTime380(env,check,o,r,api,cookie){
+  const central = month=>serverTime394(Date.UTC(2026,month,3,3)/1000);
+  check('server labels follow the Chicago date, time and seasonal zone',
+    /Jan 2, 2026.*9:00.*PM CST/.test(central(0)) && /Jul 2, 2026.*10:00.*PM CDT/.test(central(6)));
   const db=env.DB,title='Local clock 380',channel_id=env.FOREVER_RAID_CHANNEL_ID;
   const date=day(now()+7*86400),start=Date.parse(date+'T00:00:00Z')/1000-5400;
   const fields={title,starts:date+' 8:00 AM',minutes:'240',capacity:'20',details:'Check _this_ time\nbefore confirming.'};

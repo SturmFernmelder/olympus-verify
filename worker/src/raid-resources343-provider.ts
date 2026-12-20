@@ -46,7 +46,7 @@ function exactRole(q:Owned343,r:Record<string,unknown>){
 // instead of guessing defaults, and refuse to retire a repurposed voice room.
 const roomShape=(c:Record<string,unknown>)=>JSON.stringify([c.bitrate,c.rtc_region,c.video_quality_mode??1,c.flags??0,c.rate_limit_per_user??0]);
 // Forever's Wick adds this one deny-only Quarantine overwrite asynchronously.
-const wickDeny=String(1n|view|send|(1n<<35n)|(1n<<36n)|(1n<<38n));
+export const wickDeny=String(1n|view|send|(1n<<35n)|(1n<<36n)|(1n<<38n));
 function roomRules(q:Owned343,actual:unknown){
   const required=roomBody(q).permission_overwrites;
   if(!Array.isArray(actual)||actual.length<required.length||actual.length>required.length+1)return false;
@@ -130,7 +130,7 @@ export class InventoryHold346 extends Error {
 
 // Never follow a display name to an existing object. Names are a second check
 // on the signed, bot-created IDs. Unexpected use outside this event freezes it.
-export async function inventory343(env:Env,q:Owned343){
+export async function resourceInventory394(env:Env){
   const [self,g,m,response]=await Promise.all([get(env,'/users/@me'),get(env,path),get(env,path+'/members/'+bot),resourceRead(env,path+'/channels')]);
   const actor=member(m,bot,true),channels=response.value;
   if(self.id!==bot||self.bot!==true||!actor.ok||g.id!==guild||!Array.isArray(g.roles)||g.roles.length>250||
@@ -145,12 +145,17 @@ export async function inventory343(env:Env,q:Owned343){
       highest=Math.max(highest,r.position);
       permissions|=BigInt(r.permissions);
     }
-    if(r.name===q.name&&r.id!==q.role)throw new InventoryHold346('reuse');
+
   }
   // GET Guild Channels omits channels hidden from the bot. Without full
   // visibility we could miss an unrelated role overwrite. Never change the
   // installation's permissions or mistake a quarantine for a missing grant.
   if(!roles.has(guild)||!actor.roles.every(r=>roles.has(r))||!(permissions&8n)||!highest)throw hold();
+  return {roles,channels:channels as Record<string,unknown>[],highest};
+}
+export async function inventory343(env:Env,q:Owned343){
+  const {roles,channels,highest}=await resourceInventory394(env);
+  for(const r of roles.values())if(r.name===q.name&&r.id!==q.role)throw new InventoryHold346('reuse');
   const owned=q.role&&roles.get(q.role);
   if(q.role&&(!owned||!exactRole(q,owned)||Number(owned.position)<1||Number(owned.position)>=highest))throw new InventoryHold346('role');
   const ids=new Set<string>();

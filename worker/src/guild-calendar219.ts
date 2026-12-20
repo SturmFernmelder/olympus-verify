@@ -31,7 +31,7 @@ export interface CardTotals357 {
   tank:number; healer:number; damage:number;
   my_answer:string|null; my_decision:string|null; my_role:string|null; my_earlier:number|null;
 }
-export interface CalendarEvent219 extends Partial<CardTotals357> { guild_raid?:number;role_targets?:string|null;id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
+export interface CalendarEvent219 extends Partial<CardTotals357> { guild_raid?:number;community_event?:number;role_targets?:string|null;id:string;title:string;details:string;starts_at:number;duration_min:number;capacity:number|null;signup_cutoff:number;signup_deadline?:number;signup_paused_at?:number|null;status:string;revision:number;retain_until:number;created_at:number;publication_closed:number;yes:number;accepted:number;bench:number;own?:number;own_attendance:string|null;own_reason?:string|null;attendance_editable?:number;attendance_labels?:string|null;seat_policy?:string|null;signup_form?:string|null }
 const ID=/^[A-Za-z0-9_-]{22}$/;
 export function eventId219(value:unknown):string {if(typeof value!=='string'||!ID.test(value))throw Error('Choose an event ID from /raid list.');return value;}
 export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,history=false,card=false):Promise<CalendarEvent219[]> {
@@ -56,7 +56,7 @@ export async function readCalendar219(env:Env,a:GuildActor219,id?:string,page=1,
  const order=history?'DESC':'ASC';
  const rows=await guildActorBatch219(env,a,[env.DB.prepare(`WITH page AS MATERIALIZED (
    SELECT id,title,details,starts_at,duration_min,capacity,role_targets,status,revision,retain_until,created_at,publication_closed,attendance_generation,
-     (e.op_id=e.id OR e.op_id GLOB 'series336:*') guild_raid
+     (e.op_id=e.id OR e.op_id GLOB 'series336:*') guild_raid, (e.op_id='community370:'||e.id) community_event
      ,${pausedAt341()} signup_paused_at,${scheduledCutoff341()} signup_deadline,created_by=?3 AS own
      FROM community_events AS e WHERE op_id NOT LIKE 'team316:%' AND retain_until>${DB_NOW} AND ${scope}
      ORDER BY starts_at ${order},id ${order} LIMIT 6 OFFSET ?2

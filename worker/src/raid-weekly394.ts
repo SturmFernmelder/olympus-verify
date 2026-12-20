@@ -1,0 +1,130 @@
+/** A standing website preference, separate from application answers, Discord
+ * polls, and commitments to particular raids. All hours are local wall time. */
+import type {Env} from './env';
+import {admitted,admittedRead,captureCommunitySubject,fenceSql,FENCE_REFUSED,type CommunityContext} from './community-context';
+import {apiJson} from './site-core';
+import {cleanTimeZone} from './site-data';
+import {FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
+import {portalAuthority370} from './portal-authority370';
+import {captureWebRaidPlanner340,weeklyViewer394} from './raid-web-authority340';
+import {guildActorFence219,guildCalendarRolesNow219} from './guild-command-authority219';
+import {eventParticipantNameSql226} from './guild-event-owner226';
+import {zoneList380} from './raid-zones380';
+import {weeklyPrefix394,weeklySource394} from './raid-weekly-data394';
+import {weeklyHistorySql394} from './raid-weekly-history394';
+
+const denied=()=>apiJson({error:'weekly_access',message:'Sign in with your current Discord server account.'},403);
+const invalid=()=>apiJson({error:'weekly_input',message:'Check the time zone, weekly hours and raid sizes on this form.'},400);
+const changed=()=>apiJson({error:'weekly_changed',message:'Your vote or account changed. Reload your weekly availability before editing again.'},409);
+const standing=(id:string)=>`NOT EXISTS(SELECT 1 FROM members m394 WHERE m394.discord_id=${id} AND m394.banned=1)
+  AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j394 WHERE j394.subject_id=${id} AND j394.state<>'complete')`;
+
+// Use the current scheduling roles. A Forever-only organizer can plan from
+// the poll but gains no access to attendance. A failed role check does not
+// stop a website member from seeing or changing their own response.
+async function organizer(env:Env,ctx:CommunityContext) {
+  if(!validForeverInstall(env)||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL)return null;
+  const none={sql:"'[]'",values:[]};
+  if(!ctx.capabilities.confirmedGuildData){
+    const r=await portalAuthority370(env,ctx.subject!.discordId);
+    return r.officer||r.council||r.raidLeader?{actor:null,history:none}:null;
+  }
+  try{
+    const actor=await captureWebRaidPlanner340(env,ctx);
+    const roles=await guildCalendarRolesNow219(env,actor.id,actor.guild);
+    if(!roles.scheduleRaid&&!ctx.facts.organizerListed)return null;
+    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles):none;
+    return {actor,history};
+  }catch{return null;}
+}
+
+type Vote={zone:string;hours:string;sizes:number[]};
+function selection(b:Record<string,unknown>):Vote|null {
+  const zone=cleanTimeZone(b.zone),{hours,sizes}=b;
+  if(!zone||zone!==b.zone||typeof hours!=='string'||!/^[01]{168}$/.test(hours)||
+    !Array.isArray(sizes)||sizes.length<1||sizes.length>3||new Set(sizes).size!==sizes.length||
+    sizes.some(n=>![10,20,40].includes(n)))return null;
+  // Break up digit runs so even a deliberately chosen binary grid cannot be
+  // mistaken for a Discord ID by the erasure check on settings documents.
+  return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes};
+}
+
+// Random safe integers avoid reusing a former revision after a row expires.
+function nextRevision(previous:number){
+  let n=0;
+  do{n=crypto.getRandomValues(new Uint8Array(6)).reduce((v,x)=>v*256+x,0);}while(!n||n===previous);
+  return n;
+}
+const columns=`w.value->>'zone' AS zone,replace(w.value->>'hours',' ','') AS hours,
+  w.value->>'sizes' AS sizes,w.updated_at AS updated`;
+type Row={zone:string;hours:string;sizes:string;updated:number};
+const vote=(r:Row)=>({zone:r.zone,hours:r.hours,sizes:JSON.parse(r.sizes) as number[],updated:r.updated});
+
+export async function weeklyAvailability394(request:Request,env:Env,ctx:CommunityContext,b:Record<string,unknown>) {
+  if(!ctx.subject||!ctx.capabilities.applicantWrite||ctx.facts.banned)return denied();
+  const mode=b.mode,write=mode!=='read';
+  const keys=mode==='read'?'action,mode':mode==='withdraw'?'action,mode,revision,viewer':
+    mode==='save'?'action,hours,mode,revision,sizes,viewer,zone':null;
+  if(new URL(request.url).search||!keys||Object.keys(b).sort().join(',')!==keys)return invalid();
+  const choice=mode==='save'?selection(b):null;
+  if(mode==='save'&&!choice)return invalid();
+  const rev=b.revision;
+  if(write&&(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0))return invalid();
+  const {subject:s,check}=captureCommunitySubject(ctx.subject);
+  const id=s.discordId,key=weeklyPrefix394+s.accountIncarnation+':'+(s.privacyGeneration??'-');
+  const viewer=await weeklyViewer394(ctx);
+  if(write&&viewer!==b.viewer)return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the poll.'},403);
+  try{
+    const access=await organizer(env,ctx);
+    check();
+    const gate=access?.actor?guildActorFence219(env,access.actor,1):access?'1':'0';
+    const reads=[
+      env.DB.prepare(`SELECT (${gate}) AS organizer WHERE ${standing('?1')}`).bind(id),
+      env.DB.prepare(`SELECT ${columns},w.value->>'revision' AS revision FROM site_settings w
+        WHERE w.key=?1 AND w.updated_by=?2 AND w.value->>'retain'>unixepoch()`).bind(key,id)
+    ];
+    if(access){
+      // One snapshot for the entire poll. Recheck account incarnation, active
+      // privacy generation and website eligibility for every respondent.
+      reads.push(env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,
+        ${columns},${access.history.sql} AS history ${weeklySource394}
+        AND (${gate}) AND ${standing('?1')}
+        AND u.in_server=1 AND u.denied=0 AND (ps394.subject_id IS NULL OR ps394.state='active')
+        AND ${standing('u.discord_id')} ORDER BY w.key`).bind(id,...access.history.values));
+    }
+    let result;
+    if(write){
+      // Withdrawal removes the vote immediately. A version-only record stops
+      // an older, still-open initial form from restoring the withdrawn vote.
+      const value=JSON.stringify({...choice,revision:nextRevision(rev as number)});
+      const fence=fenceSql('applicantWrite',1,2,3,s.privacyGeneration,s.accountIncarnation);
+      const save=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
+        SELECT ?4,json_set(?5,'$.retain',unixepoch()+31536000),?1,unixepoch()
+        WHERE ${fence} AND ${standing('?1')} AND coalesce((
+          SELECT value->>'revision' FROM site_settings WHERE key=?4 AND updated_by=?1
+          AND value->>'retain'>unixepoch()),0)=?6
+          AND (?7=1 OR EXISTS(SELECT 1 FROM site_settings WHERE key=?4 AND updated_by=?1
+            AND value->>'retain'>unixepoch() AND value->>'hours' IS NOT NULL))
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+        WHERE site_settings.updated_by=excluded.updated_by`)
+        .bind(id,s.sessionVersion,s.expiresAt,key,value,rev,choice?1:0);
+      const written=await admitted(env,ctx,[save,...reads]);
+      if(written===FENCE_REFUSED)return changed();
+      result=written.slice(1);
+    }else{
+      const read=await admittedRead(env,ctx,'applicantWrite',reads);
+      if(read===FENCE_REFUSED)return denied();
+      result=read;
+    }
+    check();
+    const allowed=result[0]!.results[0] as {organizer:number}|undefined;
+    if(!allowed)return denied();
+    const mine=result[1]!.results[0] as (Row&{revision:number})|undefined;
+    const responses=allowed.organizer===1?(result[2]!.results as (Row&{name:string;history:string})[])
+      .map(r=>({name:r.name,...vote(r),history:JSON.parse(r.history) as number[]})):undefined;
+    return apiJson({ok:true,account:id,viewer,zones:zoneList380(),revision:mine?.revision??0,
+      mine:mine?.hours?{...vote(mine),revision:mine.revision}:null,organizer:allowed.organizer===1,responses});
+  }catch{
+    return apiJson({error:'weekly_unavailable',message:'Reload the poll to check your current vote.'},503);
+  }
+}

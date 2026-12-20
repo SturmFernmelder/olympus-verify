@@ -1,4 +1,8 @@
 import {captureGuildActor219, guildCalendarRolesNow219, guildStaffNow219} from '../src/guild-command-authority219';
+import {editGuildRaid330} from '../src/raid-event-edit330';
+import {raidHub222} from '../src/raid-hub222';
+import {assertGuildAnswer219} from '../src/guild-commands219';
+import {raidOrganizerFence307} from '../src/guild-roster-decisions307';
 import {createCalendar219} from '../src/guild-calendar219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {assistant373} from '../src/raid-assistants373';
@@ -8,6 +12,7 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
   const as=role=>({...base,DISCORD_BOT_TOKEN:'synthetic-schedule370-'+role});
   const read=(query,role='member',cookie=regularCookie)=>api(cookie,'/raid-schedule?'+query,null,'GET',as(role));
   const post=(role,body,cookie=regularCookie,headers)=>api(cookie,'/events',body,'POST',as(role),headers);
+  const edit=(role,eventId,revision,fields,cookie=regularCookie)=>api(cookie,'/events/update',{eventId,revision,...fields},'POST',as(role));
   const ids=new Set();
   const account=await db.prepare("SELECT guid FROM characters WHERE discord_id=? AND status='member'").bind(r.id).all();
   const update=status=>db.batch(account.results.map(x=>db.prepare('UPDATE characters SET status=?1 WHERE guid=?2').bind(status,x.guid)));
@@ -20,6 +25,39 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     const created=await createCalendar219(env,actor,{title:'Discord raid',minutes:90,starts:instant(at+1200)});
     ids.add(created.id);
     check('a verified Forever raid lead can create the basic Discord raid',created.own===1&&created.status==='scheduled');
+    const reply=await api(officerCookie,'/events/rsvp',{eventId:created.id,revision:0,status:'yes'},'PUT',env);
+    const replies=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(created.id).all()).results);
+    const before=await replies();
+    check('a current signup is present before exercising both editors',reply.status===200 && before!=='[]');
+    const own=await api(regularCookie,'/event?id='+created.id,null,'GET',env);
+    check('the Forever scheduler can edit their own raid without managing participants',
+      own.data.event?.canEdit && !own.data.event.canManage && !own.data.event.canEditGroups && !own.data.event.canDelegate && !own.data.signups[0]?.ref);
+    const view=await raidHub222(env,actor,{type:2,guild_id:actor.guild,data:{name:'raid',options:[{type:1,name:'hub',options:[{type:3,name:'find',value:created.id}]}]}});
+    assertGuildAnswer219(view);
+    const controls=view.components.flatMap(row=>row.components),button=controls.find(c=>c.label==='Edit event…');
+    check('the Discord hub offers the creator only the editor and opens the signed picker',button &&
+      !controls.some(c=>['Assignments & waitlist','Cancel event…','Organizer tools'].includes(c.label)) &&
+      (await raidHub222(env,actor,{type:3,guild_id:actor.guild,data:{custom_id:button.custom_id,component_type:2}})).embeds[0].title.includes('Edit'));
+    const revision=created.revision;
+    const saved=await edit('lead',created.id,revision,{title:'Creator update'});
+    const latest=saved.data.event;
+    check('the creator saves a website change with revision protection and no cancellation rights',
+      saved.status===200 && latest.title==='Creator update' && latest.canEdit && !latest.canManage &&
+      (await edit('lead',created.id,revision,{title:'Stale'})).status===409 &&
+      (await api(regularCookie,'/events/cancel',{eventId:created.id,revision:latest.revision},'POST',env)).status===403);
+    const updated={...created,revision:latest.revision,title:latest.title};
+    const draft={title:'Discord revision',starts:instant(at+1400),minutes:'90',details:'Updated'};
+    // Keep the exact actor's original Env witness, vary only the mock's live role answer.
+    env.DISCORD_BOT_TOKEN=as('member').DISCORD_BOT_TOKEN;
+    const lostRole=await editGuildRaid330(env,actor,updated,actor.deadline,draft);
+    env.DISCORD_BOT_TOKEN=as('lead').DISCORD_BOT_TOKEN;
+    check('current creator authority is required again on Discord confirmation and never authorizes a cancellation',
+      !await raidOrganizerFence307(env,actor,updated,6) &&
+      !lostRole &&
+      !await editGuildRaid330(env,actor,updated,actor.deadline) &&
+      await editGuildRaid330(env,actor,updated,actor.deadline,draft) &&
+      !await editGuildRaid330(env,actor,updated,actor.deadline,draft));
+    check('rescheduling in Discord and editing on the website preserve complete signup rows',await replies()===before);
     const approved=await read('access=1','officer');
     const good=await post('officer',{...form(5),viewer:approved.data.viewer});
     if(good.status!==200)throw Error('Verified scheduler HTTP '+good.status+' '+good.data?.error);
@@ -45,6 +83,11 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     check('a repeated key cannot swap leaders or destinations',
       (await post('lead',{...ticket,postId:null},officerCookie)).status===409&&
       (await post('lead',{...ticket,leaderId:null},officerCookie)).status===409);
+    const other={...form(12),viewer:ticket.viewer};
+    const someone=await post('lead',other,officerCookie);
+    ids.add(other.opId);
+    check('a verified Forever scheduler cannot edit another creator’s date',
+      someone.status===200 && (await edit('lead',other.opId,1,{title:'Unauthorized'})).status===403);
     await update('left');
     const earlier=await read('access=1','lead');
     const viewer=earlier.data.viewer;
@@ -68,6 +111,23 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
       ids.add(data.opId);
       check('scheduling never grants private reader payload to '+role,JSON.stringify(created.data)===JSON.stringify({scheduledId:data.opId}));
     }
+    const dates=await read('mine=1','lead'),editor=await read('edit='+raid.opId,'lead');
+    check('without a confirmed character only own dates matching current scheduling authority can be reopened',
+      dates.status===200 && dates.data.dates.some(x=>x.id===raid.opId) && !dates.data.dates.some(x=>[social.opId,other.opId].includes(x.id)) &&
+      editor.data.event?.details===raid.details && editor.data.event.canEdit && !editor.data.event.canManage &&
+      editor.data.event.viewer===viewer && !('counts' in editor.data.event) && !('signups' in editor.data) &&
+      (await read('edit='+other.opId,'lead')).status===403 && (await read('edit='+social.opId,'lead')).status===403);
+    const changes={viewer,title:'New schedule'};
+    check('creator, standing, account binding and event kind are rechecked at save',
+      (await edit('member',raid.opId,1,changes)).status===403 && (await edit('lead',social.opId,1,changes)).status===403 &&
+      (await edit('lead',raid.opId,1,{title:'No binding'})).status===403 && (await edit('lead',raid.opId,1,{...changes,viewer:ticket.viewer})).status===403 &&
+      (await edit('lead',other.opId,1,changes)).status===403);
+    const changed=await edit('lead',raid.opId,1,changes),stale=await edit('lead',raid.opId,1,changes);
+    check('limited website edits preserve privacy on success and stale retries, including non-raid events',
+      JSON.stringify(changed.data)===JSON.stringify({scheduledId:raid.opId}) && stale.status===409 && !stale.data.event &&
+      (await read('edit='+raid.opId,'lead')).data.event.title===changes.title &&
+      (await edit('officer',social.opId,1,changes)).data.scheduledId===social.opId &&
+      (await read('edit='+social.opId,'officer')).data.event.isRaid===false);
     const replay=await post('prime',raid);
     check('a repeated scheduling operation has one result, cannot switch its purpose or reveal the operation to another account',
       replay.data.replay && (await post('officer',{...raid,kind:'event'})).status===409 &&
@@ -92,7 +152,8 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
       (await read('limit=3','member','')).status===401);
     await db.prepare('UPDATE members SET banned=1 WHERE discord_id=?').bind(r.id).run();
     check('a ban blocks the public schedule, its private receipt and writes',
-      (await read('limit=3')).status===403&&(await read('receipt='+raid.opId)).status===403&&(await post('lead',raid)).status===403);
+      (await read('limit=3')).status===403&&(await read('receipt='+raid.opId)).status===403&&(await post('lead',raid)).status===403&&
+      (await read('edit='+raid.opId,'lead')).status===403&&(await edit('lead',raid.opId,2,changes)).status===403);
   } finally {
     await db.prepare('UPDATE members SET banned=0 WHERE discord_id=?').bind(r.id).run();
     await update('member');

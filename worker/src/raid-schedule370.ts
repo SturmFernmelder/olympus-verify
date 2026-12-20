@@ -11,6 +11,7 @@ import { isoToSeconds, secondsToIso } from "./community-time";
 import { consumeRateLimit280, rateLimitHeaders280 } from "./soft-rate-limit280";
 import { schedulingAuthority370 } from "./community-events";
 import { raidOptions381 } from "./raid-meta381";
+import { creatorKindSql394 } from "./creator-edit394";
 
 const eventId = /^[A-Za-z0-9_-]{22}$/;
 const denied = () => apiJson({ error: "schedule_access", message: "Sign in with your current Discord server account." }, 403);
@@ -40,6 +41,35 @@ export async function raidSchedule370(request: Request, env: Env, ctx: Community
     ).bind(id, me)]);
     if (result === FENCE_REFUSED || !result[0]!.results.length) return denied();
     return apiJson({ stored: result[1]!.results.length === 1 });
+  }
+  if (params.has("edit") || params.get("mine") === "1") {
+    // .394: a scheduler can reopen their own dates without ever receiving
+    // another organizer's calendar, signup counts, names or attendance.
+    const id = params.get("edit"), after = params.get("after");
+    if (id !== null && !eventId.test(id)) return invalid();
+    const cursor = after === null ? null : /^([0-9]{1,12})\.([A-Za-z0-9_-]{22})$/.exec(after);
+    if (after !== null && (!cursor || id !== null)) return invalid();
+    const permission = await schedulingAuthority370(env, ctx);
+    if (!permission.raid) return denied();
+    const scope = creatorKindSql394({ scheduleRaid: permission.raid, scheduleEvent: permission.event }, "e");
+    const where = id !== null ? "e.id=?2" : cursor ? "(e.starts_at,e.id)>(?2,?3)" : "1";
+    const fields = id === null ? "" : ",e.details,e.duration_min,e.capacity,e.role_targets,e.revision,(e.op_id=e.id OR e.op_id GLOB 'series336:*') raid";
+    const rows = env.DB.prepare(`SELECT e.id,e.starts_at,e.title${fields} FROM community_events e
+      WHERE e.created_by=?1 AND ${scope} AND ${where} AND e.status='scheduled'
+      AND e.starts_at>${DB_NOW} AND e.retain_until>${DB_NOW} ORDER BY e.starts_at,e.id LIMIT 21`)
+      .bind(me, ...(id !== null ? [id] : cursor ? [Number(cursor[1]),cursor[2]] : []));
+    const result = await admittedRead(env, ctx, permission.roster ? "confirmedGuildData" : "applicantWrite", [standing,rows]);
+    if (result === FENCE_REFUSED || !result[0]!.results.length) return denied();
+    const list = result[1]!.results as {id:string;starts_at:number;title:string;details:string;duration_min:number;
+      capacity:number|null;role_targets:string|null;revision:number;raid:number}[];
+    const brief = (e: typeof list[number]) => ({ id:e.id, title:e.title, startsAt:secondsToIso(e.starts_at) });
+    if (id === null) return apiJson({ dates:list.slice(0,20).map(brief),
+      next:list.length>20 ? list[19]!.starts_at+"."+list[19]!.id : null });
+    const e = list[0];
+    if (!e) return denied();
+    return apiJson({ event:{ ...brief(e), details:e.details, durationMin:e.duration_min, capacity:e.capacity,
+      roleTargets:e.role_targets ? JSON.parse(e.role_targets) : null, isRaid:e.raid===1, status:"scheduled",
+      revision:e.revision, viewer:permission.viewer, canEdit:true, canManage:false } });
   }
   if (params.get("access") === "1") {
     const permission = await schedulingAuthority370(env, ctx);

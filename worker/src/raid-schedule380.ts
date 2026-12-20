@@ -10,7 +10,7 @@ import {sign} from './site-core';
 import {siteMemberLink} from './site-return';
 import {OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {currentGuildActor219,guildCalendarRolesNow219,type GuildActor219} from './guild-command-authority219';
-import {raidOrganizerFence307} from './guild-roster-decisions307';
+import {raidEditFence394} from './guild-roster-decisions307';
 import {communityFeatures} from './community-context';
 import {destination} from './community-event-delivery';
 import {parseField,timeOf,EVENT_LIMITS} from './community-events';
@@ -23,6 +23,7 @@ import {canDelegate381,approvedPosting381,checkLeader381,meetingChannels381,STAF
 import {calendar381} from './raid-date381';
 import {palette357,raidIcon357,raidTheme357} from './raid-theme357';
 import {canonicalZone316} from './raid-team-times316';
+import {serverTime394} from './raid-server-time394';
 import {zoneList380,findZones380,localLabel380,localChoices380} from './raid-zones380';
 
 interface Scope {until:number;id:string;revision:number}
@@ -51,7 +52,7 @@ async function authorize(env:Env,a:GuildActor219,s:Scope) {
   let event:CalendarEvent219|undefined;
   if(s.revision){
     event=(await readCalendar219(env,a,s.id))[0];
-    if(!event||event.revision!==s.revision||!await raidOrganizerFence307(env,a,event,12))throw deny();
+    if(!event||event.revision!==s.revision||!await raidEditFence394(env,a,event))throw deny();
   }else if(!(await guildCalendarRolesNow219(env,a.id,a.guild)).scheduleRaid)throw deny();
   if(!await currentGuildActor219(env,a))throw deny();
   lifetime(a,s.until);
@@ -165,7 +166,7 @@ async function pickDate(env:Env,a:GuildActor219,s:Scope,zone:string,draft:DraftF
   const card:GuildEmbed219={...raidTheme357(raidIcon357()),title:'Pick a local date and time',color:palette357.gold,
     description:'**'+wall+'** · '+zoneTag(zone)+'\n'+(!choices.length?'The clock skips this time. Choose a different hour.':
       !valid.length?'Choose a future start inside the scheduling window.':
-      (choices.length>1?'Repeated hour. Choose an occurrence in review.\n':'Your Discord time · ')+valid.map(t=>'<t:'+t+':F>').join(' or '))+
+      (choices.length>1?'Repeated hour. Choose an occurrence in review.\n':'Your Discord time · ')+valid.map(t=>'<t:'+t+':F> · Server '+serverTime394(t)).join(' or '))+
       '\nDates '+(menu.page+1)+' of '+menu.pages+' · Draft expires <t:'+s.until+':R>.',
     fields:[{name:'Time zone',value:zone},{name:'Local start',value:wall},...draft.filter(f=>f.name!=='Local start')]};
   const id=(action:Action,n=menu.page)=>control(env,a,s,action,n,snapshot(card));
@@ -330,7 +331,7 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
       [title,{name:'Local start',value:String(fields.starts),inline:true},...details]);
   }
   const time=choices.map((at,j)=>(fold?(j?'**Later**':'**Earlier**')+' · ':'')+'<t:'+at+':F> · '+
-    secondsToIso(at).slice(0,19).replace('T',' ')+' UTC'+(allowed(at,e)?'':' · unavailable')).join('\n');
+    'Server '+serverTime394(at)+' · '+secondsToIso(at).slice(0,19).replace('T',' ')+' UTC'+(allowed(at,e)?'':' · unavailable')).join('\n');
   const card:GuildEmbed219={...raidTheme357(raidIcon357(v.title)),color:palette357.gold,
     title:e?'Review changes to your raid':'Review your raid',
     description:(fold?'This hour repeats. Choose which occurrence to schedule.\n':'Discord shows the start in each viewer’s time zone.\n')+

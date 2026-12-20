@@ -109,6 +109,8 @@
 
   // ---------------------------------------------------------------- formatting
   const DT = (opts) => new Intl.DateTimeFormat(undefined, opts);
+  const serverDate394 = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+  const serverLabel394 = t => "Server · " + serverDate394.format(new Date(t*1000));
   const fmtDateTime = (t) => (t ? DT({ weekday: "short", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(t * 1000)) : "—");
   const fmtDay = (t) => (t ? DT({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(t * 1000)) : "—");
   const fmtShort = (t) => (t ? DT({ day: "numeric", month: "short", year: "numeric" }).format(new Date(t * 1000)) : "—");
@@ -3535,6 +3537,7 @@
       feat("events") && h("section", {class:"frame mt homePlanner370"},
         h("div",{class:"plaque"},h("h2",{text:"Raid planner"}),h("a",{class:"btn small",href:"#/community/raid-planner",text:"Open raid planner"})),
         h("p",{text:"Find a raid, check open roster places or plan your next run in Olympus Forever."}),
+        can("armyRead") && weeklyInvite394(),
         raids),
       guild && h("section",{class:"frame mt"},
         h("div",{class:"plaque"},h("h2",{text:"Guild news"}),h("a",{class:"btn small",href:"#/news",text:"All guild news"})),
@@ -3552,7 +3555,7 @@
           if (!next.length) { raids.textContent = "No upcoming raids are scheduled."; return; }
           const format = new Intl.DateTimeFormat(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
           raids.replaceChildren(...next.map(r=>h("a",{class:"homeRaid370",href:"#/community/raid-planner/"+encodeURIComponent(r.id)},
-            h("time",{dateTime:r.startsAt,text:format.format(new Date(r.startsAt))}),
+            h("time",{dateTime:r.startsAt,text:format.format(new Date(r.startsAt))+" · "+serverLabel394(sec(r.startsAt))}),
             h("strong",{text:r.title}),
             h("span",{text:Date.parse(r.signupClosesAt)<=nowMs() ? "Signups closed" : r.openInterest ? "Signups open · leader selects seats" : r.openPlaces==null ? "View signup" : r.openPlaces===0 ? "No open places" : plural(r.openPlaces,"open place")}))));
         } catch {
@@ -6994,6 +6997,8 @@
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
     { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && can("armyRead"), icon: "icon-clock",
       description: "Browse Olympus Forever raid dates and open places. Verified guild members can sign up." },
+    { key: "raid-availability", label: "Weekly availability", href: "#/community/raid-availability", visible: () => feat("events") && can("armyRead"), icon: "pos-raider",
+      description: "Tell raid organizers which hours work for you each week for 40, 20 and 10 players." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "pos-raider",
       description: "Find a standing raid team, recruit raiders and manage your team's roster and schedule." },
     { key: "calendar", label: "Calendar", href: "#/community/calendar", visible: () => feat("events") && communityReader(), icon: "icon-clock",
@@ -7138,20 +7143,55 @@
     if (!newsOn()) { add(body, h("p", { text: "Town Crier dispatches are switched off." })); return; }
     return communityNews(body);
   };
+  function weeklyInvite394() {
+    return h("a",{class:"week394-invite",href:"#/community/raid-availability"},
+      h("img",{src:"/static/wow/pos-raid_leader.png",alt:"",width:36,height:36}),
+      h("span",null,h("strong",{text:"When can you raid?"})," Choose your weekly hours for 40, 20 and 10 players."),
+      h("span",{class:"btn small",text:"Weekly availability"}));
+  }
   ROUTES.community = async function community(main, parts) {
     const sub = parts[0] || "";
     if (!anyCommunity() && sub !== "army" && !(sub === "" && can("armyRead"))) {
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const basicReader = (sub === "army" || sub === "raid-planner" || (sub === "calendar" && parts[1] === "new") || sub === "") && can("armyRead");
+    const basicReader = (sub === "raid-availability" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
     const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
     add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
     main.appendChild(body);
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
+    if (sub === "raid-availability" && feat("events") && can("armyRead")) {
+      const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
+      const live = () => S.signedIn && !S.denied && S.user === user && COM() === context &&
+        revision === decisionActorRevision && currentRoute() === route && body.isConnected && can("armyRead") && feat("events");
+      try {
+        const {mountWeekly394} = await import("/static/weekly-availability394.js");
+        if (live()) await mountWeekly394(body, { h, api, live, account:user.id });
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "Weekly availability could not open.", () => render()));
+      }
+      return;
+    }
+    if (sub === "raid-division" && feat("events") && parts.length === 1) {
+      if (!can("confirmedGuildData")) {
+        add(body,noticeBox("info","icon-shield",h("p",{text:"Discord divisions require confirmed guild membership and the Forever 40-player Raid Leader role."})));
+        return;
+      }
+      const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
+      const live = () => S.signedIn && !S.denied && S.user === user && COM() === context &&
+        revision === decisionActorRevision && currentRoute() === route && body.isConnected && can("confirmedGuildData") && feat("events");
+      try {
+        const {mountDivision394} = await import("/static/raid-division394.js");
+        if (live()) await mountDivision394(body, { h, api, live, account:user.id });
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "Discord division could not open.", () => render()));
+      }
+      return;
+    }
     if (sub === "raid-planner" && feat("events") && can("armyRead")) {
+      if (!parts[1]) add(body,weeklyInvite394());
       add(body,raidReminder392());
       const user = S.user, context = COM(), route = currentRoute();
       const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
@@ -7163,6 +7203,10 @@
         if (live()) add(body, readFailureBox(err, "The raid planner could not open.", () => render()));
       }
       return;
+    }
+    if (sub === "calendar" && parts[1] && parts[2] === "edit" && feat("events") && can("armyRead")) {
+      body.classList.add("calendar-view");
+      return organizerEditEvent(body, parts[1]);
     }
     if (sub === "calendar" && parts[1] === "new" && feat("events") && can("armyRead")) {
       body.classList.add("calendar-view");
@@ -7199,7 +7243,6 @@
       if (!parts[1]) add(body,raidReminder392());
       if (body && body.classList) body.classList.add("calendar-view"); // round 5: the calendar pages' phone target sizes (app.css, community .96 block)
       // .98: the organizer's pages live beside the member's (the Worker decides who may write; the page shows the refusal)
-      if (parts[1] && parts[2] === "edit") return organizerEditEvent(body, parts[1]);
       if (parts[1] && parts[2] === "attendance" && feat("attendance")) return organizerAttendance(body, parts[1]);
       if (parts[1] && parts[2] === "discord") return organizerEventDiscord(body, parts[1]);
       return parts[1] ? communityEvent(body, parts[1], parts[2] === "roster") : communityCalendar(body);
@@ -8052,7 +8095,7 @@
     const head = h("div", { class: "card-head" }, icon("icon-clock"), h("h3", null, link ? h("a", { href: eventHref(e.id), text: e.title }) : e.title),
       e.status === "cancelled" ? h("span", { class: "badge red", text: "cancelled" }) : null, mine, e.canManage ? h("span", { class: "badge", text: "you organize this" }) : null, link && follow);
     const kv = h("dl", { class: "kv" },
-      h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${plural(e.durationMin, "minute")}` }),
+      h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${serverLabel394(start)} · ${plural(e.durationMin, "minute")}` }),
       e.signupClosesAt && e.signupClosesAt !== e.startsAt ? [h("dt", { text: "Signup deadline" }), h("dd", { text: fmtDateTime(sec(e.signupClosesAt)) })] : null,
       h("dt", null, eventAccent("👤"), "Created by"), h("dd", { text: e.organizer.displayName }),
       h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${!e.openInterest && e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
@@ -8069,7 +8112,7 @@
         + " · " + (e.durationMin % 60 === 0 ? plural(e.durationMin / 60, "hour") : plural(e.durationMin, "minute"))
         : fmtDateTime(start)+" · "+plural(e.durationMin,"minute");
       const overview=h("section",{class:e.isRaid?"rp-overview rc-card381":"rp-overview","aria-label":"Event summary"},
-        h("div",{class:"rp-meta"},h("strong",null,!e.isRaid && eventAccent("🗓️"), h("time",{datetime:e.startsAt,text:time})),
+        h("div",{class:"rp-meta"},h("strong",null,!e.isRaid && eventAccent("🗓️"), h("time",{datetime:e.startsAt,text:time}),h("small",{class:"block muted",text:serverLabel394(start)})),
           h("span",{text:e.status==="cancelled"?"Cancelled":open?"Signups open":"Signups closed",class:"rp-phase"+(open?" rp-open":"")})),
         e.isRaid ? raidFacts381(e) : h("div",{class:"rp-host event-creator"},eventAccent("👤"),"Created by ",h("strong",{text:e.organizer.displayName})),
         e.signupClosesAt && e.signupClosesAt!==e.startsAt && h("div",{class:"rp-host",text:"Signup deadline "+fmtDateTime(sec(e.signupClosesAt))}),
@@ -8162,7 +8205,7 @@
           const label = teamLabel && Object.hasOwn(event, "teamId") ? teamLabel(h, event) : h("a", { href: eventHref(event.id), text: event.title });
           const reason = a.reasonCode ? ` (${REASON_WORDS[a.reasonCode] || a.reasonCode})` : "";
           tbody.appendChild(h("tr", null, h("td", { class: "wrap" }, label),
-            h("td", { text: fmtDateTime(sec(event.startsAt)) }),
+            h("td", { text: fmtDateTime(sec(event.startsAt))+" · "+serverLabel394(sec(event.startsAt)) }),
             h("td", null,h("span",{class:"rp-response","data-answer":a.state,text:(ATTENDANCE_WORDS[a.state]||a.state)+reason})," · "+fmtShort(sec(a.recordedAt)))));
         }
         cursor = data.nextCursor;
@@ -8195,7 +8238,9 @@
       if (message) holder.appendChild(noticeBox("warn", "icon-warning", h("p", { text: message })));
       let card = eventCard(e, false);
       const eventTitle = h("h2",{text:e.title});
-      holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(), e.canManage ? [h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }), feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
+      holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(),
+        e.canManage || e.canEdit ? h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }) : null,
+        e.canManage ? [feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
       const mayAnswer=can("confirmedGuildData");
       let reply=mayAnswer?rsvpForm(e,reload):memberActionNotice(), lastOffer=e.myOffer;
       holder.appendChild(reply);
@@ -8675,12 +8720,15 @@
     // Keep the complete group board independent from the filtered or paginated
     // signup rows. A stale snapshot can never authorize a second group change.
     const board=e.isRaid&&e.status==="scheduled"?h("div",{class:"rg-board",tabindex:"-1"}):null;
+    // .394: keep the simulation outside the live group editor and retire it with its snapshot.
+    const composition=board&&h("div");
     const groupReceipt=h("p",{class:"rg-receipt",role:"status"});
     board?.addEventListener("change",()=>{groupReceipt.textContent="";});
     let boardGeneration=0;
     function holdBoard(text){
       if(!board)return;
       boardGeneration++;
+      composition.replaceChildren();
       board.replaceChildren(h("p",{text}),h("button",{type:"button",class:"rp-btn",text:"Refresh roster",onclick:()=>{
         if(alive())reread("Roster refresh. ","");
       }}));
@@ -8688,6 +8736,7 @@
     async function refreshBoard(event,seats){
       if(!board)return;
       const version=++boardGeneration;
+      composition.replaceChildren();
       const live=()=>alive()&&version===boardGeneration;
       if(!event||event.id!==id||!Array.isArray(seats))return holdBoard("Raid groups could not be loaded.");
       try{
@@ -8709,6 +8758,22 @@
           groupReceipt.textContent=message;
           await reread("Raid groups. ",message);
         });
+        const draft=h("div");
+        const builder=h("details",{class:"comp394-open"},h("summary",{text:"Raid composition builder · Preview confirmed seats"}),draft);
+        async function openDraft(){
+          if(!live()||!builder.open||draft.firstChild)return;
+          draft.textContent="Opening draft…";
+          try{
+            const {mountRaidComposition394}=await import("/static/raid-composition394.js");
+            if(live())mountRaidComposition394(draft,{h,event,groupSeats:seats});
+          }catch{
+            if(live())draft.replaceChildren(h("button",{type:"button",class:"btn small",text:"Retry composition builder",onclick:()=>{
+              draft.replaceChildren();openDraft();
+            }}));
+          }
+        }
+        builder.addEventListener("toggle",openDraft);
+        composition.replaceChildren(builder);
       }catch{if(live())holdBoard("Raid groups could not be displayed.");}
     }
     const showEvent = (ev) => {
@@ -8883,7 +8948,7 @@
     if(!board)return panel;
     refreshBoard(e,groupSeats);
     const jump=h("button",{type:"button",class:"btn small",text:"Jump to signups",onclick:()=>find.focus()});
-    return h("div",{class:"stack"},frame("Raid groups",jump,groupReceipt,board),panel);
+    return h("div",{class:"stack"},frame("Raid groups",jump,composition,groupReceipt,board),panel);
   }
   // ---------- the own trial ----------
   async function communityTrial(body) {
@@ -9093,7 +9158,7 @@
       return d.getUTCFullYear() === year && d.getUTCMonth() + 1 === month && d.getUTCDate() === day && d.getUTCHours() === hour && d.getUTCMinutes() === minute ? { year, month, day, hour, minute, wall: d.getTime() } : null;
     };
     const sameLocal = (d, p) => d.getFullYear() === p.year && d.getMonth() + 1 === p.month && d.getDate() === p.day && d.getHours() === p.hour && d.getMinutes() === p.minute && d.getSeconds() === 0;
-    const label = t => (raid ? "Your time · " : "") + fmtDateTime(t) + " · " + isoOf(t).replace(".000Z", " UTC");
+    const label = t => "Your time · " + fmtDateTime(t) + " · " + serverLabel394(t) + " · " + isoOf(t).replace(".000Z", " UTC");
     function refresh() {
       if (start.disabled) return cache;
       const key = inputKey();
@@ -9391,7 +9456,7 @@
     }
     const opId = b64url(16); // fixed for this form: a retry after a lost answer replays the same creation (the event's id is this id)
     const destination = payload => {
-      if (!communityReader()) return "#/community/raid-planner" + (raid ? "/" + opId : "");
+      if (!can("confirmedGuildData")) return eventHref(opId) + "/edit";
       return eventHref(opId);
     };
     const pending = h("div");
@@ -9442,13 +9507,16 @@
         : "Schedule adds this date to the guild calendar and Discord Events. Olympus will post the title, time and details to #announcements with @everyone once. For raid signups, use Schedule a raid." }), form, pending));
   }
   async function organizerEditEvent(body, id) {
+    const scoped = !can("confirmedGuildData");
+    const read = (scoped ? "/api/community/raid-schedule?edit=" : "/api/community/event?id=") + encodeURIComponent(id);
+    const back = () => h("a", {class:"btn small", href:scoped ? "#/community/raid-planner" : eventHref(id), text:scoped ? "Raid planner" : "Back to the event"});
     const holder = h("div", { class: "stack" });
     add(body, holder);
     const draw = (data, message) => {
       clear(holder);
       const e = data.event;
       if (!e) { holder.appendChild(frame("Edit event", null, noticeBox("warn", "icon-warning", h("p", { text: "This event could not be read." })))); return; }
-      if (!e.canManage) { holder.appendChild(frame(e.title, h("a", { class: "btn small", href: eventHref(e.id), text: "Back" }), noticeBox("info", "icon-shield", h("p", { text: ORGANIZER_ERRORS.not_event_organizer })))); return; }
+      if (!e.canManage && !e.canEdit) { holder.appendChild(frame(e.title, back(), noticeBox("info", "icon-shield", h("p", { text: ORGANIZER_ERRORS.not_event_organizer })))); return; }
       if (message) holder.appendChild(noticeBox("warn", "icon-warning", h("p", { text: message })));
       const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
       const refused = async (ex, fallback) => {
@@ -9459,8 +9527,8 @@
       // .108: a lost answer to a change or a cancellation re-reads the event and says so; a repeat with the old revision is refused, never doubled
       const LOST_EDIT = "The answer was lost, so the event was re-read: check it before changing it again (a repeated change with the old revision is refused, never doubled).";
       const reread = async (message) => {
-        try { const d = await api("GET", `/api/community/event?id=${encodeURIComponent(e.id)}`); if (!d || !d.event || d.event.id !== e.id) throw new ApiError(200, { error: "unreadable_answer" }); draw(d, message); }
-        catch (ex2) { clear(holder); holder.appendChild(frame("Edit event", h("a", { class: "btn small", href: eventHref(e.id), text: "Back" }), noticeBox("warn", "icon-warning", h("p", { text: `${message} ${explain(ex2, "The event could not be re-read.")}` })))); }
+        try { const d = await api("GET", read); if (!d || !d.event || d.event.id !== e.id) throw new ApiError(200, { error: "unreadable_answer" }); draw(d, message); }
+        catch (ex2) { clear(holder); holder.appendChild(frame("Edit event", back(), noticeBox("warn", "icon-warning", h("p", { text: `${message} ${explain(ex2, "The event could not be re-read.")}` })))); }
       };
       const form = eventForm(e, async (v) => {
         const payload = { eventId: e.id, revision: e.revision };
@@ -9470,14 +9538,21 @@
         }
         if (Object.keys(payload).length === 2) { toast("Nothing changed."); return "unchanged"; }
         try {
+          if (scoped) payload.viewer = e.viewer;
           const out = await api("POST", "/api/community/events/update", payload);
+          if (scoped) {
+            if (out?.scheduledId !== e.id) throw new ApiError(200, {error:"unreadable_answer"});
+            toast(out.unchanged ? "Nothing changed." : "Saved.", "good");
+            await reread("");
+            return;
+          }
           if (eventWithheld(out)) { receiptBar("Saved. ", `The change was stored, but the event cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). It stands.`); draw({ event: null }); return; } // .108: a valid withheld receipt
           if (!out || !out.event || out.event.id !== e.id) throw new ApiError(200, { error: "unreadable_answer" }); // .108: the answer is THIS event before anything is shown as saved
           toast(out.unchanged ? "Nothing changed." : "Saved.", "good");
           draw(out);
-        } catch (ex) { if (uncertain(ex)) { await reread(LOST_EDIT); return; } if (!(await refused(ex, "The event could not be changed."))) throw ex; }
+        } catch (ex) { if (uncertain(ex)) { await reread(LOST_EDIT); return; } if (scoped && codeOf(ex) === "stale_revision") { await reread(ORGANIZER_STALE); return; } if (!(await refused(ex, "The event could not be changed."))) throw ex; }
       }, {
-        cancelEvent: closed ? null : async () => {
+        cancelEvent: closed || !e.canManage ? null : async () => {
           if (!(await confirmBox("Cancel this event?", `"${e.title}" stays in the calendar marked cancelled; answers close. This cannot be undone.`, "Cancel the event", { danger: true }))) return;
           try {
             const out = await api("POST", "/api/community/events/cancel", { eventId: e.id, revision: e.revision });
@@ -9489,11 +9564,11 @@
         },
       });
       if (closed) { for (const el of form.querySelectorAll("input, textarea, select, button")) el.disabled = true; }
-      holder.appendChild(frame(`Edit: ${e.title}`, h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(e.id), text: "Back to the event" }), feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null),
+      holder.appendChild(frame(`Edit: ${e.title}`, h("div", { class: "btn-row" }, back(), e.canManage && feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null),
         closed ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? "This event is cancelled; it cannot be changed." : "This event has started; it cannot be changed any more." })) : null,
         h("p", { class: "muted small", text: `Revision ${e.revision}. Members who answered see a note when the start moves.` }), form));
     };
-    try { draw(await api("GET", `/api/community/event?id=${encodeURIComponent(id)}`)); } catch (e) { clear(holder); holder.appendChild(frame("Edit event", null, readFailureBox(e, "The event could not be read.", () => { if (!body.isConnected) return; clear(body); organizerEditEvent(body, id); }))); }
+    try { draw(await api("GET", read)); } catch (e) { clear(holder); holder.appendChild(frame("Edit event", back(), readFailureBox(e, "The event could not be read.", () => { if (!body.isConnected) return; clear(body); organizerEditEvent(body, id); }))); }
   }
   async function organizerAttendance(body, id) {
     const holder = h("div", { class: "stack" });

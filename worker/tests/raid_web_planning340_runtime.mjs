@@ -38,6 +38,15 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  const basicEvent=(await readCalendar219(env,m,plain.data.eventId))[0];
  check('organizer creates a basic guild raid without any template; one original operation replays and a normal attendee cannot schedule',
    plainDenied.status>=400&&plain.data.eventId===again.data.eventId&&basicEvent.title===basic.title&&basicEvent.duration_min===60&&basicEvent.capacity===20&&basicEvent.signup_form===null&&basicEvent.seat_policy===null);
+ // An older date has no automatic first publication pending.
+ await db.prepare('UPDATE community_events SET created_at=1790000000 WHERE id=?').bind(basicEvent.id).run();
+ const fill={action:'operation343',tool:'fill394',event:basicEvent.id,revision:basicEvent.revision,value:'preview:1',fields:{}};
+ const offered=async read=>(await read('signup',{event:basicEvent.id})).data.tools.some(t=>t.key==='fill394');
+ const preview=await post(officerCookie,fill);
+ check('the website exposes the signed raid fill-in preview only to the organizer and records no send',
+   await offered(organizer)&&!await offered(member)&&preview.data.actions?.[0]?.label==='Send @everyone now'&&
+   preview.data.lines.some(line=>line.includes('Healer'))&&(await post(regularCookie,fill)).status>=400&&
+   !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind('raid-fill-in394:'+basicEvent.id).first());
  await db.prepare('DELETE FROM community_events WHERE id=?').bind(plain.data.eventId).run();
  const denied=await post(regularCookie,edit),written=await post(officerCookie,edit),stale=await post(officerCookie,edit);
  if(written.status!==200)throw Error('web template write '+written.status+' '+JSON.stringify(written.data));

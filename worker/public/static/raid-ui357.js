@@ -33,6 +33,7 @@ const treeIcons={
   "druid-restoration": "/static/wow/talents/icon-spell_nature_healingtouch.jpg"
 };
 const classes=["warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid"];
+export { classes as raidClasses357, treeIcons as raidSpecIcons357 };
 const label=s=>s.replace(/(^|-)([a-z])/g,(_,dash,c)=>(dash?" ":"")+c.toUpperCase());
 const icon=(h,src,size=22)=>h("img",{src,alt:"",width:size,height:size,loading:"lazy",class:"rp-emblem"});
 const classPath=c=>"/static/wow/class-"+c+".png";

@@ -8,10 +8,10 @@ import {siteMemberLink} from './site-return';
 import {discord,knownRefusal,ownMessage,exactComponents,type ActionRow} from './community-event-delivery';
 import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID as guild,VERIFY_APP_ID as bot,holdsForeverQuarantine338} from './forever-discord';
 import {forumEnabled342} from './raid-forum342';
-import {memberAllows} from './raid-poll-audience340';
+import {memberAllows,raidViewerAllows341} from './raid-poll-audience340';
 import {raidEmbedKeys383} from './raid-roster-view382';
 import {PRIVACY_REPLAY,privacyGenerationExpressionFenceSql,privacyProviderCustodyDatabase,privacySubjectKey} from './privacy-serving-authority';
-import {eventNoticeKey384 as prefix,eventNoticeFree384} from './event-notice-key384';
+import {eventNoticeKey384 as prefix,eventNoticeFree384,expiredNoticeSql394} from './event-notice-key384';
 import {autoScope384,autoKind384,noTransfer384} from './event-scope384';
 import {creatorVisible386} from './event-creator386';
 import {activityLines388,eventTitle388} from './event-description387';
@@ -36,6 +36,7 @@ const isolated=`NOT EXISTS(SELECT 1 FROM community_event_deliveries d384 WHERE d
  AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t384 WHERE t384.event_id=e.id)`;
 const allowed=`${approved} AND ${isolated} AND e.retain_until>unixepoch()
  AND ((${autoScope384}) OR (e.status='cancelled' AND (${autoKind384})))`;
+export const firstNoticeDue394=`(${allowed} AND e.status='scheduled' AND ${eventNoticeFree384('e.id')})`;
 const nativeChanged=`e.status='scheduled' AND EXISTS(SELECT 1 FROM site_settings l384 WHERE l384.key='raid-native349:'||e.id
  AND CASE WHEN json_valid(l384.value) THEN json_extract(l384.value,'$.mode')='live'
   AND json_extract(l384.value,'$.revision')=e.revision
@@ -111,19 +112,25 @@ type Payload=ReturnType<typeof body>;
 const digest=(env:Env,id:string,channel:string,x:Payload)=>sign(env.COOKIE_SECRET,'event-announce384',
  JSON.stringify([guild,channel,id,x.content,x.embeds[0]!.title,x.embeds[0]!.color,x.embeds[0]!.description,x.components]));
 
-async function permission(env:Env,channel:string,first:boolean){
+async function permission(env:Env,channel:string,first:boolean,viewer?:string){
  const server='/guilds/'+guild;
- const [self,g,m,c]=await Promise.all(['/users/@me',server,server+'/members/'+bot,'/channels/'+channel].map(async path=>{
+ const [self,g,m,c,leader]=await Promise.all(['/users/@me',server,server+'/members/'+bot,'/channels/'+channel,
+  ...(viewer?[server+'/members/'+viewer]:[])].map(async path=>{
   const r=await discord(env,'GET',path);
   return r.status===200?r.value:null;
  }));
  const required=(1n<<10n)|(1n<<11n)|(1n<<14n)|(1n<<16n)|(first?1n<<17n:0n);
  return record(self)&&self.id===bot&&self.bot===true&&record(c)&&c.guild_id===guild&&c.id===channel&&
+  (!viewer||c.name==='raid-announcements'&&record(leader)&&Array.isArray(leader.roles)&&!holdsForeverQuarantine338(leader.roles)&&
+    (leader.communication_disabled_until==null||typeof leader.communication_disabled_until==='string'&&Date.parse(leader.communication_disabled_until)<=Date.now())&&
+    raidViewerAllows341(viewer,g,leader,c,(1n<<10n)|(1n<<16n)))&&
   (channel===news?c.type===5&&c.name==='announcements':c.type===0||c.type===5)&&
   record(m)&&record(m.user)&&m.user.bot===true&&Array.isArray(m.roles)&&!holdsForeverQuarantine338(m.roles)&&
   m.communication_disabled_until==null&&memberAllows(bot,g,m,c,required);
 }
 
+export const fillPermission394=(env:Env,viewer:string)=>permission(env,FOREVER_RAID_CHANNEL,true,viewer);
+export {original as originalNotice384};
 function original(value:unknown,channel:string){
  if(!record(value)||!ownMessage(value,{guild,channel,host:''},bot)||
     value.guild_id!==undefined&&value.guild_id!==guild||value.application_id!=null&&value.application_id!==bot||
@@ -273,8 +280,7 @@ export async function announceEvent384(env:Env,e:Event384,native:string|null,aut
 // Once the source event expires, ask the normal privacy lane to clean up
 // its one owned message. Never guess an ID from a channel or an embed.
 export async function eventNoticeExpiry384(env:Env){
- const stale=`key GLOB '${prefix}*' AND NOT EXISTS(SELECT 1 FROM community_events e384
-   WHERE e384.id=substr(site_settings.key,${prefix.length+1}) AND e384.retain_until>unixepoch())`;
+ const stale=expiredNoticeSql394('site_settings');
  const db=env.DB;
  await db.batch([
   db.prepare(`UPDATE privacy_provider_messages SET cleanup_requested=1,updated_at=unixepoch()

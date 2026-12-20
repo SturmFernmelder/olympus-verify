@@ -27,6 +27,7 @@ import {OpsInput343} from './raid-ops-types343';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
 import {links389} from './raid-linked-config389';
 import {handoffRaw391,paired391,pairedDate391} from './raid-handoff391';
+import {weeklyAvailability394} from './raid-weekly394';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
 const reads=['templates','operation','signup','handoff','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
 const edits=['confirmSeat374','assistants373','operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
@@ -62,7 +63,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
    const manager=await retainedRaidOrganizer331(env,a,e,6,true),staff=!!manager,form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
-   const tools=(await available356(env,a,staff)).map(({key,label})=>({key,label}));
+   const tools=(await available356(env,a,staff,manager?.delegated?undefined:e)).map(({key,label})=>({key,label}));
    const reviewHolds=staff&&!manager?.delegated;
    const handoff=(e.signup_cutoff>now()||reviewHolds)&&tools.some(t=>t.key==='transfer')&&
       (reviewHolds&&e.status==='scheduled'?await pairedDate391(env,e.id,e.starts_at,true).catch(()=>false):!!await activeHandoff391(env,e).catch(()=>null));
@@ -140,13 +141,18 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
  if(!write&&request.method!=='GET')return apiJson({error:'method_not_allowed'},405,{Allow:'GET, POST'});
  if(write&&!sameOrigin(request))return apiJson({error:'invalid_origin'},403);
  if(write&&request.headers.get('X-Olympus')!==PAGE_VERSION)return apiJson({error:'reload',message:'Refresh this page to load the current raid planner. Your request was not applied.'},409);
+ const body=write?await readJson(request):null;
+ // The weekly poll admits website members. All event and template operations
+ // retain their original verified character and Forever participant checks.
+ if(body?.action==='weekly394')return weeklyAvailability394(request,env,ctx,body);
  if(!ctx.subject||!ctx.capabilities.confirmedGuildData)return apiJson({error:'raid_member_required'},403);
  let actor:GuildActor219;
  try{actor=await captureWebRaidPlanner340(env,ctx);}catch{return apiJson({error:'raid_access_unavailable',message:'Confirm that you belong to Olympus Forever and have a verified guild character, then try again.'},403);}
  try{
    const u=new URL(request.url);let data:unknown;
+   if(write&&!u.search&&body?.action==='division394')return await (await import('./raid-division394')).division394(env,actor,body);
    if(write){
-    const b=await readJson(request);
+    const b=body;
     if(u.search||!b||typeof b.action!=='string'||!edits.includes(b.action))throw new PlannerInput340('Choose an action from this planner.');
     if(b.viewer!==await webPlannerScope340(env,actor))return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the raid planner.'},403);
     if(b.action==='template'||b.action==='schedule'||b.action==='scheduleBasic'||b.action==='copySetup')data=await changePreset340(env,actor,b);

@@ -5,7 +5,7 @@ import type {Env} from './env';
 import {now} from './db';
 import {autoScope384,autoAuthority384,noTransfer384} from './event-scope384';
 import {announceEvent384,eventNoticeDue384,eventNoticeExpiry384} from './event-announce384';
-import {eventNoticeKey384} from './event-notice-key384';
+import {eventNoticeKey384,expiredNoticeSql394} from './event-notice-key384';
 import {advanceNative349,nativeFormatDue387,ensureNative384,nativeLink384} from './raid-native349';
 import {forumEnabled342} from './raid-forum342';
 import {validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
@@ -35,8 +35,7 @@ const due=`FROM community_events e LEFT JOIN site_settings attempt ON attempt.ke
     AND (${nativeDue} OR ${eventNoticeDue384})`;
 const stale=`key GLOB '${prefix}*' AND NOT EXISTS(SELECT 1 FROM community_events ce
   WHERE ce.id=substr(site_settings.key,${prefix.length+1}) AND ce.retain_until>unixepoch())`;
-const expiredNotice=`EXISTS(SELECT 1 FROM site_settings x WHERE x.key GLOB 'event-announce384:*'
-  AND NOT EXISTS(SELECT 1 FROM community_events ce WHERE x.key='event-announce384:'||ce.id AND ce.retain_until>unixepoch())
+const expiredNotice=`EXISTS(SELECT 1 FROM site_settings x WHERE ${expiredNoticeSql394('x')}
   AND NOT EXISTS(SELECT 1 FROM privacy_provider_messages pm WHERE pm.operation_id=x.key
     AND pm.cleanup_requested=1 AND pm.state NOT IN ('removed','refused')))`;
 export const calendarDue384=`(EXISTS(SELECT 1 ${due}) OR EXISTS(SELECT 1 FROM site_settings WHERE ${stale}) OR ${expiredNotice})`;

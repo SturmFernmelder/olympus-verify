@@ -5,6 +5,7 @@ import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-even
 import { prepareRaidMeta381, presentRaidMeta381, raidMetaHistory381, raidMetaStatement381 } from './raid-meta381';
 import {siteChoice382,visibilityEnabled382,visibilityStatement382,webVisibility382} from './raid-visibility382';
 import {cutoffSql332} from './raid-signup-deadline332';
+import { creatorKind394, creatorKindSql394 } from "./creator-edit394";
 import { portalAuthority370 } from "./portal-authority370";
 import { FOREVER_RAID_CHANNEL, validForeverInstall } from "./forever-discord";
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
@@ -285,7 +286,7 @@ const tally = (rows: Omit<CountRow,"event_id">[], accepted = 0): Counts => {
  * Every non-admin fact needs a roster-confirmed account; a provider failure is false. The calendar has no archive
  * operation: cancelling is the removal, and a past event leaves by its retention (no new state).
  */
-interface Viewer { id: string; organizer: boolean; staff: boolean; officer: boolean; senior: boolean; roleSenior: boolean; anyOfficer: boolean; warHead: WarHeadProof | null; assistantEvent?: string }
+interface Viewer { scheduleRaid?: boolean; scheduleEvent?: boolean; id: string; organizer: boolean; staff: boolean; officer: boolean; senior: boolean; roleSenior: boolean; anyOfficer: boolean; warHead: WarHeadProof | null; assistantEvent?: string }
 const viewerOf = (ctx: CommunityContext): Viewer => {
   const staff = ctx.capabilities.communityStaff, admin = staff && ctx.capabilities.organizer; // an admin manages with a roster-confirmed account, as before
   return { id: ctx.subject!.discordId, organizer: ctx.capabilities.organizer, staff, officer: false, senior: admin, roleSenior: admin, anyOfficer: false, warHead: null };
@@ -297,8 +298,8 @@ const rolesOnce = (env: Env, ctx: CommunityContext) => {
   if (!held) { held = eventRolesNow(env, ctx); rolesHeld.set(ctx, held); }
   return held;
 };
-const withRoles = (v: Viewer, roles: Readonly<{ officer: boolean; council: boolean }>): Viewer =>
-  ({ ...v, officer: roles.officer && !v.organizer, anyOfficer: roles.officer, senior: v.senior || roles.council, roleSenior: v.roleSenior || roles.council });
+const withRoles = (v: Viewer, roles: Awaited<ReturnType<typeof eventRolesNow>>): Viewer =>
+  ({ ...v, scheduleRaid: roles.scheduleRaid, scheduleEvent: roles.scheduleEvent, officer: roles.officer && !v.organizer, anyOfficer: roles.officer, senior: v.senior || roles.council, roleSenior: v.roleSenior || roles.council });
 /** Display facts the server already holds without a provider call (round 5), read in the reader's own admitted batch:
  * whether the published appointments name the viewer for a War Head office, and whether the newest complete, trusted
  * roster export ranks a roster-confirmed character of theirs in an officer slot (0, 1, 2 or 4) or a High Council slot
@@ -322,7 +323,11 @@ async function shownViewer(env: Env, ctx: CommunityContext, creators: readonly (
   const v = viewerOf(ctx);
   if (v.senior) return v;
   const hinted = !!hint && (hint.warHead || hint.council);
-  if (!v.organizer && creators.some((c) => c !== null && c === v.id)) { const shown = withRoles(v, await rolesOnce(env, ctx)); return { ...shown, senior: shown.senior || !!hint?.warHead }; }
+  if (!v.organizer && creators.includes(v.id)) {
+    const shown = ctx.capabilities.confirmedGuildData ? withRoles(v, await rolesOnce(env, ctx))
+      : (await schedulingAuthority370(env, ctx)).creator;
+    return { ...shown, senior: shown.senior || !!hint?.warHead };
+  }
   return { ...v, senior: hinted };
 }
 const canCreateShown = (v: Viewer, hint: Hint | null) => v.organizer || v.anyOfficer || (!!hint && hint.officer);
@@ -347,7 +352,8 @@ export async function schedulingAuthority370(env: Env, ctx: CommunityContext) {
   const role = validForeverInstall(env) && env.FOREVER_RAID_CHANNEL_ID === FOREVER_RAID_CHANNEL
     ? await portalAuthority370(env, subject.discordId) : null;
   const event = !!role?.officer || !!role?.council;
-  return { event, raid: event || !!role?.raidLeader, roster, viewer, creator };
+  const raid = event || !!role?.raidLeader;
+  return { event, raid, roster, viewer, creator: { ...creator, scheduleRaid: raid, scheduleEvent: event } };
 }
 type Act = "manage" | "attendance";
 /** The write's authority for one event (round 5), proved fresh at the write: a site admin and a listed organizer on its
@@ -368,6 +374,10 @@ async function authorityFor(env: Env, ctx: CommunityContext, createdBy: string |
   if (createdBy && eventId && await assistant373(env, v.id, eventId)) return { ...v, assistantEvent: eventId };
   return withRoles(v, await rolesOnce(env, ctx));
 }
+// .394: the current permission to schedule this kind of date lets the
+// creator edit its fields. It is never a proof for other organizer actions.
+const creatorEdit = (v: Viewer, row: { created_by: string | null; raid: number; community: number }) =>
+  row.created_by === v.id && creatorKind394(v, row.raid, row.community);
 const mayManage = (v: Viewer, createdBy: string | null, act: Act, eventId?: string) => v.senior || (act === "attendance" && v.organizer) ||
   (createdBy !== null && ((createdBy === v.id && (v.organizer || v.officer)) || (eventId !== undefined && v.assistantEvent === eventId)));
 /** The statements' own fence for another officer's event: `?flag = 1` for an admin or a High Council role holder (the
@@ -421,6 +431,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
     counts,
     mine: mine ? { status: mine.status, character: mine.character_name, raidRole: mine.raid_role, revision: mine.revision, changedSinceRsvp: mine.rsvp_starts_at !== e.starts_at, remindMention: mine.remind_mention === 1, decision: mine.decision ?? null } : null,
     myAttendance: own ? { state: own.state, source: own.source, reasonCode: own.reason_code, recordedAt: secondsToIso(own.recorded_at) } : null,
+    canEdit: e.status === "scheduled" && e.starts_at > now() && creatorEdit(viewer, e),
     canManage: mayManage(viewer, e.created_by, "manage", e.id),
   };
 }
@@ -904,13 +915,13 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
 // Signup target edits and capacity edits share the event revision. Keep the aggregate on the same guarded target record.
 const compositionSeats333 = `(SELECT COALESCE(MAX(CASE WHEN typeof(json_extract(c.fields,'$[2]'))='integer' THEN json_extract(c.fields,'$[2]') ELSE 101 END),0)
   FROM community_event_changes c WHERE c.event_id=community_events.id AND json_extract(c.fields,'$[0]')='compositionTargets333')`;
-type Stored = { id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number; compositionSeats: number };
-const stored = (env: Env, id: string) => env.DB.prepare(`SELECT id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, ${compositionSeats333} AS compositionSeats, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
-async function organizerRefusal(env: Env, ctx: CommunityContext, row: Stored | null, viewer: Viewer, revision: number, at: number): Promise<Response | null> {
+type Stored = { raid: number; community: number; id: string; title: string; details: string; starts_at: number; duration_min: number; capacity: number | null; role_targets: string | null; status: string; revision: number; created_by: string | null; created_at: number; yes: number; accepted: number; started: number; compositionSeats: number };
+const stored = (env: Env, id: string) => env.DB.prepare(`SELECT ${raid376('community_events')} AS raid, (op_id='community370:'||id) AS community, id, title, details, starts_at, duration_min, capacity, role_targets, status, revision, created_by, created_at, ${placesHeld(env, "community_events.id")} AS yes, ${acceptedHeld(env, "community_events.id")} AS accepted, ${compositionSeats333} AS compositionSeats, (starts_at <= ${DB_NOW}) AS started FROM community_events WHERE id = ?1 AND op_id NOT LIKE 'team316:%'`).bind(id).first<Stored>();
+async function organizerRefusal(env: Env, ctx: CommunityContext, row: Stored | null, viewer: Viewer, revision: number, at: number, editing = false): Promise<Response | null> {
   if (!row) return apiJson({ error: "event_not_found" }, 404);
-  const event = () => loadEvent(env, ctx, row.id, viewer);
+  const event = () => ctx.capabilities.confirmedGuildData ? loadEvent(env, ctx, row.id, viewer) : null;
   // Round 5: another officer's event, or one whose creator is erased, is for the senior managers only (403, never a retry).
-  if (!mayManage(viewer, row.created_by, "manage", row.id)) return viewer.organizer || viewer.anyOfficer ? notYours(viewer, row.created_by, { event: await event() }, 409) : notManager();
+  if (!(editing && creatorEdit(viewer, row)) && !mayManage(viewer, row.created_by, "manage", row.id)) return viewer.organizer || viewer.anyOfficer ? notYours(viewer, row.created_by, { event: await event() }, 409) : notManager();
   if (row.status === "cancelled") return apiJson({ error: "event_cancelled", event: await event() }, 410);
   if (row.started === 1) return apiJson({ error: "event_started", event: await event() }, 409); // .67: the database clock, like the statement
   if (row.revision !== revision) return apiJson({ error: "stale_revision", event: await event() }, 409);
@@ -919,47 +930,57 @@ async function organizerRefusal(env: Env, ctx: CommunityContext, row: Stored | n
 
 /** POST /api/community/events/update {eventId, revision, ...fields} → {event} */
 export async function updateEvent(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
-  const no = await gate(request, env, ctx, "events");
-  if (no) return no;
+  if (!ctx.features.has("events")) return featureOff();
+  if (!ctx.subject || !ctx.capabilities.applicantWrite || ctx.facts.banned) return notManager();
   const reload = needPage(request);
   if (reload) return reload;
   try {
-    const body = await bodyOf(request, ["eventId", "revision", ...EVENT_FIELDS]);
+    const body = await bodyOf(request, ["eventId", "revision", "viewer", ...EVENT_FIELDS]);
     const eventId = idOf(body.eventId);
     const revision = revisionOf(body.revision, 1);
     const t = now();
     const given = EVENT_FIELDS.filter((f) => body[f] !== undefined);
     if (given.length === 0) throw new Bad("invalid_request");
     const parsed = new Map(given.map((f) => [f, parseField(f, body[f], t)]));
+    const roster = ctx.capabilities.confirmedGuildData;
+    const scoped = !roster || body.viewer !== undefined ? await schedulingAuthority370(env, ctx) : null;
+    if (scoped && (!scoped.raid || body.viewer !== scoped.viewer)) return notManager();
     const row = await stored(env, eventId);
-    if (!row) return notFound(env, ctx, "manage");
-    const viewer = await authorityFor(env, ctx, row.created_by, "manage", eventId); // round 5: proved at the write, for this event
-    const refused = await organizerRefusal(env, ctx, row, viewer, revision, t);
+    if (!row) return scoped ? notManager() : notFound(env, ctx, "manage");
+    const viewer = scoped?.creator ?? await authorityFor(env, ctx, row.created_by, "manage", eventId);
+    if (scoped && !creatorEdit(viewer, row)) return notManager();
+    const refused = await organizerRefusal(env, ctx, row, viewer, revision, t, true);
     if (refused) return refused;
     const current: EventValues = { title: row!.title, details: row!.details, startsAt: row!.starts_at, durationMin: row!.duration_min, capacity: row!.capacity, roleTargets: row!.role_targets ? (JSON.parse(row!.role_targets) as RoleTargets) : null };
     const next: EventValues = { ...current, ...(Object.fromEntries(parsed) as Partial<EventValues>) };
     // The accepted horizon belongs to the original creation, so repeated edits cannot keep the parent disposition forever.
     if (next.startsAt > row!.created_at + EVENT_LIMITS.horizonDays * 86400) throw new Bad("invalid_starts_at");
     const changed = EVENT_FIELDS.filter((f) => (f === "roleTargets" ? roleTargetsText(next.roleTargets) !== roleTargetsText(current.roleTargets) : next[f] !== current[f]));
-    if (changed.length === 0) return apiJson({ ...(await readEvent(env, ctx, eventId, viewer)), unchanged: true });
+    // A scheduler without roster access receives only a receipt. The planner
+    // re-reads the creator form under the current role, never the member view.
+    if (changed.length === 0) return apiJson({ ...(scoped ? { scheduledId: eventId } : await readEvent(env, ctx, eventId, viewer)), unchanged: true });
     // Only an edit of the places or the wanted roles is judged, so an older event stays editable for its other fields.
     if (changed.includes("capacity") || changed.includes("roleTargets")) assertTargetsFit(next);
     const lowers = next.capacity !== null && (current.capacity === null || next.capacity < current.capacity);
     const belowHeld = (held: number) => lowers && next.capacity !== null && next.capacity < held;
-    const capacityRefusal = async () => apiJson({ error: "capacity_below_signups", event: await loadEvent(env, ctx, eventId, viewer) }, 409);
-    const acceptedRefusal = async () => apiJson({ error: "capacity_below_accepted", event: await loadEvent(env, ctx, eventId, viewer) }, 409); // stage 2
+    const capacityRefusal = async () => apiJson({ error: "capacity_below_signups", event: scoped ? null : await loadEvent(env, ctx, eventId, viewer) }, 409);
+    const acceptedRefusal = async () => apiJson({ error: "capacity_below_accepted", event: scoped ? null : await loadEvent(env, ctx, eventId, viewer) }, 409); // stage 2
     if (belowHeld(row!.yes)) return capacityRefusal();
     if (belowHeld(row!.accepted)) return acceptedRefusal();
     if (belowHeld(row!.compositionSeats)) throw new Bad("composition_targets_over_capacity");
     const endsAt = next.startsAt + next.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken(), war = appointmentSql(viewer, 17);
+    const editor = scoped || !mayManage(viewer, row.created_by, "manage", eventId)
+      ? `created_by = ?3 AND ${creatorKindSql394(viewer, "community_events")} AND retain_until > ${DB_NOW}
+         AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?3 AND banned=1)`
+      : `(created_by = ?3 OR ?15 = 1 OR ${war.sql})`;
     // ?1 id, ?2 revision, ?3 me, ?4 version, ?5.. values, ?15 admin or High Council role, ?16 expiry, ?17.. a War Head's appointment proof
     const out = await admitted(env, ctx, [
       env.DB.prepare(
         `UPDATE community_events SET title = ?5, details = ?6, starts_at = ?7, duration_min = ?8, ends_at = ?9, capacity = ?10, role_targets = ?11, retain_until = ?12, revision = revision + 1, nonce = ?13, updated_at = ?14
-         WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND revision = ?2 AND status = 'scheduled' AND starts_at > ${DB_NOW} AND ?7 <= created_at + ${EVENT_LIMITS.horizonDays * 86400} AND (created_by = ?3 OR ?15 = 1 OR ${war.sql})
+         WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND revision = ?2 AND status = 'scheduled' AND starts_at > ${DB_NOW} AND ?7 > ${DB_NOW} AND ?7 <= created_at + ${EVENT_LIMITS.horizonDays * 86400} AND ${editor}
            AND (?10 IS NULL OR (capacity IS NOT NULL AND ?10 >= capacity) OR (?10 >= ${placesHeld(env, "community_events.id")} AND ?10 >= ${acceptedHeld(env, "community_events.id")} AND ?10 >= ${compositionSeats333}))
-           AND ${fenceSql("confirmedGuildData", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
+           AND ${fenceSql(roster ? "confirmedGuildData" : "applicantWrite", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
       ).bind(eventId, revision, me, ctx.subject!.sessionVersion, next.title, next.details, next.startsAt, next.durationMin, endsAt, next.capacity, roleTargetsText(next.roleTargets), endsAt + EVENT_RETENTION_S, nonce, t, roleFlag(viewer), ctx.subject!.expiresAt, ...war.values),
       ...retimeLegacy392(env,eventId,nonce),
       eventDeliveryChanged(env, eventId, nonce),
@@ -967,11 +988,12 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
       historyStatement(env, eventId, "updated", me, t, changed, nonce),
       env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?2, ?3, 'community.event_updated', ?1, ?5 WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND nonce = ?4)").bind(eventId, t, me, nonce, JSON.stringify({ fields: changed })),
     ]);
-    if (out !== FENCE_REFUSED) return apiJson(await readEventAfterWrite(env, ctx, eventId, viewer));
+    if (out !== FENCE_REFUSED) return apiJson(scoped ? { scheduledId: eventId } : await readEventAfterWrite(env, ctx, eventId, viewer));
+    if (scoped) return apiJson({ error: "stale_revision" }, 409);
     const withdrawn = await withdrawnAppointment(env, ctx, viewer, row!.created_by, async () => ({ event: await loadEvent(env, ctx, eventId) }));
     if (withdrawn) return withdrawn;
     const after = await stored(env, eventId);
-    const refusedAfter = await organizerRefusal(env, ctx, after, viewer, revision, t);
+    const refusedAfter = await organizerRefusal(env, ctx, after, viewer, revision, t, true);
     if (refusedAfter) return refusedAfter;
     if (next.startsAt > after!.created_at + EVENT_LIMITS.horizonDays * 86400) throw new Bad("invalid_starts_at");
     if (belowHeld(after!.yes)) return capacityRefusal();
