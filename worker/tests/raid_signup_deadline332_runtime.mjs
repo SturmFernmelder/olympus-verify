@@ -107,10 +107,14 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkBosses357(env,check,o,r,api,officerCookie,regularCookie);
    await checkUnsigned344(env,check,o,r);
    await checkTimers345(env,check,o,r);
+   ({o,r}=await actor());
    await checkPrefs348(env,check,o,r);
    await checkExplorer348(env,check,o,r);
    await checkLayout348(env,check,o,r);
    await checkHistory345(env,check,o,r);
+   // The draw starts its own interaction. Do not charge the unrelated
+   // history/lockout scenarios against its actual three-minute lifetime.
+   ({o,r}=await actor());
    await checkDraw345(env,check,o,r);
    await checkFeeds348(env,check,o,r,feedFetch);
    // A fresh interaction starts the second set of independent scenarios.
@@ -125,6 +129,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    await checkReview350(env,check,o,r,api,officerCookie,regularCookie);
    await checkExchange349(env,check,o,r,api,officerCookie,regularCookie);
    await checkRollover349(env,check,o,r,api,officerCookie,regularCookie);
+   ({o,r}=await actor());
    await checkDkp348(env,check,o,r,api,officerCookie,regularCookie);
    await checkRoster354(env,check,o,r,api,officerCookie,regularCookie);
    await checkWebhooks348(env,check,o,r);
