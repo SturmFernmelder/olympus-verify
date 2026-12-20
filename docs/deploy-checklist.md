@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .396 · Owner invitation check · 19 December 2026
+
+- Check that self-invitation requires live Forever ownership, a one-off created by that owner, the exact prefix `TEST ONLY `, the organizer as leader, the #raid-leads staff destination and an empty unpublished date. Reject any other target and recheck on save. Normal raid invitations retain their existing restrictions.
+- For the authorized live check use two fresh dates. Preview a single owner mention, verify Discord and confirm on Home. Decline the website-only invitation on the other date. Never retry an uncertain delivery. Compare the existing signups, publication receipts and role assignments. Cancel only the empty-of-other-players test dates afterward.
+- No schema or binding changes. Roll back to the qualified .395 Worker with its assets if necessary. Both invitation formats and receipts remain readable there.
+
 ## Build .395 · Website access, division ownership and raid invitations · 19 December 2026
 
 - Confirm a single transient session read can recover. Exhausted reads return a private retry page or a structured API refusal. Never retry a write. Check signed-in Home, Weekly availability and an empty group board.

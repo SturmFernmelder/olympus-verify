@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".396", date: "2026-12-19", lines: [
+    "The Olympus Forever server owner can try a raid invitation on an empty staff test date. Website-only delivery is the default. An optional Discord test mentions the owner once."
+  ]},
   {build: ".395", date: "2026-12-19", lines: [
     "Raid organizers can invite a verified player from a raid page. Preview the player and time before sending one Discord mention. The player can confirm a role or decline from Home.",
     "The Olympus Forever server owner can manage raid divisions without a Raid Leader role. Empty raid groups now display cleanly.",

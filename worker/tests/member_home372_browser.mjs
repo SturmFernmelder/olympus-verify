@@ -137,6 +137,9 @@ async function scenario(width,token) {
     manage().querySelector('summary').click();
     await wait('Checked manager access',()=>action('Preview invitation'));
     const person=manage().querySelector('input[type=text]');
+    person.value='100000000000000001';
+    action('Preview invitation').click();
+    check('Ordinary raids still block self-invitations',manage().textContent.includes('Select another player'));
     person.value='<@!100000000000000002>';
     manage().querySelector('select').value='healer';
     action('Preview invitation').click();
@@ -165,6 +168,28 @@ async function scenario(width,token) {
     action('Check current invitations').click();
     await wait('Stale account refused',()=>manage().textContent.includes('unavailable'));
     check('An account change drops all names and invitation controls',!manage().querySelector('.inv395-list')&&!action('Preview invitation'));
+    for(const [letter,mode] of [['C','silent'],['D','mention']]){
+      const previous=manage();
+      location.hash='#/community/calendar/'+letter.repeat(22)+'/roster';
+      await wait('Open an isolated raid',()=>manage()&&manage()!==previous);
+      manage().querySelector('summary').click();
+      await wait('Owner mode',()=>action('Preview invitation'));
+      const delivery=manage().querySelector('[aria-label="Test delivery"]');
+      check('Owner self-test defaults to website only and has no recipient input',delivery?.value==='silent'&&!manage().querySelector('input')&&fits());
+      delivery.value=mode;
+      action('Preview invitation').click();
+      await wait('Self-test review',()=>action('Send invitation'));
+      check('Self-test review discloses delivery '+mode,manage().textContent.includes('100000000000000001')&&
+        manage().textContent.includes(mode==='silent'?'No Discord message will be sent':'#raid-announcements, mentions only you')&&fits());
+      action('Cancel').click();
+      check('Cancel preserves selected delivery',delivery.isConnected&&delivery.value===mode);
+      action('Preview invitation').click();
+      await wait('Repeat self-test review',()=>action('Send invitation'));
+      const submit=action('Send invitation');submit.click();submit.click();
+      await wait('Self-test receipt',()=>manage().querySelector('.inv395-list li'));
+      check('Completed test has no invitation controls '+mode,!action('Preview invitation')&&!manage().querySelector('input')&&
+        manage().textContent.includes(mode==='silent'?'No Discord message sent':'Discord mention sent'));
+    }
     location.hash='#/community';
     const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
     const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
@@ -218,6 +243,7 @@ const raids=[1,2,3].map(i=>({id:'raid'+i,title:'Practice '+i,openPlaces:i,starts
 const inviteRaid={...raids[0],id:'A'.repeat(22),isRaid:true,status:'scheduled',capacity:10,durationMin:180,openInterest:true,
   details:'Fixture',canManage:true,organizer:{displayName:'Test'},revision:2,signupGeneration:1,
   counts:{yes:0,no:0,tentative:0,accepted:0,byRole:{tank:0,healer:0,damage:0}}};
+const ownerTests=['C','D'].map(c=>({...inviteRaid,id:c.repeat(22),title:'TEST ONLY '+c}));
 const notices=[{title:'Expired',postedAt:now-100,until:now-1},{title:'Upcoming',postedAt:now+10000,until:now+50000},{title:'Signup news',postedAt:now-10,until:now+3600}].map(x=>({...x,body:'Test notice'}));
 const items=['Fixture Leader','Fixture Member'].map((character,i)=>({character,id:'10000000000000000'+(i+2),lane:'member',status:'submitted',level:57,raiding:i===0,raidLeading:i===0}));
 const review={...items[0],fields:[],avail:'e'+'0'.repeat(41),availTz:'Asia/Kathmandu',tally:{support:0,oppose:0,mine:0},votingOpen:true};
@@ -254,6 +280,18 @@ const server=http.createServer(async(req,res)=>{
       const viewer='fixture-viewer',event=inviteRaid.id;
       const ok=fields=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,account:boot.user.id,viewer,...fields}));
       const reject=()=>res.writeHead(409).end('{}');
+      const test=ownerTests.find(t=>t.id===body.event);
+      if(test){
+        const mode=test===ownerTests[0]?'silent':'mention',delivery=mode==='silent'?'private':'sent';
+        if(body.op==='list')return ok({canInvite:true,selfTestOnly:true,canSelfTest:!active[mode],revision:2,
+          pending:active[mode]?[{name:'Fixture',delivery}]:[]});
+        if(body.user!==boot.user.id||body.selfTest!==mode||body.viewer!==viewer||body.revision!==2)return reject();
+        if(body.op==='preview')return ok({name:'Fixture',selfTest:mode,channel:mode==='silent'?null:'#raid-announcements',
+          title:test.title,startsAt:test.startsAt,token:'test-'+mode});
+        if(body.op!=='send'||body.token!=='test-'+mode)return reject();
+        active[mode]=(active[mode]||0)+1;
+        return ok({delivery});
+      }
       if(body.op==='inbox')return ok({invitations:raids.map((row,i)=>({
         id:'ABC'[i].repeat(22),title:row.title,startsAt:row.startsAt,durationMin:180,suggestedRole:i?'':'healer',key:'fixture-'+i,
         expiresAt:i===2?new Date((now-1)*1000):row.signupClosesAt
@@ -312,7 +350,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&route.startsWith('/api/')){
     const json=route==='/api/community/raid-schedule'?{raids}:route==='/api/news'&&url.searchParams.get('view')==='announcements'?{notices}:
       route==='/api/raider-applications'?(url.searchParams.has('applicant')?review:{items,next:null}):
-      route==='/api/community/event'?{event:inviteRaid,groupSeats:[],signups:[],nextCursor:null}:
+      route==='/api/community/event'?{event:ownerTests.find(t=>t.id===url.searchParams.get('id'))??inviteRaid,groupSeats:[],signups:[],nextCursor:null}:
       route==='/api/search'?{results:[{id:'100000000000000003',label:'Test raider'}]}:
       route==='/api/resource-updates'?{sources:[]}:route==='/api/me'?boot:null;
     res.writeHead(json?200:404,{'Content-Type':'application/json'}).end(JSON.stringify(json??{}));return;
@@ -336,6 +374,8 @@ try{
     assert.equal(result.error,undefined,result.error);
     assert.equal(active.answers,2);
     assert.equal(active.inviteSends,2);
+    assert.equal(active.silent,1);
+    assert.equal(active.mention,1);
     assert.ok(Math.abs(width-result.width)<=2);
     console.log(JSON.stringify({width,checks:result.checks.length}));
   }
