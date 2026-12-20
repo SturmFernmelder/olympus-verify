@@ -15,7 +15,7 @@ import {discordMemberFenceSql} from './discord-member-fence219';
 import {discordCommandOwner225} from './discord-command-owner225';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {forumIdle348,forumDefaultsSql348} from './raid-preferences348';
-import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,forumDisplay388,copySeal388,sendForum342,type ForumEvent342} from './raid-forum-provider342';
+import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,forumDisplay388,copySeal388,matchesCopy397,sendForum342,type ForumEvent342} from './raid-forum-provider342';
 import {autoKind384,noTransfer384} from './event-scope384';
 import {creatorVisible386} from './event-creator386';
 
@@ -261,7 +261,7 @@ export async function reactionPost348(env:Env,id:string,revision:number){
  if(q.state!=='posted'||q.revision!==revision||q.starts!==s.starts_at||q.retain!==s.retain||
     q.due<=0||q.due>now()||q.due>s.starts_at-300||!q.threadId||!snow.test(q.threadId)||q.threadId!==q.messageId||
     !await approved(env,s,q))return null;
- if(q.copy388&&q.copy388!==await copySeal388(env,s,q.threadId,q.display375))return null;
+ if(q.copy388!==undefined&&!await matchesCopy397(env,s,q.threadId,q.display375,q.copy388))return null;
  return {thread:q.threadId,event:{id:s.id,title:s.title,revision:s.revision,starts_at:s.starts_at,duration_min:s.duration_min,display375:q.display375,roster382:q.roster382,
    ...(q.copy388?{publicDetails388:s.publicDetails388}:{})}};
 }

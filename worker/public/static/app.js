@@ -982,6 +982,10 @@
     // a lost answer (nothing cleared, renumbered or re-sent on its own). An empty 2xx body (204) stays null for the endpoints that mean it.
     if (res.ok && raw && data === null) throw new ApiError(res.status, { error: "unreadable_answer" });
     const current = typeof options.live !== "function" || options.live();
+    if (current && res.status === 503 && path === "/api/community/raid-planning") {
+      const ref = res.headers.get("X-Olympus-Check");
+      if (ref && /^[a-f0-9]{8}$/.test(ref)) toast("Access check interrupted. Give an officer this reference if it continues — " + ref, "bad");
+    }
     if (res.status === 401) {
       boardSummaryRead = null;
       if (current) endSiteSession();

@@ -26,11 +26,12 @@ export async function encounters397(file,{start,end,capacity},current=()=>true) 
     if(!(at>=start&&at<end)||/^(?:ZONE_CHANGE|COMBAT_LOG_VERSION),/.test(event)){pull=null;return;}
     if(event.startsWith("ENCOUNTER_START,")){
       const e=encounter.exec(event);
-      pull=e&&Number(e[4])===capacity ? {id:e[1],boss:e[2],difficulty:e[3],map:e[5],at,people:new Map()} : null;
+      pull=e&&Number(e[4])===capacity ? {id:e[1],boss:e[2],difficulty:e[3],map:e[5],at,last:at,people:new Map()} : null;
       return;
     }
     if(!pull)return;
-    if(at<pull.at){pull=null;return;}
+    if(at<pull.last){pull=null;return;}
+    pull.last=at;
     if(event.startsWith("ENCOUNTER_END,")){
       const p=pull;pull=null;
       const e=ended.exec(event);
@@ -60,15 +61,17 @@ export async function encounters397(file,{start,end,capacity},current=()=>true) 
   return [...zones.values()].filter(row=>row.guids.size);
 }
 
-export function mountLog397({h,host,start,end,capacity,onCsv}){
+export function mountLog397({h,host,start,end,capacity,onCsv,onReset}){
   if(![10,20,40].includes(capacity))return;
   const file=h("input",{type:"file",accept:".txt,.log","aria-label":"WoW combat log"});
   const status=h("p",{role:"status",class:"muted small"});
   const rows=h("div",{class:"stack"});
   let generation=0;
+  const reset=()=>{generation++;onReset?.();rows.replaceChildren();status.textContent="";};
+  file.addEventListener("cancel",reset);
   file.addEventListener("change",async()=>{
-    const seq=++generation,log=file.files?.[0],live=()=>seq===generation&&host.isConnected;
-    rows.replaceChildren(); status.textContent="";
+    reset();
+    const seq=generation,log=file.files?.[0],live=()=>seq===generation&&host.isConnected;
     if(!log)return;
     status.textContent="Checking completed encounters on this device…";
     try{

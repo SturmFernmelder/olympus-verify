@@ -7,7 +7,7 @@ export async function checkAttendance397({env,check,api,officerCookie,regularCoo
   const refs=await sql('SELECT discord_id FROM community_refs WHERE discord_id IN (?,?)',o.id,r.id).all();
   const original=async()=>JSON.stringify((await sql('SELECT * FROM community_event_signups WHERE event_id=?',eventId).all()).results);
   const before=await original(), count=async()=> (await sql('SELECT count(*) n FROM community_event_attendance WHERE event_id=?',eventId).first()).n;
-  const post=(changes={},cookie=officerCookie)=>api(cookie,'/attendance/record',{eventId,evidence:'raid_log',attendanceCsv:csv,...changes},'POST',env);
+  const post=(changes={},cookie=officerCookie)=>api(cookie,'/attendance/record',{eventId,evidence:'attendance_sheet',attendanceCsv:csv,...changes},'POST',env);
   const csv='discord_id,state,reason\r\n"'+r.id+'",present,late\r\n<@'+o.id+'>,present,';
   check('attendance CSV keeps exact snowflakes, rejects names, rollup counts, double IDs and unobserved states',
     attendanceCsv397(csv)[0]?.id===r.id && ['A Name,present', r.id+',yes', r.id+',absent,late', r.id+',unknown',csv+'\n'+o.id+',present',
@@ -24,6 +24,8 @@ export async function checkAttendance397({env,check,api,officerCookie,regularCoo
       (await post({eventId:id(1)})).status>=400 && (await post({eventId:id(2)})).status>=400 &&
       (await post({eventId:id(3)})).status>=400 && (await post({eventId:id(4)})).status>=400);
     const unknown=await post({attendanceCsv:csv+'\n999999999999990000,present'});
+    check('a Discord ID sheet cannot be submitted as a character combat log',
+      (await post({evidence:'raid_log'})).data.error==='attendance_evidence_mismatch');
     const absentGuest=await post({attendanceCsv:o.id+',absent'});
     check('unknown target is held without a name and a listed guest cannot be marked absent',
       unknown.data.approval&&unknown.data.review?.[2].displayName===null&&unknown.data.additions===2&&

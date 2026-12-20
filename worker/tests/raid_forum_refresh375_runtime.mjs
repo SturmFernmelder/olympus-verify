@@ -2,7 +2,7 @@ import {serverSlot397} from '../src/raid-server-time394';
 import {advanceForum342,advanceForumRefresh375,forumButton342,reactionPost348} from '../src/raid-forum342';
 import {seriesDue336,advanceSeries336} from '../src/raid-series336';
 import {handleRaidComponent} from '../src/community-event-buttons';
-import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
+import {OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS,VERIFY_APP_ID} from '../src/forever-discord';
 import {sign} from '../src/site-core';
 import {matchesStarter348,forumPreview342,forumDisplay388} from '../src/raid-forum-provider342';
 import {rsvpCalendar219} from '../src/guild-calendar219';
@@ -287,6 +287,24 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const untouched=await rsvpCalendar219(env,r,date,1,'tank');
   const fingerprint=async()=>JSON.stringify(await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(date).all().then(r=>r.results));
   const firstAnswer=await fingerprint();
+  // Simulate a .396 details receipt before the first refresh. Rebuild the
+  // MAC from its actual old lines, independently of the current renderer.
+  const legacyText=compact.replace(/\nServer [^\n]+(?=\nUse the signup buttons)/,'');
+  const oldSeal=text=>sign(env.COOKIE_SECRET,'forum-copy388',
+    JSON.stringify([OLYMPUS_FOREVER_ID,FOREVER_RAID_SIGNUPS,date,published.threadId,1,text]));
+  const setCopy=seal=>db.prepare("UPDATE site_settings SET value=json_set(value,'$.copy388',?1) WHERE key=?2").bind(seal,notice).run();
+  const legacySeal=await oldSeal(legacyText);
+  await setCopy(legacySeal);
+  const legacySource=await reactionPost348(env,date,1);
+  const legacyMessage=structuredClone(firstRefresh.message);
+  legacyMessage.embeds[0].description=legacyText;
+  check('a pre-clock signed details receipt remains usable by mirrors and reminders before refresh',
+    legacyText!==compact&&legacySeal!==published.copy388&&legacySource?.thread===published.threadId&&
+    matchesStarter348(legacySource.event,legacySource.thread,firstRefresh.thread,legacyMessage));
+  await setCopy(await oldSeal(legacyText+' changed'));
+  check('a signed but different details projection cannot supply a reaction source',await reactionPost348(env,date,1)===null);
+  await setCopy(published.copy388);
+  check('current clocked details remain usable after legacy reads', (await reactionPost348(env,date,1))?.thread===published.threadId);
   const prior=await fixture('priorUtc');
   await db.prepare("UPDATE site_settings SET value=json_remove(value,'$.ct388','$.copy388','$.clearSeal382') WHERE key=?").bind(notice).run();
   await advanceForumRefresh375(env);

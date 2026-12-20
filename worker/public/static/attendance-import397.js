@@ -37,6 +37,7 @@ export function mountAttendance397({host,h,api,event,start,draw,table,row,fmt}){
     }catch{if(live(current))feedback.textContent="Choose a UTF-8 CSV file of at most 8 KiB.";}
   });
   mountLog397({h,host:log,start,end:start+event.durationMin*60,capacity:event.capacity,title:event.title,
+    onReset:()=>{if(!writing){clear();input.value="";upload.value="";select.value="";}},
     onCsv:csv=>{if(!writing){clear();select.value="raid_log";input.value=csv;upload.value="";preview.focus();}}});
   const send=body=>api("POST","/api/community/attendance/record",body);
   preview.addEventListener("click",async()=>{
@@ -92,6 +93,7 @@ export function mountAttendance397({host,h,api,event,start,draw,table,row,fmt}){
       const data=err?.data;
       if(data?.error==="attendance_csv_invalid")
         feedback.textContent=(data.line?"Line "+data.line+" is invalid or repeated. ":"")+"Use one exact ID and one observed mark per row, up to 100 rows.";
+      else if(data?.error==="attendance_evidence_mismatch")feedback.textContent="For a combat log, use the character IDs from completed encounters. For Discord IDs, choose a recorded attendance sheet or an officer roll call.";
       else if(data?.error==="attendance_duplicate_account")feedback.textContent="More than one character matched the same account. Keep only one verified row for each raider.";
       else if(err?.status===401||err?.status===403)await draw("Access changed. Request a new attendance list.");
       else feedback.textContent="Review unavailable. Check that the raid has ended, recording is open and the correct source is selected.";

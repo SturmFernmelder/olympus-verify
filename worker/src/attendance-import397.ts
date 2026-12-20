@@ -92,6 +92,7 @@ export async function reviewAttendance397(request:Request,env:Env,ctx:CommunityC
   const csv=attendanceCsv397(body.attendanceCsv);
   if('line' in csv)return apiJson({error:'attendance_csv_invalid',line:csv.line},400);
   const guid=csv[0]!.id.startsWith('Player-');
+  if(guid !== (source==='raid_log')) return apiJson({error:'attendance_evidence_mismatch'},400);
   const launch=guid?captureLaunchVerification(env):null;
   const scope=launch?.mode==='members-only'&&launch.current()?launch.scope?.provenance:null;
   if(guid&&(source!=='raid_log'||!scope))return staleImport397();

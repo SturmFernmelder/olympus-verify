@@ -11,7 +11,7 @@ function actions(player=id,flags="514"){
   return ["SWING_DAMAGE","SPELL_DAMAGE","SPELL_HEAL"].map((event,i)=>at(event+','+player+',"Player Name",0x'+flags+',0x0',i+1));
 }
 const file=lines=>new Blob([lines.join('\r\n')]);
-const valid=[begin,...actions(),...actions(guest),end];
+const valid=[begin,...actions().flatMap((line,i)=>[line,actions(guest)[i]]),end];
 test("counts players across shards once in a single map and difficulty, including wipes",async()=>{
   const [row]=await encounters397(file([...valid,...valid]),raid);
   assert.deepEqual([...row.guids],[id,guest]);
@@ -25,6 +25,7 @@ test("only matching completed encounters and active friendly player sources qual
     [begin,...actions("Pet-6929-00000001"),...actions(id,"540"),...actions(guest,"518"),end],
     [begin,...actions(),end.replace(",7,",",9,")],[begin,...actions(),at("ZONE_CHANGE,2",5),end],
     [begin,...actions(),end.replace("20:00:06","24:00:06")],
+    [begin,...actions(),end.replace("20:00:06","20:00:02")],
     valid.map(x=>x.replace("12/19","02/31")),valid.map(x=>x.replace(".000-6",".000")),
     valid.map(x=>x.replace(",10,",",20,")),valid.map(x=>x.replace("20:","18:")),
     [begin,...actions(),end.replace("12/19/2026 20:00:06","12/20/2026 00:00:00")]
@@ -45,10 +46,17 @@ test("local preview only stages exact GUIDs with a deliberate selection",async()
   const nodes=[],h=(tag,attrs,...items)=>{const n={tag,attrs,items,append(...a){n.items.push(...a)},replaceChildren(){n.items=[]},addEventListener(type,f){n[type]=f}};nodes.push(n);return n;};
   const host=h("div");host.isConnected=true;
   let csv;
-  mountLog397({h,host,...raid,onCsv:s=>{csv=s}});
+  mountLog397({h,host,...raid,onCsv:s=>{csv=s},onReset:()=>{csv=undefined}});
   const input=nodes.find(x=>x.tag==="input");
   input.files=[file(valid)];await input.change();
   assert.equal(csv,undefined);
   nodes.find(x=>x.tag==="button").attrs.onclick();
   assert.equal(csv,["character_guid,state,reason",guest+",present,",id+",present,"].join("\n"));
+  const old=nodes.find(x=>x.tag==="button");
+  input.files=[file([])];const next=input.change();
+  assert.equal(csv,undefined);
+  old.attrs.onclick();await next;
+  assert.equal(csv,undefined);
+  input.files=[file(valid)];await input.change();nodes.filter(x=>x.tag==="button").at(-1).attrs.onclick();
+  assert.ok(csv);input.cancel();assert.equal(csv,undefined);
 });

@@ -54,10 +54,21 @@ export function forumDisplay388(e:ForumEvent342){
 // opt-out invalidates an organizer's existing title/time approval.
 const bodyMac388=(env:Env,id:string,thread:string,revision:number,text:string)=>
   sign(env.COOKIE_SECRET,'forum-copy388',JSON.stringify([forum.guild,forum.channel,id,thread,revision,text]));
-export function copySeal388(env:Env,e:ForumEvent342,thread:string,display?:CardDisplay375){
-  const base=display?editedBody375(e,display).content:clocked397(e,forumPreview342(e).content);
-  const content=!display||display==='open'?withDetails388(e,base):base;
+function sealedCopy397(env:Env,e:ForumEvent342,thread:string,display:CardDisplay375|undefined,legacy:boolean){
+  if(display&&display!=='open')return undefined;
+  const original=display?editedBody375(e,display,true).content:forumPreview342(e).content;
+  const base=legacy?original:clocked397(e,original);
+  const content=withDetails388(e,base);
   return base!==content?bodyMac388(env,e.id,thread,e.revision,content):undefined;
+}
+export function copySeal388(env:Env,e:ForumEvent342,thread:string,display?:CardDisplay375){
+  return sealedCopy397(env,e,thread,display,false);
+}
+// A .396 post can still be the source for mirrors and reminders before its
+// first refresh. Read only these two exact authenticated projections.
+export async function matchesCopy397(env:Env,e:ForumEvent342,thread:string,display:CardDisplay375|undefined,seal:string){
+  return typeof seal==='string'&&(seal===await copySeal388(env,e,thread,display)||
+    seal===await sealedCopy397(env,e,thread,display,true));
 }
 
 function allowed(env:Env,e:ForumEvent342,redacting=false):boolean {
