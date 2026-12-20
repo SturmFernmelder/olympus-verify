@@ -1,4 +1,5 @@
 // Genuine Worker requests and D1. Only the Discord inventory and responses are synthetic.
+import {communityPackedExportPlan} from '../src/community-data-registry';
 import { OLYMPUS_FOREVER_ID } from '../src/forever-discord';
 
 export async function checkDivision394({env,check,api,regularCookie,o,r}) {
@@ -46,6 +47,15 @@ export async function checkDivision394({env,check,api,regularCookie,o,r}) {
     ready.phase==='ready' && ready.name===name && ready.rooms.length===7 && ids.size===15 &&
     voice.every(c=>ready.rooms.some(v=>v.label&&v.link===link(c))) && await refused('advance',original) &&
     (await inventory()).writes.length===15);
+  check('each split reserves three bench spaces, with private voice access and no server role permissions',
+    voice.map(c=>c.user_limit).join() === '43,23,23,13,13,13,13' &&
+    created.channels.every(c=>c.permission_overwrites.some(p=>p.id===OLYMPUS_FOREVER_ID && p.type===0 &&
+      p.allow==='0' && BigInt(p.deny)===(1024n|1048576n))) &&
+    created.roles.every(role=>role.permissions==='0' && !role.mentionable && !role.hoist));
+  const copy=communityPackedExportPlan(env,r.id,['raid_teams']);
+  const {records}=copy.shape(await env.DB.batch(copy.statements)).raid_teams;
+  const claim=records.find(row=>row.entry==='raidDivision')?.value;
+  check('the leader account copy includes the team and omits member data',claim?.name===name&&claim.createdSteps===15&&!('ids' in claim));
   const membership={user,group:'B1',assistant:'B'};
   check('a malformed group, non-human target or invalid user never changes Discord',
     await refused('assign',ready,{...membership,group:'A5'}) &&

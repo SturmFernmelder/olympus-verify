@@ -257,7 +257,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
      const priority=manager&&i.channel_id?await roomPriority356(env,i.channel_id):[];
      const tools=await available356(env,a,!!manager,ev);
-     const rank=(key:string)=>key==='fill394'?2:Number(priority.includes(key));
+     // Keep the channel's pinned tools first and the private import shortcut ahead of fill-ins.
+     const rank=(key:string)=>priority.includes(key)?3:key==='transfer'?2:key==='fill394'?1:0;
      const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>rank(y.key)-rank(x.key))
        .map(t=>button(t.label,cid(a,'opsview',ev,tools343.indexOf(t)+1)));
      // Reserve the fifth component row for navigation. Keep the original tool
