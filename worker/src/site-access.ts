@@ -3,11 +3,11 @@ import type { Env } from './env';
 import { currentUser, originalUserSession, rememberGateUser, securityHeaders } from './site-core';
 import { membershipRecheckDue, stillMember } from './site-api';
 import { privacyBoundSiteEnv, privacySiteFailure } from './privacy-serving-authority';
-import { loginHeaders, policyShell } from './policy-render';
+import { escapeText, loginHeaders, policyHeaders, policyShell } from './policy-render';
 import { errorRef, heldCause } from './log';
 import { siteEntryReturn, siteLoginLocation } from './site-return';
 import type { EventPreview393 } from './event-preview393';
-import { charterAccessTrace, noteCharterError } from './charter-access-log';
+import { accessFailureDetail, charterAccessTrace, noteCharterError } from './charter-access-log';
 
 const AUTH_PATHS = new Set(['/auth/login', '/auth/callback']);
 // These existing privacy flows have their own Discord identity / one-use case credentials.
@@ -59,6 +59,20 @@ export async function siteSignInWithMedia(request:Request,env:Env,status=200,fla
   return siteSignIn(request,status,flash,cookies,animation,preview);
 }
 
+// A navigation failure must not deliver any member data, clear the cookie or
+// strand the browser on JSON. A same-document GET retains the fragment, which
+// the server cannot see. Keep only a validated event/return query if present.
+function accessRetryPage(request: Request): Response {
+  const route = siteEntryReturn(new URL(request.url));
+  const headers = policyHeaders(true);
+  headers.set('Vary', 'Cookie');
+  headers.set('Retry-After', '5');
+  const body = `<p>Olympus couldn’t check your access. Wait a few seconds, then try this page again.</p>
+    <form method="get">${route ? `<input type="hidden" name="to" value="${escapeText(route)}">` : ''}
+    <button class="policy-button" type="submit">Try again</button></form>`;
+  return new Response(request.method === 'HEAD' ? null : policyShell('Access check interrupted', body), { status: 503, headers });
+}
+
 /** Called only after the canonical host check. Public policies/assets are handled before this boundary. */
 export async function memberSiteGate(request: Request, env: Env, path: string): Promise<Response | null> {
   // The .165 HTTP 203 attempt lost this deny body at the Cloudflare edge to a managed HTTP 200 response.
@@ -74,15 +88,17 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
   // its GET stays available for an authenticated denied/departed account.
   if(path==='/api/me/verification'&&(request.method==='GET'||request.method==='POST'))return null;
   const trace = charterAccessTrace(request);
-  let user;
-  try { user = await currentUser(env, request); }
-  catch (e) {
-    // .177: identify the failed boundary without retaining request, account or error text.
+  const page = (path === '/' || path === '/index.html') && (request.method === 'GET' || request.method === 'HEAD');
+  const gate = page ? 'page' : path === '/api/community/raid-planning' ? 'planner' : undefined;
+  function unavailable(e: unknown, stage: 'current_user' | 'membership'): Response {
     const label=privacySiteFailure(e)?.cause??heldCause(e);
     noteCharterError(trace, e, label);
-    try { console.error('site access unavailable', 'current_user', errorRef(e), label); } catch { /* the line never changes the answer */ }
-    return new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) });
+    try { console.error('site access unavailable', stage, errorRef(e), label, ...(gate ? [gate, accessFailureDetail(e, label)] : [])); } catch {}
+    return page ? accessRetryPage(request) : new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) });
   }
+  let user;
+  try { user = await currentUser(env, request, gate); }
+  catch (e) { return unavailable(e, 'current_user'); }
   // Preserve the existing signed-in own-record reads, including a departed or denied identity.
   if (user && request.method === 'GET' && (path === '/api/me' || path === '/api/application' || path === '/api/community/context')) return null;
   if (trace && user) trace.stage = 'membership';
@@ -93,16 +109,12 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
       const held = await stillMember(privacyBoundSiteEnv(env, originalUserSession(user)), user);
       if (held) {
         if (trace && held.status === 503) trace.detail = 'membership_unavailable';
+        if (page && held.status === 503) return accessRetryPage(request);
         return request.method === 'HEAD' ? new Response(null, { status: held.status, headers: held.headers }) : held;
       }
       if (unchanged) rememberGateUser(request, user);
       return null;
-    } catch (e) {
-      const label=privacySiteFailure(e)?.cause??heldCause(e);
-      noteCharterError(trace, e, label);
-      try { console.error('site access unavailable', 'membership', errorRef(e), label); } catch { /* the line never changes the answer */ }
-      return new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) });
-    }
+    } catch (e) { return unavailable(e, 'membership'); }
   }
   const status = user ? 403 : 401;
   if ((request.method === 'GET' || request.method === 'HEAD') && !path.startsWith('/api/') && !path.startsWith('/static/') && (!path.includes('.') || path === '/index.html')) {

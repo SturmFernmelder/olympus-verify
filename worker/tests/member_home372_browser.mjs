@@ -32,12 +32,25 @@ async function scenario(width,token) {
     await import('/static/app.js');
     await wait('Home announcements',()=>find('.homeGuildNews372 summary'));
     await wait('Upcoming raids',()=>all('.homeRaid370').length===3);
-    const headings=all('main h2').map(el=>el.textContent.trim());
+    const headings=all('main h2').filter(el=>!el.closest('.inv395')).map(el=>el.textContent.trim());
     check('Home order '+headings.join(' / '),['Application','Contribute to the guild bank','Olympus in game','Raid planner','Guild news','World of Warcraft news'].every((t,i)=>headings[i]===t));
     const cards=all('.homePriorities372 > section');
     check('Top actions fit the viewport',cards.length===2 && cards.every(c=>c.getBoundingClientRect().right<=innerWidth+1));
     check('Desktop side by side and mobile stacked',width>1000?cards[0].offsetTop===cards[1].offsetTop:cards[1].offsetTop>cards[0].offsetTop);
     check('Expired and scheduled notices excluded',all('.homeGuildNews372 summary').length===1 && find('.homeGuildNews372').textContent.includes('Signup news'));
+    await wait('Personal raid invitations',()=>all('.inv395 article').length===2);
+    const [yes,no]=all('.inv395 article');
+    const inviteButton=(label,box=document)=>[...box.querySelectorAll('button')].find(b=>b.textContent===label);
+    check('Home shows personal, unexpired invitations with local and server time, deadline and separate seat decision',
+      yes.querySelector('a').hash==='#/community/calendar/'+'A'.repeat(22)&&
+      yes.textContent.includes('Server · ')&&yes.textContent.includes('Reply by')&&
+      find('.inv395').textContent.includes('reserve a seat')&&document.documentElement.scrollWidth<=innerWidth+1);
+    check('Suggested roles are optional',yes.querySelector('select').value==='healer');
+    yes.querySelector('select').value='tank';
+    const confirm=inviteButton('Confirm participation',yes);confirm.click();confirm.click();
+    await wait('Personal reply',()=>yes.textContent.includes('Signed up as Tank'));
+    inviteButton('Decline',no).click();
+    await wait('Decline without choosing a role',()=>no.textContent.includes('Invitation declined'));
     const nav=find('#nav-menu-resources');
     check('Resources retains useful links',!!nav?.querySelector('a[href="#/addons"]'));
     for(const link of ['guide/member','guide/officer','roles','governance','organization','treasury-plan'])
@@ -117,6 +130,41 @@ async function scenario(width,token) {
     division('Check current division').click();
     await wait('Lost leadership',()=>message().includes('Access requires'));
     check('A role refusal clears existing rooms and controls',!find('.dv-rooms')&&!division('Review assignment'));
+    location.hash='#/community/calendar/'+'A'.repeat(22)+'/roster';
+    await wait('Raid invitation controls',()=>find('.inv395-management summary')&&find('.rg-board .rg-party'));
+    check('No stray null in the empty group board',!find('.rg-board').textContent.includes('null'));
+    const manage=()=>find('.inv395-management'),action=label=>inviteButton(label,manage());
+    manage().querySelector('summary').click();
+    await wait('Checked manager access',()=>action('Preview invitation'));
+    const person=manage().querySelector('input[type=text]');
+    person.value='<@!100000000000000002>';
+    manage().querySelector('select').value='healer';
+    action('Preview invitation').click();
+    await wait('Review named invite',()=>action('Send invitation'));
+    check('Review shows one member, the destination and no HTML interpretation',
+      manage().textContent.includes('<strong>Fixture</strong>')&&!manage().querySelector('strong strong')&&
+      manage().textContent.includes('#raid-announcements')&&fits());
+    action('Cancel').click();
+    check('Cancelling keeps the form and sends nothing',person.value==='<@!100000000000000002>'&&!!action('Preview invitation')&&!action('Send invitation'));
+    const search=manage().querySelector('input[type=search]');
+    search.value='Test';search.dispatchEvent(new Event('input'));
+    await wait('Discord lookup',()=>manage().querySelector('[role=option]'));
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+    check('Discord lookup selects one ID',person.value==='100000000000000003');
+    action('Preview invitation').click();
+    await wait('Review selected user',()=>action('Send invitation'));
+    const sendInvite=action('Send invitation');sendInvite.click();sendInvite.click();
+    await wait('Held Discord delivery',()=>manage().textContent.includes('Don’t send it again')&&manage().querySelector('.inv395-list li'));
+    check('One pending website invite shown, no second Discord attempt',manage().textContent.includes('Discord delivery unconfirmed')&&fits());
+    manage().querySelector('input[type=text]').value='100000000000000004';
+    action('Preview invitation').click();
+    await wait('Prepare uncertain send',()=>action('Send invitation'));
+    action('Send invitation').click();
+    await wait('Lost invitation answer',()=>manage().textContent.includes('Delivery is uncertain'));
+    check('An unknown send result permits readback only',!!action('Check current invitations')&&!action('Send invitation')&&!action('Preview invitation'));
+    action('Check current invitations').click();
+    await wait('Stale account refused',()=>manage().textContent.includes('unavailable'));
+    check('An account change drops all names and invitation controls',!manage().querySelector('.inv395-list')&&!action('Preview invitation'));
     location.hash='#/community';
     const cardsFor=['guild-rosters','community/directory','community/raid-teams'];
     const images=()=>cardsFor.map(h=>find('main a.card[href="#/'+h+'"] img'));
@@ -165,8 +213,11 @@ const {meta}=await import('data:text/javascript;base64,'+Buffer.from(source.outp
 const now=Math.floor(Date.now()/1000);
 const boot={signedIn:true,inServer:true,now,user:{id:'100000000000000001',username:'Fixture',canVote:true},settings:{applicationsOpen:true,newsOn:true},
   applicationEditorProof:'test-only',meta:meta(),votes:[],friends:[],reserved:[],nominatedFor:[],application:null,
-  community:{capabilities:{applicantWrite:true,armyRead:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
+  community:{subject:{discordId:'100000000000000001'},capabilities:{applicantWrite:true,armyRead:true,confirmedGuildData:true,communityRead:true},features:{events:true,directory:true,profiles:true}}};
 const raids=[1,2,3].map(i=>({id:'raid'+i,title:'Practice '+i,openPlaces:i,startsAt:new Date((now+86400*i)*1000),signupClosesAt:new Date((now+3600*i)*1000)}));
+const inviteRaid={...raids[0],id:'A'.repeat(22),isRaid:true,status:'scheduled',capacity:10,durationMin:180,openInterest:true,
+  details:'Fixture',canManage:true,organizer:{displayName:'Test'},revision:2,signupGeneration:1,
+  counts:{yes:0,no:0,tentative:0,accepted:0,byRole:{tank:0,healer:0,damage:0}}};
 const notices=[{title:'Expired',postedAt:now-100,until:now-1},{title:'Upcoming',postedAt:now+10000,until:now+50000},{title:'Signup news',postedAt:now-10,until:now+3600}].map(x=>({...x,body:'Test notice'}));
 const items=['Fixture Leader','Fixture Member'].map((character,i)=>({character,id:'10000000000000000'+(i+2),lane:'member',status:'submitted',level:57,raiding:i===0,raidLeading:i===0}));
 const review={...items[0],fields:[],avail:'e'+'0'.repeat(41),availTz:'Asia/Kathmandu',tally:{support:0,oppose:0,mine:0},votingOpen:true};
@@ -199,6 +250,36 @@ const server=http.createServer(async(req,res)=>{
   if(route==='/api/community/raid-planning'&&req.method==='POST'){
     let raw='';for await(const chunk of req)raw+=chunk;
     const body=JSON.parse(raw),scope='fixture-weekly-394',saved=body.mode==='save';
+    if(body.action==='invite395'){
+      const viewer='fixture-viewer',event=inviteRaid.id;
+      const ok=fields=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,account:boot.user.id,viewer,...fields}));
+      const reject=()=>res.writeHead(409).end('{}');
+      if(body.op==='inbox')return ok({invitations:raids.map((row,i)=>({
+        id:'ABC'[i].repeat(22),title:row.title,startsAt:row.startsAt,durationMin:180,suggestedRole:i?'':'healer',key:'fixture-'+i,
+        expiresAt:i===2?new Date((now-1)*1000):row.signupClosesAt
+      }))});
+      if(body.op==='list'&&body.event===event){
+        active.inviteLists=(active.inviteLists||0)+1;
+        return ok({canInvite:true,revision:2,pending:active.inviteSends?[{name:'Test raider',delivery:'held'}]:[],
+          ...(active.inviteLists>2?{account:'100000000000000009'}:{})});
+      }
+      if(body.viewer!==viewer)return reject();
+      if(body.op==='reply'){
+        const index=active.answers??0;
+        if(index>1||body.key!=='fixture-'+index||body.choice!==['tank','absent'][index]||body.event!=='AB'[index].repeat(22))return reject();
+        active.answers=index+1;
+        return ok({choice:body.choice});
+      }
+      if(body.event!==event||body.revision!==2)return reject();
+      if(body.op==='preview')return ok({name:'<strong>Fixture</strong>',channel:'#raid-announcements',title:inviteRaid.title,
+        startsAt:inviteRaid.startsAt,token:'preview-'+body.user});
+      if(body.op==='send'&&body.token==='preview-'+body.user){
+        active.inviteSends=(active.inviteSends||0)+1;
+        if(body.user==='100000000000000003'&&body.role==='healer'&&active.inviteSends===1)return ok({delivery:'held'});
+        if(body.user==='100000000000000004'&&active.inviteSends===2){res.writeHead(200).end('{');return;}
+      }
+      return reject();
+    }
     if(body.action==='division394'){
       // Another tab completed 13 steps when the user explicitly checks after
       // the first lost response. Any replay or stale revision is refused.
@@ -231,6 +312,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&route.startsWith('/api/')){
     const json=route==='/api/community/raid-schedule'?{raids}:route==='/api/news'&&url.searchParams.get('view')==='announcements'?{notices}:
       route==='/api/raider-applications'?(url.searchParams.has('applicant')?review:{items,next:null}):
+      route==='/api/community/event'?{event:inviteRaid,groupSeats:[],signups:[],nextCursor:null}:
+      route==='/api/search'?{results:[{id:'100000000000000003',label:'Test raider'}]}:
       route==='/api/resource-updates'?{sources:[]}:route==='/api/me'?boot:null;
     res.writeHead(json?200:404,{'Content-Type':'application/json'}).end(JSON.stringify(json??{}));return;
   }
@@ -244,11 +327,15 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{
   for(const width of [1440,390]){
     active=browserRun(width,randomUUID());
-    const child=spawn(executable,['--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--hide-scrollbars',
+    // Keep the isolated Edge instance attached until the fixture finishes.
+    const edgeFlags=process.platform==='win32' && /msedge\.exe$/i.test(executable)?['--edge-skip-compat-layer-relaunch']:[];
+    const child=spawn(executable,[...edgeFlags,'--headless=new','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--hide-scrollbars',
       '--window-size='+Math.max(width+32,800)+',980','--user-data-dir='+path.join(profiles,String(width)),
       'http://127.0.0.1:'+server.address().port+'/fixture/'+active.token+'#/'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
     const result=await readBrowserScenario(child,active);
     assert.equal(result.error,undefined,result.error);
+    assert.equal(active.answers,2);
+    assert.equal(active.inviteSends,2);
     assert.ok(Math.abs(width-result.width)<=2);
     console.log(JSON.stringify({width,checks:result.checks.length}));
   }

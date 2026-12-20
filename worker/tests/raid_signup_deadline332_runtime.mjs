@@ -5,6 +5,7 @@ import {checkWebPlanning340} from './raid_web_planning340_runtime.mjs';
 import {checkSchedule370} from './raid_schedule370_runtime.mjs';
 import {checkLocalTime380} from './raid_local_time380_runtime.mjs';
 import {checkWeeklyAvailability394} from './weekly_availability394_runtime.mjs';
+import {checkInvites395} from './raid_invites395_runtime.mjs';
 import {checkDivision394} from './raid_division394_runtime.mjs';
 import {checkDiscordAssistants373} from './raid_discord_assistants373_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
@@ -81,6 +82,8 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
  const {env,restore,actor}=await verifiedRaidActors(base,officer,regular);
  let {o,r}=await actor();
  try{
+   await checkInvites395({env,check,api,regularCookie,officerCookie,o,r});
+   ({o,r}=await actor());
    const home=await raidHub222(env,o,{type:2,guild_id:OLYMPUS_FOREVER_ID,data:{name:'raid',options:[{type:1,name:'hub'}]}});
    assertGuildAnswer219(home);
    await checkPrivateTools341(env,check,o,r,home);
@@ -91,7 +94,7 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    ({o,r}=await actor());
    await checkLocalTime380(env,check,o,r,api,regularCookie);
    await checkWeeklyAvailability394({env,check,api,officerCookie,regularCookie,o,r});
-   await checkDivision394({env,check,api,regularCookie,o,r});
+   await checkDivision394({env,check,api,regularCookie,officerCookie,o,r});
    ({o,r}=await actor());
    await checkDiscordAssistants373(env,check,o,r);
    await checkForum342(env,check,api,officerCookie,regularCookie,o,r);

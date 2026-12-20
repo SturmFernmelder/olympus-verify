@@ -67,7 +67,7 @@ async function setup(db){
  Object.defineProperty(fetcher,'fetch',{configurable:true,writable:false,value:async function(input,init){
   const body=typeof init?.body==='string'?init.body:'',kind=classify(body),w={kind,nested:body.includes(SITE_GUARD)&&body.includes(SUBJECT_GUARD),injected:null,transportAttempts:1,nativeSends:0,statements:statementsOf(body).list.length};wires.push(w);
   const nativeSend=(options=init)=>{w.nativeSends++;return Reflect.apply(send,fetcher,[input,options]);};
-  if(fault&&!bypass&&kind===fault.target&&++fault.seen===fault.nth){
+  if(fault&&!bypass&&kind===fault.target&&(++fault.seen===fault.nth||fault.kind==='persistent')){
    fault.fired++;w.injected=fault.kind;const {list}=statementsOf(body);
    if(fault.kind==='missing-table'){
     // Let the real local SQLite engine and D1 binding generate the exception. Only the synthetic table name is private.
@@ -75,7 +75,11 @@ async function setup(db){
     return nativeSend({...init,body:JSON.stringify(queries)});
    }
    if(fault.kind==='reply')return reply(Array.isArray(JSON.parse(body))?[{success:false,error:fault.message}]:{success:false,error:fault.message},500);
-   if(fault.kind==='reject')throw new Error(fault.message);
+   if(fault.kind==='rotate-reject'){
+    bypass=true;try{await writer.prepare('UPDATE site_users SET session_version=session_version+1 WHERE discord_id=?1').bind(ID).run();}finally{bypass=false;}
+    throw new Error(fault.message);
+   }
+   if(fault.kind==='reject'||fault.kind==='persistent')throw new Error(fault.message);
    if(fault.kind==='hostile')throw hostile(fault.variant);
    if(fault.kind==='forged')throw forged(fault.variant);
    if(fault.kind==='commit-reject'||fault.kind==='commit-invalid'){
@@ -138,7 +142,7 @@ export const sync503Fixture={async fetch(request,bindings){
   const f=fault,gateReadAged=ageAfterGateRead?.aged??false;armed(null);ageAfterGateRead=null;
   if(out.error)return Response.json({thrown:true,logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged},200);
   const r=out.value;
-  return Response.json({status:r.status,body:await r.text(),location:r.headers.get('Location'),setCookies:r.headers.getSetCookie(),contentType:r.headers.get('Content-Type'),logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged,readGroupsOk:s.counts.readGroupsOk});
+  return Response.json({status:r.status,body:await r.text(),location:r.headers.get('Location'),setCookies:r.headers.getSetCookie(),contentType:r.headers.get('Content-Type'),cache:r.headers.get('Cache-Control'),retry:r.headers.get('Retry-After'),csp:r.headers.get('Content-Security-Policy'),logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged,readGroupsOk:s.counts.readGroupsOk});
  }
  if(u.pathname==='/subject'){
   // Module level: a subject_generation layer directly on the admission database, alone and nested twice.

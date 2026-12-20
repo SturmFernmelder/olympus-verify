@@ -55,6 +55,8 @@ function pool(env:Env,copy:boolean){
     ORDER BY u.discord_id LIMIT 101))`;
 }
 
+// The website uses the same participant proof, retention and reply format.
+export const invitationRules354={prefix,eligible,scope,available,pool};
 export async function invites354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   const args=[e.id,e.revision,e.starts_at,prefix+e.id+':',a.id] as const;
   const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";

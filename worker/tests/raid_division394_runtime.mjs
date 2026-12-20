@@ -2,7 +2,7 @@
 import {communityPackedExportPlan} from '../src/community-data-registry';
 import { OLYMPUS_FOREVER_ID } from '../src/forever-discord';
 
-export async function checkDivision394({env,check,api,regularCookie,o,r}) {
+export async function checkDivision394({env,check,api,regularCookie,officerCookie,o,r}) {
   const name='Silver Oak', user=o.id;
   const inventory=async()=> (await fetch('https://discord.com/__fixture/division394')).json();
   const request=(op,prior,fields={},mode='lead',headers)=>api(regularCookie,'/raid-planning',{
@@ -80,4 +80,51 @@ export async function checkDivision394({env,check,api,regularCookie,o,r}) {
     removed.held.join()===created.held.join() && removed.channels.every(c=>c.permission_overwrites.every(p=>p.id!==user)) &&
     removed.writes.length===23 && removed.writes.slice(19).every(w=>w.method==='DELETE' &&
       granted.writes.slice(15).some(add=>add.path===w.path)));
+
+  const owner=(op,prior,fields={},mode='owner')=>api(officerCookie,'/raid-planning',{
+    action:'division394',op,...(prior?{viewer:prior.viewer,revision:prior.revision}:{}),...fields
+  },'POST',{...env,DISCORD_BOT_TOKEN:'d394-'+mode});
+  const own=async(...args)=>{
+    const result=await owner(...args);
+    if(result.status!==200||result.data?.ok!==true)throw Error('Server owner '+args[0]+' HTTP '+result.status+' '+result.data?.error);
+    return result.data;
+  };
+  for(const mode of ['member','absent','wrong','unavailable','ownerTimeout']){
+    const answer=await owner('read',null,{owner_id:o.id},mode);
+    check('site admin needs a current active Forever owner proof ('+mode+')',
+      answer.status===403&&!answer.data?.choices);
+  }
+  const blank=await own('read'),current=await ok('read'),division=current.revision;
+  check('the owner without a Raid Leader role gets a separate claim and a list with no raw account identifiers',
+    blank.account===o.id&&blank.phase==='new'&&!blank.delegated&&blank.choices.length===1&&
+    blank.choices[0].name===name&&blank.choices[0].revision===division&&
+    Object.keys(blank.choices[0]).sort().join()==='name,revision'&&!current.choices&&
+    await refused('read',null,{division})&&await refused('read',null,{division},'owner'));
+  const ownTeam=await own('claim',blank,{name:'Gold Oak'});
+  const selected=await own('read',null,{division});
+  const member={user:'800000000000039499',group:'A2',assistant:'A2'};
+  check('a server-owner claim leaves the other team untouched and cannot reuse its editor',
+    ownTeam.phase==='building'&&!ownTeam.delegated&&selected.delegated&&selected.name===name&&selected.rooms.length===7&&
+    (await owner('assign',selected,{division,...member,viewer:current.viewer})).status===409&&
+    (await owner('assign',selected,{...member})).status===409&&
+    (await owner('assign',selected,{division,...member,user:r.id})).status===409&&
+    (await owner('assign',selected,{division,...member},'moved')).status===409&&
+    (await inventory()).writes.length===23);
+  const changed=await own('assign',selected,{division,...member}),updated=await inventory();
+  const originalLeader=await ok('read'),stillOwn=await own('read');
+  check('delegated writes preserve original claim, leader permission, current revision and separate owner scope',
+    changed.delegated&&changed.choices[0].revision===changed.revision&&changed.revision!==division&&
+    originalLeader.revision===changed.revision&&originalLeader.name===name&&
+    stillOwn.name===ownTeam.name&&stillOwn.revision===ownTeam.revision&&updated.extra.length===3&&
+    updated.channels.every(c=>c.permission_overwrites.some(p=>p.id===r.id&&p.type===1)&&
+      !c.permission_overwrites.some(p=>p.id===o.id))&&
+    (await owner('read',null,{division})).status===409&&
+    await refused('read',null,{division:stillOwn.revision})&&
+    (await owner('remove',changed,{division:changed.revision,user:member.user,group:member.group},'member')).status===403&&
+    (await inventory()).writes.length===27);
+  await own('remove',changed,{division:changed.revision,user:member.user,group:member.group});
+  const final=await inventory();
+  check('owner can undo only the delegated assignment, preserving unrelated roles and room ownership',
+    !final.extra.length&&final.held.join()===removed.held.join()&&final.writes.length===31&&
+    JSON.stringify(final.channels)===JSON.stringify(removed.channels));
 }

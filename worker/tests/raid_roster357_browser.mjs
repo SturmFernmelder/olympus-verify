@@ -204,6 +204,8 @@ export async function checkRoster357(root, check) {
       const mount=async(ev,layout=seats)=>{
         app.replaceChildren(eventCard(ev,false),signupsPanel(e.id,[unconfirmed,seats[0]],"next",ev,null,layout));
         await until(()=>!!app.querySelector(".rg-party"));
+        check("Optional roster guidance never becomes a stray null label",
+          ![...app.querySelector(".rg-board").childNodes].some(n=>n.nodeType===Node.TEXT_NODE&&n.textContent.trim()));
       };
       const board=()=>app.querySelector(".rg-board"), parties=()=>[...board().querySelectorAll(".rg-party")];
       const select=i=>board().querySelector('[data-seat="'+i+'"]');

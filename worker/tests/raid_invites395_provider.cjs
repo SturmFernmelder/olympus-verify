@@ -1,0 +1,28 @@
+'use strict';
+module.exports=()=>{
+ const bot='1550176895671341076',guild='1578862258392408185',channel='1578863624179548270';
+ const regular='800000000000000762',officer='800000000000000761';
+ const sends=[];
+ return async(request,u,p)=>{
+   if(u.origin!=='https://discord.com')return null;
+   if(p==='/__fixture/invite395')return Response.json(sends);
+   const token=request.headers.get('Authorization');
+   if(token!=='Bot i395'&&token!=='Bot i395held')return null;
+   if(request.method==='GET'){
+     if(p==='/users/@me')return Response.json({id:bot,bot:true});
+     if(p==='/guilds/'+guild)return Response.json({id:guild,owner_id:officer,roles:[{id:guild,permissions:'84992'}]});
+     if(p==='/channels/'+channel)return Response.json({id:channel,guild_id:guild,type:0,name:'raid-announcements',permission_overwrites:[]});
+     const m=/^\/guilds\/(\d+)\/members\/(\d+)$/.exec(p);
+     if(m&&[regular,officer,bot].includes(m[2]))return Response.json({user:{id:m[2],bot:m[2]===bot,username:'Fixture'},
+       roles:m[1]===guild?[]:['1552077551839617104'],pending:false});
+   }
+   if(request.method==='POST'&&p==='/channels/'+channel+'/messages'){
+     const payload=await request.json();
+     sends.push(payload);
+     if(token==='Bot i395held')return Response.json({},{status:503});
+     return Response.json({...payload,channel_id:channel,author:{id:bot,bot:true},id:'800000000000039501',type:0,
+       attachments:[],mention_everyone:false,mention_roles:[],mentions:[{id:regular}]});
+   }
+   return Response.json({},{status:404});
+ };
+};

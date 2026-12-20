@@ -4,7 +4,8 @@
  * (members) and site-admin.ts (admins) all import from here and never from each other's internals.
  */
 import type { Env } from "./env";
-import { charterAccessTrace } from './charter-access-log';
+import { accessFailureDetail, charterAccessTrace } from './charter-access-log';
+import { READ_UNAVAILABLE_CAUSES } from './log';
 import {readOriginalSiteSession,assertOriginalSiteSessionRead,type OriginalSiteSession} from "./privacy-site-session-incarnation";
 import { now } from "./db";
 import { privacyGenerationLiteralFenceSql } from "./privacy-serving-authority";
@@ -142,7 +143,7 @@ export function originalUserSession(user:SiteUser):OriginalSiteSession{
  return s;
 }
 /** The signed-in user, or null. A cookie from before the last sign-out (older version) no longer counts. */
-export async function currentUser(env: Env, request: Request): Promise<SiteUser | null> {
+export async function currentUser(env: Env, request: Request, gate?: 'page' | 'planner'): Promise<SiteUser | null> {
   const trace = charterAccessTrace(request);
   const previousStage = trace?.stage;
   if (trace) trace.stage = 'session_proof';
@@ -150,7 +151,24 @@ export async function currentUser(env: Env, request: Request): Promise<SiteUser 
   if (!s) return null;
   assertOriginalSiteSessionRead(s);
   if (trace) trace.stage = 'session_row';
-  const row = await env.DB.prepare(`SELECT * FROM site_users WHERE discord_id = ?1 AND account_incarnation = ?2 AND session_version = ?3 AND ?4>CAST(strftime('%s','now') AS INTEGER) AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)}`).bind(s.u,s.n,s.v,s.e).first<SiteUser>();
+  const select = () => env.DB.prepare(`SELECT * FROM site_users WHERE discord_id = ?1 AND account_incarnation = ?2 AND session_version = ?3 AND ?4>CAST(strftime('%s','now') AS INTEGER) AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)}`).bind(s.u,s.n,s.v,s.e).first<SiteUser>();
+  let row: SiteUser | null | undefined;
+  try { row = await select(); }
+  catch (error) {
+    // Only repeat this initial SELECT. Even the weekly poll read uses an HTTP
+    // POST. Never replay the handler, a membership refresh or a submitted body.
+    if (!gate || request.signal.aborted) throw error;
+    const detail = accessFailureDetail(error);
+    if (!(READ_UNAVAILABLE_CAUSES as readonly string[]).includes(detail)
+      && detail !== 'sqlite_busy' && detail !== 'sqlite_locked') throw error;
+    await new Promise(resolve => setTimeout(resolve, 80));
+    if (request.signal.aborted) throw error;
+    assertOriginalSiteSessionRead(s);
+    try { row = await select(); }
+    finally {
+      try { console.info('site session retry', gate, detail, row === undefined ? 'failed' : 'read'); } catch {}
+    }
+  }
   assertOriginalSiteSessionRead(s);
   if (!row || row.session_version !== s.v || row.account_incarnation !== s.n) return null;
   if (trace && previousStage) trace.stage = previousStage;

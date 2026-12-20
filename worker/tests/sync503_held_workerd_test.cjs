@@ -49,12 +49,13 @@ const SECRET=' private token=abc.def.ghi Tag#1234 site_users 300000000000000093'
 let HELD,ROUTES;const ELAPSED=new Set(['under_100ms','under_500ms','under_2s','2s_or_more','unknown']),DURATION=new Set(['under_10ms','under_50ms','under_200ms','under_1s','1s_or_more','unknown']),ROWS=new Set(['under_1k','under_10k','under_100k','under_1m','1m_or_more','unknown']),GROUPS=new Set(['read','write','unknown']);
 const REF=/^(upstream|d1|timeout|aborted|type|syntax|range|error|thrown)(\([1-5][0-9]{2}\))?$/;
 const allLines=[],transportAudits=[];
-function auditTransport(v,route){
+function auditTransport(v,route,retry=false){
  if(!Array.isArray(v.wires))return;
  for(const w of v.wires){assert.equal(w.transportAttempts,1,'one binding transport attempt');assert.ok(Number.isInteger(w.statements)&&w.statements>0&&w.statements<=100,'actual native statement ceiling');assert.ok(w.nativeSends===0||w.nativeSends===1,'one actual native send per attempt');}
  if(v.fault){
-  const affected=v.wires.filter(w=>w.injected!==null);assert.equal(affected.length,1,'one affected group');
-  assert.equal(v.wires.filter(w=>w.kind===v.fault.target).length,v.fault.nth,'affected group was not repeated');
+  const affected=v.wires.filter(w=>w.injected!==null);assert.equal(affected.length,v.fault.kind==='persistent'?2:1,'only expected groups affected');
+  if(retry)assert.equal(v.fault.target,'user','only session gate SELECT may repeat');
+  assert.equal(v.wires.filter(w=>w.kind===v.fault.target).length,v.fault.nth+Number(retry),'exact expected groups including any independent handler check');
   const sent=['rotate','mutate','witness','commit-reject','commit-invalid','missing-table'].includes(v.fault.kind);
   assert.equal(affected[0].nativeSends,sent?1:0,'real provider send count, distinct from an injected refusal');
  }else for(const w of v.wires)assert.equal(w.nativeSends,1,'normal groups reach actual D1 once');
@@ -73,7 +74,8 @@ function closedLine(line){
  switch(a[0]){
   case 'privacy request held':return line.level==='error'&&a.length===5&&['site_session','subject_generation'].includes(a[1])&&HELD.has(a[2])&&GROUPS.has(a[3])&&ELAPSED.has(a[4]);
   case 'request held':return line.level==='error'&&(a[1]==='site'?a.length===6&&GROUPS.has(a[4])&&ROUTES.has(a[5]):a[1]==='write_admission'&&a.length===5&&ROUTES.has(a[4]))&&REF.test(a[2])&&HELD.has(a[3]);
-  case 'site access unavailable':return line.level==='error'&&a.length===4&&['current_user','membership'].includes(a[1])&&REF.test(a[2])&&HELD.has(a[3]);
+  case 'site access unavailable':return line.level==='error'&&(a.length===4||a.length===6&&['page','planner'].includes(a[4])&&(HELD.has(a[5])||a[5]==='sqlite_missing_table'))&&['current_user','membership'].includes(a[1])&&REF.test(a[2])&&HELD.has(a[3]);
+  case 'site session retry':return line.level==='info'&&a.length===4&&['page','planner'].includes(a[1])&&(RETRYABLE.has(a[2])||['sqlite_busy','sqlite_locked'].includes(a[2]))&&['read','failed'].includes(a[3]);
   case 'unhandled':return line.level==='error'&&a.length===5&&/^[0-9a-f]{8}$/.test(a[1])&&ROUTES.has(a[2])&&REF.test(a[3])&&HELD.has(a[4]);
   case 'schema check failed':return line.level==='error'&&a.length===3&&REF.test(a[1])&&HELD.has(a[2]);
   case 'proof cost':return line.level==='log'&&a.length===3&&DURATION.has(a[1])&&ROWS.has(a[2]);
@@ -81,7 +83,7 @@ function closedLine(line){
  }
 }
 const visible=logs=>logs.filter(l=>l.args[0]!=='proof cost');
-async function run(spec){if(abort.signal.aborted)throw Error('sync503 deadline');const r=await mf.dispatchFetch('http://fixture.invalid/run',{method:'POST',body:JSON.stringify(spec),signal:abort.signal});const raw=await r.text();assert.equal(r.status,200,raw);const v=JSON.parse(raw);allLines.push(...v.logs);auditTransport(v,'run');return v;}
+async function run(spec,retry=false){if(abort.signal.aborted)throw Error('sync503 deadline');const r=await mf.dispatchFetch('http://fixture.invalid/run',{method:'POST',body:JSON.stringify(spec),signal:abort.signal});const raw=await r.text();assert.equal(r.status,200,raw);const v=JSON.parse(raw);allLines.push(...v.logs);auditTransport(v,'run',retry);return v;}
 async function post(route,spec){if(abort.signal.aborted)throw Error('sync503 deadline');const r=await mf.dispatchFetch('http://fixture.invalid/'+route,{method:'POST',body:JSON.stringify(spec),signal:abort.signal});const raw=await r.text();assert.equal(r.status,200,raw);const v=JSON.parse(raw);if(v.logs)allLines.push(...v.logs);auditTransport(v,route);return v;}
 const boundLine=(line,purpose,label,group)=>!!line&&JSON.stringify(line.args.slice(0,4))===JSON.stringify(['privacy request held',purpose,label,group])&&line.args.length===5&&ELAPSED.has(line.args[4])&&line.args[4]!=='unknown';
 const same=(line,args)=>!!line&&JSON.stringify(line.args)===JSON.stringify(args);
@@ -327,6 +329,47 @@ console.log('\n== charter access diagnostics through the real Worker ==');
  const cookieValues=cookie.split('; ').map(part=>part.slice(part.indexOf('=')+1)).filter(Boolean);
  check('captured logs exclude synthetic session, member, SQL identifier, header and provider-private values',
   ![...cookieValues,ID,'sync503_member','Fixture Private Raider','fixture_private_charter_table','private_invalid_header','private provider detail','abc.def.ghi','Tag#1234'].some(value=>consoleText.includes(value)));
+}
+
+console.log('\n== signed-in page and planner recovery through the original gate ==');
+{
+ const gate=(kind,message,retry,options={})=>run({method:'GET',path:'/',headers:{Cookie:cookie},...options,
+  fault:{target:'user',nth:1,kind,message:message+SECRET}},retry);
+ const retryLine=(v,scope,detail,result)=>v.logs.filter(l=>same(l,['site session retry',scope,detail,result])).length===1;
+ const safe=v=>v.status===503&&v.contentType?.includes('text/html')&&v.cache?.includes('no-store')&&v.retry==='5'
+    &&v.csp?.includes("script-src 'none'")&&!v.setCookies.length&&!/id="boot"|app\.js|Fixture Private|site_access_unavailable|token=|fixture_private/.test(v.body);
+ const explain=v=>({status:v.status,type:v.contentType,logs:v.logs,wires:v.wires});
+ const departed=await gate('reject','Network connection lost.',true);
+ check('a departed user remains signed out after the transient clears',departed.status===200&&departed.body.includes('Join the Asmongold Discord server')
+   &&!departed.body.includes('id="boot"'),explain(departed));
+ cookie=await signIn();
+ for(const [message,detail] of [['Network connection lost.','storage_network'],['D1 DB reset because its code was updated.','storage_reset'],
+   ['Replica disconnected from primary.','storage_transient'],['database is locked: SQLITE_BUSY','sqlite_busy'],['database table is locked','sqlite_locked']]){
+  const v=await gate('reply',message,true,{throwingConsole:detail==='sqlite_locked'});
+  const boot=JSON.parse(v.body?.match(/id="boot">([\s\S]*?)<\/script>/)?.[1]??'null');
+  check('a single guarded SELECT retry recovers the private page and live guild facts '+detail,
+    v.status===200&&boot?.community?.capabilities?.confirmedGuildData===true&&retryLine(v,'page',detail,'read'),explain(v));
+ }
+ const exhausted=await gate('persistent','Network connection lost.',true,{path:'/?to=community/raid-availability'});
+ check('persistent fault stops at two SELECTs with a safe same-page GET',safe(exhausted)&&exhausted.body.includes('Try again')
+   &&exhausted.body.includes('value="community/raid-availability"')&&retryLine(exhausted,'page','storage_network','failed'),explain(exhausted));
+ const head=await gate('persistent','Network connection lost.',true,{path:'/index.html',method:'HEAD'});
+ check('HEAD has no body',safe(head)&&head.body==='',explain(head));
+ for(const [kind,message] of [['missing-table',''],['proof0',''],['reply','D1 DB is overloaded.'],['reply','D1 DB exceeded its CPU time limit.']]){
+  const v=await gate(kind,message,false);
+  check('no retry on '+(message||kind),safe(v)&&v.logs.every(l=>l.args[0]!=='site session retry'),explain(v));
+ }
+ const postSpec={path:'/api/community/raid-planning',method:'POST',body:'{}'};
+ const api=await gate('persistent','Network connection lost.',true,postSpec);
+ check('planner retains the 503 API contract after two failed gate SELECTs',api.status===503&&api.body===SITE_ACCESS
+   &&retryLine(api,'planner','storage_network','failed'),explain(api));
+ const healthy=await run({...postSpec,headers:{Cookie:cookie}});
+ const refusal=await gate('reject','Network connection lost.',healthy.wires.filter(w=>w.kind==='user').length,postSpec);
+ check('recovered planner POST still enforces the original origin check',refusal.status===403&&JSON.parse(refusal.body).error==='bad_origin'&&refusal.body===healthy.body
+   &&retryLine(refusal,'planner','storage_network','read'),explain(refusal));
+ const rotated=await gate('rotate-reject','Network connection lost.',true);
+ check('a real session rotation before retry returns signed-out HTML and no private bytes',rotated.status===200
+   &&rotated.body.includes('Sign in with Discord')&&!rotated.body.includes('id="boot"')&&retryLine(rotated,'page','storage_network','read'),explain(rotated));
 }
 
 check('every argument of every console call in these requests is from the closed sets ('+allLines.length+' lines)',allLines.length>0&&allLines.every(closedLine),allLines.filter(l=>!closedLine(l)));

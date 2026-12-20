@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".395", date: "2026-12-19", lines: [
+    "Raid organizers can invite a verified player from a raid page. Preview the player and time before sending one Discord mention. The player can confirm a role or decline from Home.",
+    "The Olympus Forever server owner can manage raid divisions without a Raid Leader role. Empty raid groups now display cleanly.",
+    "Olympus can recover automatically from a temporary sign-in lookup failure."
+  ]},
   {build: ".394", date: "2026-12-19", lines: [
     "Your event editor and raid planner show Chicago server time alongside local time. Open a raid roster to try a composition before assigning players.",
     "Raid managers can preview a late call for fill-ins. Approved 40-player Raid Leaders can set up private team voice rooms from the planner.",
