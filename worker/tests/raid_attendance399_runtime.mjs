@@ -32,6 +32,7 @@ export async function checkAttendance399({env,check,api,officerCookie,regularCoo
     const original=await snapshot(),page=await overview();
     if(page.status!==200)throw Error('attendance overview '+page.status+' '+page.data?.error);
     const encoded=JSON.stringify(page.data);
+    check('another site administrator never receives the owner’s practice raid',!page.data.practice&&!encoded.includes('Fernmelder'));
     check('overview separates confirmed unrecorded seats, walk-ins, ordinary absences, excused and explicit no-shows',
       entry(page,12)?.state===null && entry(page,24)?.state==='present' &&
       page.data.raids.some(e=>e.id===id(27)) && !entry(page,27) && entry(page,7)?.state==='unknown' &&

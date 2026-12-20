@@ -7194,18 +7194,23 @@
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const basicReader = (sub === "raid-availability" || sub === "raid-composition" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
+    const basicReader = (sub === "titan-vanguard" || sub === "raid-availability" || sub === "raid-composition" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
     const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
     add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
     main.appendChild(body);
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
-    if (sub === "raid-availability" && feat("events") && can("armyRead")) {
+    if ((sub === "raid-availability" || sub === "titan-vanguard") && feat("events") && can("armyRead")) {
       const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
       const live = () => S.signedIn && !S.denied && S.user === user && COM() === context &&
         revision === decisionActorRevision && currentRoute() === route && body.isConnected && can("armyRead") && feat("events");
       try {
+        if (sub === "titan-vanguard") {
+          const {mountTitan400} = await import("/static/titan400.js");
+          if (live()) await mountTitan400(body,{h,api,live,account:user.id});
+          return;
+        }
         const {mountWeekly394} = await import("/static/weekly-availability394.js");
         if (live()) await mountWeekly394(body, { h, api, live, account:user.id });
       } catch (err) {
@@ -8203,6 +8208,8 @@
     return h("div", { class: "card event" }, head, eventDetails(e), kv);
   }
   const attendanceLink399 = () => h("a", { class:"btn small", href:"#/community/raid-attendance", text:"Attendance & no-shows" });
+  // A Symbol cannot be mistaken for a calendar ID or a participant reference.
+  const practiceRaid400 = Symbol("practice");
   async function raidAttendanceOverview399(body) {
     const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
     const live = () => S.signedIn && !S.denied && S.user === user && COM() === context && context.subject?.discordId === user?.id &&
@@ -8218,7 +8225,22 @@
       host.replaceChildren(h("p",{role:"status",text:"Reading raid attendance…"}));
       try {
         const {mountAttendance399} = await import("/static/attendance-overview399.js");
-        if (live()) await mountAttendance399(host, { h, api, live, eventHref, serverLabel394, fmtShort });
+        if (!live()) return;
+        const sample = await mountAttendance399(host, { h, api, live, eventHref, serverLabel394, fmtShort });
+        if (!live() || !can("communityStaff") || sample?.repeatNoShows !== 2) return;
+        const preview = h("div");
+        const toggle = h("button",{class:"btn small",type:"button","aria-expanded":"false",text:"Practice repeat no-show warning",onclick:()=>{
+          if (!live() || !can("communityStaff")) return;
+          const open = !preview.firstChild;
+          toggle.setAttribute("aria-expanded",String(open));
+          toggle.textContent = open ? "Close practice raid" : "Practice repeat no-show warning";
+          if (!open) return preview.replaceChildren();
+          preview.append(signupsPanel(practiceRaid400,[{...sample,status:"yes",ref:practiceRaid400}],null,{
+            canManage:true,isRaid:true,status:"scheduled",startsAt:new Date((nowSec()+3600)*1000).toISOString(),
+            counts:{yes:1,tentative:0,no:0},capacity:20
+          }));
+        }});
+        host.prepend(toggle,preview);
       } catch (err) {
         if (!live()) return;
         host.replaceChildren(readFailureBox(err,"Could not load the full attendance history.",load));
@@ -8858,6 +8880,7 @@
     return h("tr", { role: "row" }, cells);
   }
   function signupsPanel(id, firstPage, firstCursor, e, onEvent, groupSeats) {
+    const practice = id === practiceRaid400;
     const columns = ["Member", "Answer", "Character", "Role", "Roster"];
     const tbody = h("tbody");
     const byRow = new WeakMap();
@@ -8917,7 +8940,7 @@
     let shownAt = orderOf(e) || [-1, -1], countSeq = 0;
     // Keep the complete group board independent from the filtered or paginated
     // signup rows. A stale snapshot can never authorize a second group change.
-    const board=e.isRaid&&e.status==="scheduled"?h("div",{class:"rg-board",tabindex:"-1"}):null;
+    const board=!practice&&e.isRaid&&e.status==="scheduled"?h("div",{class:"rg-board",tabindex:"-1"}):null;
     // .394: keep the simulation outside the live group editor and retire it with its snapshot.
     const composition=board&&h("div");
     const groupReceipt=h("p",{class:"rg-receipt",role:"status"});
@@ -9017,6 +9040,22 @@
       const pick = selectOf([{ key: "accepted", label:e.isRaid?"Offer seat":"Accepted" }, { key: "bench", label: "Standby" }, { key: "declined", label: "Declined" }], s.decision || "", { placeholder: "no decision" });
       pick.setAttribute("aria-label", "Roster decision");
       const saveBtn = h("button", { class: "btn small", type: "button", text: "Save" });
+      const sampleHistory = practice && h("p",{class:"muted small",hidden:true,text:"Sample raids · Hyjal Summit and Barrow Deeps · One no-show each."});
+      const warning = repeat(s) && h(practice?"button":"a",{class:"repeat399",
+        ...(practice?{type:"button","aria-expanded":"false",onclick:event=>{
+          sampleHistory.hidden = !sampleHistory.hidden;
+          event.currentTarget.setAttribute("aria-expanded",String(!sampleHistory.hidden));
+        }}:{href:"#/community/raid-attendance"}),
+        text:`Repeat no-show · ${s.repeatNoShows} prior raids · Review history`});
+      if (warning) {
+        warning.id = "repeat399-" + nextRow;
+        pick.setAttribute("aria-describedby",warning.id);
+      }
+      const decisionCell = () => h("td", null, state,limit,warning,sampleHistory,h("div",{class:"rp-decide"},pick,saveBtn));
+      if (practice) {
+        pick.disabled = saveBtn.disabled = true;
+        return decisionCell(); // No write handlers on sample controls.
+      }
       const preventReoffer=()=>{saveBtn.disabled=!!e.isRaid&&pick.value==="accepted"&&s.decision==="accepted";};
       pick.addEventListener("change",preventReoffer);preventReoffer();
       const born = generation, owned = () => alive() && born === generation; // this row's controls: the view alive and the rows not replaced since they were drawn
@@ -9054,13 +9093,7 @@
           if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity({ live: () => owned() && contextRead === readSeq }); // A pending newer reread owns the table before its response replaces the rows.
         }
       });
-      const warning = repeat(s) && h("a",{class:"repeat399",href:"#/community/raid-attendance",
-        text:`Repeat no-show · ${s.repeatNoShows} prior raids · Review history`});
-      if (warning) {
-        warning.id = "repeat399-" + nextRow;
-        pick.setAttribute("aria-describedby",warning.id);
-      }
-      return h("td", null, state,limit, warning, h("div",{class:"rp-decide"},pick,saveBtn));
+      return decisionCell();
     };
     const put = (rows) => {
       for (const s of rows) {
@@ -9117,6 +9150,13 @@
     reset.addEventListener("click",()=>{find.value="";answer.value=role.value=decisionFilter.value=order.value="all";finish();find.focus();});
     const fetchPage = async (c, live) => api("GET", `/api/community/event?id=${encodeURIComponent(id)}${c ? `&cursor=${encodeURIComponent(c)}` : ""}`, undefined, live ? { live } : {});
     put(firstPage); finish();
+    if (practice) {
+      const sample = frame("PRACTICE · Hyjal Summit 20",
+        h("p",{text:"Private preview with two sample no-shows. Decisions are disabled. The sample is excluded from attendance and raid totals."}),
+        table);
+      sample.classList.add("rp-signups");
+      return sample;
+    }
     more.addEventListener("click", async () => {
       more.disabled = true;
       const my = readSeq, live = () => my === readSeq && alive(); // a list read that replaces the table while this page is in flight makes the page obsolete (F4b.2)
@@ -9803,7 +9843,8 @@
       const progress = h("span", {class:"small",role:"status"});
       const followup = named(selectOf([
         {key:"all",label:"Everyone"}, {key:"open",label:"Unrecorded or unknown"},
-        {key:"missed",label:"No-shows on this date"}, {key:"history",label:"Any no-shows"}, {key:"repeat",label:"Repeat no-shows (2+)"}
+        {key:"missed",label:"No-shows on this date"}, {key:"history",label:"Any no-shows"}, {key:"repeat",label:"Repeat no-shows (2+)"},
+        {key:"seats",label:"Confirmed seats to check"}
       ],"all",{placeholder:null}), "Filter attendance");
       const updateProgress = () => {
         let present = 0, pending = 0, missed = 0, visible = 0;
@@ -9813,7 +9854,8 @@
           if (tr.dataset.mark === "present") present++;
           if (tr.dataset.mark === "no_show") missed++;
           tr.hidden = (followup.value === "open" && !open) || (followup.value === "missed" && tr.dataset.mark !== "no_show")
-            || (followup.value === "history" && +tr.dataset.missed < 1) || (followup.value === "repeat" && +tr.dataset.missed < 2);
+            || (followup.value === "history" && +tr.dataset.missed < 1) || (followup.value === "repeat" && +tr.dataset.missed < 2)
+            || (followup.value === "seats" && (!open || tr.dataset.confirmed !== "yes"));
           if (!tr.hidden) visible++;
         }
         progress.textContent = `${visible} of ${rows.size} loaded · ${present} present · ${missed} no-show${missed===1?"":"s"} · ${pending} to review${cursor ? " · More names available below" : ""}`;
@@ -9836,6 +9878,7 @@
           h("td", null, state), h("td", null, reason), h("td", null, saveBtn, " ", note),
         ]);
         const showRecord = () => {
+          tr.dataset.confirmed = a.noShowSeat ? "yes" : "no";
           tr.dataset.mark = a.noShow ? "no_show" : a.attendance?.state || "";
           const total = otherMisses + (a.noShow ? 1 : 0);
           tr.dataset.missed = String(total);
@@ -9904,6 +9947,7 @@
         data.attendanceLocked ? noticeBox("info", "icon-clock", h("p", {text:"Attendance is locked. You can still review these records."})) : null,
         h("p", { class: "muted small", text: "Attendance is informational. It never changes a role, rank or seat." }),
         e?.isRaid ? h("p",{class:"muted small",text:"After the raid ends, choose No-show for a confirmed player who missed it without notice. Choose Excused if they let you know. Change a record to correct the count. Totals include only retained raids you can manage."}) : null,
+        e?.isRaid && started && h("p",{class:"muted small",text:"Did someone fill in? Check the original confirmed seat first. Record the missed seat only after verifying the absence, then choose Everyone and mark the replacement Present separately. A substitution alone never counts as a no-show."}),
         importArea, h("div",{class:"btn-row"},h("label",null,"Show ",followup),progress),
         status, organizerActionTable(columns, tbody), h("div", { class: "btn-row" }, more)));
       if (writable && e.isRaid && sec(e.startsAt) + e.durationMin * 60 <= nowSec()) {

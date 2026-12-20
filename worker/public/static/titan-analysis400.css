@@ -1,0 +1,90 @@
+/* Private Titan Vanguard analysis. Share the site's game font, buttons and palette. */
+.tva400 {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:.8rem;
+  min-width:0;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.tva400 :is(h3,h4,p) { margin:0 }
+.tva400 h3 { font:1.5rem/1.16 var(--title); color:var(--gold); margin-top:.65rem }
+.tva400 h4 { font-size:1.06rem; color:var(--gold-soft) }
+.tva400 small { display:block; font-size:.9rem; line-height:1.32 }
+.tva400 button { cursor:pointer; font-family:inherit }
+.tva400 button:disabled { cursor:not-allowed }
+.tva400 :is(input,button,select,summary):focus-visible { outline:2px solid var(--blue); outline-offset:3px }
+.tva400 select { width:auto; min-width:0; max-width:100% }
+.tva400 textarea { width:100% }
+.tva400 .tva-row,.tva400 .tva-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem }
+.tva400 .tva-control { display:grid; gap:.25rem; min-width:0; max-width:100%; color:var(--gold-soft) }
+.tva400 :is(.tva-summary,.tva-board,.tva-review,.tva-groups section) { display:grid; gap:.65rem; grid-template-columns:minmax(0,1fr) }
+.tva400 :is(.tva-summary,.tva-groups section,.tva-note) {
+  padding:.8rem;
+  border:1px solid var(--line);
+  border-radius:6px;
+  background:linear-gradient(100deg,#1d1b27eb,#0c0d18f0);
+}
+.tva400 .tva-note summary { cursor:pointer; color:var(--gold-soft) }
+.tva400 .tva-note :is(ul,p) { margin:.5rem 0 0; line-height:1.4 }
+.tva400 .tva-note input[type="search"] { width:100%; margin-top:.75rem }
+.tva400 .tva-list details { padding:.65rem 0 .35rem; border-bottom:1px solid var(--line) }
+.tva400 .tva-list summary img { vertical-align:middle }
+.tva400 .tva-list h4 { margin-top:.75rem }
+.tva400 .tva-list ul { padding-left:1.2rem }
+.tva400 .tva-hours li + li { margin-top:.35rem }
+.tva400 .tva-hours small { color:var(--muted) }
+.tva400 :is(.tva-raids,.tva-days,.tva-pool,.tva-counts,.tva-groups) {
+  display:grid;
+  gap:.45rem;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14.5rem),1fr));
+}
+.tva400 .tva-days { grid-template-columns:repeat(auto-fit,minmax(min(100%,7.65rem),1fr)) }
+.tva400 .tva-counts { grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)) }
+.tva400 :is(.tva-pool,.tva-groups) { grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)) }
+.tva400 :is(.tva-tab,.tva-day,.tva-empty,.tva-counts div,.tva-person) {
+  border:1px solid var(--line);
+  background:var(--tooltip);
+  color:var(--text);
+  padding:.6rem;
+  font-size:.98rem;
+  line-height:1.32;
+  border-radius:5px;
+  text-align:left;
+}
+.tva400 .tva-tab { display:flex; align-items:center; gap:.7rem }
+.tva400 .tva-tab img { border:1px solid var(--brass); border-radius:5px }
+.tva400 :is(.tva-tab,.tva-day):hover { border-color:var(--gold-soft); color:var(--white) }
+.tva400 :is(.tva-tab,.tva-day)[aria-pressed="true"] {
+  background:linear-gradient(120deg,#512a13,#231a11);
+  border-color:var(--gold);
+  box-shadow:inset 0 0 12px #ffcc442e;
+}
+.tva400 :is(.tva-tab,.tva-day,.tva-person) strong { color:var(--gold-soft) }
+.tva400 .tva-day { display:grid; gap:.2rem }
+.tva400 .tva-day small:last-child { color:var(--blue) }
+.tva400 :is(.tva-empty,.tva-person small) { color:var(--muted) }
+.tva400 .tva-person {
+  display:flex;
+  gap:.55rem;
+  align-items:flex-start;
+  cursor:pointer;
+}
+.tva400 .tva-person input { flex:none }
+.tva400 .tva-person:has(input:checked) { border-color:var(--green-soft); background:#0e2a1cdb }
+.tva400 .tva-tags { margin-top:.35rem; gap:.3rem }
+.tva400 .tva-badge { border:1px solid var(--line); border-radius:4px; padding:.12rem .3rem; font-size:.82rem }
+.tva400 .tva-gold { color:var(--gold) }
+.tva400 .tva-short { color:var(--gold-soft) }
+.tva400 .tva-met { color:var(--green-soft) }
+.tva400 .tva-message { color:var(--blue) }
+.tva400 .tva-message:empty { display:none }
+.tva400 .tva-groups section { align-content:start }
+.tva400 .tva-seat { border-top:1px solid var(--line); padding-top:.6rem }
+.tva400 .tva-seat .tva-row + .tva-row { margin-top:.35rem; font-size:.93rem }
+.tva400 .tva-seat select { flex:1 1 6.5rem }
+@media (max-width:35rem) {
+  .tva400 :is(.tva-raids,.tva-groups,.tva-pool) { grid-template-columns:1fr }
+  .tva400 button { min-height:44px }
+  .tva400 .tva-row > .btn { flex:auto }
+}

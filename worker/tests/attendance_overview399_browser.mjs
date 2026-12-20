@@ -74,6 +74,31 @@ export async function checkAttendance399(root,check,until) {
     check('a date with unrecorded attendance shows named records and a route to the recorder',
       records().length===1 && records()[0].textContent.includes('Barrow') && records()[0].textContent.includes('Unrecorded') &&
       records()[0].textContent.includes('Repeat no-show') && records()[0].querySelector('a').hash.endsWith('/attendance') && fits());
+    const practice = () => [...app.querySelectorAll('button')].find(el=>el.textContent==='Practice repeat no-show warning');
+    check('ordinary leaders do not see a practice raid',!practice());
+    context.capabilities.communityStaff=true;
+    first.practice={displayName:'Fernmelder',character:'Fern Melder',raidRole:'healer',repeatNoShows:2};
+    await go('raid-attendance');
+    check('a partial response cannot enable practice',!practice());
+    next=()=>Response.json({...last,practice:first.practice});
+    await go('raid-attendance');
+    const count=requests.length;
+    practice().click();
+    const privateTable=app.querySelector('.rp-signups'), sample=privateTable.querySelector('.repeat399');
+    const select=privateTable.querySelector('[aria-label="Roster decision"]'), save=privateTable.querySelector('.rp-decide button');
+    check('the owner sees a labeled practice signup with the real, disabled review controls',
+      privateTable.textContent.includes('PRACTICE') && privateTable.textContent.includes('Fernmelder') &&
+      sample.textContent==='Repeat no-show · 2 prior raids · Review history' && select.disabled && save.disabled &&
+      select.getAttribute('aria-describedby')===sample.id && !privateTable.querySelector('a') && fits());
+    sample.click();
+    save.dispatchEvent(new Event('click'));
+    check('reviewing two sample misses never requests a decision or changes real attendance totals',
+      sample.getAttribute('aria-expanded')==='true' && !writes && requests.length===count &&
+      [...app.querySelectorAll('.history399 .rp-stats strong')].map(el=>el.textContent).join()==='3,4,1,2,1');
+    [...app.querySelectorAll('button')].find(el=>el.textContent==='Close practice raid').click();
+    check('closing practice removes all sample rows',!app.textContent.includes('Fernmelder') && !!practice());
+    delete first.practice;
+    delete context.capabilities.communityStaff;
     next = ()=>Response.json(first);
     const refresh = [...app.querySelectorAll('button')].find(b=>b.textContent==='Refresh');
     refresh.click();

@@ -1,5 +1,5 @@
 import {raidFeedRows348} from './raid-feeds-data348';
-import {weeklyCopy394} from './raid-weekly-data394';
+import {weeklyCopy394,titanCopy400} from './raid-weekly-data394';
 import {links389} from './raid-linked-config389';
 import {validPointsSql339} from './raid-points-copy339';
 import type {Env} from './env';
@@ -127,7 +127,8 @@ const ownRows = `
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:prefs348:*' HAVING COUNT(*)>0
     UNION ALL SELECT 'raidDivision',json_object('name',value->>'name','createdSteps',json_array_length(value,'$.ids'),'updated',updated_at)
       FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:division394:*'
-    UNION ALL ${weeklyCopy394})`;
+    UNION ALL ${weeklyCopy394}
+    UNION ALL ${titanCopy400})`;
 function copy(env: Env, subject: string, markerKey?:string): ExportPlan {
   if(markerKey!==undefined&&!/^[\w-]{43}$/.test(markerKey))throw Error('privacy_copy_unconfirmed');
   return {

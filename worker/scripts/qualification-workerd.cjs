@@ -15,7 +15,7 @@ const canonicalPresent=new Map([canonicalSubject,liveMember,liveOfficer,liveAlt]
 const canonicalAllowedGrants=new Map([[canonicalSubject,canonicalGM],[liveMember,canonicalMember],[liveOfficer,canonicalOfficer]]);
 const departureMessages=[],departureDeletes=[];
 const directoryViewer='800000000000000781',directoryTarget='800000000000000782',directoryReplay='800000000000000783',directoryOfficer='800000000000000789';
-const raidOrganizer='800000000000000761',raidAttendee='800000000000000762';
+const raidOrganizer='800000000000000761',raidAttendee='800000000000000762',raidOwner='472099715253796864';
 const raidNotice330=require('../tests/raid_notice_provider330.cjs')();
 const announcement375=require('../tests/raid_announcement_provider375.cjs')();
 const forum342=require('../tests/raid_forum_provider342.cjs')();
@@ -37,6 +37,7 @@ const oauthFixtures=new Map([
   ['directory-test-only',{id:directoryViewer,token:'directory-profile-test-only',username:'directory_test',roles:[directoryOfficer]}],
   ['raid-organizer-test-only',{id:raidOrganizer,token:'raid-organizer-token',username:'raid_organizer',roles:[directoryOfficer]}],
   ['raid-attendee-test-only',{id:raidAttendee,token:'raid-attendee-token',username:'raid_attendee',roles:[]}],
+  ['raid-owner-test-only',{id:raidOwner,token:'raid-owner-token',username:'raid_owner',roles:[directoryOfficer]}],
 ]);
 let directoryReplays=0;
 let directoryReply=null;
@@ -158,7 +159,7 @@ async function run(){
         calls.push({method:request.method,path:p});
         if(request.method==='GET'&&p.startsWith('/guilds/800000000000000001/members/')){
           const id=p.split('/').at(-1);
-          if(id===raidOrganizer||id===raidAttendee||teamAccounts.includes(id))return Response.json({user:{id,bot:false},pending:false,roles:id===raidOrganizer?[directoryOfficer]:[]});
+          if(id===raidOrganizer||id===raidOwner||id===raidAttendee||teamAccounts.includes(id))return Response.json({user:{id,bot:false},pending:false,roles:id===raidOrganizer||id===raidOwner?[directoryOfficer]:[]});
           if([directoryViewer,directoryTarget,directoryReplay,'800000000000000784','800000000000000785','800000000000000787'].includes(id)){
             if(id==='800000000000000787')return new Response(null,{status:503});
             if(id==='800000000000000785')return Response.json({message:'Unknown Member'},{status:404});

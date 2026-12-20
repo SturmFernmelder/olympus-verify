@@ -5,6 +5,7 @@ import {checkSignupDeadline332,checkWebsiteRaidActions340} from './raid_signup_d
 import { checkExtraRaid330 } from './raid_extra330_runtime.mjs';
 import { checkAvailability331 } from './raid_availability331_runtime.mjs';
 import { checkExports331 } from './raid_exports331_runtime.mjs';
+import { checkTitan400 } from './raid_titan400_runtime.mjs';
 
 export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar') {
   const db=base.DB;
@@ -57,6 +58,8 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar'
   if(group==='raidPlanner'){
     // Produce a real app-owned poll and team occurrence before opening their website controls.
     const fixture={...env,DB:db};
+    const ownerCookie=await login('raid-owner-test-only');
+    await checkTitan400({fixture,check,api,ownerCookie,officerCookie:mm,memberCookie:lm,officer:member});
     await checkAvailability331(fixture,check,member,leader);
     await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
     await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form,(req,cfg)=>worker.fetch(req,{...cfg,DB:rawDB},ctx));
