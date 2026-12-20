@@ -106,7 +106,7 @@ function summarize(slots, size) {
   const targets = targetsFor(size);
   const active = slots.filter(Boolean);
   const count = Object.fromEntries(roles.map(role => [role, active.filter(s => s.role === role).length]));
-  const players = slots.map(s => s && { cls:s.person.cls, role:broad(s.role),
+  const players = slots.map(s => s && { cls:s.person.cls, role:broad(s.role), distance:s.role,
     spec:s.role === s.person.role ? s.person.spec : "" });
   const rating = rateDraft394({ size, targets:{ tank:targets.tank, healer:targets.healer,
     damage:targets.melee + targets.ranged }, slots:players, encounter:encounters[size] });
@@ -212,11 +212,21 @@ export function edit400(draft, edit, pool) {
   return { slots, replacements };
 }
 
-export function lineup400(size, start, duration, draft) {
+function responseLabel(people) {
+  const sameName = new Map(), ordinal = new Map();
+  people.forEach((p,i) => {
+    sameName.set(p.name, (sameName.get(p.name) ?? 0) + 1);
+    ordinal.set(p.id,i+1);
+  });
+  return p => p.name + (sameName.get(p.name)>1 ? " · Response " + ordinal.get(p.id) : "");
+}
+
+export function lineup400(size, start, duration, draft, people=draft.slots.filter(Boolean).map(s=>s.person)) {
+  const name = responseLabel(people);
   return ["Division II · " + raids[size] + " (" + size + ") · Draft", labelTime(start, duration, server),
     ...draft.slots.flatMap((s, i) => [
       ...(i % 5 ? [] : ["", "Group " + (1 + Math.floor(i / 5))]),
-      s ? s.person.name + " · " + labels[s.role] : "Open"
+      s ? name(s.person) + " · " + labels[s.role] : "Open"
     ])].join("\n");
 }
 
@@ -258,9 +268,7 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
   let monday = weekShift(week, 1), duration = 4;
   let size = sizes.find(counts) ?? 40;
   let analysis;
-  const sameName = new Map();
-  for (const p of people) sameName.set(p.name, (sameName.get(p.name) ?? 0) + 1);
-  const name = p => p.name + (sameName.get(p.name) > 1 ? " · Response " + (people.indexOf(p) + 1) : "");
+  const name = responseLabel(people);
   const icon = p => raidClasses357.includes(p.cls) &&
     h("img", { src:"/static/wow/class-" + p.cls + ".png", width:24, height:24, alt:p.cls, class:"rp-emblem" });
   const build = p => [formatBuild(p.cls), formatBuild(p.spec), labels[p.role]].filter(Boolean).join(" · ");
@@ -457,7 +465,7 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
       const report = score.report;
       const output = h("div");
       const copy = button("Copy lineup", async () => {
-        const text = lineup400(size, start, duration, draft);
+        const text = lineup400(size, start, duration, draft, people);
         try {
           await navigator.clipboard.writeText(text);
           if (live()) output.replaceChildren(txt("p", "Draft copied with character names and roles."));

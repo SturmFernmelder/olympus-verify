@@ -48,9 +48,11 @@ const encounters = {
     ["Ranged damage","Flight · Keep ranged damage on Onyxia while the ground team controls adds."],
     ["Healing teams","Landing · Assign tank healing and check fear protection before Bellowing Roar."]]]
 };
-const ranged = p => p.role === "damage" && (["hunter","mage","priest","warlock"].includes(p.cls) ||
+// A private poll draft has an explicit duty, including flex swaps. Keep the
+// original build inference for shared plans, which only encode "damage".
+const ranged = p => p.role === "damage" && (p.distance ? p.distance === "ranged" : ["hunter","mage","priest","warlock"].includes(p.cls) ||
   p.cls === "druid" && p.spec === "balance" || p.cls === "shaman" && p.spec === "elemental");
-const melee = p => p.role === "damage" && (["warrior","rogue","paladin"].includes(p.cls) ||
+const melee = p => p.role === "damage" && (p.distance ? p.distance === "melee" : ["warrior","rogue","paladin"].includes(p.cls) ||
   p.cls === "druid" && p.spec === "feral-combat" || p.cls === "shaman" && p.spec === "enhancement");
 
 // OC1 freezes a tiny codebook independent of UI sort order. Three letters per

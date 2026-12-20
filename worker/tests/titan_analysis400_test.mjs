@@ -14,6 +14,17 @@ const person = (id, role = "ranged", extra = {}) => ({
 });
 const role = (slots, r) => slots.filter(s => s?.role === r).length;
 
+test("explicit flex duty drives party and encounter range even when the saved spec differs", () => {
+  const people = Array.from({length:8}, (_,i) => person(i,"healer"));
+  people.push(person(9,"healer",{cls:"druid",spec:"restoration",flex:["ranged"]}));
+  people.push(person(10,"melee",{cls:"shaman",spec:"elemental"}));
+  const {fit} = analyze400(people, 40, monday, 3).top;
+  assert.equal(fit.count.ranged,1);
+  assert.equal(fit.report.parties.reduce((n,g)=>n+g.far,0),1);
+  assert.equal(fit.report.parties.reduce((n,g)=>n+g.close,0),1);
+  assert.equal(fit.report.tasks.find(t=>t.title==="Ranged damage").sources[0].cls,"druid");
+});
+
 test("10, 20 and 40 plans have separate interest, attendance and leadership", () => {
   const people = [
     person(1, "tank", { sizes:[10,20], lead:[10], history:[20] }),
@@ -104,6 +115,8 @@ test("forty players fill eight groups without duplicates, partial squads and ide
   const people = Array.from({length:40}, (_, i) => person(i,
     i < 4 ? "tank" : i < 12 ? "healer" : i < 26 ? "ranged" : "melee", {name:"Same name"}));
   const seats = group400(people, 40);
+  const text = lineup400(40,1800000000,4,{slots:seats},people);
+  assert.equal(new Set(text.match(/Same name · Response \d+/g)).size,40);
   assert.equal(new Set(seats.map(s => s.person.id)).size, 40);
   for (let i = 0; i < 40; i += 5) assert.equal(role(seats.slice(i,i+5), "healer"), 1);
   const short = group400(people.slice(0,3), 20);

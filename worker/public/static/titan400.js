@@ -122,7 +122,7 @@ export async function mountTitan400(body,{h,api,live,account}){
     const plan=h("div");
     let mounted=false;
     function show(next){
-      if(!live()||busy&&info!==current)return;
+      if(!live()||info!==current)return;
       analysis=next&&info.organizer;
       edit.setAttribute("aria-pressed",String(!analysis));
       results.setAttribute("aria-pressed",String(analysis));
@@ -151,7 +151,7 @@ export async function mountTitan400(body,{h,api,live,account}){
         (info.organizer&&!Array.isArray(info.responses)))throw Error("Account changed");
       if(!shell.querySelector(".plaque"))shell.prepend(
         h("div",{class:"plaque"},h("h2",{text:"Division II · Titan Vanguard"}),h("a",{class:"btn small",href:"#/community/raid-availability",text:"Weekly availability"})),
-        h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare the best times and draft groups before sending invitations."));
+        h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Copy a draft before saving a reply, reloading or leaving this page."));
       current=info;
       render(info);
       status.textContent=info.mine?(mode==="save"?"Saved":"Last reply")+" · "+new Date(info.mine.updated*1000).toLocaleString():
