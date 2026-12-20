@@ -41,9 +41,12 @@ export function titanAnswer400(input:unknown) {
   return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,standby,notes}};
 }
 type PilotRow={name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
-export async function person400(r:PilotRow) {
+export async function person400(r:PilotRow,viewer:string) {
   const p=JSON.parse(r.profile);
-  return {id:(await digest('draft/'+r.key)).slice(0,24),accountLabel:r.name,name:p.first+' '+p.last,
+  // Persisted seats belong to the chosen character on this account. A new
+  // character or loss of a verified link requires a fresh organizer choice.
+  const id=(await digest(JSON.stringify(['draft401',viewer,r.key,p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
+  return {id,accountLabel:r.name,name:p.first+' '+p.last,
     verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
     lead:p.lead,other:p.other,standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
     hours:r.hours,zone:r.zone,updated:r.updated};

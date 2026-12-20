@@ -83,6 +83,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       row.history.join()==='20' && row.id.length===24 && !JSON.stringify(row).includes(owner) &&
       !('revision' in row) && !('key' in row),submitted.status);
     const noHistory=await read({...env,COMMUNITY_FEATURES:'events'});
+    check('lineup identity survives an ordinary read without attendance access',noHistory.responses[0].id===row.id);
     const separate=await weekly(ownerCookie);
     check('the general weekly poll contains no Titan answers and the attendance switch hides returning badges',
       !separate.mine && !JSON.stringify(separate).includes(answer.notes) && !noHistory.responses[0].history.length);
@@ -93,12 +94,12 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     await verify(false);
     const stale=await read(), edit={...save,revision:current.revision};
     check('loss of the exact verified link removes its badge, selection and save authority immediately',
-      !stale.characters.length && stale.responses[0].verified===false && (await poll(edit)).status===409);
+      !stale.characters.length && stale.responses[0].id!==row.id && stale.responses[0].verified===false && (await poll(edit)).status===409);
     await verify(true);
     const manual=await poll({...edit,answer:{...answer,linked:false,guild:'Another Guild',first:'Ñò',last:'Life',sizes:[],other:[40,20,10],lead:[]}});
     const after=await read();
     check('a manually entered character may decline all three sizes and never inherits the linked badge',
-      manual.status===200 && after.mine?.first==='Ñò' && !after.mine.sizes.length && after.responses[0].verified===false &&
+      manual.status===200 && after.responses[0].id!==row.id && after.mine?.first==='Ñò' && !after.mine.sizes.length && after.responses[0].verified===false &&
       after.revision!==current.revision && (await poll(edit)).status===409);
     const withdraw=revision=>poll({mode:'withdraw',viewer:first.viewer,revision});
     check('a stale withdrawal cannot erase a newer answer',(await withdraw(current.revision)).status===409);
