@@ -253,6 +253,11 @@ export async function renderRaidPlanner(body, options) {
       schedule.hidden = !createRaid && !basicRaid;
       advanced.hidden = !createRaid || !basicRaid;
       newEvent.hidden = access.canScheduleEvent !== true;
+      if (options.attendanceEnabled && options.canUseTools && !scheduleOnly && access.canReviewAttendance === true) {
+        const history = link("Attendance & no-shows", "#/community/raid-attendance");
+        history.className = "btn";
+        newEvent.after(history);
+      }
       ownDates.hidden = !basicRaid || options.canUseTools;
     } catch (err) {
       if (live()) readFailureLine(permissionStatus,err,"Scheduling access could not be checked.",checkAccess);

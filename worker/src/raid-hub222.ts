@@ -437,11 +437,13 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(target){
     const signup=people[0];if(!signup||signup.discord_id!==target)throw Error('This signup is unavailable. Open the current assignments.');
     note=safeDiscordText219(signup.label,64)+' · current assignment: '+(signup.decision==='bench'?'waitlist':signup.decision??'undecided')+'\nOffering a seat asks this player to confirm for this date.'+(event.seat_policy?' An offer can override class, spec and role limits within the total cap.':'');
+    if(signup.repeat_no_shows)note+='\n⚠️ **'+signup.repeat_no_shows+' recorded no-shows** in past raids you can review.';
     components.push(row({type:3,custom_id:cid(a,'decision',event,1,target),placeholder:'Set this signup’s officer decision',min_values:1,max_values:1,
      options:[['Offer seat for confirmation','accepted'],['Place on officer waitlist','bench'],['Decline signup','declined'],['Clear decision','clear']].map(([label,value])=>({label:label!,value:value+':'+signup.decision_revision}))}));
    }else{
     if(people.length)components.push(row({type:3,custom_id:cid(a,waitlist?'waitpick':'assignpick',event),placeholder:waitlist?'Choose a waitlisted signup':'Choose a signed-up member',min_values:1,max_values:1,
-     options:people.slice(0,20).map(s=>({label:plainDiscordLabel280(s.label,80)||'Member',value:s.discord_id,description:s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment'}))}));
+     options:people.slice(0,20).map(s=>({label:plainDiscordLabel280(s.label,80)||'Member',value:s.discord_id,
+      description:(s.repeat_no_shows?'⚠️ '+s.repeat_no_shows+' recorded no-shows · ':'')+(s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment')}))}));
     else note=waitlist?'No eligible signups are on this waitlist page.':'No eligible signups on this page.';
     const pages:Button222[]=[];
     if(p.page>1)pages.push(button('Previous signups',cid(a,section,event,p.page-1)));

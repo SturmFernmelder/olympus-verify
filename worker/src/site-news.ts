@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".399", date: "2026-12-20", lines: [
+    "Raid leaders can review completed guild raids by player or date in Raid attendance. Two or more recorded no-shows trigger a private reminder during seat review on the website and in Discord.",
+    "Corrections update the count. A missing attendance record, an ordinary absence or a standby signup never counts as a no-show. Leaders still choose every seat."
+  ]},
   {build: ".398", date: "2026-12-20", lines: [
     "Website administrators with a confirmed roster link can permanently delete an empty cancelled listing after its scheduled end. Check the date, Chicago times and listing ID before typing DELETE.",
     "Raid leaders can record a no-show for a confirmed seat after the raid ends. Missing attendance stays unmarked until someone reviews it."

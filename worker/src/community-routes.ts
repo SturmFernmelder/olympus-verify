@@ -16,7 +16,7 @@ import "./raid-teams-data316";
 import { communityContext, contextDto, refusal } from "./community-context";
 import "./community-refs"; // registers its erasure and export
 import { adminAltDecision, adminDirectory, craftingSearch, directoryList, profileGet, profilePut } from "./community-directory";
-import { attendanceList, cancelEvent, createEvent, decideRoster, getEvent, listEvents, myAttendance, recordAttendance, rsvp, updateEvent } from "./community-events";
+import { attendanceList, attendanceOverview399, cancelEvent, createEvent, decideRoster, getEvent, listEvents, myAttendance, recordAttendance, rsvp, updateEvent } from "./community-events";
 import { eventDeliveryPreview, eventDeliveryPublish, eventDeliveryReconcile, eventDeliveryRemove } from "./community-event-delivery";
 import { eventReminderStatus, eventReminderConsent, eventReminderMessage } from "./community-event-reminders";
 import { createTrial, listTrials, trialMe, updateTrial } from "./community-trials";
@@ -69,6 +69,7 @@ export async function handleCommunity(request: Request, env: Env, path: string):
   if (m === "GET" && path === "/api/community/event/attendance") return attendanceList(request, env, ctx);
   if (m === "POST" && path === "/api/community/attendance/record") return recordAttendance(request, env, ctx);
   if (m === "GET" && path === "/api/community/attendance/me") return myAttendance(request, env, ctx);
+  if (m === "GET" && path === "/api/community/attendance/overview") return attendanceOverview399(request, env, ctx);
   if (m === "GET" && path === "/api/community/trial/me") return trialMe(request, env, ctx); // .61
   // .75: the contribution ledger, the member's own side
   if (m === "GET" && path === "/api/community/contributions/me") return contributionsMe(request, env, ctx);
