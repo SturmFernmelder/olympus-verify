@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".398", date: "2026-12-20", lines: [
+    "Website administrators with a confirmed roster link can permanently delete an empty cancelled listing after its scheduled end. Check the date, Chicago times and listing ID before typing DELETE.",
+    "Raid leaders can record a no-show for a confirmed seat after the raid ends. Missing attendance stays unmarked until someone reviews it."
+  ]},
   {build: ".397", date: "2026-12-20", lines: [
     "Set your weekly availability on Home. Discord raid times include Chicago server time. Save a raid composition, compare encounter needs and share the plan without player names.",
     "Organizers can review completed encounters from a local combat log and record attendance for verified characters. The original log stays on your device.",

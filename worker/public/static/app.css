@@ -670,6 +670,19 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
 dialog.wide { width: min(94vw, 880px); }
 dialog .x { position: absolute; top: 4px; right: 4px; }
 dialog h2 { padding-right: 30px; }
+.delete-listing398 { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.delete-listing398 p { margin: 0; flex: 1 1 20rem; }
+.delete-review398 { overflow-wrap: anywhere; }
+.delete-review398 .delete-warning398 { color: #ffd2c4; border-left: 3px solid #cf5a39; padding-left: 12px; }
+.delete-review398 .kv { padding: 12px 0; border-block: 1px solid #66563c; }
+.delete-review398 code { color: var(--white); user-select: all; }
+.delete-review398 .field { margin: 16px 0; }
+.delete-review398 .btn-row { justify-content: flex-end; }
+@media (max-width: 480px) {
+  .delete-review398 .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .delete-review398 dd + dt { margin-top: 6px; }
+  .delete-review398 .btn, .delete-listing398 .btn { width: 100%; min-height: 44px; white-space: normal; }
+}
 
 /* ---------- what each role involves (.44): the Roles page, a choice's Details, above a role's board ---------- */
 /* On the application form the Details button sits over the card's bottom corner, beside the label rather than in it. */
@@ -1763,6 +1776,9 @@ main.shell:focus-visible { outline: none; }
 .rp-response:is([data-answer="waitlisted"],[data-answer="bench"],[data-answer="excused"],[data-answer="substitute"]) { color:#cfe0ff; background:#273858; }
 select.rp-attendance-state:has(option[value="present"]:checked) { border-left:4px solid #76d6b8; }
 select.rp-attendance-state:has(option[value="absent"]:checked) { border-left:4px solid #f38c7a; }
+select.rp-attendance-state:has(option[value="no_show"]:checked) { border-left:4px solid #efab5a; }
+.rp-no-show-history { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin-top:.3rem; }
+.rp-no-show-history:empty { display:none; }
 select.rp-attendance-state:has(option[value="excused"]:checked) { border-left:4px solid #91b6fa; }
 .rp-decide { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:6px; }
 .rp-decide select { min-width:0; }

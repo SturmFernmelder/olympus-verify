@@ -8262,7 +8262,7 @@
           const reason = a.reasonCode ? ` (${REASON_WORDS[a.reasonCode] || a.reasonCode})` : "";
           tbody.appendChild(h("tr", null, h("td", { class: "wrap" }, label),
             h("td", { text: fmtDateTime(sec(event.startsAt))+" · "+serverLabel394(sec(event.startsAt)) }),
-            h("td", null,h("span",{class:"rp-response","data-answer":a.state,text:(ATTENDANCE_WORDS[a.state]||a.state)+reason})," · "+fmtShort(sec(a.recordedAt)))));
+            h("td", null,h("span",{class:"rp-response","data-answer":a.state,text:(a.noShow ? "No-show" : ATTENDANCE_WORDS[a.state]||a.state)+reason})," · "+fmtShort(sec(a.recordedAt)))));
         }
         cursor = data.nextCursor;
         more.hidden = !cursor;
@@ -8277,6 +8277,102 @@
     load(true);
     return frame("My attendance", null, h("p", { class: "muted small", text: "What the organizers recorded about you after each event. Only you and the organizers see it; it is informational and changes no role." }), status, table, h("div", { class: "btn-row" }, more));
   }
+  // A detail read, never a possibly filtered roster or a calendar summary, authorizes one review.
+  // Keep its proof in this closure. The Worker rechecks the session and every dependency at the write.
+  function cancelledListingControl398(id, data, reload, onDeleted) {
+    const event = data.event, user = S.user, account = user?.id, context = COM(), actor = decisionActorRevision;
+    const { revision, deleteProof, title, startsAt, durationMin } = event;
+    const start = sec(startsAt), end = start + durationMin * 60;
+    const eligible = () => S.signedIn && !S.denied && account && S.user === user && user.id === account &&
+      user.isAdmin === true && decisionActorRevision === actor && COM() === context && context.subject?.discordId === account &&
+      feat("events") && can("communityStaff") && can("confirmedGuildData") && currentRoute() === "community/calendar/" + id &&
+      /^[\w-]{22}$/.test(id) && event.id === id && event.status === "cancelled" && event.canDeleteCancelled === true &&
+      typeof deleteProof === "string" && deleteProof.length > 0 && event.deleteProof === deleteProof &&
+      Number.isSafeInteger(revision) && revision > 0 && event.revision === revision && title && event.title === title &&
+      Number.isSafeInteger(durationMin) && durationMin > 0 && event.durationMin === durationMin &&
+      start > 0 && end < nowSec() && event.startsAt === startsAt && !event.mine && !event.myAttendance && !event.myOffer &&
+      data.signups?.length === 0 && !data.nextCursor && !data.groupSeats?.length &&
+      ["yes","no","tentative","accepted"].every(k => event.counts?.[k] === 0);
+    if (!eligible()) return null;
+    const open = h("button", { type: "button", class: "btn danger", text: "Delete cancelled listing" });
+    const status = h("p", { role: "status", class: "small", text: "Only site administrators can permanently remove this empty listing." });
+    const panel = h("section", { class: "panel delete-listing398", "aria-label": "Calendar administration" }, status, open);
+    const live = () => panel.isConnected && app.contains(panel) && eligible();
+    let used = false, reviewing = false;
+    function requireRead(message) {
+      open.remove();
+      status.textContent = message;
+      const read = h("button", { class: "btn", type: "button", text: "Check current listing", onclick: () => {
+        if (read.disabled || !live()) return;
+        read.disabled = true;
+        reload();
+      } });
+      panel.appendChild(read);
+      read.focus();
+    }
+    open.addEventListener("click", () => {
+      if (used || reviewing || !live()) return;
+      reviewing = true;
+      const titleNode = h("h2", { tabindex: "-1", text: "Delete cancelled listing?" });
+      const warning = h("p", { class: "delete-warning398", text: "Deletion is permanent. You cannot restore this listing. Check the event ID and both times before continuing." });
+      const input = h("input", { type: "text", autocomplete: "off", spellcheck: "false" });
+      const cancel = h("button", { type: "button", class: "btn", text: "Cancel" });
+      const confirm = h("button", { type: "button", class: "btn danger", text: "Delete permanently", disabled: true });
+      const details = [
+        ["Event ID", h("code", { text: id })], ["Status", "Cancelled"],
+        ["Starts", serverDate394.format(new Date(start * 1000))], ["Ends", serverDate394.format(new Date(end * 1000))],
+        ["Duration", durationMin + " minutes"], ["Signups", "0 records"], ["Attendance", "0 records"]
+      ];
+      const d = dialog(h("div", { class: "delete-review398" }, titleNode, warning,
+        h("h3", { text: title }), h("p", { class: "muted small", text: "Server time · America/Chicago" }),
+        h("dl", { class: "kv" }, details.map(([label, value]) => [h("dt", { text: label }), h("dd", null, value)])),
+        h("label", { class: "field" }, h("span", { class: "lab", text: "Type DELETE to confirm" }), input),
+        h("div", { class: "btn-row" }, cancel, confirm)), { description: warning, initialFocus: titleNode });
+      // Keep the warning and event visible above the fold in a scrolling review.
+      if (d.open && d.scrollHeight <= d.clientHeight) cancel.focus();
+      const stop = () => { if (d.open) d.close(); };
+      const observer = new MutationObserver(() => { if (!live()) stop(); });
+      observer.observe(app, { childList: true, subtree: true });
+      window.addEventListener("hashchange", stop);
+      window.addEventListener("pagehide", stop);
+      d.addEventListener("close", () => {
+        reviewing = false;
+        observer.disconnect();
+        window.removeEventListener("hashchange", stop);
+        window.removeEventListener("pagehide", stop);
+      }, { once: true });
+      cancel.addEventListener("click", stop);
+      input.addEventListener("input", () => { confirm.disabled = used || input.value !== "DELETE" || !live(); });
+      confirm.addEventListener("click", async () => {
+        if (!d.open || !d.isConnected || used || confirm.disabled || input.value !== "DELETE") return;
+        if (!live()) { stop(); return; }
+        used = true;
+        confirm.disabled = open.disabled = true;
+        stop();
+        status.textContent = "Deleting cancelled listing…";
+        try {
+          const result = await api("POST", "/api/community/events/cancel",
+            { action: "deleteCancelled", eventId: id, revision, confirm: "DELETE", proof: deleteProof }, { live });
+          if (!live()) return;
+          if (result?.deleted === true && result.eventId === id) { onDeleted(); return; }
+        } catch (err) {
+          if (!live()) return;
+          if (!uncertain(err)) {
+            const reason = codeOf(err);
+            requireRead(reason === "revision_conflict" ? "The listing changed. Check the current listing and review the new details." :
+              reason === "deletion_held" ? "This listing changed or has protected records. Check its current status." :
+              reason === "event_not_found" ? "This listing no longer exists. Check the calendar for current events." :
+              reason === "admin_required" ? "A current roster-confirmed administrator account is required. Check your access." :
+              "Deletion was refused. Check the current listing and your access before starting another review.");
+            return;
+          }
+        }
+        requireRead("Deletion could not be confirmed. Check the current listing to see whether it was removed. Nothing will be sent again automatically.");
+      });
+    });
+    return panel;
+  }
+
   async function communityEvent(body, id, openRoster = false) {
     const holder = h("div", { class: "stack" });
     add(body, holder);
@@ -8297,6 +8393,13 @@
       holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(),
         e.canManage || e.canEdit ? h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }) : null,
         e.canManage ? [feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
+      const deletion = cancelledListingControl398(id, data, reload, () => {
+        // Calendar and history ranges, like the planner, read fresh data on entry.
+        clear(holder);
+        toast("Cancelled listing permanently deleted.", "good");
+        location.replace("#/community/calendar");
+      });
+      if (deletion) holder.appendChild(deletion);
       const mayAnswer=can("confirmedGuildData");
       let reply=mayAnswer?rsvpForm(e,reload):memberActionNotice(), lastOffer=e.myOffer;
       holder.appendChild(reply);
@@ -8305,6 +8408,7 @@
       // and the focus stay as they are, and nothing is sent again.
       const showEvent = (next) => {
         if (!card.isConnected) return;
+        deletion?.remove();
         const fresh = eventCard(next, false);
         eventTitle.textContent=next.title; card.replaceWith(fresh); card = fresh;
         // The organizer can be a raider, too. Only replace their reply form when their own offer changes.
@@ -9645,47 +9749,82 @@
       const e = data.event;
       cursor = data.nextCursor;
       const started = e && sec(e.startsAt) <= nowSec() && e.status !== "cancelled";
+      const writable = started && !data.attendanceLocked;
       if (message) holder.appendChild(noticeBox("warn", "icon-warning", h("p", { text: message })));
       const columns = ["Member", "Answer", "Attendance", "Note", "Action"];
       const tbody = h("tbody");
       const status = h("p", { class: "muted small" });
       const importArea = h("div");
       const progress = h("span", {class:"small",role:"status"});
-      const followup = h("input", {type:"checkbox"});
+      const followup = named(selectOf([
+        {key:"all",label:"Everyone"}, {key:"open",label:"Unrecorded or unknown"},
+        {key:"missed",label:"No-shows on this date"}, {key:"history",label:"Any no-shows"}, {key:"repeat",label:"Repeat no-shows (2+)"}
+      ],"all",{placeholder:null}), "Filter attendance");
       const updateProgress = () => {
-        let present = 0, pending = 0;
+        let present = 0, pending = 0, missed = 0, visible = 0;
         for (const tr of rows.values()) {
           const open = !tr.dataset.mark || tr.dataset.mark === "unknown";
           if (open) pending++;
           if (tr.dataset.mark === "present") present++;
-          tr.hidden = followup.checked && !open;
+          if (tr.dataset.mark === "no_show") missed++;
+          tr.hidden = (followup.value === "open" && !open) || (followup.value === "missed" && tr.dataset.mark !== "no_show")
+            || (followup.value === "history" && +tr.dataset.missed < 1) || (followup.value === "repeat" && +tr.dataset.missed < 2);
+          if (!tr.hidden) visible++;
         }
-        progress.textContent = `${rows.size} loaded · ${present} present · ${pending} to review${cursor ? " · More names available below" : ""}`;
+        progress.textContent = `${visible} of ${rows.size} loaded · ${present} present · ${missed} no-show${missed===1?"":"s"} · ${pending} to review${cursor ? " · More names available below" : ""}`;
       };
       followup.addEventListener("change", updateProgress);
       const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: !cursor });
       const row = (a) => {
-        const state = named(selectOf(ATTENDANCE_STATES.map((k) => ({ key: k, label: ATTENDANCE_WORDS[k] })), a.attendance ? a.attendance.state : "", { placeholder: "not recorded" }), "Attendance state");
+        const choices = ATTENDANCE_STATES.map((k) => ({ key: k, label: ATTENDANCE_WORDS[k] }));
+        if (a.noShowSeat || a.noShow) choices.push({ key:"no_show", label:"No-show" });
+        const state = named(selectOf(choices, a.noShow ? "no_show" : a.attendance?.state || "", { placeholder: "not recorded" }), "Attendance state");
         state.classList.add("rp-attendance-state");
         const reason = named(selectOf([{ key: "late", label: REASON_WORDS.late }, { key: "left_early", label: REASON_WORDS.left_early }], a.attendance && a.attendance.reasonCode ? a.attendance.reasonCode : "", { placeholder: "no note" }), "Attendance note");
         const saveBtn = h("button", { class: "btn small", type: "button", text: a.attendance ? "Change" : "Record" });
         const note = h("span", { class: "muted small", text: a.attendance ? `recorded ${fmtShort(sec(a.attendance.recordedAt))}` : "" });
+        const history = h("div", {class:"rp-no-show-history small"});
+        const otherMisses = Math.max(0, (a.noShowCount || 0) - (a.noShow ? 1 : 0));
         const tr = organizerActionRow(columns, [
-          h("td", { text: a.displayName || "(no name)" }),
+          h("td", null, a.displayName || "(no name)", history),
           h("td", null,h("span",{class:"rp-response","data-answer":a.rsvp||"unknown",text:a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—"})),
           h("td", null, state), h("td", null, reason), h("td", null, saveBtn, " ", note),
         ]);
-        tr.dataset.mark = a.attendance?.state || "";
-        if (!started) { state.disabled = true; reason.disabled = true; saveBtn.disabled = true; }
+        const showRecord = () => {
+          tr.dataset.mark = a.noShow ? "no_show" : a.attendance?.state || "";
+          const total = otherMisses + (a.noShow ? 1 : 0);
+          tr.dataset.missed = String(total);
+          clear(history);
+          if (total) history.appendChild(h("span",{class:"rp-response","data-answer":total>1?"absent":"tentative",text:`${total} no-show${total===1?"":"s"}`}));
+          if (a.lastOtherNoShowAt) history.appendChild(h("span",{class:"muted",text:`Last on another date · ${fmtShort(sec(a.lastOtherNoShowAt))}`}));
+        };
+        showRecord();
+        const enable = () => {
+          state.disabled = !writable;
+          reason.disabled = !writable || state.value !== "present";
+          saveBtn.disabled = !writable;
+        };
+        state.addEventListener("change", enable);
+        enable();
         saveBtn.addEventListener("click", async () => {
           if (!state.value) { toast(ORGANIZER_ERRORS.invalid_entries, "bad"); return; }
-          saveBtn.disabled = true;
+          saveBtn.disabled = state.disabled = reason.disabled = true;
           const entry = { ref: a.ref, state: state.value, reasonCode: state.value === "present" && reason.value ? reason.value : null, revision: a.attendance ? a.attendance.revision : 0 };
+          if (entry.state === "no_show") entry.seat = a.noShowSeat;
           try {
             const out = await api("POST", "/api/community/attendance/record", { eventId: id, entries: [entry] });
             if (!out || !Array.isArray(out.results)) throw new ApiError(200, { error: "unreadable_answer" }); // .104 (F100-1)
             const r = out.results.find((x) => x.ref === a.ref) || {};
-            if (r.result === "ok" && r.entry) { toast("Recorded.", "good"); a.attendance = r.entry.attendance; note.textContent = `recorded ${fmtShort(sec(a.attendance.recordedAt))}${r.superseded ? " (an earlier record was replaced)" : ""}`; saveBtn.textContent = "Change"; }
+            if (r.result === "ok" && r.entry) {
+              if (r.superseded) { await draw("A newer record replaced your change. Review the current attendance."); return; }
+              toast("Recorded.", "good");
+              a.attendance = r.entry.attendance;
+              a.noShow = entry.state === "no_show";
+              if (!a.attendance.reasonCode) reason.value = "";
+              showRecord();
+              note.textContent = `recorded ${fmtShort(sec(a.attendance.recordedAt))}`;
+              saveBtn.textContent = "Change";
+            }
             // .106 (Codex's .98 review, item 1): the write stands, but the Worker withheld the member's details: their row (name,
             // answer, state, note) leaves the page; the receipt of the organizer's own write stays, outside the list and without them
             else if (r.result === "ok" && !r.entry && r.withheld === "target_unqualified") { withhold(a.ref); receiptBar("Recorded. ", `Your attendance record was stored; ${WITHHELD_WORDS.target_unqualified}, so their row is withheld. The record stands; a retry would be answered, never doubled.`); }
@@ -9696,10 +9835,11 @@
           } catch (ex) {
             const code = codeOf(ex);
             if (uncertain(ex)) { await draw("The answer was lost; the list was re-read to show what was recorded."); return; } // .104: reconcile by re-reading
+            if (code === "no_show_changed") { await draw("The raid, seat or access changed. Review the refreshed list before recording a no-show."); return; }
             if (ex && ex.data && ex.data.event && ["event_not_started", "event_cancelled", "calendar_full"].includes(code)) { await draw(explain(ex, "Nothing was recorded.")); return; }
             toast(explain(ex, "Nothing was recorded."), "bad");
             if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity();
-          } finally { saveBtn.disabled = false; tr.dataset.mark = a.attendance?.state || ""; updateProgress(); }
+          } finally { enable(); if (tr.isConnected) updateProgress(); }
         });
         rows.set(a.ref, tr);
         return tr;
@@ -9716,10 +9856,12 @@
       });
       holder.appendChild(frame(`Attendance: ${e ? e.title : "event"}`, h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(id), text: "Back to the event" }), e && e.canManage ? h("a", { class: "btn small", href: `${eventHref(id)}/edit`, text: "Edit" }) : null),
         e && !started ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? "This event is cancelled; nothing is recorded." : ORGANIZER_ERRORS.event_not_started })) : null,
-        h("p", { class: "muted small", text: "Everyone who answered or was recorded, by display name. Recording is informational: it changes no role and no rank. A member who no longer qualifies is not shown." }),
-        importArea, h("div",{class:"btn-row"},progress,h("label",null,followup," Show only unrecorded or unknown")),
+        data.attendanceLocked ? noticeBox("info", "icon-clock", h("p", {text:"Attendance is locked. You can still review these records."})) : null,
+        h("p", { class: "muted small", text: "Attendance is informational. It never changes a role, rank or seat." }),
+        e?.isRaid ? h("p",{class:"muted small",text:"After the raid ends, choose No-show for a confirmed player who missed it without notice. Choose Excused if they let you know. Change a record to correct the count. Totals include only retained raids you can manage."}) : null,
+        importArea, h("div",{class:"btn-row"},h("label",null,"Show ",followup),progress),
         status, organizerActionTable(columns, tbody), h("div", { class: "btn-row" }, more)));
-      if (started && e.isRaid && sec(e.startsAt) + e.durationMin * 60 <= nowSec()) {
+      if (writable && e.isRaid && sec(e.startsAt) + e.durationMin * 60 <= nowSec()) {
         try {
           const {mountAttendance397} = await import("/static/attendance-import397.js");
           if (importArea.isConnected) mountAttendance397({host:importArea,h,api,event:e,start:sec(e.startsAt),draw,table:organizerActionTable,row:organizerActionRow,fmt:fmtShort});

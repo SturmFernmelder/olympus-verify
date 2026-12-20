@@ -1,3 +1,4 @@
+import {availableEventId398} from './event-tombstone398';
 import {labelFence354,type LabelProof354} from './raid-category-authority354';
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
@@ -156,7 +157,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  }
  if(meta.leaderId){sourceSql+=meta.guard(14+sourceArgs.length,9);sourceArgs.push(meta.leaderId);}
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
-  SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
+  SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ${availableEventId398('?1')} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
    ...raidMetaHistory381(env,id,a.id,at,nonce,meta),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),

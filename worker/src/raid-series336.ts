@@ -1,3 +1,4 @@
+import {availableEventId398} from './event-tombstone398';
 import {publicDestination384} from './event-scope384';
 import {dueOffers374,expireOffers374} from './raid-offers374';
 import {inheritAssistants373} from './raid-assistants373';
@@ -235,7 +236,7 @@ async function advanceNextDate343(env:Env){
     AND h.actor IS NULL AND ${shape('h',tag)} AND json_extract(h.fields,'$[1]')=?5 AND json_extract(h.fields,'$[2]')=?10 AND e.retain_until>unixepoch())`;
  const rows=[
    env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?6 AND ${gate} AND ${guard} AND ?7>unixepoch()
-      AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?8 OR (created_by=?2 AND op_id=?9)
+      AND ${availableEventId398('?8')} AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?8 OR (created_by=?2 AND op_id=?9)
         OR (status='scheduled' AND starts_at=?7 AND title=json_extract(?10,'$.title') COLLATE NOCASE AND op_id NOT LIKE 'team316:%'))`)
     .bind(raw.key,parent.actor,JSON.stringify(nextState),s.anchor,parent.signature,raw.value,occurrence.at,newId,'series336:'+id+':'+occurrence.wall,parent.profile),
    env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)

@@ -33,7 +33,7 @@ const config={PUBLIC_BASE_URL:'https://verify.example',SITE_HOST:'guild.example'
   DISCORD_APP_ID:'800000000000000002',WATCHER_TOKEN:'qualification-watcher-only-0123456789',VERIFY_SECRET:'qualification-secret-only',
   COOKIE_SECRET:'qualification-cookie-only',PRIVACY_WRITE_ADMISSION_ENABLED:'true',PRIVACY_WRITE_ADMISSION_LAYOUT:'canonical',PRIVACY_WRITE_ADMISSION_EPOCH:EPOCH};
 
-async function provision(db,layout='canonical'){
+export async function provision(db,layout='canonical'){
   const catalogue=JSON.parse(raidAdmissionCatalogue316(layout));
   const create=[...catalogue.tables,...catalogue.indexes].map(x=>db.prepare(x.sql));
   create.push(db.prepare(catalogue.slotSQL));
