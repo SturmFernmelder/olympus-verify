@@ -34,6 +34,8 @@ export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
     // display-only appointment must never retain access to that history.
     const plain={...env,SITE_ADMINS:'',COMMUNITY_ORGANIZERS:''};
     const actor=await captureGuildActor219(plain,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:o.id}}},at,at);
+    const limited={...plain,ROLE_OFFICER:'1552077551839617104'};
+    const officer=await captureGuildActor219(limited,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:o.id}}},at,at);
     const original=await db.prepare("SELECT value,updated_at,updated_by FROM site_settings WHERE key='appointed'").first();
     const office={office_94:'<@'+actor.id+'>'};
     const publication=await prepareAppointmentPublication(plain,office);
@@ -45,7 +47,16 @@ export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
       const selected=await open(actor,picker(choices).custom_id,r.id,plain);
       check('a published War Head without an officer role sees repeat warnings before deciding a seat',
         !roles.officer && !roles.council && warned(choices) && warned(selected) && JSON.stringify(await current())===JSON.stringify(before));
+      // The officer owns this upcoming raid and only one of the two past
+      // raids. A current War Head appointment adds the second past raid.
+      const dualRoles=await guildCalendarRolesNow219(limited,officer.id,officer.guild);
+      const both=await open(officer,button(officer,'assign'),undefined,limited);
+      check('a War Head who also holds an officer role retains cross-raid history on their own date',
+        dualRoles.officer && !dualRoles.council && picker(both).options.some(x=>x.value===r.id&&x.description.includes('2 recorded no-shows')));
       await sql("UPDATE site_settings SET value=? WHERE key='appointed'",JSON.stringify(office)).run();
+      const reduced=await open(officer,picker(both).custom_id,r.id,limited);
+      check('losing the appointment preserves officer seat review but hides the out-of-scope history',
+        !warned(reduced) && picker(reduced).options.some(x=>x.value==='accepted:0') && JSON.stringify(await current())===JSON.stringify(before));
       const noOffice=await raidAssignmentChoices307(plain,actor,{id:date,revision:1,status:'scheduled',starts_at:at+7200},actor.deadline,1);
       check('an unsigned appointment cannot reopen private Discord assignments',noOffice.length===0);
     } finally {
@@ -53,8 +64,6 @@ export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
         original.value,original.updated_at,original.updated_by).run();
       else await db.prepare("DELETE FROM site_settings WHERE key='appointed'").run();
     }
-    const limited={...plain,ROLE_OFFICER:'1552077551839617104'};
-    const officer=await captureGuildActor219(limited,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:o.id}}},at,at);
     const ownOnly=await open(officer,button(officer,'assign'),undefined,limited);
     check('Discord hides a single in-scope mark and keeps other raiders’ history off member rosters',
       picker(ownOnly).options.some(x=>x.value===r.id) && !warned(ownOnly) && !warned(await open(r,button(r,'roster'))));

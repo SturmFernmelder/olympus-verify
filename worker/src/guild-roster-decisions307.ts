@@ -66,6 +66,7 @@ export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:Cal
   // .399: permission to assist today does not cover yesterday's raid. Check
   // its grant, revocation and continuing eligibility independently in D1.
   let history='NULL';
+  let historyParams: readonly string[]=[];
   // manager() has already proved the actor for this seat review. A published
   // War Head appointment need not include a second, unrelated Discord role.
   // Its own SQL condition fences the upcoming and historical dates together.
@@ -73,8 +74,18 @@ export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:Cal
     let scope=permitted.sql;
     if (organizerIds(env).has(a.id)) scope='1';
     else if (permitted.delegated || permitted.officerOwnDates) {
-      const delegated=await delegatedDates399(env,a.id,'?5');
-      scope=permitted.officerOwnDates ? `(e.created_by=?5 OR ${delegated})` : delegated;
+      // The creator's officer proof short-circuits manager() before it
+      // looks for an appointment. Check that independent historical scope
+      // without making management of this raid depend on the appointment.
+      const office=permitted.officerOwnDates && !permitted.delegated
+        ? (await eventWarHeadForAccount(env,a.id))?.condition(8) : undefined;
+      if (office) {
+        scope=`(e.created_by=?5 OR (${office.sql}))`;
+        historyParams=office.values;
+      } else {
+        const delegated=await delegatedDates399(env,a.id,'?5');
+        scope=permitted.officerOwnDates ? `(e.created_by=?5 OR ${delegated})` : delegated;
+      }
     }
     history=`CASE WHEN (e.op_id=e.id OR e.op_id GLOB 'series336:*')
         AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
@@ -86,7 +97,7 @@ export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:Cal
     WHERE e.id=?1 AND e.revision=?2 AND (?3 IS NULL OR s.discord_id=?3) AND ${DB_NOW}<?4 AND ${EVENT_OPEN}
     AND (${permitted.sql}) AND ${qualifiesSql('?5')} AND ${guildActorFence219(env,a,5)} AND ${eventParticipantSql226(env,'s.discord_id')}
     ${waitlist?"AND s.decision='bench' AND s.status IN ('yes','tentative')":''}
-    ORDER BY ${waitlist?'s.decided_at,':''}s.updated_at,s.discord_id LIMIT ?6 OFFSET ?7`).bind(event.id,event.revision,subject??null,until,a.id,21,(page-1)*20,...permitted.values)]);
+    ORDER BY ${waitlist?'s.decided_at,':''}s.updated_at,s.discord_id LIMIT ?6 OFFSET ?7`).bind(event.id,event.revision,subject??null,until,a.id,21,(page-1)*20,...permitted.values,...historyParams)]);
   return results[0]!.results as Signup[];
 }
 
