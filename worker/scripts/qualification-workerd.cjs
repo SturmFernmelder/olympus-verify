@@ -36,6 +36,7 @@ const oauthFixtures=new Map([
   ...teamAccounts.map((id,i)=>['raid-team-test-'+i,{id,token:'raid-team-token-'+i,username:'raid_team_'+i,roles:[]}]),
   ['directory-test-only',{id:directoryViewer,token:'directory-profile-test-only',username:'directory_test',roles:[directoryOfficer]}],
   ['raid-organizer-test-only',{id:raidOrganizer,token:'raid-organizer-token',username:'raid_organizer',roles:[directoryOfficer]}],
+  ['raid-notice-test-only',{id:'800000000000000769',token:'raid-notice-token',username:'raid_notice',roles:[]}],
   ['raid-attendee-test-only',{id:raidAttendee,token:'raid-attendee-token',username:'raid_attendee',roles:[]}],
   ['raid-owner-test-only',{id:raidOwner,token:'raid-owner-token',username:'raid_owner',roles:[directoryOfficer]}],
 ]);
@@ -101,7 +102,7 @@ async function run(){
           if(p==='/guilds/1578862258392408185/emojis')return Response.json([{id:'800000000000000991',name:'shield',roles:[],available:true},{id:'800000000000000993',name:'bow',roles:[],available:true}]);
           if(p==='/guilds/1578862258392408185/emojis/800000000000000991')return Response.json({id:'800000000000000991',name:'shield',roles:[],animated:false,available:true});
           if(p==='/guilds/1578862258392408185/emojis/800000000000000992')return Response.json({id:'800000000000000992',name:'reserved',roles:['800000000000000003'],available:true});
-          const member=/^\/guilds\/(236932545793490944|1578862258392408185)\/members\/(80000000000000076[12])$/.exec(p);
+          const member=/^\/guilds\/(236932545793490944|1578862258392408185)\/members\/(80000000000000076[129])$/.exec(p);
           assert(member,'exact fixture guild and signup participant');
           return Response.json({user:{id:member[2],username:'fixture',bot:false},pending:false,roles:['1552077551839617104']});
         }
@@ -159,7 +160,7 @@ async function run(){
         calls.push({method:request.method,path:p});
         if(request.method==='GET'&&p.startsWith('/guilds/800000000000000001/members/')){
           const id=p.split('/').at(-1);
-          if(id===raidOrganizer||id===raidOwner||id===raidAttendee||teamAccounts.includes(id))return Response.json({user:{id,bot:false},pending:false,roles:id===raidOrganizer||id===raidOwner?[directoryOfficer]:[]});
+          if(id===raidOrganizer||id===raidOwner||id===raidAttendee||id==='800000000000000769'||teamAccounts.includes(id))return Response.json({user:{id,bot:false},pending:false,roles:id===raidOrganizer||id===raidOwner?[directoryOfficer]:[]});
           if([directoryViewer,directoryTarget,directoryReplay,'800000000000000784','800000000000000785','800000000000000787'].includes(id)){
             if(id==='800000000000000787')return new Response(null,{status:503});
             if(id==='800000000000000785')return Response.json({message:'Unknown Member'},{status:404});

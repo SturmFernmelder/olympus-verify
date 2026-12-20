@@ -10,6 +10,7 @@ import {checkDivision394} from './raid_division394_runtime.mjs';
 import {checkDiscordAssistants373} from './raid_discord_assistants373_runtime.mjs';
 import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
+import {checkVisibility382} from './raid_visibility382_runtime.mjs';
 import {raidAnnouncementRefresh375} from './raid_announcement_refresh375_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
 import {checkClients350} from './raid_clients350_runtime.mjs';
@@ -78,6 +79,15 @@ async function verifiedRaidActors(base,officer,regular){
  const restore=()=>db.batch(old.results.map(c=>db.prepare('UPDATE characters SET verified_at=? WHERE guid=?').bind(c.verified_at,c.guid)));
  return {env,db,at,actor,restore};
 }
+export async function checkCardInteractions401(base,check,api,officerCookie,regularCookie,officer,regular){
+ const {env,actor,restore}=await verifiedRaidActors(base,officer,regular);
+ try{
+   let {o,r}=await actor();
+   await raidAnnouncementRefresh375({env,ok:check,api,officerCookie,regularCookie,o,r});
+   ({o,r}=await actor());
+   await checkVisibility382(env,check,api,officerCookie,regularCookie,o,r);
+ }finally{await restore();}
+}
 export async function checkWebsiteRaidActions340(base,check,api,officerCookie,regularCookie,officer,regular,team,teamForm,feedFetch){
  const {env,restore,actor}=await verifiedRaidActors(base,officer,regular);
  let {o,r}=await actor();
@@ -98,7 +108,6 @@ export async function checkWebsiteRaidActions340(base,check,api,officerCookie,re
    ({o,r}=await actor());
    await checkDiscordAssistants373(env,check,o,r);
    await checkForum342(env,check,api,officerCookie,regularCookie,o,r);
-   await raidAnnouncementRefresh375({env,ok:check,api,officerCookie,regularCookie,o,r});
    ({o,r}=await actor());
    await checkReserves343(env,check,o,r);
    await checkImport343(env,check,api,officerCookie,regularCookie,o,r);
