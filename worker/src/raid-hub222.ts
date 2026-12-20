@@ -433,7 +433,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const waitlist=p.action==='waitlist'||p.action==='waitpick',section=waitlist?'waitlist':'assign';
    if (!mayAssign||!p.revision) throw Error('This event requires a current organizer and an open signup.');
    const target=p.action==='assignpick'||p.action==='waitpick'?selected(i):undefined;
-   const people=await raidAssignmentChoices307(env,a,event,p.until,target?1:p.page,target,waitlist,staff);
+   const people=await raidAssignmentChoices307(env,a,event,p.until,target?1:p.page,target,waitlist);
    if(target){
     const signup=people[0];if(!signup||signup.discord_id!==target)throw Error('This signup is unavailable. Open the current assignments.');
     note=safeDiscordText219(signup.label,64)+' · current assignment: '+(signup.decision==='bench'?'waitlist':signup.decision??'undecided')+'\nOffering a seat asks this player to confirm for this date.'+(event.seat_policy?' An offer can override class, spec and role limits within the total cap.':'');

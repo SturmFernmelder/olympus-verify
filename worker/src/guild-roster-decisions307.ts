@@ -59,19 +59,22 @@ export async function mayAssignRaid307(env:Env,a:GuildActor219,event:CalendarEve
 
 /** The picker contains only actual, currently eligible signups. The optional
  * subject read obtains the revision that will be shown on the decision menu. */
-export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string,waitlist=false,attendanceStaff=false):Promise<Signup[]> {
+export async function raidAssignmentChoices307(env:Env,a:GuildActor219,event:CalendarEvent219,until:number,page:number,subject?:string,waitlist=false):Promise<Signup[]> {
   if (!Number.isSafeInteger(page)||page<1||page>100||!Number.isSafeInteger(until)||until>a.deadline||until<=now()||(subject!==undefined&&!ID.test(subject))) return [];
   const permitted=await manager(env,a,event,8);
   if (!permitted) return [];
   // .399: permission to assist today does not cover yesterday's raid. Check
   // its grant, revocation and continuing eligibility independently in D1.
   let history='NULL';
-  if ((attendanceStaff || permitted.delegated) && a.guild===OLYMPUS_FOREVER_ID && communityFeatures(env).has('attendance')) {
+  // manager() has already proved the actor for this seat review. A published
+  // War Head appointment need not include a second, unrelated Discord role.
+  // Its own SQL condition fences the upcoming and historical dates together.
+  if (a.guild===OLYMPUS_FOREVER_ID && communityFeatures(env).has('attendance')) {
     let scope=permitted.sql;
     if (organizerIds(env).has(a.id)) scope='1';
     else if (permitted.delegated || permitted.officerOwnDates) {
       const delegated=await delegatedDates399(env,a.id,'?5');
-      scope=attendanceStaff && permitted.officerOwnDates ? `(e.created_by=?5 OR ${delegated})` : delegated;
+      scope=permitted.officerOwnDates ? `(e.created_by=?5 OR ${delegated})` : delegated;
     }
     history=`CASE WHEN (e.op_id=e.id OR e.op_id GLOB 'series336:*')
         AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)

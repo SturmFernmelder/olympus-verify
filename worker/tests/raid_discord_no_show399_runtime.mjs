@@ -1,7 +1,9 @@
 // Runs inside .398's Workerd fixture with two real, separately recorded marks.
 import {raidHub222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
-import {captureGuildActor219} from '../src/guild-command-authority219';
+import {captureGuildActor219,guildCalendarRolesNow219} from '../src/guild-command-authority219';
+import {prepareAppointmentPublication} from '../src/site-appointed-identities';
+import {raidAssignmentChoices307} from '../src/guild-roster-decisions307';
 
 export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
   const db=env.DB,date=id(49),at=Math.floor(Date.now()/1000);
@@ -28,7 +30,30 @@ export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
       [all,waiting].every(page=>picker(page).options.some(x=>x.value===r.id&&x.description.includes('2 recorded no-shows'))) &&
       review.content.includes('2 recorded no-shows') && picker(review).options.some(x=>x.value==='accepted:0') &&
       !JSON.stringify(review).includes(id(20)) && JSON.stringify(await current())===JSON.stringify(before));
-    const limited={...env,SITE_ADMINS:'',COMMUNITY_ORGANIZERS:'',ROLE_OFFICER:'1552077551839617104'};
+    // A published War Head can decide seats without an officer role. A
+    // display-only appointment must never retain access to that history.
+    const plain={...env,SITE_ADMINS:'',COMMUNITY_ORGANIZERS:''};
+    const actor=await captureGuildActor219(plain,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:o.id}}},at,at);
+    const original=await db.prepare("SELECT value,updated_at,updated_by FROM site_settings WHERE key='appointed'").first();
+    const office={office_94:'<@'+actor.id+'>'};
+    const publication=await prepareAppointmentPublication(plain,office);
+    if(!publication.ok)throw Error('War Head fixture '+publication.status);
+    try {
+      await sql("INSERT OR REPLACE INTO site_settings(key,value,updated_at) VALUES('appointed',?,unixepoch())",JSON.stringify(publication.stored)).run();
+      const roles=await guildCalendarRolesNow219(plain,actor.id,actor.guild);
+      const choices=await open(actor,button(actor,'assign'),undefined,plain);
+      const selected=await open(actor,picker(choices).custom_id,r.id,plain);
+      check('a published War Head without an officer role sees repeat warnings before deciding a seat',
+        !roles.officer && !roles.council && warned(choices) && warned(selected) && JSON.stringify(await current())===JSON.stringify(before));
+      await sql("UPDATE site_settings SET value=? WHERE key='appointed'",JSON.stringify(office)).run();
+      const noOffice=await raidAssignmentChoices307(plain,actor,{id:date,revision:1,status:'scheduled',starts_at:at+7200},actor.deadline,1);
+      check('an unsigned appointment cannot reopen private Discord assignments',noOffice.length===0);
+    } finally {
+      if(original)await sql("INSERT OR REPLACE INTO site_settings(key,value,updated_at,updated_by) VALUES('appointed',?,?,?)",
+        original.value,original.updated_at,original.updated_by).run();
+      else await db.prepare("DELETE FROM site_settings WHERE key='appointed'").run();
+    }
+    const limited={...plain,ROLE_OFFICER:'1552077551839617104'};
     const officer=await captureGuildActor219(limited,{type:2,data:{name:'raid'},guild_id:o.guild,member:{user:{id:o.id}}},at,at);
     const ownOnly=await open(officer,button(officer,'assign'),undefined,limited);
     check('Discord hides a single in-scope mark and keeps other raiders’ history off member rosters',
