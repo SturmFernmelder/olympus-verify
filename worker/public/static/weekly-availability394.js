@@ -66,7 +66,7 @@ function zonePicker(h,title,zones,zone,change) {
   return h("div",{class:"wa-control"},title,h("div",{class:"wa-zone"},search,select),status);
 }
 
-function myWeek(h,data,zones,device,submit) {
+export function myWeek(h,data,zones,device,submit,standalone=true) {
   const mine=data.mine, selected=new Set(mine?.sizes||[]);
   let zone=mine?.zone||device, mask=(mine?.hours||blank).split(""), previous=null;
   const cells=[], totals=h("strong",{"aria-live":"polite"}), message=h("p",{role:"status"});
@@ -136,10 +136,10 @@ function myWeek(h,data,zones,device,submit) {
     apply(indexes,on);
   }
   const clockOptions=hours.map(t=>[t,hour(t)]);
-  return h("div",{class:"wa-stack"},
+  const panel=h("div",{class:"wa-stack"},
     h("div",{class:"wa-controls"},
       zonePicker(h,"My time zone",zones,zone,v=>{zone=v;showServer();confirmation.hidden=true;message.textContent="Your selected hours now use "+showZone(v)+".";}),
-      h("fieldset",{class:"wa-sizes"},h("legend",{text:"Which raids would you join?"}),sizes.map(s=>
+      standalone&&h("fieldset",{class:"wa-sizes"},h("legend",{text:"Which raids would you join?"}),sizes.map(s=>
         h("label",null,h("input",{type:"checkbox",checked:selected.has(s),onchange:e=>{
           if(e.target.checked)selected.add(s);else selected.delete(s);
           confirmation.hidden=true;
@@ -152,9 +152,10 @@ function myWeek(h,data,zones,device,submit) {
       button("Add hours",()=>range(true)),button("Remove hours",()=>range(false))),
     h("div",{class:"wa-key"},totals,h("span",{text:"✓ Available"}),undo,button("Clear",()=>apply(mask.keys(),false))),
     grid,preview,
-    h("p",{class:"muted",text:"Only raid organizers and officers can see your name, time zone, hours and raid sizes. Your answer lasts one year. Update or withdraw it anytime. Sign up for each raid separately."}),
-    h("div",{class:"btn-row"},save,decline,mine&&button("Withdraw answer",()=>confirm("Remove your entire weekly answer?","Withdraw",()=>submit("withdraw")))),
+    standalone&&h("p",{class:"muted",text:"Only raid organizers and officers can see your name, time zone, hours and raid sizes. Your answer lasts one year. Update or withdraw it anytime. Sign up for each raid separately."}),
+    standalone&&h("div",{class:"btn-row"},save,decline,mine&&button("Withdraw answer",()=>confirm("Remove your entire weekly answer?","Withdraw",()=>submit("withdraw")))),
     confirmation,message);
+  return standalone?panel:{panel,read:()=>({zone,hours:mask.join("")})};
 }
 
 // The week is an explicit reference for offset changes, including folds and gaps.
@@ -300,7 +301,8 @@ export async function mountWeekly394(body,{h,api,live,account}) {
       results.setAttribute("aria-pressed",String(view==="results"));
       content.replaceChildren(view==="results"?dashboard:editor);
     }
-    actions.replaceChildren(...(info.organizer?[own,results]:[]),reload);
+    actions.replaceChildren(...(info.organizer?[own,results]:[]),reload,...(info.titanPilot?
+      [h("a",{class:"btn small",href:"#/community/titan-vanguard",text:"Division II · Titan Vanguard"})]:[]));
     if(!info.organizer)view="mine";
     switchTo(view);
   }

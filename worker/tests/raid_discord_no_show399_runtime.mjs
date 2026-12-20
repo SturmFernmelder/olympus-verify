@@ -4,6 +4,7 @@ import {assertGuildAnswer219} from '../src/guild-commands219';
 import {captureGuildActor219,guildCalendarRolesNow219} from '../src/guild-command-authority219';
 import {prepareAppointmentPublication} from '../src/site-appointed-identities';
 import {raidAssignmentChoices307} from '../src/guild-roster-decisions307';
+import {DISCORD_BOT_OWNER_225 as owner} from '../src/discord-command-owner225';
 
 export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
   const db=env.DB,date=id(49),at=Math.floor(Date.now()/1000);
@@ -20,7 +21,46 @@ export async function checkDiscordNoShow399({env,check,o,r,id,event}) {
   };
   const picker=view=>view.components.flatMap(row=>row.components).find(c=>c.type===3);
   const warned=view=>JSON.stringify(view).includes('recorded no-shows');
+  async function practiceCheck() {
+    // Use the local provider's ordinary two-guild member replies. Only
+    // membership + the pinned installation and owner can open the preview.
+    const local={...env,SITE_ADMINS:owner,DISCORD_BOT_TOKEN:'synthetic-schedule370-officer'};
+    const who={guild_id:o.guild,application_id:local.DISCORD_APP_ID,member:{user:{id:owner}}};
+    const command={...who,type:2,data:{name:'raid',options:[{type:1,name:'hub'}]}};
+    const actor=await captureGuildActor219(local,command,at,at);
+    const channel_id='800000000000000400';
+    const use=async (key,value,flags=64)=>{
+      const result=await raidHub222(local,actor,{...who,type:3,channel_id,message:{id:'800000000000000401',channel_id,flags},
+        data:{custom_id:key,component_type:3,values:[value]}});
+      assertGuildAnswer219(result);
+      return result;
+    };
+    const controls=async () => JSON.stringify((await db.batch([
+      db.prepare('SELECT * FROM community_events ORDER BY id'),
+      db.prepare('SELECT * FROM community_event_signups ORDER BY event_id,discord_id'),
+      db.prepare('SELECT * FROM community_event_attendance ORDER BY event_id,discord_id'),
+      db.prepare('SELECT * FROM community_event_changes ORDER BY rowid'),
+    ])).map(q=>q.results));
+    const before=await controls(), hub=await raidHub222(local,actor,command);
+    assertGuildAnswer219(hub);
+    const choice=picker(hub);
+    check('the private owner menu has an isolated practice option outside the event IDs',
+      choice.options[0].label.includes('PRACTICE') && choice.options[0].value==='practice' &&
+      !JSON.stringify(await raidHub222(env,o,{...command,member:{user:{id:o.id}}})).includes('PRACTICE'));
+    const sample=await use(choice.custom_id,'practice');
+    const review=await use(picker(sample).custom_id,'sample');
+    check('the owner sees the same two-miss assignment warning in a clearly labeled practice raid',
+      [sample,review].every(v=>v.content.includes('PRACTICE') && !JSON.stringify(v).includes(':decision:')) &&
+      picker(sample).options[0].label==='Fernmelder' && picker(sample).options[0].description.includes('2 recorded no-shows') &&
+      review.content.includes('2 recorded no-shows') && picker(review).disabled && !picker(review).options.some(v=>v.value.includes('accepted')));
+    const held=async work=>{try{await work();return false;}catch{return true;}};
+    check('the preview refuses public messages, another organizer, arbitrary subjects and even a forged disabled menu selection',
+      await held(()=>use(choice.custom_id,'practice',0)) && await held(()=>open(o,picker(sample).custom_id,'sample')) &&
+      await held(()=>use(picker(sample).custom_id,r.id)) && await held(()=>use(picker(review).custom_id,'accepted:0')) &&
+      await controls()===before);
+  }
   try {
+    await practiceCheck();
     await db.batch([event(49,20,{at:at+7200}),sql(`INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at)
       SELECT id,?2,'tentative','bench',starts_at,unixepoch() FROM community_events WHERE id=?1`,date,r.id)]);
     const before=await current();

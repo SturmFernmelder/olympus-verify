@@ -1,0 +1,26 @@
+.tv400 .tv-intro{margin:1rem 0 .6rem;line-height:1.6}
+.tv400 .tv-intro strong{display:inline-block;padding:.07rem .48rem;margin-right:.35rem;color:#9df3dd;background:#102b28;border:1px solid #386559;border-radius:4px}
+.tv400 .tv-section{padding:clamp(.5rem,2vw,1.2rem);min-width:0;border:1px solid #484033;background:linear-gradient(140deg,#211e1abd,#090a0ed9 60%);border-radius:6px}
+.tv400 .tv-section h3{color:var(--gold-soft);font-size:1.18rem;display:flex;align-items:center;gap:.7rem}
+.tv400 .tv-section h3 span{display:inline-grid;place-items:center;width:1.72rem;height:1.72rem;font-size:.93rem;color:var(--gold);border:1px solid #987e4b;background:#171315;border-radius:50%}
+.tv400 .tv-fields,.tv400 .tv-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem}
+.tv400 .tv-raid{display:grid;align-content:start;gap:.85rem;padding:0 .85rem .85rem;min-width:0;border:1px solid #52432e;border-radius:5px;background:#101116}
+.tv400 .tv-band{position:relative;isolation:isolate;display:flex;align-items:center;gap:.7rem;margin:0 -.85rem;padding:1rem .85rem;min-height:86px;border-bottom:1px solid #504338}
+.tv400 .tv-band img:first-child{position:absolute;inset:0;z-index:-1;object-fit:cover;width:100%;height:100%;opacity:.36}
+.tv400 .tv-band img+img{border:1px solid #b59457;border-radius:5px;box-shadow:0 1px 6px #000}
+.tv400 .tv-band strong,.tv400 .tv-band small{display:block;color:#fff;text-shadow:0 1px 3px #000}
+.tv400 .tv-band strong{font-size:1.13rem;color:#ffe49b}
+.tv400 .tv-section input[readonly]{color:#9ce3cf;border-color:#35564f;background:#0a1717}
+.tv400 .tv-form :is(select,input[type=text]){min-height:2.55rem}
+.tv400 .tv-form :is(button,select,input):focus-visible{outline:2px solid #ffda84;outline-offset:2px}
+.tv400 .tv-alert{color:#ffcc8d}
+.tv400 .tv-alert:empty{display:none}
+.tv400 .tv-form [hidden]{display:none}
+.tv400 .tv-form .wa-sizes{align-items:center;flex-wrap:wrap}
+.tv400 .tv-form .wa-sizes legend{white-space:normal}
+@media(max-width:860px){
+ .tv400 .tv-fields,.tv400 .tv-cards{grid-template-columns:minmax(0,1fr)}
+ .tv400 .tv-form .wa-grid button{padding-inline:0;min-width:0}
+ .tv400 .tv-form .wa-stack{min-width:0}
+ .tv400 .tv-section{padding:.55rem}
+}

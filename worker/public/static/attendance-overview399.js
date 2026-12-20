@@ -8,12 +8,15 @@ const group = (name, at = 0) => ({
 
 async function readHistory(api, live) {
   const players = new Map(), raids = new Map(), cursors = new Set();
-  let cursor = null, present = 0, noShows = 0;
+  let cursor = null, present = 0, noShows = 0, practice;
   do {
     const url = "/api/community/attendance/overview" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "");
     const page = await api("GET",url,undefined,{live});
     if (!live()) return;
     if (!Array.isArray(page?.raids) || !Array.isArray(page.entries)) invalid();
+    // Practice is an owner-only display sample, never an attendance record.
+    if (!cursor) practice = page.practice;
+    else if (!page.practice) practice = undefined;
     for (const {id,title,startsAt} of page.raids) {
       const at = Math.floor(Date.parse(startsAt) / 1000);
       if (!id || typeof title !== "string" || !Number.isFinite(at)) invalid();
@@ -44,7 +47,7 @@ async function readHistory(api, live) {
       cursors.add(cursor);
     }
   } while (cursor);
-  return {people:[...players.values()], dates:[...raids.values()], present, noShows};
+  return {people:[...players.values()], dates:[...raids.values()], present, noShows, practice};
 }
 
 export async function mountAttendance399(host,{h,api,live,eventHref,fmtShort,serverLabel394}) {
@@ -63,7 +66,7 @@ export async function mountAttendance399(host,{h,api,live,eventHref,fmtShort,ser
   const info = h("p",{class:"muted small",text:"Private to leaders with access to these completed guild raids. Records normally expire 30 days after each raid. Two recorded no-shows flag a raider for review. Other absences and missing records never count. Leaders still choose seats."});
   if (!dates.length) {
     host.replaceChildren(info,h("p",{text:"No completed raids are available to review."}));
-    return;
+    return data.practice;
   }
   const choose = (label,options) => h("select",{"aria-label":label},options.map(([value,text])=>h("option",{value,text})));
   const view = choose("Group attendance by",[["player","Raider"],["raid","Raid date"]]);
@@ -125,4 +128,5 @@ export async function mountAttendance399(host,{h,api,live,eventHref,fmtShort,ser
   search.addEventListener("input",draw);
   host.replaceChildren(info,stats,tools,status,results,more);
   draw();
+  return data.practice;
 }

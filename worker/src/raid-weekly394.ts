@@ -10,7 +10,9 @@ import {captureWebRaidPlanner340,weeklyViewer394} from './raid-web-authority340'
 import {guildActorFence219,guildCalendarRolesNow219} from './guild-command-authority219';
 import {eventParticipantNameSql226} from './guild-event-owner226';
 import {zoneList380} from './raid-zones380';
-import {weeklyPrefix394,weeklySource394} from './raid-weekly-data394';
+import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400} from './raid-weekly-data394';
+import {invited400,titanAnswer400,character400,person400} from './raid-titan400';
+import {APPLICATION_SPECS_219} from './application-specs219';
 import {weeklyHistorySql394} from './raid-weekly-history394';
 
 const denied=()=>apiJson({error:'weekly_access',message:'Sign in with your current Discord server account.'},403);
@@ -62,16 +64,20 @@ const vote=(r:Row)=>({zone:r.zone,hours:r.hours,sizes:JSON.parse(r.sizes) as num
 
 export async function weeklyAvailability394(request:Request,env:Env,ctx:CommunityContext,b:Record<string,unknown>) {
   if(!ctx.subject||!ctx.capabilities.applicantWrite||ctx.facts.banned)return denied();
-  const mode=b.mode,write=mode!=='read';
+  const pilot=b.action==='titan400',mode=b.mode,write=mode!=='read';
+  const {subject:s,check}=captureCommunitySubject(ctx.subject);
+  const id=s.discordId,titanPilot=await invited400(id);
+  check();
+  if(pilot&&!titanPilot)return denied();
   const keys=mode==='read'?'action,mode':mode==='withdraw'?'action,mode,revision,viewer':
-    mode==='save'?'action,hours,mode,revision,sizes,viewer,zone':null;
+    mode==='save'?(pilot?'action,answer,mode,revision,viewer':'action,hours,mode,revision,sizes,viewer,zone'):null;
   if(new URL(request.url).search||!keys||Object.keys(b).sort().join(',')!==keys)return invalid();
-  const choice=mode==='save'?selection(b):null;
-  if(mode==='save'&&!choice)return invalid();
+  const titan=pilot&&mode==='save'?titanAnswer400(b.answer):null;
+  const choice=pilot?titan:mode==='save'?selection(b):null;
+  if(mode==='save'&&!choice)return pilot?apiJson({error:'titan_input',message:'Check your character, build, hours and leadership choices.'},400):invalid();
   const rev=b.revision;
   if(write&&(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0))return invalid();
-  const {subject:s,check}=captureCommunitySubject(ctx.subject);
-  const id=s.discordId,key=weeklyPrefix394+s.accountIncarnation+':'+(s.privacyGeneration??'-');
+  const key=(pilot?titanPrefix400:weeklyPrefix394)+s.accountIncarnation+':'+(s.privacyGeneration??'-');
   const viewer=await weeklyViewer394(ctx);
   if(write&&viewer!==b.viewer)return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the poll.'},403);
   try{
@@ -80,34 +86,41 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     const gate=access?.actor?guildActorFence219(env,access.actor,1):access?'1':'0';
     const reads=[
       env.DB.prepare(`SELECT (${gate}) AS organizer WHERE ${standing('?1')}`).bind(id),
-      env.DB.prepare(`SELECT ${columns},w.value->>'revision' AS revision FROM site_settings w
+      env.DB.prepare(`SELECT ${columns},w.value->>'revision' AS revision,w.value->>'profile' AS profile FROM site_settings w
         WHERE w.key=?1 AND w.updated_by=?2 AND w.value->>'retain'>unixepoch()`).bind(key,id)
     ];
     if(access){
       // One snapshot for the entire poll. Recheck account incarnation, active
       // privacy generation and website eligibility for every respondent.
+      const extra=pilot?`w.key,w.value->>'profile' AS profile,
+        (w.value->>'$.profile.linked'=1 AND EXISTS(SELECT 1 FROM characters c WHERE ${character400('u.discord_id')}
+          AND c.name=(w.value->>'$.profile.first')||' '||(w.value->>'$.profile.last'))) AS verified,`:'';
       reads.push(env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,
-        ${columns},${access.history.sql} AS history ${weeklySource394}
+        ${extra}${columns},${access.history.sql} AS history ${pilot?titanSource400:weeklySource394}
         AND (${gate}) AND ${standing('?1')}
         AND u.in_server=1 AND u.denied=0 AND (ps394.subject_id IS NULL OR ps394.state='active')
         AND ${standing('u.discord_id')} ORDER BY w.key`).bind(id,...access.history.values));
     }
+    if(pilot)reads.push(env.DB.prepare(`SELECT DISTINCT c.name FROM characters c
+      WHERE ${character400('?1')} AND ${standing('?1')} ORDER BY c.name`).bind(id));
     let result;
     if(write){
       // Withdrawal removes the vote immediately. A version-only record stops
       // an older, still-open initial form from restoring the withdrawn vote.
       const value=JSON.stringify({...choice,revision:nextRevision(rev as number)});
       const fence=fenceSql('applicantWrite',1,2,3,s.privacyGeneration,s.accountIncarnation);
+      const linked=titan?.profile.linked;
+      const match=linked?`AND EXISTS(SELECT 1 FROM characters c WHERE ${character400('?1')} AND c.name=?8)`:'';
       const save=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
         SELECT ?4,json_set(?5,'$.retain',unixepoch()+31536000),?1,unixepoch()
-        WHERE ${fence} AND ${standing('?1')} AND coalesce((
+        WHERE ${fence} AND ${standing('?1')} ${match} AND coalesce((
           SELECT value->>'revision' FROM site_settings WHERE key=?4 AND updated_by=?1
           AND value->>'retain'>unixepoch()),0)=?6
           AND (?7=1 OR EXISTS(SELECT 1 FROM site_settings WHERE key=?4 AND updated_by=?1
             AND value->>'retain'>unixepoch() AND value->>'hours' IS NOT NULL))
         ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
         WHERE site_settings.updated_by=excluded.updated_by`)
-        .bind(id,s.sessionVersion,s.expiresAt,key,value,rev,choice?1:0);
+        .bind(id,s.sessionVersion,s.expiresAt,key,value,rev,choice?1:0,...(linked?[titan.profile.first+' '+titan.profile.last]:[]));
       const written=await admitted(env,ctx,[save,...reads]);
       if(written===FENCE_REFUSED)return changed();
       result=written.slice(1);
@@ -119,10 +132,17 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     check();
     const allowed=result[0]!.results[0] as {organizer:number}|undefined;
     if(!allowed)return denied();
-    const mine=result[1]!.results[0] as (Row&{revision:number})|undefined;
+    const mine=result[1]!.results[0] as (Row&{revision:number;profile:string})|undefined;
+    if(pilot){
+      const responses=allowed.organizer===1?await Promise.all((result[2]!.results as Parameters<typeof person400>[0][]).map(person400)):undefined;
+      check();
+      return apiJson({ok:true,account:id,viewer,zones:zoneList380(),specs:APPLICATION_SPECS_219,revision:mine?.revision??0,
+        characters:(result[result.length-1]!.results as {name:string}[]).map(r=>r.name),
+        mine:mine?.hours?{...vote(mine),...JSON.parse(mine.profile)}:null,organizer:allowed.organizer===1,responses});
+    }
     const responses=allowed.organizer===1?(result[2]!.results as (Row&{name:string;history:string})[])
       .map(r=>({name:r.name,...vote(r),history:JSON.parse(r.history) as number[]})):undefined;
-    return apiJson({ok:true,account:id,viewer,zones:zoneList380(),revision:mine?.revision??0,
+    return apiJson({ok:true,account:id,viewer,zones:zoneList380(),titanPilot,revision:mine?.revision??0,
       mine:mine?.hours?{...vote(mine),revision:mine.revision}:null,organizer:allowed.organizer===1,responses});
   }catch{
     return apiJson({error:'weekly_unavailable',message:'Reload the poll to check your current vote.'},503);

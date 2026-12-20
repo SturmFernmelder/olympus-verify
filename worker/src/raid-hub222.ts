@@ -18,6 +18,8 @@ import { destination } from './community-event-delivery';
 import { approvedPosting381, STAFF_PREVIEW381 } from './raid-meta381';
 import { runEventReminders } from './community-event-reminders';
 import { currentGuildActor219, guildCalendarRolesNow219, type GuildActor219 } from './guild-command-authority219';
+import { capturePrivateComponent280 } from './private-component280';
+import { practiceSignup400 } from './raid-attendance399';
 import { communityFeatures } from './community-context';
 import { readCalendar219, createCalendar219, calendarRoster219, attendanceCalendar219, rsvpCalendar219, eventId219, type CalendarEvent219 } from './guild-calendar219';
 import { consentCalendarReminder219 } from './guild-reminder219';
@@ -56,7 +58,7 @@ import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirma
 import {visibility382,visibilityState382} from './raid-visibility382';
 import {beginRaid380,continueRaid380,isSchedule380} from './raid-schedule380';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
-type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
+type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;disabled?:boolean;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
 export type HubRow222={type:1;components:(Button222|Select222)[]};
 export interface HubAnswer222 {content?:string;embeds?:GuildEmbed219[];components?:HubRow222[]}
 const CID=/^r222:([0-9]{17,20}):([0-9]{10}):([a-z]{2,10}):(-|[A-Za-z0-9_-]{22}):([0-9]{1,9}):([0-9]{1,3})(?::([0-9]{17,20}))?$/;
@@ -77,6 +79,13 @@ function parsed(i:Interaction,a:GuildActor219){
 function cid(a:GuildActor219,action:string,event?:Pick<CalendarEvent219,'id'|'revision'>,page=1,target?:string){return ['r222',a.id,a.deadline,action,event?.id??'-',event?.revision??0,page,...(target?[target]:[])].join(':');}
 const button=(label:string,id:string,style=2):Button222=>({type:2,style,label,custom_id:id});
 const row=(...components:(Button222|Select222)[]):HubRow222=>({type:1,components});
+type AssignmentView400={label:string;decision:string|null;repeat_no_shows:number|null};
+const signupOption400=(s:AssignmentView400,value:string)=>({label:plainDiscordLabel280(s.label,80)||'Member',value,
+ description:(s.repeat_no_shows?'⚠️ '+s.repeat_no_shows+' recorded no-shows · ':'')+(s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment')});
+const assignmentReview400=(s:AssignmentView400,seatPolicy=false)=>
+ safeDiscordText219(s.label,64)+' · current assignment: '+(s.decision==='bench'?'waitlist':s.decision??'undecided')+'\nOffering a seat asks this player to confirm for this date.'+(seatPolicy?' An offer can override class, spec and role limits within the total cap.':'')+
+ (s.repeat_no_shows?'\n⚠️ **'+s.repeat_no_shows+' recorded no-shows** in past raids you can review.':'');
+const seatActions400=[['Offer seat for confirmation','accepted'],['Place on officer waitlist','bench'],['Decline signup','declined'],['Clear decision','clear']] as const;
 const transferButton392=(a:GuildActor219,event:Pick<CalendarEvent219,'id'|'revision'>,label='Raid-Helper RSVP')=>
   button(label,cid(a,'opsview',event,tools343.findIndex(t=>t.key==='transfer')+1),1);
 function selected(i:Interaction,type=3){const values=i.data?.values;if(i.type!==3||i.data?.component_type!==type||!Array.isArray(values)||values.length!==1||typeof values[0]!=='string')throw Error('Choose one current option.');return values[0];}
@@ -210,6 +219,32 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  const host=destination(env)!.host,roles=await guildCalendarRolesNow219(env,a.id,a.guild);
  if(!await currentGuildActor219(env,a))throw Error('Current guild eligibility could not be confirmed.');
  const staff=roles.officer;
+ // The practice option is outside the event ID alphabet/length. Never pass
+ // it through the calendar or give the preview a real decision control.
+ const practice=staff&&a.verification==='bot-owner'&&a.guild===OLYMPUS_FOREVER_ID&&i.guild_id===a.guild&&
+   i.member?.user.id===a.id&&communityFeatures(env).has('attendance')&&communityFeatures(env).has('events')?
+   practiceSignup400(env,a.id):undefined;
+ const opening=p.action==='choose'&&i.data?.values?.[0]==='practice';
+ if(opening||p.action==='practice'||p.action==='practpick'||p.action==='practlock'){
+  const reviewing=p.action==='practpick';
+  if(!practice||p.id!=='-'||p.revision!==0||p.page!==1||p.target||p.action==='practlock'||
+     !capturePrivateComponent280(env,i,now(),'hub')(a.id)||
+     (opening||reviewing?selected(i)!==(reviewing?'sample':'practice'):i.data?.component_type!==2))
+    throw Error('Open the private raid hub again.');
+  const sample={label:practice.displayName,decision:null,repeat_no_shows:practice.repeatNoShows};
+  const back=button('Raid hub',cid(a,'hub'));
+  return {content:'**PRACTICE · Private raid** · Two sample no-shows. No attendance, signups or seats can change.'+
+    (reviewing?'\n\n'+assignmentReview400(sample):''),
+   embeds:[{title:'PRACTICE · Hyjal Summit 20',color:palette357.gold,
+     description:'Choose a sample signup to see the warning before offering a seat.',
+     footer:{text:'Preview only · Decisions disabled'}}],
+   components:reviewing?[
+    row({type:3,custom_id:cid(a,'practlock'),placeholder:'Set this signup’s officer decision',disabled:true,min_values:1,max_values:1,
+      options:seatActions400.map(([label],n)=>({label,value:'sample'+n}))}),
+    row(button('Practice assignments',cid(a,'practice')),back)]:[
+    row({type:3,custom_id:cid(a,'practpick'),placeholder:'Choose a signed-up member',min_values:1,max_values:1,options:[signupOption400(sample,'sample')]}),
+    row(back)]};
+ }
  let note='',event:CalendarEvent219|undefined;
  // Keep accepting already opened ISO forms for their remaining Discord lifetime.
  if(i.type===5&&p.action==='save'){
@@ -436,14 +471,12 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    const people=await raidAssignmentChoices307(env,a,event,p.until,target?1:p.page,target,waitlist);
    if(target){
     const signup=people[0];if(!signup||signup.discord_id!==target)throw Error('This signup is unavailable. Open the current assignments.');
-    note=safeDiscordText219(signup.label,64)+' · current assignment: '+(signup.decision==='bench'?'waitlist':signup.decision??'undecided')+'\nOffering a seat asks this player to confirm for this date.'+(event.seat_policy?' An offer can override class, spec and role limits within the total cap.':'');
-    if(signup.repeat_no_shows)note+='\n⚠️ **'+signup.repeat_no_shows+' recorded no-shows** in past raids you can review.';
+    note=assignmentReview400(signup,!!event.seat_policy);
     components.push(row({type:3,custom_id:cid(a,'decision',event,1,target),placeholder:'Set this signup’s officer decision',min_values:1,max_values:1,
-     options:[['Offer seat for confirmation','accepted'],['Place on officer waitlist','bench'],['Decline signup','declined'],['Clear decision','clear']].map(([label,value])=>({label:label!,value:value+':'+signup.decision_revision}))}));
+     options:seatActions400.map(([label,value])=>({label,value:value+':'+signup.decision_revision}))}));
    }else{
     if(people.length)components.push(row({type:3,custom_id:cid(a,waitlist?'waitpick':'assignpick',event),placeholder:waitlist?'Choose a waitlisted signup':'Choose a signed-up member',min_values:1,max_values:1,
-     options:people.slice(0,20).map(s=>({label:plainDiscordLabel280(s.label,80)||'Member',value:s.discord_id,
-      description:(s.repeat_no_shows?'⚠️ '+s.repeat_no_shows+' recorded no-shows · ':'')+(s.decision==='bench'?'Officer waitlist':s.decision??'Awaiting assignment')}))}));
+     options:people.slice(0,20).map(s=>signupOption400(s,s.discord_id))}));
     else note=waitlist?'No eligible signups are on this waitlist page.':'No eligible signups on this page.';
     const pages:Button222[]=[];
     if(p.page>1)pages.push(button('Previous signups',cid(a,section,event,p.page-1)));
@@ -583,7 +616,9 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
     }
   }
  }else{
-  if(events.length)components.push(row({type:3,custom_id:cid(a,'choose',undefined,p.page),placeholder:'Choose a raid or guild event',min_values:1,max_values:1,options:events.slice(0,5).map(e=>({label:plainDiscordLabel280(e.title,80),value:e.id,description:pickLabel357(e)}))}));
+  const options=events.slice(0,5).map(e=>({label:plainDiscordLabel280(e.title,80),value:e.id,description:pickLabel357(e)}));
+  if(practice&&p.action==='hub'&&p.page===1)options.unshift({label:'PRACTICE · Repeat no-show warning',value:'practice',description:'Private sample raid · Decisions disabled'});
+  if(options.length)components.push(row({type:3,custom_id:cid(a,'choose',undefined,p.page),placeholder:'Choose a raid or guild event',min_values:1,max_values:1,options}));
   const view=history?'history':'hub';
   const nav:Button222[]=[button('Find raid or ID…',cid(a,'find'),1),button(history?'Upcoming raids':'Raid history',cid(a,history?'hub':'history'))];
   if(p.page>1)nav.push(button('Previous events',cid(a,view,undefined,p.page-1)));

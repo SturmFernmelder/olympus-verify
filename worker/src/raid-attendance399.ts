@@ -10,6 +10,15 @@ import { assistantSql373 } from './raid-assistants373';
 import { deliveryRoles350 } from './raid-resources343-provider';
 import { portalAuthority370 } from './portal-authority370';
 import { consumeRateLimit280, rateLimitHeaders280 } from './soft-rate-limit280';
+import { discordCommandOwner225 } from './discord-command-owner225';
+import { validForeverInstall, foreverRaidMode } from './forever-discord';
+
+// .400: Fernmelder's private visual check never supplies an event, member
+// reference or revision. Each surface must first prove its current viewer.
+export function practiceSignup400(env: Env, viewer: string) {
+  if (!validForeverInstall(env) || !foreverRaidMode(env) || !discordCommandOwner225(env,viewer,env.GUILD_ID)) return;
+  return {displayName:'Fernmelder', character:'Fern Melder', raidRole:'healer', repeatNoShows:2};
+}
 
 // Static SQL expressions only. Callers check the current attendee and reviewer's
 // authority on the upcoming date. Re-evaluate each past date independently.
@@ -108,7 +117,9 @@ export async function overview399(request: Request, env: Env, ctx: CommunityCont
   if (parts && (digest!==parts[1] || offset>=rows.length)) return apiJson({error:'cursor_stale'},409);
   const page = rows.slice(offset,offset+pageSize);
   const raids = new Map(page.map(r=>[r.id,{id:r.id,title:r.title,startsAt:secondsToIso(r.starts_at)}]));
-  return apiJson({raids:[...raids.values()],entries:page.filter(r=>r.ref!==null).map(r=>({
+  const practice = ctx.capabilities.communityStaff && viewer.id===ctx.subject?.discordId
+    ? practiceSignup400(env,viewer.id) : undefined;
+  return apiJson({practice,raids:[...raids.values()],entries:page.filter(r=>r.ref!==null).map(r=>({
     eventId:r.id,ref:r.ref,displayName:r.name||'Member',state:r.state,noShow:r.no_show===1,
   })),nextCursor: offset+pageSize<rows.length ? encodeCursor(['overview399',digest,offset+pageSize]) : null});
 }

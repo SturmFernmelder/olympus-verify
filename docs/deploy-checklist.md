@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .400 · Private division poll and practice seat review · 20 December 2026
+
+- The three invited accounts can open the separate Titan Vanguard poll from Weekly availability. Named analysis additionally requires organizer access. Use synthetic accounts in local Workerd for saves, withdrawals, revocation, expired forms, account copies, erasure and verified character ownership. Verify that the general poll and real events stay separate.
+- Check all 168 hours, server time across DST, flex roles, same-size attendance, partial groups, swaps, replacements and the copied lineup. A draft stays in the page. Check the original missed seat and actual replacement separately on the real attendance page. No missing log or substitution is a no-show finding.
+- For live acceptance open the private poll read-only. Check Fernmelder's sample via Attendance & no-shows and the private Forever raid hub. Look for two clearly labeled sample absences with the decision controls disabled. No event, RSVP, attendance, notification or Discord command registration is needed.
+- Run the current release gates, restore a fresh D1 backup and compare its catalogue, then check public routes, served identity, first cron, RT-16 and all real replies, seats, events, attendance and delivery receipts. No schema or provider change. Keep the poll invitation-only and announcements off. For a rollback preserve the new privacy copy and erasure logic on any forward repair once the first reply exists.
+
 ## Build .399 · Raid attendance overview · 20 December 2026
 
 - Verify the attendance overview from the raid planner and calendar. Compare by player and date with the completed raids the viewer may review. The existing 30-day retention after each raid applies. Private team calendars and ordinary events stay separate.

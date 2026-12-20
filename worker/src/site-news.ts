@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".400", date: "2026-12-20", lines: [
+    "Invited raid planners can compare weekly schedules, role coverage and five-player groups in a private draft. Drafts leave all actual signups and attendance unchanged."
+  ]},
   {build: ".399", date: "2026-12-20", lines: [
     "Raid leaders can review completed guild raids by player or date in Raid attendance. Two or more recorded no-shows trigger a private reminder during seat review on the website and in Discord.",
     "Corrections update the count. A missing attendance record, an ordinary absence or a standby signup never counts as a no-show. Leaders still choose every seat."

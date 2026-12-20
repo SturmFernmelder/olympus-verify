@@ -467,6 +467,8 @@ async function browserScenario(progress) {
   await checkDelete398(root,assert,until);
   const {checkAttendance399}=await import('/fixture-attendance399.js');
   await checkAttendance399(root,assert,until);
+  const {checkTitan400}=await import('/fixture-titan400.js');
+  await checkTitan400(root,assert,until);
   return {width:innerWidth,checks};
 }
 
@@ -549,7 +551,14 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
     res.end(await fs.readFile(new URL('./attendance_overview399_browser.mjs',import.meta.url)));return;
   }
-  if(['/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js','/static/attendance-import397.js','/static/raid-log397.js','/static/attendance-overview399.js'].includes(req.url)){
+  if(req.url==='/fixture-titan400.js'){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end(await fs.readFile(new URL('./titan400_browser.mjs',import.meta.url)));return;
+  }
+  if(['/static/titan400.css','/static/titan-analysis400.css'].includes(req.url)){
+    res.setHeader('Content-Type','text/css');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
+  }
+  if(['/static/titan400.js','/static/titan-analysis400.js','/static/weekly-time394.js','/static/weekly-availability394.js','/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js','/static/attendance-import397.js','/static/raid-log397.js','/static/attendance-overview399.js'].includes(req.url)){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
   }
   if(/^\/static\/wow\/(?:talents\/)?[a-z0-9_-]+\.(?:jpg|png|woff2)$/.test(req.url)){

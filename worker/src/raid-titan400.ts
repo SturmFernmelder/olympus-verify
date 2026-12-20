@@ -1,0 +1,50 @@
+import {APPLICATION_SPECS_219} from './application-specs219';
+import {cleanTimeZone} from './site-data';
+import {DISCORD_BOT_OWNER_225} from './discord-command-owner225';
+
+// Bind invitations to immutable Discord accounts, never a handle, role, or link.
+// These are account selectors, not secrets or bearer credentials.
+const invited=new Set([
+  '545f0fec53f043d9c0d2dd095cfb250937ef7c94577dda94ec654e40616c3966',
+  '2ecfc7b46b8078c038ae3a28d68c83955770cdf435adf1fd77e67c6239c7dbde'
+]);
+async function digest(text:string) {
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+  return [...bytes].map(n=>n.toString(16).padStart(2,'0')).join('');
+}
+export async function invited400(id:string) {
+  return id===DISCORD_BOT_OWNER_225 || invited.has(await digest('titan400/'+id));
+}
+export const character400=(id:string)=>'c.discord_id='+id+" AND c.status='member' AND c.verified_at IS NOT NULL "+
+  'AND c.guid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM characters d WHERE d.guid=c.guid AND d.name_key<>c.name_key)';
+
+const roles=['tank','healer','melee','ranged'];
+const name=(v:unknown):v is string=>typeof v==='string'&&/^\p{L}[\p{L}\p{M}'’-]{0,23}$/u.test(v);
+function fields(v:unknown,limit:number):v is string {
+  return typeof v==='string' && v.trim()===v && v.length<=limit &&
+    /^[\p{L}\p{M}\p{N} .,'’!?():+&/-]*$/u.test(v) && !/\d{12}/.test(v);
+}
+function subset<T>(v:unknown,options:T[]):v is T[] {
+  return Array.isArray(v)&&v.length<=options.length&&new Set(v).size===v.length&&v.every(x=>options.includes(x));
+}
+export function titanAnswer400(input:unknown) {
+  if(!input||typeof input!=='object'||Array.isArray(input))return null;
+  if(Object.keys(input).sort().join(',')!=='cls,first,flex,guild,hours,last,lead,linked,notes,other,role,sizes,spec,standby,zone')return null;
+  const {first,last,guild,linked,cls,spec,role,flex,sizes,other,lead,standby,notes,zone,hours}=input as Record<string,unknown>;
+  if(!name(first)||!name(last)||!fields(guild,48)||!guild||typeof linked!=='boolean'||
+    (linked && guild!=='OLYMPUS PRIME')||typeof cls!=='string'||!Object.hasOwn(APPLICATION_SPECS_219,cls)||
+    typeof spec!=='string'||!APPLICATION_SPECS_219[cls]!.some(v=>v.key===spec)||
+    typeof role!=='string'||!roles.includes(role)||!subset(flex,roles)||flex.includes(role)||
+    !subset(sizes,[40,20,10])||!subset(other,[40,20,10])||other.some(s=>sizes.includes(s))||
+    !subset(lead,[20,10])||lead.some(s=>!sizes.includes(s))||typeof standby!=='boolean'||!fields(notes,160)||
+    typeof zone!=='string'||zone!==cleanTimeZone(zone)||typeof hours!=='string'||!/^[01]{168}$/.test(hours))return null;
+  return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,standby,notes}};
+}
+type PilotRow={name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
+export async function person400(r:PilotRow) {
+  const p=JSON.parse(r.profile);
+  return {id:(await digest('draft/'+r.key)).slice(0,24),accountLabel:r.name,name:p.first+' '+p.last,
+    verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
+    lead:p.lead,other:p.other,standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
+    hours:r.hours,zone:r.zone,updated:r.updated};
+}
