@@ -463,6 +463,8 @@ async function browserScenario(progress) {
   await (await import('/fixture-divisions357.js')).checkDivisions357({root,h,frame,renderRaidTeams,team,data,assert,until,fits});
   const {checkRoster357}=await import('/fixture-roster357.js');
   await checkRoster357(root,assert);
+  const {checkDelete398}=await import('/fixture-delete398.js');
+  await checkDelete398(root,assert,until);
   return {width:innerWidth,checks};
 }
 
@@ -533,11 +535,15 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
     res.end(await fs.readFile(new URL('./raid_roster357_browser.mjs',import.meta.url)));return;
   }
+  if(req.url==='/fixture-delete398.js'){
+    res.setHeader('Content-Type','text/javascript; charset=utf-8');
+    res.end(await fs.readFile(new URL('./calendar_delete398_browser.mjs',import.meta.url)));return;
+  }
   if(req.url==='/fixture-divisions357.js'){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
     res.end(await fs.readFile(new URL('./raid_divisions357_browser.mjs',import.meta.url)));return;
   }
-  if(['/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js'].includes(req.url)){
+  if(['/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js','/static/attendance-import397.js','/static/raid-log397.js'].includes(req.url)){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
   }
   if(/^\/static\/wow\/(?:talents\/)?[a-z0-9_-]+\.(?:jpg|png|woff2)$/.test(req.url)){
@@ -547,7 +553,7 @@ const server=http.createServer(async(req,res)=>{
     // Exercise the real IIFE's private views without booting the site or signing a member in.
     const source=await fs.readFile(new URL('app.js',assets),'utf8');
     res.setHeader('Content-Type','text/javascript; charset=utf-8');
-    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'S.signedIn=true;S.user={id:"fixture"};return {h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm,syncCalendarAddress393};})();'));return;
+    res.end('export default '+source.replace(/\brender\(\);\s*\}\)\(\);\s*$/, 'S.signedIn=true;S.user={id:"fixture"};return {h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm,syncCalendarAddress393,S,communityEvent,organizerAttendance};})();'));return;
   }
   if(req.url==='/fixture-planner-tools.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_planner_tools340_browser.mjs',import.meta.url)));return;}
   if(req.url==='/fixture-guild-planner.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL('./raid_guild_planner340_browser.mjs',import.meta.url)));return;}

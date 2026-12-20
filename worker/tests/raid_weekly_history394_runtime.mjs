@@ -1,5 +1,6 @@
 import {weeklySource394} from '../src/raid-weekly-data394';
 import {checkAttendance397} from './raid_attendance397_runtime.mjs';
+import {checkNoShows398} from './raid_no_show398_runtime.mjs';
 
 // The caller has one current response from r, interested in all three sizes.
 export async function checkWeeklyHistory394({env,check,api,officerCookie,regularCookie,o,r}) {
@@ -38,6 +39,7 @@ export async function checkWeeklyHistory394({env,check,api,officerCookie,regular
     ]);
     check('weekly history excludes generic events, bad dates, unsupported sizes, missing observations and accepted seats alone',await sizes([]));
     await checkAttendance397({env,check,api,officerCookie,regularCookie,o,r,id,sizes});
+    await checkNoShows398({env,check,api,officerCookie,regularCookie,o,r,id,sizes,event});
     await db.batch([
       event(13,40),record(13,'present','late'),
       event(14,40),record(14),

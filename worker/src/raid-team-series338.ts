@@ -1,3 +1,4 @@
+import {availableEventId398} from './event-tombstone398';
 import type {Env} from './env';
 import {now} from './db';
 import {communityFeatures,randomToken} from './community-context';
@@ -128,7 +129,7 @@ export async function advanceTeamSeries338(env:Env,raw:Raw):Promise<string>{
  const gate=discordMemberFenceSql(2,p.generation,p.birth);
  const newState:State={...s,anchor:event,wall:next.wall,due:next.at-ahead,check:at,held:false};
  const sql=[env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?4 AND ${gate}
-    AND ?10>unixepoch() AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?9)
+    AND ?10>unixepoch() AND ${availableEventId398('?9')} AND NOT EXISTS(SELECT 1 FROM community_events WHERE id=?9)
     AND EXISTS(SELECT 1 FROM community_events e,raid_team_events316 x,raid_teams316 t,community_event_changes h
       WHERE e.id=?5 AND t.id=?6 AND e.created_by=?2 AND t.status<>'inactive' AND ${teamEvent} AND ${raidTeamManagerSql316('t.id','?2')}
       AND h.event_id=e.id AND h.actor IS NULL AND ${mark('h',template)} AND json_extract(h.fields,'$[1]')=?7 AND json_extract(h.fields,'$[2]')=?11

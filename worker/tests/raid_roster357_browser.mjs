@@ -1,7 +1,7 @@
 export async function checkRoster357(root, check) {
   const app=document.createElement('div');
   app.id='app';root.replaceChildren(app);
-  const {default:{h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm,syncCalendarAddress393}}=await import('/fixture-event-ui.js');
+  const {default:{h,discordEventLink,signupsPanel,eventCard,rsvpForm,raidApplicationSteps374,eventForm,syncCalendarAddress393,organizerAttendance}}=await import('/fixture-event-ui.js');
   const e={id:'R'.repeat(22),title:'Raid test',canManage:true,organizer:{displayName:'Fixture lead'},revision:2,signupGeneration:1,
     status:'scheduled',startsAt:new Date(Date.now()+86400000).toISOString(),signupClosesAt:new Date(Date.now()+7200000).toISOString(),
     capacity:10,durationMin:180,counts:{yes:7,no:1,tentative:2,accepted:4,confirmed:2,waitlisted:1,provisional:1,earlier:1,byRole:{tank:1,healer:2,damage:3}},
@@ -417,5 +417,48 @@ export async function checkRoster357(root, check) {
       !limited.textContent.includes('Scout') && !limited.outerHTML.includes('111111111111111111') &&
       !limited.outerHTML.includes('1581033163721805924') && limited.textContent.includes('Only organizers') &&
       !limited.querySelector('#f-ev-post').disabled && !limited.querySelector('#f-ev-channel').disabled);
+  }finally{window.fetch=before;}
+  try{
+    app.replaceChildren();
+    const seat={eventRevision:2,signupRevision:4,decisionRevision:3}, marks=[];
+    const player={ref:'p',displayName:'Confirmed player',rsvp:'yes',noShowSeat:seat,noShow:false,noShowCount:1,lastOtherNoShowAt:'2026-12-05T02:00:00Z'};
+    const ended={...e,isRaid:true,startsAt:new Date(Date.now()-86400000).toISOString()};
+    let locked=false;
+    window.fetch=async(url,init)=>{
+      if(!String(url).startsWith('/api/'))return before(url,init);
+      if(init.method==='GET' && url==='/api/community/event/attendance?id='+e.id) {
+        return Response.json({event:ended,attendanceLocked:locked,attendance:[player,{ref:'t',displayName:'Pending player',rsvp:'tentative'}]});
+      }
+      if(init.method==='POST' && url==='/api/community/attendance/record'){
+        const entry=JSON.parse(init.body).entries[0];
+        marks.push(entry);
+        return Response.json({results:[{ref:entry.ref,result:'ok',entry:{attendance:{state:entry.state==='no_show'?'absent':entry.state,
+          revision:entry.revision+1,recordedAt:new Date().toISOString()}}}]});
+      }
+      throw Error('Unexpected attendance request');
+    };
+    await organizerAttendance(app,e.id);
+    const [ready,unconfirmed]=app.querySelectorAll('select.rp-attendance-state');
+    const show=app.querySelector('[aria-label="Filter attendance"]'), tr=ready.closest('tr'), save=tr.querySelector('button');
+    check('a confirmed seat offers No-show only to the recorder and keeps the import controls visible',
+      !!ready.querySelector('option[value=no_show]')&&!unconfirmed.querySelector('option[value=no_show]')&&
+      app.querySelector('[aria-label="Evidence source"]')&&tr.textContent.includes('1 no-show'));
+    type(ready,'no_show');
+    check('merely choosing No-show has no effect', !marks.length && tr.dataset.mark==='');
+    save.click(); save.click(); await until(()=>tr.dataset.mark==='no_show');
+    type(show,'repeat');
+    check('one explicit no-show carries the seat revisions and updates repeat counts on screen',
+      marks.length===1 && marks[0].state==='no_show' && marks[0].seat.decisionRevision===3 && marks[0].revision===0 &&
+      !tr.hidden && unconfirmed.closest('tr').hidden && tr.textContent.includes('2 no-shows'));
+    type(ready,'excused'); save.click(); await until(()=>tr.hidden);
+    type(show,'all');
+    check('an excused correction leaves history only and a mobile-friendly table',
+      marks.length===2 && marks[1].revision===1 && !marks[1].seat && tr.textContent.includes('1 no-show') &&
+      !tr.hidden && app.scrollWidth<=innerWidth+1);
+    locked=true;
+    app.replaceChildren();
+    await organizerAttendance(app,e.id);
+    check('locked attendance is read-only, including import and no-show controls',
+      [...app.querySelectorAll('select.rp-attendance-state')].every(el=>el.disabled)&&!app.querySelector('[aria-label="Evidence source"]'));
   }finally{window.fetch=before;}
 }

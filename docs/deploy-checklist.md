@@ -2,6 +2,13 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .398 · Cancelled listings and raid no-shows · 20 December 2026
+
+- Use synthetic dates and real local D1 for the cancelled listing workflow. Test role, session and account changes, same-start replacements, raw dependencies, detached repeats, concurrent arrivals, repeated operations and rollback. Check desktop and mobile confirmation, dismissals and uncertain replies. Exercise explicit no-shows, corrections, availability of history and recording permissions without writing real attendance.
+- Capture and restore a fresh private backup before deployment. No schema, binding or permission change. Check public routes, first cron, audit attribution, RT-16 and the signed-in calendar. The existing same-origin cancellation POST handles a separate explicit deletion action. Only roster-confirmed SITE_ADMINS may use it.
+- Capture a new private baseline before each authorized removal. Match the exact ID, title, status, revision and Chicago times. Stop on any discrepancy or dependency. Remove one approved empty date at a time through the administrator dialog. Check its absence and single receipt, then compare individual replies, attendance, assignments, schedules, provider custody and every other date before proceeding. Inspect any uncertain outcome without resubmitting.
+- The deletion receipt permanently retires the calendar ID. The actor is subject to the normal audit privacy rules. Code rollback does not restore a listing. Preserve receipts and no-show history. After the first deletion use a qualified forward repair retaining all five creation guards, never roll back to an unguarded writer. Before any deletion, .397 remains available for code rollback.
+
 ## Build .397 · Raid readiness · 20 December 2026
 
 - Compare the original dates, replies, group assignments and delivery receipts. Check the weekly poll and a nameless draft on mobile and desktop. Only a separately approved poll notice may be posted, once without mentions.

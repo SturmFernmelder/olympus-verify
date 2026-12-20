@@ -40,6 +40,9 @@ export function metadataFields219(raw:unknown):string[]|null {
         ?['raidGroupAssignment']:null;
     case 'raidOffer374':
       return v.length===3&&revision(v[1])&&v[1]>0&&seconds(v[2])?['raidSeatOffered']:null;
+    case 'raidNoShow398':
+      return v.length===4&&revision(v[1])&&v[1]>0&&seconds(v[2])&&typeof v[3]==='string'&&TOKEN.test(v[3])
+        &&raw===JSON.stringify(v)?['raidNoShowRecorded']:null;
     case 'raidAssistant373':
       // .373: only the two exact decisions used by the grant journal are meaningful.
       if (raw === '["raidAssistant373",1]') return ['raidAssistantGranted'];

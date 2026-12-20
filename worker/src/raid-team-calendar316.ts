@@ -1,3 +1,4 @@
+import {availableEventId398} from './event-tombstone398';
 /** Private team occurrences share the event clock, RSVP and attendance ledgers.
  * The public calendar envelope deliberately carries no team title, rules, group or notes. */
 import {attendanceLabels339,labelSql339,outcomes339,parseAttendanceLabels339,type Outcome339} from './raid-attendance-label-data339';
@@ -127,7 +128,7 @@ async function schedule(env:Env,ctx:RaidTeamContext,team:string,b:Body) {
     const id=ids[i]!,start=starts[i]!,end=start+v.duration*60;
     sql.push(db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,capacity,created_by,nonce,created_at,updated_at,retain_until,publication_closed,reminder_closed)
       SELECT ?5,?6,'Team raid','',?7,?8,?9,?10,?1,?11,${DB_NOW},${DB_NOW},?12,1,1
-      FROM raid_teams316 t WHERE t.id=?4 AND t.revision=?13 AND t.status<>'inactive' AND ${g.sql} AND ${manager('t.id','?1')}
+      FROM raid_teams316 t WHERE t.id=?4 AND t.revision=?13 AND t.status<>'inactive' AND ${availableEventId398('?5')} AND ${g.sql} AND ${manager('t.id','?1')}
       AND ?7>${DB_NOW} AND EXISTS(SELECT 1 FROM raid_team_seats316 s WHERE s.team_id=t.id AND ${includesGroup('?14','s.group_number')} AND ${member('s.team_id','s.discord_id')})
       AND (?15<>0 OR (${teamWindowFits338('t.id','?14','?17')}))
       ${policyFence} AND (?15=0 OR EXISTS(SELECT 1 FROM community_events root WHERE id=?16 AND nonce=?11)) ON CONFLICT DO NOTHING`)

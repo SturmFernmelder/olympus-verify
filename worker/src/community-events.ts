@@ -1,5 +1,8 @@
+import {deleteCancelled398, deleteControls398} from './calendar-delete398';
+import {availableEventId398} from './event-tombstone398';
 import {ownRecordedConfig339} from './raid-attendance-copy339';
 import { attendanceFence397, reviewAttendance397, staleImport397 } from './attendance-import397';
+import { finishedRaid398, markedNoShow398, noShowColumns398, noShowFence398, noShowReceipt398, type ConfirmedSeat398 } from './raid-no-show398';
 import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
@@ -654,6 +657,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       e.raid === 1 && e.status === "scheduled";
     await calendarDetails386(env,[e]);
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
+      ...(e.status==="cancelled" ? await deleteControls398(env,ctx,e) : {}),
       ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved, e.creatorVisible===true) } : {}),
       ...(e.raid===1&&out[6]?{cardVisibility:await webVisibility382(env,ctx,out[6].results[0])}:{}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
@@ -890,7 +894,7 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
       env.DB.prepare(
         `INSERT INTO community_events (id, op_id, op_hash, title, details, starts_at, duration_min, ends_at, capacity, role_targets, status, created_by, revision, nonce, created_at, updated_at, retain_until)
          SELECT ?1, ?16, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'scheduled', ?2, 1, ?12, ?13, ?13, ?14 WHERE ${fenceSql(cap, 2, 3, 15,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
-         AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1) ${meta?.guard(17)??""}
+         AND ${availableEventId398("?1")} AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1) ${meta?.guard(17)??""}
          ON CONFLICT DO NOTHING`,
       ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt, operation, ...(meta?.leaderId?[meta.leaderId]:[])),
       historyStatement(env, id, "created", me, t, [], nonce),
@@ -900,10 +904,11 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
     if (out !== FENCE_REFUSED) return apiJson(permission.roster ? await readEventAfterWrite(env, ctx, id, creator) : { scheduledId: id });
     const lookup = await admittedRead(env, ctx, cap, [
       env.DB.prepare("SELECT created_by, op_id, op_hash FROM community_events WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM members WHERE discord_id=?2 AND banned=1)").bind(id, me),
+      env.DB.prepare(`SELECT 1 WHERE NOT ${availableEventId398("?1")}`).bind(id),
     ]);
     if (lookup === FENCE_REFUSED) return refusal(env, request, cap);
     const existing = lookup[0]!.results[0] as { created_by: string | null; op_id: string; op_hash: string | null } | undefined;
-    if (existing && (existing.created_by !== me || existing.op_hash !== hash || existing.op_id !== operation)) return apiJson({ error: "op_conflict" }, 409);
+    if (lookup[1]!.results.length || (existing && (existing.created_by !== me || existing.op_hash !== hash || existing.op_id !== operation))) return apiJson({ error: "op_conflict" }, 409);
     if (scoped && existing) return apiJson({ scheduledId: id, replay: true });
     const fresh = existing ? await communityContext(env, request) : null;
     if (existing && fresh && (fresh.capabilities.organizer || (creator.anyOfficer && fresh.capabilities.confirmedGuildData))) return apiJson({ ...(await readEvent(env, ctx, id, creator)), replay: true });
@@ -1014,9 +1019,14 @@ export async function cancelEvent(request: Request, env: Env, ctx: CommunityCont
   const reload = needPage(request);
   if (reload) return reload;
   try {
-    const body = await bodyOf(request, ["eventId", "revision"]);
+    const body = await bodyOf(request, ["eventId", "revision", "action", "proof", "confirm"]);
     const eventId = idOf(body.eventId);
     const revision = revisionOf(body.revision, 1);
+    if (body.action === "deleteCancelled") {
+      if (body.confirm !== "DELETE" || typeof body.proof !== "string" || new URL(request.url).search) throw new Bad("invalid_request");
+      return await deleteCancelled398(env,ctx,eventId,revision,body.proof);
+    }
+    onlyKeys(body, ["eventId","revision"]);
     const t = now();
     const row = await stored(env, eventId);
     if (!row) return notFound(env, ctx, "manage");
@@ -1047,7 +1057,8 @@ export async function cancelEvent(request: Request, env: Env, ctx: CommunityCont
 type UnionRow = { discord_id: string; ref: string; display_name: string | null; rsvp: RsvpStatus | null; state: AttendanceState | null; source: string | null; reason_code: ReasonCode | null; recorded_at: number | null; revision: number | null; write_nonce: string | null };
 const staffRow = (r: UnionRow) => ({ ref: r.ref, displayName: r.display_name, rsvp: r.rsvp, attendance: r.state ? { state: r.state, source: r.source, reasonCode: r.reason_code, recordedAt: secondsToIso(r.recorded_at!), revision: r.revision } : null });
 const currentOccurrenceStart226 = '(SELECT e.starts_at FROM community_events e WHERE e.id=?1 AND e.starts_at<=unixepoch())';
-export const unionSql226 = (env: Env, currentOccurrenceOnly=false) => `SELECT m.discord_id, r.ref, ${eventParticipantNameSql226(env,'u','')} AS display_name, s.status AS rsvp, a.state, a.source, a.reason_code, a.recorded_at, a.revision, a.write_nonce
+export const unionSql226 = (env: Env, currentOccurrenceOnly=false, historyScope?:string) => `SELECT m.discord_id, r.ref, ${eventParticipantNameSql226(env,'u','')} AS display_name, s.status AS rsvp, a.state, a.source, a.reason_code, a.recorded_at, a.revision, a.write_nonce
+  ${historyScope ? noShowColumns398(historyScope) : ''}
   FROM (SELECT discord_id FROM community_event_signups WHERE event_id = ?1 UNION SELECT discord_id FROM community_event_attendance WHERE event_id = ?1 ${currentOccurrenceOnly?'AND recorded_at>='+currentOccurrenceStart226:''}) m
   JOIN community_refs r ON r.discord_id = m.discord_id
   JOIN site_users u ON u.discord_id = m.discord_id
@@ -1080,21 +1091,23 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     // Round 5 follow-up (13 Nov 2026): a War Head's appointment condition is read in the same batch as the list it
     // discloses (?2..?4), so an appointment withdrawn after the proof and before this read withholds the list.
     const war = appointmentSql(viewer, 2);
+    const history = viewer.warHead ? appointmentSql(viewer, 4) : { sql: viewer.organizer || viewer.roleSenior ? '1' : '0', values: [] };
     const out = await admittedRead(env, ctx, "confirmedGuildData", [
-      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR}, (${war.sql}) AS war_ok FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, ...war.values),
+      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR}, (${war.sql}) AS war_ok, (${finishedRaid398}) AS finished,
+        (${attendanceUnlocked219('e.id')}) AS unlocked FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, ...war.values),
       env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id,s.status,s.raid_role`).bind(id),
-      env.DB.prepare(`${unionSql226(env)} LIMIT ?2`).bind(id, limit + 1),
+      env.DB.prepare(`${unionSql226(env,false,history.sql)} LIMIT ?2`).bind(id, limit + 1, viewer.officer ? viewer.id : null, ...history.values),
       env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
       env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
     ]);
     if (out === FENCE_REFUSED) return refusal(env, request, "confirmedGuildData"); // .67
     const [ev, counts, union, mine, own] = out;
-    const e = (ev!.results as (EventRow & { creator_ok: number; war_ok: number })[])[0];
+    const e = (ev!.results as (EventRow & { creator_ok: number; war_ok: number; finished: number; unlocked: number })[])[0];
     if (!e) return apiJson({ error: "event_not_found" }, 404);
     const proved = (viewer.warHead || viewer.assistantEvent) && e.war_ok !== 1 ? { ...viewer, senior: viewer.roleSenior, warHead: null, assistantEvent: undefined } : viewer;
     if (!mayManage(proved, e.created_by, "attendance", id)) return notYours(proved, e.created_by); // CL2-016, round 5: another officer's event is for the senior managers
     if (after && (after.signups !== e.signup_generation || after.attendance !== e.attendance_generation)) return apiJson({ error: "cursor_stale" }, 409);
-    const rows = union!.results as UnionRow[];
+    const rows = union!.results as (UnionRow & { signup_revision: number|null; decision_revision: number|null; decision: Decision|null; rsvp_starts_at: number|null; no_shows: string })[];
     if (rows.length > limit) return apiJson({ error: "events_too_large" }, 503);
     const ordered = rows.filter((r) => r.display_name !== null).map((r) => ({ r, key: [fold(r.display_name!), r.ref] as [string, string] })).sort((a, b) => (a.key[0] < b.key[0] ? -1 : a.key[0] > b.key[0] ? 1 : a.key[1] < b.key[1] ? -1 : a.key[1] > b.key[1] ? 1 : 0));
     const digest = await orderDigest(ordered.map((x) => x.key));
@@ -1105,7 +1118,14 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
     await calendarDetails386(env,[e]);
     return apiJson({
       event: eventShape(e, tally(counts!.results as CountRow[]), (mine!.results as MineRow[])[0], viewer, e.creator_ok === 1, (own!.results as OwnAttendance[])[0]),
-      attendance: page.map(({ r }) => staffRow(r)),
+      attendanceLocked: e.unlocked !== 1,
+      attendance: page.map(({ r }) => {
+        const h = JSON.parse(r.no_shows) as { count: number; other: number|null; here: number|null };
+        const seat = e.finished === 1 && e.unlocked === 1 && r.rsvp === 'yes' && r.decision === 'accepted' &&
+          r.rsvp_starts_at === e.starts_at && r.signup_revision !== null && r.decision_revision !== null
+          ? { eventRevision:e.revision, signupRevision:r.signup_revision, decisionRevision:r.decision_revision } : null;
+        return { ...staffRow(r), noShowSeat:seat, noShow:h.here===1, noShowCount:h.count, lastOtherNoShowAt:h.other ? secondsToIso(h.other) : null };
+      }),
       nextCursor: remaining.length > EVENT_LIMITS.pageSize && last ? encodeCursor([1, "attendance", id, e.signup_generation, e.attendance_generation, digest, ...last.key]) : null,
       signupGeneration: e.signup_generation,
       attendanceGeneration: e.attendance_generation,
@@ -1115,14 +1135,23 @@ export async function attendanceList(request: Request, env: Env, ctx: CommunityC
   }
 }
 
-interface Entry { ref: string; value: { state: AttendanceState; reasonCode: ReasonCode | null; revision: number } | null }
+interface Entry { ref: string; value: { state: AttendanceState; reasonCode: ReasonCode | null; revision: number; noShow?: ConfirmedSeat398 } | null }
 function parseEntries(raw: unknown): Entry[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > ATTENDANCE_MAX_ENTRIES) throw new Bad("invalid_entries");
   const seen = new Set<string>();
   return raw.map((item) => {
-    if (!isRecord(item) || !text(item.ref) || !ID.test(item.ref) || seen.has(item.ref) || Object.keys(item).some((k) => !["ref", "state", "reasonCode", "revision"].includes(k))) throw new Bad("invalid_entries");
+    if (!isRecord(item) || !text(item.ref) || !ID.test(item.ref) || seen.has(item.ref) || Object.keys(item).some((k) => !["ref", "state", "reasonCode", "revision", "seat"].includes(k))) throw new Bad("invalid_entries");
     seen.add(item.ref);
     const state = item.state, reason = item.reasonCode ?? null, revision = item.revision;
+    if (state === 'no_show') {
+      const seat = item.seat;
+      if (raw.length !== 1 || reason !== null || !safeInt(revision) || revision < 0 || !isRecord(seat) || Object.keys(seat).length !== 3 ||
+          !safeInt(seat.eventRevision) || seat.eventRevision < 1 || !safeInt(seat.signupRevision) || seat.signupRevision < 1 ||
+          !safeInt(seat.decisionRevision) || seat.decisionRevision < 0) throw new Bad('invalid_entries');
+      return { ref: item.ref, value: { state:'absent', reasonCode:null, revision,
+        noShow: { eventRevision:seat.eventRevision, signupRevision:seat.signupRevision, decisionRevision:seat.decisionRevision } } };
+    }
+    if ('seat' in item) throw new Bad('invalid_entries');
     const ok = (ATTENDANCE_STATES as readonly unknown[]).includes(state) && (reason === null || ((ATTENDANCE_REASONS as readonly unknown[]).includes(reason) && state === "present")) && safeInt(revision) && revision >= 0;
     return { ref: item.ref, value: ok ? { state: state as AttendanceState, reasonCode: reason as ReasonCode | null, revision: revision as number } : null };
   });
@@ -1180,14 +1209,16 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
     if (imported && writes.length !== entries.length) return staleImport397();
     const payload = JSON.stringify(writes.map((x) => [idOfRef.get(x.ref)!, x.value!.state, x.value!.reasonCode, x.value!.revision, x.ref]));
     const creating = [...new Set(writes.filter((x) => x.value!.revision === 0).map((x) => idOfRef.get(x.ref)!))];
-    const nonce = randomToken(), war = appointmentSql(viewer, imported ? 11 : 10);
+    const mark = writes[0]?.value?.noShow;
+    const proof = mark ? JSON.stringify({ ...mark, ref:writes[0]!.ref, member:idOfRef.get(writes[0]!.ref) }) : imported?.fence;
+    const nonce = randomToken(), war = appointmentSql(viewer, proof ? 11 : 10);
     const limit = scanLimit(env);
     const ADMITTED = "EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND attendance_nonce = ?2)";
     const member = "json_extract(j.value, '$[0]')";
     const statements: D1PreparedStatement[] = [
       // the admitted first statement: the event is open for recording, the calendar has room for every member this may add, the organizer still qualifies
       env.DB.prepare(`UPDATE community_events SET attendance_nonce = ?2 WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND ${attendanceUnlocked219('community_events.id')} AND status = 'scheduled' AND starts_at <= ${DB_NOW} AND ?3 = ?3 AND ${calendarRoom("?4", "?5")} AND (?9 = 1 OR created_by = ?6 OR ${war.sql}) AND ${fenceSql("confirmedGuildData", 6, 7, 8,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
-        ${imported ? attendanceFence397(env, imported.guid) : ""}`).bind(eventId, nonce, t, JSON.stringify(creating), limit, me, ctx.subject!.sessionVersion, ctx.subject!.expiresAt, viewer.organizer || viewer.roleSenior ? 1 : 0, ...(imported ? [imported.fence] : []), ...war.values),
+        ${imported ? attendanceFence397(env, imported.guid) : mark ? noShowFence398(env) : ""}`).bind(eventId, nonce, t, JSON.stringify(creating), limit, me, ctx.subject!.sessionVersion, ctx.subject!.expiresAt, viewer.organizer || viewer.roleSenior ? 1 : 0, ...(proof ? [proof] : []), ...war.values),
     ];
     if (writes.length > 0) {
       statements.push(
@@ -1206,6 +1237,7 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
         ).bind(eventId, nonce, me, t, payload),
       );
     }
+    if (mark) statements.push(noShowReceipt398(env,eventId,nonce));
     statements.push(
       env.DB.prepare("UPDATE community_events SET attendance_generation = attendance_generation + 1 WHERE id = ?1 AND attendance_nonce = ?2 AND EXISTS (SELECT 1 FROM community_event_attendance WHERE event_id = ?1 AND write_nonce = ?2)").bind(eventId, nonce),
       env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?4, 'community.attendance_recorded', ?1, ?5 WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND attendance_nonce = ?2)").bind(eventId, nonce, t, me, JSON.stringify({ entries: writes.length, ...(imported ? { evidence: imported.source } : {}) })),
@@ -1226,6 +1258,7 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
       const r2 = await refuse();
       if (r2) return r2;
       if (imported) return staleImport397();
+      if (mark) return apiJson({ error:'no_show_changed' },409);
       const room = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM json_each(?1) nj WHERE NOT ${inCalendar("nj.value")}) AS joining, ${calendarRoom("?1", "?2")} AS room`).bind(JSON.stringify(creating), limit).first<{ joining: number; room: number }>();
       if ((room?.joining ?? 0) > 0 && (room?.room !== 1 || (await stillManages(env, request, viewer)))) return apiJson({ error: "calendar_full", event: await loadEvent(env, ctx, eventId, viewer) }, 409);
       return refusal(env, request, "confirmedGuildData");
@@ -1283,7 +1316,7 @@ export async function myAttendance(request: Request, env: Env, ctx: CommunityCon
     const boundary = [subject.discordId,after ? 1 : 0,after?.startsAt ?? 0,after?.key ?? 0] as const;
     const statements = [env.DB.prepare(
         `SELECT e.id, a.rowid AS attendance_key, e.op_id LIKE 'team316:%' AS private_team, x.team_id, COALESCE(x.title,e.title) AS title,
-            e.starts_at, a.state, a.source, a.reason_code, a.recorded_at
+            e.starts_at, a.state, a.source, a.reason_code, a.recorded_at, (${markedNoShow398}) AS no_show
          FROM community_event_attendance a JOIN community_events e ON e.id=a.event_id
          LEFT JOIN raid_team_events316 x ON x.event_id=e.id AND e.op_id='team316:'||e.id
            AND ?6=1 AND e.retain_until>${DB_NOW} AND ${fenceSql('confirmedGuildData',1,7,8,subject.privacyGeneration,subject.accountIncarnation)}
@@ -1296,14 +1329,14 @@ export async function myAttendance(request: Request, env: Env, ctx: CommunityCon
     if (out === FENCE_REFUSED) return communityReadRefusal(env, request);
     const anchor = out[1]?.results[0] as { valid: number } | undefined;
     if (after && anchor?.valid !== 1) throw new Bad("cursor_stale", 409);
-    const rows = { results: out[0]!.results as { id: string; attendance_key: number; private_team: number; team_id: string|null; title: string; starts_at: number; state: string; source: string; reason_code: string | null; recorded_at: number }[] };
+    const rows = { results: out[0]!.results as { id: string; attendance_key: number; private_team: number; team_id: string|null; title: string; starts_at: number; state: string; source: string; reason_code: string | null; recorded_at: number; no_show: number }[] };
     const page = rows.results.slice(0, EVENT_LIMITS.pageSize);
     const last = page.at(-1);
     return apiJson({
       entries: page.map((r) => ({ event: {
         ...(r.private_team ? {id:r.team_id ? r.id : null, teamId:r.team_id} : {id:r.id}),
         title:r.private_team && !r.team_id ? 'Private team raid (retained attendance)' : r.title, startsAt:secondsToIso(r.starts_at),
-      }, state: r.state, source: r.source, reasonCode: r.reason_code, recordedAt: secondsToIso(r.recorded_at) })),
+      }, state: r.state, source: r.source, reasonCode: r.reason_code, recordedAt: secondsToIso(r.recorded_at), ...(r.no_show===1 ? {noShow:true} : {}) })),
       nextCursor: rows.results.length > EVENT_LIMITS.pageSize && last ? encodeCursor([2, "attendance-me", last.starts_at, last.attendance_key]) : null,
     });
   } catch (e) {
@@ -1515,7 +1548,7 @@ registerCommunityData(
     // Strip operational seat decisions in the existing anonymization statement,
     // so a retained history entry cannot reveal the erased member's former hold.
     env.DB.prepare(`UPDATE community_event_changes SET actor=NULL,fields=CASE WHEN json_valid(fields)
-      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidGroup376','raidLead381','raidCard381','raidVisibility382') THEN '[]' ELSE fields END
+      AND json_extract(fields,'$[0]') IN('autoSeat335','guildSeatHold335','guildSeatIntent335','teamSeat335','teamWait335','participantRoll337','attendanceTags339','seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338','seriesEnrollment336','reserve343','seriesPublication343','raidAssistant373','raidOffer374','raidNoShow398','raidGroup376','raidLead381','raidCard381','raidVisibility382') THEN '[]' ELSE fields END
       WHERE actor=?1 OR (event_id IN(SELECT id FROM community_events WHERE created_by=?1) AND actor IS NULL
       AND CASE WHEN json_valid(fields) THEN json_extract(fields,'$[0]') END IN('seriesTemplate336','seriesMember336','teamSeriesTemplate338','teamSeriesMember338'))`).bind(id),
     env.DB.prepare("UPDATE community_events SET created_by = NULL WHERE created_by = ?1").bind(id),
