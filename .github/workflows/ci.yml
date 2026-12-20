@@ -78,7 +78,7 @@ jobs:
           (
             set -e
             node --test tests/raid_browser_process_test.mjs
-            node --test tests/weekly_time394.mjs tests/raid_composition394_test.mjs tests/raid_log397_test.mjs
+            node --test tests/weekly_time394.mjs tests/raid_composition394_test.mjs tests/raid_log397_test.mjs tests/titan_analysis400_test.mjs tests/titan_drafts401_test.mjs
             node tests/application_availability372_test.mjs
             node tests/member_home372_browser.mjs
             node tests/raid_teams316_browser.mjs

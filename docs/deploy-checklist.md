@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .401 · Private lineup autosave · 20 December 2026
+
+- Keep the three-person pilot and organizer access unchanged. Test the exact window, sparse groups, offered duties, substitutions, undo, multiple drafts and explicit forget across navigation at both viewport widths. Verify actor isolation, revoked or changed characters, changed availability, blocked storage, conflicting edits and 35-day expiry. Browser-local references never authorize a seat.
+- Use the existing bounded gates, reviewed artifact, CI, fresh D1 restore and catalogue comparison. Check public responses, first cron, RT-16 and live pilot readback. Compare real signups and attendance before and after. No invitations, Discord notices, new bindings, migration or real roster edits during the release.
+- For rollback serve the previous qualified tree with its privacy logic intact. Ignore existing local drafts on .400. Never import a browser draft as a signup.
+
 ## Build .400 · Private division poll and practice seat review · 20 December 2026
 
 - The three invited accounts can open the separate Titan Vanguard poll from Weekly availability. Named analysis additionally requires organizer access. Use synthetic accounts in local Workerd for saves, withdrawals, revocation, expired forms, account copies, erasure and verified character ownership. Verify that the general poll and real events stay separate.

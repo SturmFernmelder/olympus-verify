@@ -24,7 +24,10 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
   const press=async custom_id=>{
     const reply=await handleRaidComponent(env,{type:3,application_id:VERIFY_APP_ID,guild_id:OLYMPUS_FOREVER_ID,
       channel_id:FOREVER_RAID_CHANNEL,member:{user:{id:r.id}},data:{component_type:2,custom_id}});
-    if(!((await reply.json()).data.flags&64))throw Error('Public RSVP response');
+    const {data}=await reply.json();
+    if(!(data.flags&64))throw Error('Public RSVP response');
+    if(data.content?.startsWith('Too many answers'))throw Error('Announcement participant exhausted the shared response limit');
+    return data.content;
   };
   try{
     await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
@@ -71,8 +74,12 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
       card.message_id===old.message_id&&card.claim_nonce===old.claim_nonce&&card.op_id===old.op_id&&await replies()===original);
     await press(before.current.components[0].components[2].custom_id);
     ok('the obsolete announcement button cannot withdraw an existing signup',await replies()===original);
-    await press(buttons[3].custom_id);
+    const answer=await press(buttons[3].custom_id);
     const kept=await replies();
+    if(JSON.parse(kept)[0]?.remind_mention!==1){
+      const reason=/account|verified|Verify/i.test(answer)?'access':/changed|cancelled|started/i.test(answer)?'event':'update';
+      throw Error('Reminder did not persist ('+reason+')');
+    }
     ok('the updated reminder button operates on the existing signup',JSON.parse(kept)[0].remind_mention===1);
     await edit(2,{title:'Sunday return to Hyjal'});
     const lost=await tick('lost');

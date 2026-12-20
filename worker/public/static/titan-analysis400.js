@@ -1,5 +1,6 @@
 // Division II private poll, .400. All instants are Unix seconds. Weekly
 // availability and same-size attendance are supplied by the organizer read.
+import { openDrafts401 } from "./titan-drafts401.js";
 import { weekMonday, weekShift, weeklyMap, weeklyRanges } from "./weekly-time394.js";
 import { createDraft394, rateDraft394 } from "./raid-composition394.js";
 import { raidArt357 } from "./raid-art357.js";
@@ -249,7 +250,7 @@ function weeklyHours(h, person, monday) {
     person.zone !== server && h("small", { text:labelTime(start, (end - start) / 3600, person.zone) + " local" }))));
 }
 
-export function mountAnalysis400(host, { h, people, live = () => true }) {
+export function mountAnalysis400(host, { h, people, viewer, live = () => true }) {
   const root = h("section", { class:"tva400", "aria-label":"Titan Vanguard raid analysis" });
   const txt = (tag, text, cls) => h(tag, { class:cls, text });
   const hint = text => txt("p", text, "muted");
@@ -263,7 +264,11 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
   const control = (title, ...args) => h("label", { class:"tva-control" }, title, picker(title, ...args));
   const sizes = [40,20,10];
   const week = weekMonday(server);
-  const drafts = new Map();
+  const drafts = new Map(), messages = new Map();
+  const store = openDrafts401(viewer);
+  const saved = h("div", { class:"tva-saved" });
+  const keyOf = d => [d.size, d.start, d.duration].join("/");
+  const latest = store.list()[0];
   const counts = s => people.filter(p => where(p, s)).length;
   let monday = weekShift(week, 1), duration = 4;
   let size = sizes.find(counts) ?? 40;
@@ -305,18 +310,58 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
   directory.append(search, list);
   host.append(root);
 
-  function redraw() {
-    if (!live()) return;
-    analysis = analyze400(people, size, monday, duration);
-    draw(analysis.top);
+  function openLineup(item) {
+    size = item.size;
+    duration = item.duration;
+    monday = weekMonday(server, item.start);
+    redraw(item.start);
   }
 
-  function draw(window) {
+  function redraw(start) {
+    if (!live()) return;
+    analysis = analyze400(people, size, monday, duration);
+    draw(start ? analysis.days.flat().find(w => w.start === start) : analysis.top, start);
+  }
+
+  function showSaved(key) {
+    const items = store.list();
+    const selected = items.find(d => keyOf(d) === key);
+    const row = h("div", { class:"tva-row" });
+    const note = h("p", { role:"status", class:"tva-message" });
+    if (items.length) {
+      const options = items.map(d => [keyOf(d), raids[d.size] + " · " +
+        labelTime(d.start, d.duration, server) + " · " + d.count + "/" + d.size + " saved"]);
+      row.append(control("Saved lineups", [["", "Open a draft…"], ...options], selected ? key : "", value => {
+        const item = items.find(d => keyOf(d) === value);
+        if (item) openLineup(item);
+        else showSaved(key);
+      }));
+    }
+    if (selected) {
+      const forget = button("Forget lineup", () => {
+        const confirm = button("Confirm forget", () => {
+          const result = store.remove(key);
+          if (!result.ok) { note.textContent = result.warning; return; }
+          drafts.delete(key);
+          messages.delete(key);
+          redraw(analysis.days.flat().some(w => w.start === selected.start) ? selected.start : undefined);
+        });
+        row.replaceChildren(txt("strong", "Forget this saved lineup on this browser?"), confirm,
+          button("Cancel", () => showSaved(key)));
+      });
+      row.append(forget);
+    }
+    note.textContent = messages.get(key) || store.warning || "Drafts save automatically on this browser. Opening a suggestion leaves your lineup unchanged.";
+    saved.replaceChildren(row, note);
+  }
+
+  function draw(window, requestedStart) {
     if (!live()) return;
     const weeks = Array.from({length:9}, (_, i) => {
       const day = weekShift(week, i);
       return [day, day + (i === 0 ? " · This week" : i === 1 ? " · Next week" : "")];
     });
+    if (!weeks.some(([day]) => day === monday)) weeks.unshift([monday, monday + " · Saved week"]);
     const raidTabs = h("div", { class:"tva-raids" }, sizes.map(s => {
       const choice = button([h("img", { src:raidArt357(raids[s]).icon, alt:"", width:34, height:34 }),
         h("span", null, txt("strong", raids[s]), txt("small", s + " players · " + counts(s) + " interested"))],
@@ -325,7 +370,7 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
     }));
     replyList();
     root.replaceChildren(
-      directory,
+      directory, saved,
       txt("h3", "Find a raid time"),
       raidTabs,
       h("div", { class:"tva-row" },
@@ -338,6 +383,13 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
         hint("Only recorded attendance in a raid of the same size earns a returning marker. Suggested groups use offered roles and spread healing and class support. A draft never changes attendance, seats, permissions or signups.")));
     if (analysis.skipped) root.append(hint(analysis.skipped + " responses could not be converted. Check browser time-zone support."));
     if (!window) {
+      const key = requestedStart ? keyOf({size, start:requestedStart, duration}) : "";
+      showSaved(key);
+      if (requestedStart) {
+        root.append(hint("Nobody is currently available for the full saved time. The draft stays saved until you forget it or it expires."));
+        if (analysis.top) root.append(button("Show best available time", () => draw(analysis.top)));
+        return;
+      }
       root.append(hint(counts(size) ? "No one covers a whole run at this duration. Try fewer hours." :
         "No volunteers for this raid yet. The first response will give you a time to compare."));
       return;
@@ -369,9 +421,13 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
           " returning in suggestion · " + leader), roleTiles(fit)));
 
     const key = [size, start, duration].join("/");
-    const state = drafts.get(key) ?? { slots:Array(size).fill(null), replacements:[] };
-    drafts.set(key, state);
-    let draft = state, moving = null;
+    if (!drafts.has(key)) {
+      const result = store.read(key, pool);
+      drafts.set(key, result.draft ?? { slots:Array(size).fill(null), replacements:[] });
+      messages.set(key, result.warning || (result.draft ? "Restored from this browser. Check the lineup before using it." : ""));
+    }
+    showSaved(key);
+    let draft = drafts.get(key), moving = null;
     const controls = h("div", { class:"tva-row" });
     const candidates = h("div", { class:"tva-pool" });
     const board = h("div", { class:"tva-board" });
@@ -411,13 +467,20 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
           volunteer(p, size) && badge("Can lead", "tva-met"), p.standby && badge("Standby OK", ""),
           suggestedIds.has(p.id) && badge("Suggested", "")))));
     }
-    root.append(txt("h3", "Choose players"), hint("Select players yourself or start with the suggestion. Your choices stay in this view for each time slot until you leave or reload."),
-      controls, candidates, status, board);
+    const receipt = h("p", { role:"status", class:"tva-message" });
+    root.append(txt("h3", "Choose players"), hint("Select players or start with the suggestion. Each start time and duration has its own draft."),
+      controls, candidates, status, receipt, board);
 
     function show(next, message) {
       if (!live()) return;
       draft = next;
       drafts.set(key, draft);
+      if (message) {
+        const result = store.save(key, draft);
+        messages.set(key, result.ok ? "Saved on this browser · " + new Date().toLocaleTimeString() : result.warning);
+        showSaved(key);
+      }
+      receipt.textContent = messages.get(key);
       moving = null;
       const taken = new Set(draft.slots.filter(Boolean).map(s => s.person.id));
       const reserve = pool.filter(p => !taken.has(p.id));
@@ -502,5 +565,6 @@ export function mountAnalysis400(host, { h, people, live = () => true }) {
     }
     show(draft, "");
   }
-  redraw();
+  if (latest) openLineup(latest);
+  else redraw();
 }

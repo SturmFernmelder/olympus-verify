@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".401", date: "2026-12-20", lines: [
+    "Titan Vanguard organizers can reopen private lineup drafts in the same browser for 35 days after editing. Reopening checks each seat against current availability and offered roles."
+  ]},
   {build: ".400", date: "2026-12-20", lines: [
     "Invited raid planners can compare weekly schedules, role coverage and five-player groups in a private draft. Drafts leave all actual signups and attendance unchanged."
   ]},

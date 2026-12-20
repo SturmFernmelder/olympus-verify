@@ -128,7 +128,7 @@ export async function mountTitan400(body,{h,api,live,account}){
       results.setAttribute("aria-pressed",String(analysis));
       view.replaceChildren(analysis?plan:editor);
       if(analysis&&!mounted){
-        mountAnalysis400(plan,{h,people:info.responses,live:()=>live()&&current===info});
+        mountAnalysis400(plan,{h,viewer:info.viewer,people:info.responses,live:()=>live()&&current===info});
         mounted=true;
       }
     }
@@ -151,7 +151,7 @@ export async function mountTitan400(body,{h,api,live,account}){
         (info.organizer&&!Array.isArray(info.responses)))throw Error("Account changed");
       if(!shell.querySelector(".plaque"))shell.prepend(
         h("div",{class:"plaque"},h("h2",{text:"Division II · Titan Vanguard"}),h("a",{class:"btn small",href:"#/community/raid-availability",text:"Weekly availability"})),
-        h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Copy a draft before saving a reply, reloading or leaving this page."));
+        h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Lineups save automatically in this browser for 35 days after each edit. Open Plan groups with the same account to resume."));
       current=info;
       render(info);
       status.textContent=info.mine?(mode==="save"?"Saved":"Last reply")+" · "+new Date(info.mine.updated*1000).toLocaleString():

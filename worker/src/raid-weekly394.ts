@@ -134,7 +134,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     if(!allowed)return denied();
     const mine=result[1]!.results[0] as (Row&{revision:number;profile:string})|undefined;
     if(pilot){
-      const responses=allowed.organizer===1?await Promise.all((result[2]!.results as Parameters<typeof person400>[0][]).map(person400)):undefined;
+      const responses=allowed.organizer===1?await Promise.all((result[2]!.results as Parameters<typeof person400>[0][]).map(row=>person400(row,viewer))):undefined;
       check();
       return apiJson({ok:true,account:id,viewer,zones:zoneList380(),specs:APPLICATION_SPECS_219,revision:mine?.revision??0,
         characters:(result[result.length-1]!.results as {name:string}[]).map(r=>r.name),

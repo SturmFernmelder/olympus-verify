@@ -1,7 +1,7 @@
 import worker from '../src/index.ts';
 import {weeklyRaidStarts316} from '../src/raid-team-calendar316.ts';
 import { checkTeamDiscord330 } from './raid_team_discord330_runtime.mjs';
-import {checkSignupDeadline332,checkWebsiteRaidActions340} from './raid_signup_deadline332_runtime.mjs';
+import {checkSignupDeadline332,checkWebsiteRaidActions340,checkCardInteractions401} from './raid_signup_deadline332_runtime.mjs';
 import { checkExtraRaid330 } from './raid_extra330_runtime.mjs';
 import { checkAvailability331 } from './raid_availability331_runtime.mjs';
 import { checkExports331 } from './raid_exports331_runtime.mjs';
@@ -62,6 +62,19 @@ export async function checkTeamCalendar316(base,rawDB,ctx,check,group='calendar'
     await checkTitan400({fixture,check,api,ownerCookie,officerCookie:mm,memberCookie:lm,officer:member});
     await checkAvailability331(fixture,check,member,leader);
     await checkExports331(fixture,check,member,leader,first,{ctx,organizerCookie:mm,attendeeCookie:lm});
+    // The website and Discord buttons share a per-member answer limit. Give
+    // notice and visibility checks a signed non-officer attendee so a fast CI
+    // run doesn't spend their budget testing unrelated signups first.
+    const attendee='800000000000000769',noticeCookie=await login('raid-notice-test-only');
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO members(discord_id) VALUES(?)').bind(attendee),
+      db.prepare("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at) VALUES('notice healer','Notice Healer','Player-87-00000009',?,'member',unixepoch())").bind(attendee)
+    ]);
+    await checkCardInteractions401(fixture,check,api,mm,noticeCookie,member,attendee);
+    await db.batch([
+      db.prepare('DELETE FROM characters WHERE discord_id=?').bind(attendee),
+      db.prepare('DELETE FROM members WHERE discord_id=?').bind(attendee)
+    ]);
     await checkWebsiteRaidActions340(fixture,check,api,mm,lm,member,leader,team,form,(req,cfg)=>worker.fetch(req,{...cfg,DB:rawDB},ctx));
     return;
   }
