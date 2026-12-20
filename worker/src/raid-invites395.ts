@@ -8,7 +8,7 @@ import {readCalendar219,rsvpCalendar219,type CalendarEvent219} from './guild-cal
 import {eventParticipantNameSql226} from './guild-event-owner226';
 import {currentRaidParticipant338} from './forever-raid-account';
 import {webPlannerScope340} from './raid-web-authority340';
-import {raidEditFence394} from './guild-roster-decisions307';
+import {raidOrganizerFence307} from './guild-roster-decisions307';
 import {invitationRules354} from './raid-invites354';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {randomToken,qualifiesSql} from './community-context';
@@ -29,14 +29,15 @@ type Body=Record<string,unknown>;
 
 async function inbox(env:Env,a:GuildActor219,viewer:string){
  const [found]=await guildActorBatch219(env,a,[env.DB.prepare(`
-   SELECT e.id,e.title,e.starts_at,e.duration_min,substr(iv.key,-22) key,
+   SELECT e.id,e.title,e.starts_at,e.duration_min,substr(iv.key,-22)||'.'||e.revision key,
     MIN(json_extract(iv.value,'$.retain'),${cutoffSql332()}) expires,
     json_extract(iv.value,'$.choice') role
    FROM site_settings iv JOIN site_users u ON u.discord_id=iv.updated_by
    JOIN community_events e ON e.id=substr(iv.key,${prefix.length+1},22)
    WHERE iv.updated_by=?1 AND iv.key GLOB '${prefix}*' AND length(iv.key)=${prefix.length+45}
     AND iv.key='${prefix}'||e.id||':'||substr(iv.key,-22)
-    AND json_extract(iv.value,'$.revision')=e.revision AND json_extract(iv.value,'$.starts')=e.starts_at
+    AND (json_extract(iv.value,'$.revision')=e.revision OR json_extract(iv.value,'$.delivery') IN ('sent','held'))
+    AND json_extract(iv.value,'$.starts')=e.starts_at
     AND json_extract(iv.value,'$.birth')=u.account_incarnation
     AND json_extract(iv.value,'$.generation') IS (SELECT generation FROM privacy_subjects WHERE subject_id=u.discord_id)
     AND expires>unixepoch() AND e.status='scheduled' AND e.retain_until>unixepoch() AND ${raid}
@@ -57,15 +58,16 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
     (e.signup_deadline??e.starts_at)<=now())return conflict();
  const revision=e.revision;
  if(b.op==='reply'){
-   if(!validKey(b.key)||typeof b.choice!=='string'||![...roles,'absent'].includes(b.choice))return conflict();
+   const key=typeof b.key==='string'?b.key.slice(0,22):'';
+   if(!validKey(key)||b.key!==key+'.'+revision||typeof b.choice!=='string'||![...roles,'absent'].includes(b.choice))return conflict();
    // Consuming a specific invitation requires the original target, current
    // revision, account incarnation, privacy generation and no prior response.
-   return await rsvpCalendar219(env,a,e.id,revision,b.choice,{starts:e.starts_at,until:a.deadline,invitation:b.key})?
+   return await rsvpCalendar219(env,a,e.id,revision,b.choice,{starts:e.starts_at,until:a.deadline,invitation:key})?
      apiJson({ok:true,account,choice:b.choice}):conflict();
  }
  const list=b.op==='list',send=b.op==='send';
  if(!list&&(b.op!=='preview'&&!send||b.revision!==revision))return conflict();
- const manager=await raidEditFence394(env,a,e,list?6:16);
+ const manager=await raidOrganizerFence307(env,a,e,list?6:16);
  if(!manager)return list?apiJson({ok:true,account,viewer,revision,pending:[],canInvite:false}):
    apiJson({error:'invite_leader',message:'Only an organizer of this raid can send invitations.'},403);
  const args=[e.id,revision,e.starts_at,prefix+e.id+':',account];
@@ -138,10 +140,10 @@ async function notify(env:Env,e:CalendarEvent219,user:string,operation:string,ke
    if(knownRefusal(r.status))state='refused';
    const m=r.value;
    if(r.status===200&&ownMessage(m,{guild,channel,host:''},bot)){
-     pointer=m.id;
-     state='known';
      sent=exactContent(m,content)&&exactComponents(m,components)&&m.mention_everyone===false&&
        Array.isArray(m.mention_roles)&&!m.mention_roles.length&&Array.isArray(m.mentions)&&m.mentions.length===1&&m.mentions[0]?.id===user;
+     // An unrelated bot message must never become an erasure target.
+     if(sent){pointer=m.id;state='known';}
    }
  }catch{/* One attempt only, including timeouts. */}
  const saved=await privacyProviderCustodyDatabase(env).prepare(`UPDATE privacy_provider_messages SET state=?4,message_id=?5,

@@ -1,15 +1,15 @@
 export async function checkInvites395({env,check,api,regularCookie,officerCookie,o,r}){
  const db=env.DB,at=Math.floor(Date.now()/1000);
  const request=(op,body={},cookie=officerCookie,held=false)=>api(cookie,'/raid-planning',
-    {action:'invite395',op,...body},'POST',{...env,DISCORD_BOT_TOKEN:held?'i395held':'i395'});
+    {action:'invite395',op,...body},'POST',{...env,DISCORD_BOT_TOKEN:held==='wrong'?'i395wrong':held?'i395held':'i395'});
  const good=async(...args)=>{
    const res=await request(...args);
    if(!res.data?.ok)throw Error('invite395 '+args[0]+' '+res.status+' '+res.data?.error+' '+res.data?.message);
    return res.data;
  };
  const posts=async()=> (await fetch('https://discord.com/__fixture/invite395')).json();
- for(const held of [false,true]){
-   const event=held?'invites395HeldDDDDDDDD':'invites395SentDDDDDDDD';
+ for(const held of [false,true,'wrong']){
+   const event=held==='wrong'?'invites395WrongDDDDDDD':held?'invites395HeldDDDDDDDD':'invites395SentDDDDDDDD';
    const arg={event};
    await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'Private details',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(event,at+86400,o.id,at).run();
@@ -32,6 +32,9 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
    check('only one invitation, no auto-RSVP or retry after ambiguous provider result',result.delivery===(held?'held':'sent')&&
      pending.pending.length===1&&pending.pending[0].delivery===result.delivery&&
      (await request('send',send)).status===409&&!await replies());
+   const custody=await db.prepare("SELECT state,message_id FROM privacy_provider_messages WHERE operation_id GLOB ?1").bind('raid-invite395:'+event+':*').first();
+   check('only an exact single-user message can be retained for cleanup',held?custody?.state==='unknown'&&custody.message_id===null:
+     custody?.state==='known'&&custody.message_id==='800000000000039501');
    const sent=await posts(),msg=sent[before];
    check('explicit one-user mention only, no private title or notes',sent.length===before+1&&
      JSON.stringify(msg.allowed_mentions)===JSON.stringify({parse:[],users:[r.id]})&&msg.enforce_nonce===true&&
@@ -41,6 +44,12 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
      !(await good('inbox')).invitations.some(i=>i.id===event));
    const reply={event,viewer:self.viewer,key:mine.key,choice:held?'absent':'tank'};
    check('another account cannot reply', (await request('reply',{...reply,viewer})).status!==200&&!await replies());
+   await db.prepare("UPDATE community_events SET revision=revision+1,title='Updated raid' WHERE id=?").bind(event).run();
+   check('same-time change invalidates the previous confirmation and retains the invitation without a repeat mention',
+     (await request('reply',reply,regularCookie)).status===409 && (await posts()).length===before+1);
+   const revised=(await good('inbox',{},regularCookie)).invitations.find(i=>i.id===event);
+   check('current details shown before accepting a revised invitation',revised?.title==='Updated raid'&&revised.key!==reply.key);
+   reply.key=revised.key;
    await good('reply',reply,regularCookie);
    const answer=await replies();
    check('only the participant supplies RSVP and role, never a seat',answer.status===(held?'no':'yes')&&

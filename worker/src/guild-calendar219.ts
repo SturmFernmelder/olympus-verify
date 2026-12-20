@@ -191,7 +191,8 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
    ${labels?'AND '+labelFence354(env,'?18','?2'):''}
    ${invitation?`AND EXISTS(SELECT 1 FROM site_settings iv WHERE iv.key='raid-tools343:invite354:'||?1||':'||json_extract(?18,'$[1]')
      AND iv.updated_by=?2 AND json_extract(iv.value,'$.retain')>unixepoch()
-     AND json_extract(iv.value,'$.revision')=e.revision AND json_extract(iv.value,'$.starts')=e.starts_at
+     AND (json_extract(iv.value,'$.revision')=e.revision OR json_extract(iv.value,'$.delivery') IN ('sent','held'))
+     AND json_extract(iv.value,'$.starts')=e.starts_at
      AND json_extract(iv.value,'$.birth')=(SELECT account_incarnation FROM site_users WHERE discord_id=?2)
      AND json_extract(iv.value,'$.generation') IS (SELECT generation FROM privacy_subjects WHERE subject_id=?2))`:''}
    AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)

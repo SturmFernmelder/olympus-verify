@@ -47,7 +47,7 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   return null;
 }
 export const raidOrganizerFence307=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,displayRoles?:Roles)=>manager(env,a,event,firstWarParam,displayRoles);
-export const raidEditFence394=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam=12)=>manager(env,a,event,firstWarParam,undefined,'edit');
+export const raidEditFence394=(env:Env,a:GuildActor219,event:CalendarEvent219)=>manager(env,a,event,12,undefined,'edit');
 // Retained authority also guards points, exports and server tools. Delegation
 // is opt-in only for the assigned date's roster and attendance controls.
 export const retainedRaidOrganizer331=(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarParam:number,includeAssistant=false)=>manager(env,a,event,firstWarParam,undefined,'retained',includeAssistant);
