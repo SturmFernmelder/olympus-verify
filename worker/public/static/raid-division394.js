@@ -4,6 +4,7 @@ const groups = ["A1","A2","B1","B2"];
 const assistants = ["B","A2","B1","B2"];
 const roomURL = /^https:\/\/discord\.com\/channels\/1578862258392408185\/[1-9]\d{16,19}$/;
 const nameOK = value => /^[\p{L}\p{N}][\p{L}\p{N} ’'-]{2,31}$/u.test(value) && !/[0-9]{16}/.test(value);
+const refOK = value => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const userID = value => /^(?:([1-9]\d{16,19})|<@!?([1-9]\d{16,19})>)$/.exec(value.trim())?.slice(1).find(Boolean);
 
 function checked(info, account, prior, op, fields) {
@@ -16,7 +17,13 @@ function checked(info, account, prior, op, fields) {
       !info.rooms.every(r => typeof r?.label === "string" && typeof r.link === "string" && roomURL.test(r.link))) return false;
   if ((info.phase === "ready" && info.steps !== 15) || (info.phase === "new" && info.steps !== 0) ||
       (info.phase === "building" && info.steps >= 15)) return false;
-  if (op === "read") return true;
+  if (info.choices !== undefined && (!Array.isArray(info.choices) ||
+      !info.choices.every(c => typeof c?.name === "string" && nameOK(c.name) && refOK(c.revision)) ||
+      new Set(info.choices.map(c => c.revision)).size !== info.choices.length)) return false;
+  const delegated = op === "read" ? !!fields.division : prior.delegated === true;
+  if ((info.delegated === true) !== delegated || (delegated && (!info.choices?.some(c =>
+      c.revision === info.revision && c.name === info.name) || info.phase === "new"))) return false;
+  if (op === "read") return !delegated || info.revision === fields.division;
   if (info.viewer !== prior.viewer || info.revision === prior.revision ||
       info.name !== (op === "claim" ? fields.name : prior.name)) return false;
   if (info.phase === "held") return true;
@@ -32,7 +39,7 @@ export async function mountDivision394(body, { h, api, live, account }) {
   const progress = h("progress", { max:"15", value:"0", "aria-label":"Discord setup", hidden:true });
   const panel = h("section", { class:"division394 frame" },
     h("div", { class:"dv-banner" }, h("img", { src:"/static/wow/pos-raid_leader.png", alt:"", width:40, height:40 }),
-      h("div", null, h("h2", { text:"Your Discord division" }), "Olympus Forever · 40-player Raid Leaders only"),
+      h("div", null, h("h2", { text:"Discord divisions" }), "Olympus Forever · 40-player Raid Leaders and server owner"),
       h("a", { href:"#/community/raid-planner", text:"Back to raid planner" })),
     h("p", { text:"A division gives your team private voice rooms and access roles. For a quick group, use Hub – Join to create in Discord." }),
     h("div", { class:"dv-layout" }, [["40 players","Full raid","43"],["20 players","A · B","23"],["10 players","A1 · A2 · B1 · B2","13"]].map(([size,label,cap]) =>
@@ -41,11 +48,23 @@ export async function mountDivision394(body, { h, api, live, account }) {
   body.append(panel);
   let current = null, busy = false;
   const button = (text, onclick) => h("button", { type:"button", class:"btn small", text, onclick });
-  const read = () => request("read");
+  const read = () => request("read", null, current?.delegated ? { division:current.revision } : {});
   const refresh = () => button("Check current division", read);
 
   function render(info) {
     content.replaceChildren();
+    if (info.choices) {
+      const picker = h("select", { "aria-label":"Manage division" },
+        h("option", { value:"", text:"My division" }),
+        info.choices.map(c => h("option", { text:c.name, value:c.revision })));
+      picker.value = info.delegated ? info.revision : "";
+      picker.addEventListener("change", () => {
+        if (current === info) request("read", null, picker.value ? { division:picker.value } : {});
+      });
+      content.append(h("label", null, "Manage division", picker),
+        h("p", { text:info.delegated ? "Managing " + info.name + " as server owner. Its original Raid Leader keeps control." :
+          "As server owner you can claim your own division or select another leader’s division here." }));
+    }
     if (info.phase === "held") {
       content.append(h("p", { text:"Setup or access needs an officer’s review. Check the existing Discord rooms before continuing." }), refresh());
       return;
@@ -132,10 +151,11 @@ export async function mountDivision394(body, { h, api, live, account }) {
     busy = true;
     content.replaceChildren();
     panel.setAttribute("aria-busy", "true");
-    status.textContent = op === "read" ? "Checking Raid Leader access…" : "Waiting for Discord…";
+    status.textContent = op === "read" ? "Checking division access…" : "Waiting for Discord…";
     try {
       while (live()) {
-        const payload = op === "read" ? {} : { viewer:prior.viewer, revision:prior.revision, ...fields };
+        const payload = op === "read" ? fields : { viewer:prior.viewer, revision:prior.revision, ...fields };
+        if (op !== "read" && prior.delegated) payload.division = prior.revision;
         const info = await api("POST", "/api/community/raid-planning", { action:"division394", op, ...payload }, { live });
         if (!live()) return;
         if (!checked(info, account, prior, op, fields)) throw Error("Unexpected division result");
@@ -162,7 +182,7 @@ export async function mountDivision394(body, { h, api, live, account }) {
       if (!live()) return;
       current = null;
       progress.hidden = true;
-      status.textContent = error.status === 403 ? "Access requires confirmed guild membership and the 40-player Raid Leader role in Olympus Forever." :
+      status.textContent = error.status === 403 ? "Access requires confirmed guild membership and either the 40-player Raid Leader role or ownership of the Olympus Forever Discord server." :
         error.status === 409 && error.data?.error === "division_held" && error.data.message?.includes("rate limit") ?
           "Discord is limiting requests. Wait a minute, then check the current division to resume." :
         error.status === 409 ? "Could not confirm the change. Check your division and ask an officer to review any unfinished Discord changes." :

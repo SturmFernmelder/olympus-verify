@@ -2342,3 +2342,25 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
 .division394 .dv-status,.division394 .dv-confirm {color:#ffe3a7; border-left:3px solid #dcb15c; background:#272116; padding:11px}
 .division394 .dv-confirm p {margin-bottom:12px}
 .division394 progress {width:100%; accent-color:#e7ba56}
+
+/* Raid invitations share the existing dialog and roster controls. */
+.inv395 {min-width:0; overflow-wrap:anywhere; font:1rem/1.45 "Segoe UI",system-ui,sans-serif}
+.inv395-management {border:1px solid #655238; border-radius:5px; margin-bottom:12px; background:#17171b}
+.inv395-management summary {cursor:pointer; padding:11px 14px; color:#ffe1a0; font-weight:600}
+.inv395-management[open] summary {border-bottom:1px solid #655238}
+.inv395-management > div {padding:14px}
+.inv395-body,.inv395 article,.inv395-review {display:grid; grid-template-columns:minmax(0,1fr); gap:10px}
+.inv395 :is(p,h2,h3) {margin:0}
+.inv395 .inv395-when {display:grid; font-size:.94rem}
+.inv395 .inv395-status:empty,.inv395 [role=status]:empty {display:none}
+.inv395 .inv395-status:not(:empty) {margin-bottom:10px; color:#ffe4b4; border-left:3px solid #e7ba56; background:#302715; padding:10px}
+.inv395-fields {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); align-items:end; gap:12px}
+.inv395 :is(input[type=text],input[type=search],select) {min-width:0; max-width:100%; min-height:42px; font:inherit}
+.inv395-fields :is(input[type=text],input[type=search],select) {display:block; width:100%; margin:6px 0 0}
+.inv395-list {border-top:1px solid #534637; padding-top:10px}
+.inv395-list ul {margin:6px 0 0; padding:0; list-style:none}
+.inv395-list li {display:flex; gap:4px 12px; justify-content:space-between; flex-wrap:wrap; padding:5px 0}
+.inv395-list li + li {border-top:1px solid #393226}
+@media(max-width:550px) {
+  .inv395 .btn-row > :is(button,select) {flex:1 1 100%; min-height:44px}
+}

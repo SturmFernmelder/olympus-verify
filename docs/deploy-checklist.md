@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .395 · Website access, division ownership and raid invitations · 19 December 2026
+
+- Confirm a single transient session read can recover. Exhausted reads return a private retry page or a structured API refusal. Never retry a write. Check signed-in Home, Weekly availability and an empty group board.
+- In isolated Discord fixtures, check server ownership on claim, cross-team management and ownership transfer. Check recipient-only acceptance, declined and existing replies, changed preview, duplicate submission and held delivery. Do not send a live invitation or create a room for QA.
+- No schema or binding changes. Preserve the existing invite354 rows and provider receipts. Roll back to the prior qualified .394 Worker with its matching assets if needed. Inspect held sends separately and never replay them.
+
 ## Build .394 · Raid planning and team voice · 19 December 2026
 
 - Compare Chicago winter and summer starts with the local picker. Exercise edit access by creator and current scheduling role, with a stale revision and a revoked role. Test the composition draft at all three sizes without assigning players.

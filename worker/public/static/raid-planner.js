@@ -168,7 +168,7 @@ export async function renderRaidPlanner(body, options) {
   const filterBox = (text, control) => h("label",null,h("span",{text}),control);
   const nav = h("nav",{"aria-label":"Raid destinations",id:"rp-links"},
     options.canUseTools && link("Raid teams","#/community/raid-teams"),
-    options.canUseTools && link("Discord division · 40-player Raid Leaders only","#/community/raid-division"),
+    options.canUseTools && link("Discord divisions · 40-player Raid Leaders and server owner","#/community/raid-division"),
     options.canUseTools && link("Mount Olympus rosters","#/community/raid-teams/b2c1d187-bfaf-46ae-88c7-c8c78b7ac4b5"),
     link("Forever #raid-signups",signups,true),link("Forever #raid-announcements",announcements,true));
   const otherCalendar = link("Forever Raid-Helper calendar",raidHelper,true);

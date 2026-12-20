@@ -29,7 +29,11 @@ const eligible=(env:Env)=>`${eventParticipantSql226(env,'u.discord_id')}
 const scope=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.starts_at>unixepoch() AND e.retain_until>unixepoch()
   AND e.status='scheduled' AND e.op_id NOT LIKE 'team316:%' AND ${cutoffSql332()}>unixepoch()
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
-const available=`iv.updated_by=u.discord_id AND iv.key GLOB ?4||'*' AND json_extract(iv.value,'$.revision')=?2
+// A website mention survives a same-start edit. Both entry points still
+// bind the actual reply to the revision the member just reviewed. Older,
+// private invitations retain their original strict revision semantics.
+const available=`iv.updated_by=u.discord_id AND iv.key GLOB ?4||'*'
+  AND (json_extract(iv.value,'$.revision')=?2 OR json_extract(iv.value,'$.delivery') IN ('sent','held'))
   AND json_extract(iv.value,'$.starts')=?3 AND json_extract(iv.value,'$.retain')>unixepoch()
   AND json_extract(iv.value,'$.birth')=u.account_incarnation
   AND json_extract(iv.value,'$.generation') IS (SELECT generation FROM privacy_subjects WHERE subject_id=u.discord_id)`;
@@ -55,6 +59,8 @@ function pool(env:Env,copy:boolean){
     ORDER BY u.discord_id LIMIT 101))`;
 }
 
+// The website uses the same participant proof, retention and reply format.
+export const invitationRules354={prefix,eligible,scope,available,pool};
 export async function invites354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   const args=[e.id,e.revision,e.starts_at,prefix+e.id+':',a.id] as const;
   const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";

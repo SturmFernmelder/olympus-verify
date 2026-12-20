@@ -3495,6 +3495,38 @@
     return panel;
   }
 
+  // Invitation replies belong to this signed-in member and this exact view.
+  // A leader opens the separate send form from a single raid's roster.
+  function raidInvites395(event) {
+    const user = S.user, account = user?.id, context = COM(), route = currentRoute(), revision = decisionActorRevision;
+    const eligible = () => S.signedIn && !S.denied && account && context.subject?.discordId === account &&
+      can("confirmedGuildData") && feat("events");
+    if (!eligible() || (event && (!event.isRaid || !event.canManage || event.status !== "scheduled" ||
+        sec(event.startsAt) <= nowSec()))) return null;
+    const content = h("div");
+    const host = event
+      ? h("details", {class:"inv395 inv395-management"}, h("summary", {text:"Invite a raider · Pending invitations"}), content)
+      : h("section", {class:"inv395 frame mt", hidden:true, "aria-label":"Your raid invitations"}, content);
+    const live = () => host.isConnected && S.user === user && user.id === account && revision === decisionActorRevision &&
+      currentRoute() === route && COM() === context && eligible();
+    const load = async () => {
+      if (!live()) return;
+      content.textContent = "Checking raid invitations…";
+      try {
+        const {mountRaidInvites395} = await import("/static/raid-invites395.js");
+        if (live()) mountRaidInvites395(host, content, {h, api, live, account, event, picker, eventHref, nowSec,
+          format:iso => fmtDateTime(sec(iso)), server:iso => serverLabel394(sec(iso)), uncertain});
+      } catch {
+        if (!live()) return;
+        host.hidden = false;
+        content.replaceChildren(h("button", {class:"btn small",type:"button",text:"Check invitations again",onclick:load}));
+      }
+    };
+    if (event) host.addEventListener("toggle", () => { if (host.open && !content.firstChild) void load(); });
+    else Promise.resolve().then(load);
+    return host;
+  }
+
   ROUTES[""] = function home(main) {
     const flash = flashBox();
     if (S.signedIn) add(main, h("p", { class: "muted small", "data-ruleset-identity": "current", text: rulesetIdentity() }));
@@ -3521,6 +3553,7 @@
     add(main, [
       h("section", { class: "welcome mt" }, ownAvatar(actor), h("h1", { text: `Welcome, ${discordIdentity(actor)}` })),
       flash,
+      raidInvites395(),
       raidReminder392(),
       h("div", { class: "grid two mt homePriorities372" },
         h("section",{class:"card homeApplication370"},
@@ -7192,6 +7225,7 @@
     }
     if (sub === "raid-planner" && feat("events") && can("armyRead")) {
       if (!parts[1]) add(body,weeklyInvite394());
+      add(body,raidInvites395());
       add(body,raidReminder392());
       const user = S.user, context = COM(), route = currentRoute();
       const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
@@ -8948,7 +8982,7 @@
     if(!board)return panel;
     refreshBoard(e,groupSeats);
     const jump=h("button",{type:"button",class:"btn small",text:"Jump to signups",onclick:()=>find.focus()});
-    return h("div",{class:"stack"},frame("Raid groups",jump,composition,groupReceipt,board),panel);
+    return h("div",{class:"stack"},frame("Raid groups",jump,raidInvites395(e),composition,groupReceipt,board),panel);
   }
   // ---------- the own trial ----------
   async function communityTrial(body) {

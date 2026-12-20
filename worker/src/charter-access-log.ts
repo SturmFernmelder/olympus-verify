@@ -71,16 +71,20 @@ export function retainCharterDatabaseDetail(wrapper: Error, original: unknown): 
   } catch { /* diagnostics are optional */ }
 }
 
+/** Only closed categories, also used for the initial signed-in page read. */
+export function accessFailureDetail(error: unknown, knownCause?: string): string {
+  try {
+    const cause = isHeldCause(knownCause) ? knownCause : heldCause(error);
+    if (cause !== 'd1_other' && cause !== 'other') return cause;
+    return wrappedDetails.get(error as Error) ?? inspectDatabaseError(error)
+      ?? (cause === 'd1_other' ? 'd1_unclassified' : 'unclassified');
+  } catch { return 'unclassified'; }
+}
+
 export function noteCharterError(trace: CharterAccessTrace | undefined, error: unknown, knownCause?: string): void {
   if (!trace) return;
   trace.failureRef ??= errorRef(error);
-  if (trace.detail !== 'none') return;
-  try {
-    const cause = isHeldCause(knownCause) ? knownCause : heldCause(error);
-    if (cause !== 'd1_other' && cause !== 'other') { trace.detail = cause; return; }
-    trace.detail = wrappedDetails.get(error as Error) ?? inspectDatabaseError(error)
-      ?? (cause === 'd1_other' ? 'd1_unclassified' : 'unclassified');
-  } catch { trace.detail = 'unclassified'; }
+  if (trace.detail === 'none') trace.detail = accessFailureDetail(error, knownCause);
 }
 
 export function finishCharterAccess(trace: CharterAccessTrace | undefined, response: Response): Response {

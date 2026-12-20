@@ -85,7 +85,9 @@ export async function checkPlannerLanding340(h,root,check){
     check("standalone composition builder supports editable ten-player targets without agenda or roster changes",
       root.querySelectorAll(".comp394 .cp-party").length===2&&root.querySelector(".cp-rating b").textContent==="0 / 100"&&
       root.querySelector(".cp-hint").textContent.includes("1 flexible")&&requests.length===initialReads&&root.scrollWidth<=innerWidth+1);
-    check("the Discord division link states the leader requirement",link("Discord division · 40-player Raid Leaders only")?.hash==="#/community/raid-division");
+    const divisionLink = [...root.querySelectorAll("a")].find(a=>a.hash==="#/community/raid-division");
+    check("the Discord division link explains both ways to manage rooms",
+      !!divisionLink && /40-player raid leader/i.test(divisionLink.textContent) && /server owner/i.test(divisionLink.textContent));
     builder.click();
     search.focus();query('scout summit');
     check('a scoped planner search can find the leader and meeting room on one raid',cards().join()==='Overnight raid');

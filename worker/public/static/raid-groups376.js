@@ -62,7 +62,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
   host.replaceChildren(tools,
     h("p",{class:"rg-help",text:editable?"Choose a group beside each name, then save. To swap two raiders, move both before saving.":
       "Only confirmed raiders appear here. Raid leaders arrange groups of up to five."}),
-    organizer&&seats.some(s=>!canMove(s))?h("p",{class:"rg-help",text:"Names without a group selector are read-only until Olympus can confirm the signup reference."}):null,
+    ...(organizer&&seats.some(s=>!canMove(s))?[h("p",{class:"rg-help",text:"Names without a group selector are read-only until Olympus can confirm the signup reference."})]:[]),
     notice,lineup,unplaced,grid);
   function slot(i) {
     const s=seats[i], cls=classes.has(s.signupClass)?s.signupClass:null, role=Object.hasOwn(roles,s.raidRole)?s.raidRole:null;

@@ -130,6 +130,7 @@ async function permission(env:Env,channel:string,first:boolean,viewer?:string){
 }
 
 export const fillPermission394=(env:Env,viewer:string)=>permission(env,FOREVER_RAID_CHANNEL,true,viewer);
+export const invitationPermission395=(env:Env,recipient:string)=>permission(env,FOREVER_RAID_CHANNEL,false,recipient);
 export {original as originalNotice384};
 function original(value:unknown,channel:string){
  if(!record(value)||!ownMessage(value,{guild,channel,host:''},bot)||

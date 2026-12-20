@@ -256,8 +256,18 @@ for (const [file, locals] of Object.entries(CLOSED_LOCALS)) {
       const first = node.arguments[0];
       if (first && ts.isStringLiteralLike(first) && HELD_FIRST.has(first.text) && !(file === 'index.ts' && first.text === 'schema check failed; skipping this run')) {
         found[file]++;
-        for (const a of node.arguments.slice(1)) {
-          const ok = ts.isStringLiteralLike(a) || (ts.isCallExpression(a) && ts.isIdentifier(a.expression) && CLOSED_CALLS.has(a.expression.text)) || (ts.isIdentifier(a) && locals.includes(a.text));
+        // The site gate has a two-value stage parameter and, on the two
+        // navigation surfaces, a route class and a closed D1 classifier.
+        // Never allow a spread, raw exception, request path or arbitrary call.
+        const site = file === 'site-access.ts' && first.text === 'site access unavailable';
+        if (site && ![4,6].includes(node.arguments.length)) sourceBad.push('bad site gate log shape');
+        for (const [i,a] of node.arguments.slice(1).entries()) {
+          const siteArg = site && (
+            (i === 0 && ts.isIdentifier(a) && a.text === 'stage') ||
+            (i === 3 && ts.isIdentifier(a) && a.text === 'gate') ||
+            (i === 4 && ts.isCallExpression(a) && ts.isIdentifier(a.expression) && a.expression.text === 'accessFailureDetail'
+              && a.arguments.length === 2 && ts.isIdentifier(a.arguments[1]) && a.arguments[1].text === 'label'));
+          const ok = siteArg || ts.isStringLiteralLike(a) || (ts.isCallExpression(a) && ts.isIdentifier(a.expression) && CLOSED_CALLS.has(a.expression.text)) || (ts.isIdentifier(a) && locals.includes(a.text));
           if (!ok) sourceBad.push(file + ': ' + a.getText(sf).slice(0, 60));
         }
       }

@@ -157,13 +157,10 @@ async function currentGuildRoleRead(env: Env, discordId: string, check: () => vo
   }
 }
 
-/** The facts for one account, from keeper tables only. */
-export async function communityFacts(env: Env, user: SiteUser): Promise<CommunityFacts> {
-  const row = await env.DB.prepare(
-    "SELECT (SELECT COUNT(*) FROM characters WHERE discord_id = ?1 AND status = 'member') AS n, (SELECT banned FROM members WHERE discord_id = ?1) AS banned",
-  )
-    .bind(user.discord_id)
-    .first<{ n: number; banned: number | null }>();
+const keeperColumns = `EXISTS(SELECT 1 FROM characters WHERE discord_id = ?1 AND status = 'member') AS n,
+  (SELECT banned FROM members WHERE discord_id = ?1) AS banned`;
+type KeeperFacts = { n: number; banned: number | null };
+function factsFromRow(env: Env, user: SiteUser, row: KeeperFacts | null): CommunityFacts {
   return {
     signedIn: true,
     denied: !!user.denied,
@@ -175,17 +172,25 @@ export async function communityFacts(env: Env, user: SiteUser): Promise<Communit
   };
 }
 
+/** The facts for one account, from keeper tables only. */
+export async function communityFacts(env: Env, user: SiteUser): Promise<CommunityFacts> {
+  return factsFromRow(env, user, await env.DB.prepare(`SELECT ${keeperColumns}`).bind(user.discord_id).first<KeeperFacts>());
+}
+
 /** The context for a request: the keeper session, the live row, the facts and what they allow. Never throws for a stranger. */
 export async function communityContext(env: Env, request: Request, options: { guildRoleRead?: boolean } = {}): Promise<CommunityContext> {
   const features = communityFeatures(env);
   const s = await readSession(env, request);
   if (!s) return { subject: null, user: null, facts: NOBODY, capabilities: capabilitiesOf(NOBODY), features };
   assertOriginalSiteSessionRead(s);
-  const user = await env.DB.prepare(`SELECT * FROM site_users WHERE discord_id = ?1 AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)} AND ${privacyAccountIncarnationLiteralFenceSql("account_incarnation",s.n)}`).bind(s.u).first<SiteUser>();
+  // Check the live account and keeper facts at the same instant. This saves
+  // one D1 round trip and admission proof without reusing a stale gate result.
+  const row = await env.DB.prepare(`SELECT site_users.*, ${keeperColumns} FROM site_users WHERE discord_id = ?1 AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)} AND ${privacyAccountIncarnationLiteralFenceSql("account_incarnation",s.n)}`).bind(s.u).first<SiteUser & KeeperFacts>();
   assertOriginalSiteSessionRead(s);
-  if (!user || user.session_version !== s.v || user.account_incarnation !== s.n) return { subject: null, user: null, facts: NOBODY, capabilities: capabilitiesOf(NOBODY), features };
+  if (!row || row.session_version !== s.v || row.account_incarnation !== s.n) return { subject: null, user: null, facts: NOBODY, capabilities: capabilitiesOf(NOBODY), features };
+  const { n, banned, ...user } = row;
   user.privacyGeneration=s.g;user.privacyOriginalSession=s;
-  assertOriginalSiteSessionRead(s);const facts = await communityFacts(env, user);assertOriginalSiteSessionRead(s);
+  const facts = factsFromRow(env, user, { n, banned });
   // Only Community viewer/boot callers request the extra provider fact. Own-copy,
   // Census and every existing write keep their original zero-provider context.
   if (options.guildRoleRead === true && !facts.denied && facts.inServer && !facts.banned && !facts.confirmedGuild && !facts.staff) {
