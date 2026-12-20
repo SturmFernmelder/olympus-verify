@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** A room selects a private starting point. It never authorizes a report or
  * becomes a new publisher. Keep signup and notice custody in the original lanes. */
 import type {Env} from './env';
@@ -101,7 +102,7 @@ export async function desks356(env:Env,a:GuildActor219,e:CalendarEvent219,v:stri
   notification:'Review scheduled reminders, the live announcement card and signup post. Consent rules still apply.'
  };
  return {title:routes[v].label+' · '+title,lines:[summaries[v],
-   'Date · <t:'+e.starts_at+':F> · '+e.status+' · revision '+e.revision,
+   'Date · '+discordDate397(e.starts_at)+' · '+e.status+' · revision '+e.revision,
    'Yes · '+e.yes+'   Accepted · '+e.accepted+'   Waitlist · '+e.bench,
    ok?'In this room open /raid hub → this date → Raid operations for your shortcuts.':'Private tools are available here. No accessible room is pinned.'],
    actions:actions.filter(item=>item.value!==v),jump:routes[v].tools,

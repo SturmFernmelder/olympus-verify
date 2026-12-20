@@ -7179,7 +7179,8 @@
   function weeklyInvite394() {
     return h("a",{class:"week394-invite",href:"#/community/raid-availability"},
       h("img",{src:"/static/wow/pos-raid_leader.png",alt:"",width:36,height:36}),
-      h("span",null,h("strong",{text:"When can you raid?"})," Choose your weekly hours for 40, 20 and 10 players."),
+      h("span",null,h("strong",{text:"When can you raid?"})," Choose weekly hours in your time zone for 40-, 20- or 10-player raids.",
+        h("small",{class:"muted",style:"display:block",text:"Only officers and organizers see individual schedules. You can update yours anytime without signing up for a raid."})),
       h("span",{class:"btn small",text:"Weekly availability"}));
   }
   ROUTES.community = async function community(main, parts) {
@@ -7188,7 +7189,7 @@
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const basicReader = (sub === "raid-availability" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
+    const basicReader = (sub === "raid-availability" || sub === "raid-composition" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
     const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
     add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
@@ -7207,9 +7208,26 @@
       }
       return;
     }
+    if (sub === "raid-composition" && feat("events") && can("armyRead")) {
+      const user = S.user, context = COM(), route = currentRoute();
+      const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && body.isConnected;
+      if (parts.length > 2 || (parts.length === 2 && !/^[a-zA-Z0-9_-]{1,400}$/.test(parts[1]))) {
+        add(body, noticeBox("info", "icon-shield", h("p", {text:"This composition link is invalid. Ask the organizer for a new link."})));
+        return;
+      }
+      const draft = h("div", {class:"stack"});
+      add(body, frame("Raid composition", h("a", {class:"btn small", href:"#/community/raid-planner", text:"Raid planner"}), draft));
+      try {
+        const {mountRaidComposition394} = await import("/static/raid-composition394.js");
+        if (live()) mountRaidComposition394(draft, {h, sharedCode:parts[1], live});
+      } catch (err) {
+        if (live()) add(body, readFailureBox(err, "The composition could not open.", () => render()));
+      }
+      return;
+    }
     if (sub === "raid-division" && feat("events") && parts.length === 1) {
       if (!can("confirmedGuildData")) {
-        add(body,noticeBox("info","icon-shield",h("p",{text:"Discord divisions require confirmed guild membership and the Forever 40-player Raid Leader role."})));
+        add(body,noticeBox("info","icon-shield",h("p",{text:"Verify your guild membership first. The Forever server owner and approved 40-player Raid Leaders can manage divisions."})));
         return;
       }
       const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
@@ -8776,7 +8794,7 @@
       try{
         const {renderRaidGroups376}=await import("/static/raid-groups376.js");
         if(!live())return;
-        renderRaidGroups376(h,board,event,seats,async changes=>{
+        const groupEditor=renderRaidGroups376(h,board,event,seats,async changes=>{
           if(!live())return;
           const payload={eventId:id,revision:event.revision,signupGeneration:event.signupGeneration,groups:changes};
           let message;
@@ -8799,7 +8817,7 @@
           draft.textContent="Opening draft…";
           try{
             const {mountRaidComposition394}=await import("/static/raid-composition394.js");
-            if(live())mountRaidComposition394(draft,{h,event,groupSeats:seats});
+            if(live())mountRaidComposition394(draft,{h,event,groupSeats:seats,groupEditor,live});
           }catch{
             if(live())draft.replaceChildren(h("button",{type:"button",class:"btn small",text:"Retry composition builder",onclick:()=>{
               draft.replaceChildren();openDraft();
@@ -9627,6 +9645,20 @@
       const columns = ["Member", "Answer", "Attendance", "Note", "Action"];
       const tbody = h("tbody");
       const status = h("p", { class: "muted small" });
+      const importArea = h("div");
+      const progress = h("span", {class:"small",role:"status"});
+      const followup = h("input", {type:"checkbox"});
+      const updateProgress = () => {
+        let present = 0, pending = 0;
+        for (const tr of rows.values()) {
+          const open = !tr.dataset.mark || tr.dataset.mark === "unknown";
+          if (open) pending++;
+          if (tr.dataset.mark === "present") present++;
+          tr.hidden = followup.checked && !open;
+        }
+        progress.textContent = `${rows.size} loaded · ${present} present · ${pending} to review${cursor ? " · More names available below" : ""}`;
+      };
+      followup.addEventListener("change", updateProgress);
       const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: !cursor });
       const row = (a) => {
         const state = named(selectOf(ATTENDANCE_STATES.map((k) => ({ key: k, label: ATTENDANCE_WORDS[k] })), a.attendance ? a.attendance.state : "", { placeholder: "not recorded" }), "Attendance state");
@@ -9639,6 +9671,7 @@
           h("td", null,h("span",{class:"rp-response","data-answer":a.rsvp||"unknown",text:a.rsvp ? RSVP_LABELS[a.rsvp] || a.rsvp : "—"})),
           h("td", null, state), h("td", null, reason), h("td", null, saveBtn, " ", note),
         ]);
+        tr.dataset.mark = a.attendance?.state || "";
         if (!started) { state.disabled = true; reason.disabled = true; saveBtn.disabled = true; }
         saveBtn.addEventListener("click", async () => {
           if (!state.value) { toast(ORGANIZER_ERRORS.invalid_entries, "bad"); return; }
@@ -9662,7 +9695,7 @@
             if (ex && ex.data && ex.data.event && ["event_not_started", "event_cancelled", "calendar_full"].includes(code)) { await draw(explain(ex, "Nothing was recorded.")); return; }
             toast(explain(ex, "Nothing was recorded."), "bad");
             if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity();
-          } finally { saveBtn.disabled = false; }
+          } finally { saveBtn.disabled = false; tr.dataset.mark = a.attendance?.state || ""; updateProgress(); }
         });
         rows.set(a.ref, tr);
         return tr;
@@ -9670,16 +9703,24 @@
       const put = (list) => { for (const a of list) tbody.appendChild(row(a)); status.textContent = tbody.firstChild ? "" : "Nobody has answered or been recorded yet."; };
       const withhold = (ref) => { const tr = rows.get(ref); if (tr) tr.remove(); rows.delete(ref); if (!tbody.firstChild) status.textContent = "No member who can be shown is on this list."; }; // .106: a protected row leaves the page
       put(data.attendance || []);
+      updateProgress();
       more.addEventListener("click", async () => {
         more.disabled = true;
         try { const next = await api("GET", `/api/community/event/attendance?id=${encodeURIComponent(id)}&cursor=${encodeURIComponent(cursor)}`); put(next.attendance || []); cursor = next.nextCursor; more.hidden = !cursor; }
         catch (ex) { if (codeOf(ex) === "cursor_stale") { toast(COMMUNITY_ERRORS.cursor_stale); await draw(); return; } status.textContent = explain(ex, "The list could not be read."); }
-        finally { more.disabled = false; }
+        finally { more.disabled = false; updateProgress(); }
       });
       holder.appendChild(frame(`Attendance: ${e ? e.title : "event"}`, h("div", { class: "btn-row" }, h("a", { class: "btn small", href: eventHref(id), text: "Back to the event" }), e && e.canManage ? h("a", { class: "btn small", href: `${eventHref(id)}/edit`, text: "Edit" }) : null),
         e && !started ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? "This event is cancelled; nothing is recorded." : ORGANIZER_ERRORS.event_not_started })) : null,
         h("p", { class: "muted small", text: "Everyone who answered or was recorded, by display name. Recording is informational: it changes no role and no rank. A member who no longer qualifies is not shown." }),
+        importArea, h("div",{class:"btn-row"},progress,h("label",null,followup," Show only unrecorded or unknown")),
         status, organizerActionTable(columns, tbody), h("div", { class: "btn-row" }, more)));
+      if (started && e.isRaid && sec(e.startsAt) + e.durationMin * 60 <= nowSec()) {
+        try {
+          const {mountAttendance397} = await import("/static/attendance-import397.js");
+          if (importArea.isConnected) mountAttendance397({host:importArea,h,api,event:e,start:sec(e.startsAt),draw,table:organizerActionTable,row:organizerActionRow,fmt:fmtShort});
+        } catch { importArea.textContent = "Import unavailable. You can still review one person at a time."; }
+      }
     };
     await draw();
   }

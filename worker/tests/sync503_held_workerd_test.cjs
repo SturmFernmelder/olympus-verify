@@ -75,6 +75,7 @@ function closedLine(line){
   case 'privacy request held':return line.level==='error'&&a.length===5&&['site_session','subject_generation'].includes(a[1])&&HELD.has(a[2])&&GROUPS.has(a[3])&&ELAPSED.has(a[4]);
   case 'request held':return line.level==='error'&&(a[1]==='site'?a.length===6&&GROUPS.has(a[4])&&ROUTES.has(a[5]):a[1]==='write_admission'&&a.length===5&&ROUTES.has(a[4]))&&REF.test(a[2])&&HELD.has(a[3]);
   case 'site access unavailable':return line.level==='error'&&(a.length===4||a.length===6&&['page','planner'].includes(a[4])&&(HELD.has(a[5])||a[5]==='sqlite_missing_table'))&&['current_user','membership'].includes(a[1])&&REF.test(a[2])&&HELD.has(a[3]);
+  case 'site access reference':return line.level==='error'&&a.length===4&&/^[0-9a-f]{8}$/.test(a[1])&&['page','planner'].includes(a[2])&&['session_proof','session_select','session_retry','membership','config','timeout','discord_read','discord_limited','discord_denied','membership_write'].includes(a[3]);
   case 'site session retry':return line.level==='info'&&a.length===4&&['page','planner'].includes(a[1])&&(RETRYABLE.has(a[2])||['sqlite_busy','sqlite_locked'].includes(a[2]))&&['read','failed'].includes(a[3]);
   case 'unhandled':return line.level==='error'&&a.length===5&&/^[0-9a-f]{8}$/.test(a[1])&&ROUTES.has(a[2])&&REF.test(a[3])&&HELD.has(a[4]);
   case 'schema check failed':return line.level==='error'&&a.length===3&&REF.test(a[1])&&HELD.has(a[2]);
@@ -351,16 +352,20 @@ console.log('\n== signed-in page and planner recovery through the original gate 
     v.status===200&&boot?.community?.capabilities?.confirmedGuildData===true&&retryLine(v,'page',detail,'read'),explain(v));
  }
  const exhausted=await gate('persistent','Network connection lost.',true,{path:'/?to=community/raid-availability'});
+ const correlated=(v,gate,phase)=>/^[0-9a-f]{8}$/.test(v.reference)&&v.logs.filter(l=>same(l,['site access reference',v.reference,gate,phase])).length===1;
+ check('private page has one correlated reference on a failed retry',correlated(exhausted,'page','session_retry')&&exhausted.body.includes('<strong>'+exhausted.reference+'</strong>'),explain(exhausted));
  check('persistent fault stops at two SELECTs with a safe same-page GET',safe(exhausted)&&exhausted.body.includes('Try again')
    &&exhausted.body.includes('value="community/raid-availability"')&&retryLine(exhausted,'page','storage_network','failed'),explain(exhausted));
  const head=await gate('persistent','Network connection lost.',true,{path:'/index.html',method:'HEAD'});
  check('HEAD has no body',safe(head)&&head.body==='',explain(head));
  for(const [kind,message] of [['missing-table',''],['proof0',''],['reply','D1 DB is overloaded.'],['reply','D1 DB exceeded its CPU time limit.']]){
   const v=await gate(kind,message,false);
+  check('non-retryable initial SELECT has its own reference '+kind,correlated(v,'page','session_select')&&v.reference!==exhausted.reference,explain(v));
   check('no retry on '+(message||kind),safe(v)&&v.logs.every(l=>l.args[0]!=='site session retry'),explain(v));
  }
  const postSpec={path:'/api/community/raid-planning',method:'POST',body:'{}'};
  const api=await gate('persistent','Network connection lost.',true,postSpec);
+ check('planner reference is in a header, outside the JSON contract',correlated(api,'planner','session_retry')&&!api.body.includes(api.reference),explain(api));
  check('planner retains the 503 API contract after two failed gate SELECTs',api.status===503&&api.body===SITE_ACCESS
    &&retryLine(api,'planner','storage_network','failed'),explain(api));
  const healthy=await run({...postSpec,headers:{Cookie:cookie}});

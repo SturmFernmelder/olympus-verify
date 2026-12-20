@@ -1,3 +1,4 @@
+import {serverSlot397} from './raid-server-time394';
 /** The owner's 17 Dec 2026 decision applies one public mention per new
  * guild date in Forever. A date is the unit of delivery, not a revision.
  * No free text, signup records or creator IDs are copied to settings. */
@@ -98,7 +99,7 @@ function body(e:Event384,native:string|null,first:boolean,name:string){
  const cancelled=e.status==='cancelled';
  const content=(first?'@everyone · ':'')+'**Olympus Forever · '+(e.community?'Guild event':'Raid')+'**';
  const title=(cancelled?'Cancelled · ':e.community?'🎉 ':'⚔️ ')+eventTitle388(e.title);
- const when=`📅 <t:${e.starts}:F> – <t:${e.ends}:t>  ·  ⏰ <t:${e.starts}:R>`;
+ const when=`📅 <t:${e.starts}:F> – <t:${e.ends}:t>  ·  ⏰ <t:${e.starts}:R>\n${serverSlot397(e.starts,e.ends)}`;
  // Like a native listing, a redacted post must not reintroduce its creator
  // through the public itinerary. Never include signup notes or identities.
  const details=name?activityLines388(e.details,e.community):'';

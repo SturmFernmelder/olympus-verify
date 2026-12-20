@@ -38,6 +38,8 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
    check('only an exact single-user message can be retained for cleanup',held?custody?.state==='unknown'&&custody.message_id===null:
      custody?.state==='known'&&custody.message_id==='800000000000039501');
    const sent=await posts(),msg=sent[before];
+   check('invite includes the local Discord instant and a Central server label',
+     msg.content.includes('<t:'+(at+86400)+':F>')&&/Server .* C[SD]T/.test(msg.content));
    check('explicit one-user mention only, no private title or notes',sent.length===before+1&&
      JSON.stringify(msg.allowed_mentions)===JSON.stringify({parse:[],users:[r.id]})&&msg.enforce_nonce===true&&
      msg.content.startsWith('<@'+r.id+'>')&&!msg.content.includes('Private')&&!msg.content.includes('@everyone'));

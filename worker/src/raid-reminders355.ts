@@ -1,3 +1,4 @@
+import {discordDate397,serverSlot397} from './raid-server-time394';
 /** Silent, opt-in channel notices. Separate from the legacy one-hour opt-in
  * mention control. Never materialize a recipient list or contact a member. */
 import type {Env} from './env';
@@ -42,11 +43,11 @@ function leads(text:string){
  return inputs;
 }
 const prior=(p:Plan|undefined)=>p?.slots.find(x=>x.state==='sending'||x.state==='unknown');
-function payload(s:Date355,p:Plan,t:Slot){
+function payload(s:Date355,p:Plan,t:Slot,legacy=false){
  const label=s.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim()||'Guild raid';
  const components:ActionRow[]=[{type:1,components:[
    {type:2,style:5,label:'Original signup',url:'https://discord.com/channels/'+guild+'/'+p.thread+'/'+p.thread}]}];
- return {content:'**'+label+'** · <t:'+p.starts+':F> · <t:'+p.starts+':R>\nOlympus Forever · '+t.lead+' min reminder · '+t.nonce.slice(0,10),
+ return {content:'**'+label+'** · <t:'+p.starts+':F> · <t:'+p.starts+':R>'+(legacy?'':'\n'+serverSlot397(p.starts))+'\nOlympus Forever · '+t.lead+' min reminder · '+t.nonce.slice(0,10),
    components,allowed_mentions:{parse:[]},flags:4100};
 }
 const empty=(v:unknown)=>Array.isArray(v)&&v.length===0;
@@ -58,9 +59,9 @@ function matches(m:unknown,id:string,b:ReturnType<typeof payload>){
    (got.mention_channels===undefined||empty(got.mention_channels))&&(got.sticker_items===undefined||empty(got.sticker_items))&&
    got.poll==null&&got.message_reference==null;
 }
-async function verify(env:Env,id:string,b:ReturnType<typeof payload>){
+async function verify(env:Env,id:string,b:ReturnType<typeof payload>,prior?:ReturnType<typeof payload>){
  const got=await discord(env,'GET',room+'/'+id);
- return got.status===200&&matches(got.value,id,b);
+ return got.status===200&&(matches(got.value,id,b)||!!prior&&matches(got.value,id,prior));
 }
 async function save(env:Env,s:Date355,raw:string|null,p:Plan,a?:GuildActor219,until=0){
  const first=p.slots.find(t=>t.state==='queued');
@@ -164,7 +165,7 @@ export async function reminders355(env:Env,a:GuildActor219,e:CalendarEvent219,va
  const raw=await read(env,s.id),p=raw?await parse(env,s,raw):undefined;
  const blocked=!!raw&&JSON.parse(raw).blocked;
  const lines=['Silent notices in #raid-announcements. No mentions or DMs. The one-hour reminder and personal preferences stay separate.'];
- if(p)for(const t of p.slots)lines.push(t.lead+' min · <t:'+when(p,t.lead)+':F> · '+(blocked&&t.state==='queued'?'held':t.state)+
+ if(p)for(const t of p.slots)lines.push(t.lead+' min · '+discordDate397(when(p,t.lead))+' · '+(blocked&&t.state==='queued'?'held':t.state)+
   (t.message?' · https://discord.com/channels/'+guild+'/'+channel+'/'+t.message:''));
  const result=(note:string):OpsView343=>({title,lines:[note],actions:[home]});
  const post=open(env,s)?await reactionPost348(env,s.id,s.revision).catch(()=>null):null;
@@ -177,7 +178,7 @@ export async function reminders355(env:Env,a:GuildActor219,e:CalendarEvent219,va
    const can=uncertain.state==='unknown'||(uncertain.at??0)+180<=now();
    if(value==='view')return {title,lines:[...lines,'Unconfirmed delivery · '+uncertain.nonce.slice(0,10)+'. No retries. Enter only the original message ID after three minutes.'],form:can,actions:[home]};
    if(value!=='form'||!can||f.leads||!/^[1-9]\d{16,19}$/.test(f.message)||!await mirrorReady355(env,s,a)||
-      !await boardRoom355(env,a.id)||!await verify(env,f.message,payload(s,p,uncertain)))throw held();
+      !await boardRoom355(env,a.id)||!await verify(env,f.message,payload(s,p,uncertain),payload(s,p,uncertain,true)))throw held();
    await settlePublic355(env,s.id,'notice',uncertain.nonce,'known',f.message);
    uncertain.state='posted';uncertain.message=f.message;
    await save(env,s,raw,p,a);
@@ -203,7 +204,7 @@ export async function reminders355(env:Env,a:GuildActor219,e:CalendarEvent219,va
  if(past.length+times.length>4||cancel&&!p?.slots.some(t=>t.state==='queued')||
    times.some(m=>s.starts_at-m*60<now()-120||past.some(t=>Math.abs(m-t.lead)<10)))throw held();
  if(!cmd)return {title,lines:[...lines,cancel?'Cancel all unsent times?':'Replace pending times with these notices for '+s.title.replace(/[^\p{L}\p{M}\p{N} \-’]/gu,' '),
-   ...times.map(m=>m+' min · <t:'+(s.starts_at-m*60)+':F> · links to the original signup'+(s.starts_at-m*60<=now()?' · due now':''))],
+   ...times.map(m=>m+' min · '+discordDate397(s.starts_at-m*60)+' · links to the original signup'+(s.starts_at-m*60<=now()?' · due now':''))],
    actions:[{label:cancel?'Stop pending notices':'Confirm these notices',value:await token(times,until)},home]};
  if(until<=now()||until>Math.min(now()+180,a.deadline)||value!==await token(times,until)||!await mirrorReady355(env,s,a)||
    !cancel&&(!await boardRoom355(env,a.id)||!await mirrorStarter355(env,s,{thread:post.thread,revision:s.revision,starts:s.starts_at})))throw held();

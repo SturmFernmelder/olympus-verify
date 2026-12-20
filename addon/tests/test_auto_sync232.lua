@@ -132,6 +132,20 @@ do
   local a=e.OlympusVerifyAutoSync;a.frame:GetScript("OnEvent")(a.frame,"PLAYER_LOGIN");a.frame:GetScript("OnEvent")(a.frame,"PLAYER_ENTERING_WORLD")
   e.OlympusVerifyAPI.ExportRoster(true);a.RecordSavedRoster();a.frame:GetScript("OnEvent")(a.frame,"PLAYER_LEAVING_WORLD")
   a.frame:GetScript("OnEvent")(a.frame,"PLAYER_ENTERING_WORLD")
+  local before, sent, db = #e.PRINTS, #e.WHISPERS, e.OlympusVerifyDB
+  local events, pending, exchange = #db.events, a.Status().pending, db.verificationExchange
+  local function friend(text)
+    event(e.OlympusVerifyFrame,"CHAT_MSG_BN_WHISPER",text,"Private Friend")
+  end
+  friend("ordinary conversation")
+  friend("try !verify in WoW")
+  friend({})
+  check("Battle.net ignores noncommands and inaccessible messages",#e.PRINTS==before)
+  friend("  !VerIfY PRIVATE")
+  friend("!verify REPEATED")
+  local hint = e.PRINTS[before+1] or ""
+  check("one local Battle.net warning advises character whisper without identity or token",#e.PRINTS==before+1 and hint:find("Battle.net",1,true) and hint:find("/w",1,true) and not hint:find("PRIVATE",1,true) and not hint:find("Private Friend",1,true))
+  check("Battle.net cannot create a contact, ticket, sync or automatic response",#e.WHISPERS==sent and #db.events==events and not next(db.contacts or {}) and not next(db.tickets or {}) and db.verificationExchange==exchange and a.Status().pending==pending and reloads==0)
   event(e.OlympusVerifyFrame,"CHAT_MSG_WHISPER","!verify AAAAAA","Fresh Member",nil,nil,nil,nil,nil,nil,nil,nil,nil,"Player-1-ABCDEF12")
   check("invalid whisper cannot create a fresh pending proof",not e.OlympusVerifyDB.verificationExchange or e.OlympusVerifyDB.verificationExchange.phase~="sync-needed")
   local code=e.OlympusHmac.codeFor(e.OlympusVerifyConfig.secret,"Fresh Member",e.OlympusHmac.utcDay(e.NOW))

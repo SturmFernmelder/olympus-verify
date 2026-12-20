@@ -87,11 +87,11 @@ function valid(s:Source){
 
 function planFor(s:Source){
  const link=links389[s.id];
- const body=externalDescription387({id:s.id,community:false,creator:s.creator??'',handle:s.creator===null?undefined:s.handle,
-   capacity:s.capacity,duration:(s.ends-s.starts)/60,details:s.details,
-   signupUrl:link.signup?'https://raid-helper.xyz/event/'+link.signup:undefined});
  const notice=link.notice?'\n🔗 https://discord.com/channels/'+guild+'/'+channel+'/'+link.notice:'';
  const voice=link.voice?'\n🎙️ <#'+link.voice+'> · Check your lockout.':'';
+ const body=externalDescription387({id:s.id,starts:s.starts,community:false,creator:s.creator??'',handle:s.creator===null?undefined:s.handle,
+   capacity:s.capacity,duration:(s.ends-s.starts)/60,details:s.details,
+   signupUrl:link.signup?'https://raid-helper.xyz/event/'+link.signup:undefined},1000-notice.length-voice.length);
  const description=body+voice+notice;
  if(description.length>1000||description.includes('@'))throw Error('linked_copy');
  return {name:s.name,starts:s.starts,ends:s.ends,description};

@@ -1,9 +1,10 @@
+import {serverSlot397} from './raid-server-time394';
 /** 17 December 2026: Discord's native listing credits the bot. Show the
  * calendar author separately, with only the event's public description.
  * Never pass an application, participant record or a signup note here. */
 type Listing = {
   id:string; community:boolean; details:string; capacity:number|null;
-  duration:number; creator:string; handle?:string;
+  duration:number; creator:string; handle?:string; starts?:number;
 };
 
 // Scheduled events have no allowed_mentions control. Screen each line before
@@ -53,7 +54,7 @@ export function activityLines388(details:string,community:boolean,budget=700):st
   return decorated.length<=budget?decorated:lines.join('\n').trim();
 }
 
-function render(p:Listing,footer:(calendar:string)=>string){
+function render(p:Listing,footer:(calendar:string)=>string,budget=999){
   if(!/^[\w-]{22}$/.test(p.id)||p.details.length>500||!Number.isInteger(p.duration)||p.duration<15||p.duration>720||
      p.capacity!==null&&(!Number.isInteger(p.capacity)||p.capacity<1||p.capacity>100))throw Error('invalid_native_event');
   const hours=Math.floor(p.duration/60),minutes=p.duration%60;
@@ -64,8 +65,13 @@ function render(p:Listing,footer:(calendar:string)=>string){
   const heading=(name?'👤 **Created by** '+name+'\n':'')+kind+places+'  ·  ⏱️ '+time;
   const url='https://olympus.roachcouncil.com/#/community/calendar/'+p.id;
   const end=footer(url);
-  const details=activityLines388(p.details,p.community,999-heading.length-end.length-4);
-  return [heading,details,end].filter(Boolean).join('\n\n');
+  // Discord localizes the native date above this copy. Keep the original
+  // details and the exact custody footer even at its 1,000-character limit.
+  const slot=p.starts===undefined?'':serverSlot397(p.starts,p.starts+60*p.duration);
+  const room=budget-heading.length-end.length-4;
+  const details=activityLines388(p.details,p.community,room-slot.length-2);
+  const clock=details.length+slot.length+2<=room?slot:'';
+  return [heading,clock,details,end].filter(Boolean).join('\n\n');
 }
 
 const interested='Interested in Discord does not reserve a seat.';
@@ -77,9 +83,9 @@ export function describe387(p:Listing & {mark:string}):string{
 
 // An organizer editing a separately owned listing keeps its signup route.
 // Never attach an Olympus ownership mark to another publisher's event.
-export function externalDescription387(p:Listing & {signupUrl?:string}):string{
+export function externalDescription387(p:Listing & {signupUrl?:string},budget=999):string{
   if(p.signupUrl!==undefined&&!/^https:\/\/raid-helper\.(?:xyz|dev)\/(?:event|raid)\/[1-9]\d{16,19}\/?$/.test(p.signupUrl))
     throw Error('invalid_signup_url');
   const action=p.signupUrl?'Sign up on Raid-Helper.\n'+p.signupUrl+'\n📅 Olympus calendar':'Sign up on Olympus.';
-  return render(p,url=>'📝 '+action+'\n'+url+'\n'+interested);
+  return render(p,url=>'📝 '+action+'\n'+url+'\n'+interested,budget);
 }

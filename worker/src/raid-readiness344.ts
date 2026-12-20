@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** .344 · 12 Dec 2026. A read-only snapshot for the organizer. Never use a
  * previous permission check to authorize a post, grant, deletion or retry. */
 import type {Env} from './env';
@@ -91,7 +92,7 @@ function signupStatus(q:Awaited<ReturnType<typeof forumReceipt344>>){
   if(q.state==='posted')return 'Posted receipt recorded. Check the original thread before any change.';
   if(q.state==='window')return 'Signup window changed or closed. Review Signup post and the original thread.';
   if(q.state==='late')return 'At least 30 minutes late. Review the held schedule under Signup post.';
-  if(q.state==='queued')return 'Queued for <t:'+q.due+':f>. Open Signup post to check the approval.';
+  if(q.state==='queued')return 'Queued for '+discordDate397(q.due,'f')+'. Open Signup post to check the approval.';
   return 'Approval or receipt is stale. Review Signup post and the original thread. Do not repost.';
 }
 import {cadenceDays354,cadenceLabel354} from './raid-cadence354';

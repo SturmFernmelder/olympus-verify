@@ -1,3 +1,4 @@
+import {serverSlot397} from './raid-server-time394';
 import type { Env } from './env';
 import { now } from './db';
 import { communityFeatures } from './community-context';
@@ -36,8 +37,16 @@ function withDetails388(e:ForumEvent342,base:string){
   const copy=activityLines388(raw,false,600);
   return copy?base+'\n\n'+copy:base;
 }
+
+// The publication authorization above signs the original title and UTC
+// instant. Project a second clock only into the display. A previous message
+// may have either exact rendering, never a user-supplied server label.
+function clocked397(e:ForumEvent342,base:string) {
+  const line=serverSlot397(e.starts_at,e.starts_at+60*e.duration_min);
+  return base.replace('\nUse the signup buttons', '\n'+line+'\nUse the signup buttons');
+}
 export function forumDisplay388(e:ForumEvent342){
-  const base=forumPreview342(e).content;
+  const base=clocked397(e,forumPreview342(e).content);
   const preview=withDetails388(e,base);
   return {name:heading375(e),content:preview===base?base:base+'\n\n**Added on verified roster refresh**'+preview.slice(base.length)};
 }
@@ -46,7 +55,7 @@ export function forumDisplay388(e:ForumEvent342){
 const bodyMac388=(env:Env,id:string,thread:string,revision:number,text:string)=>
   sign(env.COOKIE_SECRET,'forum-copy388',JSON.stringify([forum.guild,forum.channel,id,thread,revision,text]));
 export function copySeal388(env:Env,e:ForumEvent342,thread:string,display?:CardDisplay375){
-  const base=display?editedBody375(e,display).content:forumPreview342(e).content;
+  const base=display?editedBody375(e,display).content:clocked397(e,forumPreview342(e).content);
   const content=!display||display==='open'?withDetails388(e,base):base;
   return base!==content?bodyMac388(env,e.id,thread,e.revision,content):undefined;
 }
@@ -154,8 +163,9 @@ function openStarter381(m:unknown,thread:string,e:ForumEvent342,content:string){
 export function matchesStarter348(e:ForumEvent342,id:string,t:unknown,m:unknown,archived=false){
   const preview=forumPreview342(e);
   return threadIdentity(t)&&t.id===id&&(activeThread(t,preview.name,archived)||activeThread(t,heading375(e),archived))&&
-    (openStarter381(m,id,e,withDetails388(e,preview.content))||
-     openStarter381(m,id,e,withDetails388(e,editedBody375(e,'open').content))||
+    ([preview.content,editedBody375(e,'open',true).content].some(base=>
+       openStarter381(m,id,e,withDetails388(e,base))||
+       openStarter381(m,id,e,withDetails388(e,clocked397(e,base))))||
      ((e.display375==='closed'||e.starts_at<=now())&&starter(m,id,editedBody375(e,'closed').content,[])));
 }
 function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:string|false=false,fields?:RosterField382[]):boolean {
@@ -222,7 +232,7 @@ function heading375(e:ForumEvent342){
   const local=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',weekday:'short',month:'short',day:'numeric'}).format(e.starts_at*1000);
   return local+' CT · '+e.title;
 }
-function editedBody375(e:ForumEvent342,mode:CardDisplay375) {
+function editedBody375(e:ForumEvent342,mode:CardDisplay375,legacy=false) {
   const content=mode==='open'?forumPreview342(e).content.replace(
     / · (\d+) minutes\nUse the signup buttons/,(_,minutes:string)=>{
       const h=Math.floor(Number(minutes)/60);
@@ -230,7 +240,7 @@ function editedBody375(e:ForumEvent342,mode:CardDisplay375) {
       const time=h&&Number(minutes)%60===0?h+' '+unit+' ('+minutes+' minutes)':minutes+' minutes';
       return ' · '+time+'\nUse the signup buttons';
     }):'**'+(mode==='cancelled'?'Raid cancelled':'Signups closed')+'** · <t:'+e.starts_at+':F>\nOpen /raid hub for the current calendar.';
-  return {content,components:mode==='open'?signupRows381(e.id,e.revision):[],allowed_mentions:{parse:[]}};
+  return {content:!legacy&&mode==='open'?clocked397(e,content):content,components:mode==='open'?signupRows381(e.id,e.revision):[],allowed_mentions:{parse:[]}};
 }
 
 type Prior375={revision:number;starts:number;retain:number;display375?:CardDisplay375;roster382?:string;token:string;copy388?:string};
@@ -254,12 +264,13 @@ async function matchPrevious375(env:Env,id:string,thread:string,m:unknown,prior:
     if(!parts)return false;
     title=parts[1]!.replace(/\\(.)/gu,'$1');
     duration_min=Number(parts[2]);
+    if(!Number.isSafeInteger(duration_min)||duration_min<15||duration_min>720)return false;
   }
   const e={id,title,duration_min,revision:prior.revision,starts_at:prior.starts,roster382:prior.roster382};
-  const body=editedBody375(e,mode);
-  const base=prior.display375?body.content:forumPreview342(e).content;
-  if(prior.copy388&&(mode!=='open'||!text.startsWith(base+'\n\n')||
-      prior.copy388!==await bodyMac388(env,id,thread,e.revision,text)))return false;
+  const legacy=prior.display375?editedBody375(e,mode,true).content:forumPreview342(e).content;
+  const bases=mode==='open'?[legacy,clocked397(e,legacy)]:[legacy];
+  const base=bases.find(line=>prior.copy388?text.startsWith(line+'\n\n'):text===line);
+  if(!base||prior.copy388&&(mode!=='open'||prior.copy388!==await bodyMac388(env,id,thread,e.revision,text)))return false;
   const content=prior.copy388?text:base;
   return mode==='open'?openStarter381(m,thread,e,content)&&await signed(prior,e):starter(m,thread,content,[]);
 }
@@ -304,7 +315,7 @@ export async function editStarter375<P extends Prior375>(env:Env,e:ForumEvent342
   const redacting=mode!=='open'&&prior.some(p=>p.roster382||p.copy388);
   if(!allowed(env,e,redacting)||!snow(id))return false;
   const target=editedBody375(e,mode);
-  if(keepOriginal)target.content=forumPreview342(e).content;
+  if(keepOriginal)target.content=clocked397(e,forumPreview342(e).content);
   if(mode==='open')target.content=withDetails388(e,target.content);
   const path='/channels/'+id,msg=path+'/messages/'+id,guild='/guilds/'+forum.guild;
   const [self,g,bot,room,t,m]=await Promise.all(['/users/@me',guild,guild+'/members/'+VERIFY_APP_ID,

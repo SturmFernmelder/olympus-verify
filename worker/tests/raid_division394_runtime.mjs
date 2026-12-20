@@ -100,7 +100,29 @@ export async function checkDivision394({env,check,api,regularCookie,officerCooki
     blank.choices[0].name===name&&blank.choices[0].revision===division&&
     Object.keys(blank.choices[0]).sort().join()==='name,revision'&&!current.choices&&
     await refused('read',null,{division})&&await refused('read',null,{division},'owner'));
-  const ownTeam=await own('claim',blank,{name:'Gold Oak'});
+  check('an ordinary leader cannot request an owner pilot or retire a live claim',
+    await refused('pilot',current)&&await refused('retirePilot',current)&&
+    (await owner('retirePilot',current,{division})).status===409);
+  let test=await own('pilot',blank);
+  for(let i=0;i<15;i++)test=await own('advance',test);
+  const occupied=await inventory();
+  check('owner-only pilot creates seven empty voice rooms and never assigns people',
+    test.pilot && test.phase==='ready' && test.rooms.length===7 && occupied.roles.length===14 &&
+    (await owner('assign',test,{user:r.id,group:'B1'})).status===409 &&
+    (await owner('retirePilot',test,{},'member')).status===403);
+  const initialTest=test;
+  test=await own('retirePilot',test);
+  check('cleanup holds stale revisions and cannot resume setup',
+    test.retiring && test.steps===14 && (await owner('retirePilot',initialTest)).status===409 &&
+    (await owner('advance',test)).status===409);
+  for(let i=14;i>0;i--)test=await own('retirePilot',test);
+  const cleared=await inventory();
+  check('only the pilot was removed, leaving the preexisting live team intact',
+    test.phase==='new' && !test.pilot && cleared.writes.length===removed.writes.length+30 &&
+    JSON.stringify(cleared.channels)===JSON.stringify(removed.channels) &&
+    JSON.stringify(cleared.roles)===JSON.stringify(removed.roles));
+  const ownTeam=await own('claim',test,{name:'Gold Oak'});
+  check('a genuine owner division cannot use test cleanup',(await owner('retirePilot',ownTeam)).status===409);
   const selected=await own('read',null,{division});
   const member={user:'800000000000039499',group:'A2',assistant:'A2'};
   check('a server-owner claim leaves the other team untouched and cannot reuse its editor',
@@ -109,7 +131,7 @@ export async function checkDivision394({env,check,api,regularCookie,officerCooki
     (await owner('assign',selected,{...member})).status===409&&
     (await owner('assign',selected,{division,...member,user:r.id})).status===409&&
     (await owner('assign',selected,{division,...member},'moved')).status===409&&
-    (await inventory()).writes.length===23);
+    (await inventory()).writes.length===53);
   const changed=await own('assign',selected,{division,...member}),updated=await inventory();
   const originalLeader=await ok('read'),stillOwn=await own('read');
   check('delegated writes preserve original claim, leader permission, current revision and separate owner scope',
@@ -121,10 +143,10 @@ export async function checkDivision394({env,check,api,regularCookie,officerCooki
     (await owner('read',null,{division})).status===409&&
     await refused('read',null,{division:stillOwn.revision})&&
     (await owner('remove',changed,{division:changed.revision,user:member.user,group:member.group},'member')).status===403&&
-    (await inventory()).writes.length===27);
+    (await inventory()).writes.length===57);
   await own('remove',changed,{division:changed.revision,user:member.user,group:member.group});
   const final=await inventory();
   check('owner can undo only the delegated assignment, preserving unrelated roles and room ownership',
-    !final.extra.length&&final.held.join()===removed.held.join()&&final.writes.length===31&&
+    !final.extra.length&&final.held.join()===removed.held.join()&&final.writes.length===61&&
     JSON.stringify(final.channels)===JSON.stringify(removed.channels));
 }

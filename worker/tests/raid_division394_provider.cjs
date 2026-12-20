@@ -32,6 +32,13 @@ module.exports = () => {
         return Response.json({id:mode==='wrong'?source:guild,owner_id,roles:[...roles,{...role(botRole,'Olympus Verify',30),permissions:'8'}]});
       }
       if (p === root + '/channels') return Response.json(channels);
+      if (p === root + '/scheduled-events') return Response.json([]);
+      if(p===root+'/roles/member-counts')return Response.json(Object.fromEntries(roles.map(r=>[r.id,Number(held.has(r.id)||extra.has(r.id))])));
+      if(/^\/channels\/\d+\/messages$/.test(p))return Response.json([]);
+      if(p.startsWith('/channels/')||p.startsWith(root+'/roles/')){
+        const obj=[...roles,...channels].find(x=>x.id===p.split('/').pop());
+        return obj?Response.json(obj):Response.json({},{status:404});
+      }
       const match = /^\/guilds\/(\d+)\/members\/(\d+)$/.exec(p);
       if (match && [guild,source].includes(match[1])) {
         const id = match[2];
@@ -54,14 +61,23 @@ module.exports = () => {
     }
     if (method === 'POST' && p === root + '/channels') {
       const payload = await request.json();
-      assert.equal(payload.type,channels.length ? 2 : 4);
-      if (channels.length) assert.equal(payload.parent_id,channels[0].id);
+      assert.equal(payload.type,channels.length%8 ? 2 : 4);
+      if (channels.length%8) assert.equal(payload.parent_id,channels.at(-(channels.length%8)).id);
       const created = {permission_overwrites:[],...payload,id:String(next++),guild_id:guild};
       created.permission_overwrites.push({type:0,id:'1579159787281850475',allow:'0',deny:'377957125121'});
       channels.push(created);
       return Response.json(created);
     }
     if (['PUT','DELETE'].includes(method)) {
+      if(method==='DELETE'&&(p.startsWith(root+'/roles/')||/^\/channels\/\d+$/.test(p))){
+        const set=p.startsWith('/channels/')?channels:roles;
+        const id=p.split('/').pop();
+        assert.equal(mode,'owner');
+        assert.equal(id,set.at(-1).id);
+        assert.ok(set.at(-1).name.includes('Owner Test '));
+        const gone=set.pop();
+        return set===roles?empty():Response.json(gone);
+      }
       const target=mode==='owner'?raider:player, assigned=target===raider?extra:held;
       const prefix = root + '/members/' + target + '/roles/';
       if (p.startsWith(prefix)) {

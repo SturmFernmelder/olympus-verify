@@ -192,10 +192,11 @@ export function whisperInstructions(env: Env, code: string, expiresAt: number, s
   const configured = configuredOfficers(env);
   const target = status.online[0]?.character ?? status.recent?.[0]?.character ?? configured[0] ?? "";
   const who = from ? `logged in as **${from}**` : "logged in as the character you want linked (any of yours)";
+  const chat = "Use a **WoW character whisper**. Battle.net friend replies cannot verify a character.";
   if (!target) {
-    return [`In game, ${who}, whisper \`!verify ${code}\` to an online officer, or mail it to one with that text in the body.`];
+    return [chat, `In game, ${who}, whisper \`!verify ${code}\` to an online officer, or mail it to one with that text in the body.`];
   }
-  const lines = [`In game, ${who}, paste this into the chat box and press Enter:`, "```", `/w ${target} !verify ${code}`, "```"];
+  const lines = [chat, `In game, ${who}, open chat and paste the entire line, including \`/w\`. Press Enter.`, "```", `/w ${target} !verify ${code}`, "```"];
   if (status.online.length > 0) {
     const names = status.online.map((r) => `**${r.character}**`);
     lines.push(`${names.join(" or ")} ${names.length === 1 ? "is" : "are"} online now${names.length > 1 ? " — whisper any of them" : ""}.`);

@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Forever shortcuts only locate an existing guild date. They carry no authority.
  * A private list contains event IDs, never a copy of a post, roster or RSVP. */
 import type {Env} from './env';
@@ -49,7 +50,7 @@ export async function reference356(env:Env,a:GuildActor219,e:CalendarEvent219,va
    const actions=entries.map((r,i)=>{
      if(!lists.includes(r.folder)||!/^[\w-]{22}$/.test(r.eventId))throw held();
      const label=(i+1)+'. '+r.folder+' · '+(r.title?display(r.title):'Unavailable date');
-     lines.push(label+(r.starts?' · <t:'+r.starts+':F>':''));
+     lines.push(label+(r.starts?' · '+discordDate397(r.starts):''));
      return {label,value:'open:'+r.eventId};
    });
    return {title,lines,actions:[...actions,home],form:true};
@@ -123,7 +124,8 @@ export async function reference356(env:Env,a:GuildActor219,e:CalendarEvent219,va
  }
  const lines:string[]=[],actions:NonNullable<OpsView343['actions']>=[];
  if(current){
-   lines.push(display(current)+' · <t:'+row.starts+':F>','Open the original signup below. Saving a date never changes replies, seats or Discord posts.');
+   if(row.starts===null)throw held();
+   lines.push(display(current)+' · '+discordDate397(row.starts),'Open the original signup below. Saving a date never changes replies, seats or Discord posts.');
    if(manager){
      lines.push(liveCode?'Current Forever shortcut below. Rotation or revocation stops new lookups.':'Set a Forever shortcut for this raid. It expires at the start or on an edit.',
        'Shortcuts grant no access. Saved dates stay on each member’s own list.');

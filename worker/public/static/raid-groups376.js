@@ -40,6 +40,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
   const number=n=>"Group "+n;
   const groups=Array.from({length:Math.ceil(limit/5)},(_,i)=>({n:i+1,max:Math.min(5,limit-5*i)}));
   const draft=seats.map(s=>s.groupNumber??null);
+  let saving=false, version=0;
   const summary=h("p",{class:"rg-total"}), unplaced=h("div",{class:"rg-unplaced"});
   const grid=h("div",{class:"rg-grid"}), notice=h("p",{class:"rg-notice",role:"status"});
   const lineup=h("div",{class:"rg-confirmed381","aria-label":"Confirmed by role"});
@@ -48,15 +49,19 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
     draw();
     host.focus({preventScroll:true});
   }});
-  const save=h("button",{class:"btn small",type:"button",text:"Save groups",onclick:()=>{
-    if(save.disabled||!editable)return;
-    const changes=seats.flatMap((s,i)=>!canMove(s)||draft[i]===(s.groupNumber??null)?[]:[{ref:s.ref,groupNumber:draft[i]}]);
-    if(!changes.length)return;
+  function commit(changes){
+    if(saving||!changes.length||!host.isConnected||Date.parse(event.startsAt)<=Date.now())return false;
+    saving=true;
     save.disabled=true;
     reset.disabled=true;
     host.querySelectorAll("select").forEach(c=>{c.disabled=true;});
     notice.textContent="Saving groups…";
     submit(changes);
+    return true;
+  }
+  const save=h("button",{class:"btn small",type:"button",text:"Save groups",onclick:()=>{
+    if(save.disabled||!editable)return;
+    commit(seats.flatMap((s,i)=>!canMove(s)||draft[i]===(s.groupNumber??null)?[]:[{ref:s.ref,groupNumber:draft[i]}]));
   }});
   const tools=h("div",{class:"rg-tools"},summary,editable&&seats.length?h("div",{class:"btn-row"},reset,save):null);
   host.replaceChildren(tools,
@@ -82,6 +87,7 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
       cls&&role?roleArt(h,role):null,control);
   }
   function draw(){
+    version++;
     const rows=groups.map(()=>[]),loose=[];
     draft.forEach((n,i)=>{(n&&rows[n-1]||loose).push(i);});
     const over=groups.filter(({n,max})=>rows[n-1].length>max);
@@ -108,4 +114,27 @@ export function renderRaidGroups376(h,host,event,seats,submit) {
     }));
   }
   draw();
+  if(!editable)return;
+  // Keep all signup references on the live board. The builder supplies a group
+  // number per original row and receives a one-use action scoped to this review.
+  return function reviewGroups(numbers){
+    if(saving||!host.isConnected||Date.parse(event.startsAt)<=Date.now())
+      return {error:"Refresh the roster to check the current raid."};
+    if(draft.some((n,i)=>n!==(seats[i].groupNumber??null)))
+      return {error:"Save or discard the unsaved changes on the group board first."};
+    if(!Array.isArray(numbers)||numbers.length!==seats.length||
+       seats.some((s,i)=>s.status!=="yes"||s.decision!=="accepted"||s.offer||s.changedSinceRsvp||
+         !Number.isInteger(numbers[i])||numbers[i]<1||numbers[i]>groups.length||
+         (numbers[i]!==draft[i]&&!canMove(s)))||
+       groups.some(({n,max})=>numbers.filter(x=>x===n).length>max))
+      return {error:"Check the confirmed roster, editable seats and group sizes before applying this draft."};
+    const ticket=version,changes=[],moves=[];
+    seats.forEach((s,i)=>{
+      if(draft[i]===numbers[i])return;
+      changes.push({ref:s.ref,groupNumber:numbers[i]});
+      moves.push({name:nameOf(s),from:draft[i],to:numbers[i]});
+    });
+    if(!changes.length)return {error:"This draft already matches the current group assignments."};
+    return {moves,confirm:()=>version===ticket&&commit(changes)};
+  };
 }

@@ -22,6 +22,12 @@ assert.ok(!copy.includes('/raid hub'));
 const raid={...event,community:false,capacity:20,duration:240,creator:'Host (\x60raid.lead\x60)',
   mark:'r384_'+'r'.repeat(12),details:'Hyjal Summit\n\n⚔️ Optional flasks. Bring 2 if you use them.'};
 const text=describe387(raid);
+for(const [month,zone] of [[0,'CST'],[6,'CDT']]){
+  const starts=Date.UTC(2027,month,2,2)/1000;
+  for(const value of [describe387({...event,starts}),describe387({...raid,starts}),externalDescription387({...raid,starts})]){
+    assert.ok(value.includes('Server ')&&value.includes(zone)&&value.length<1000);
+  }
+}
 assert.ok(text.includes('**Created by** Host (\x60raid.lead\x60)\n⚔️ **Raid**  ·  👥 20 places  ·  ⏱️ 4h'));
 assert.ok(text.includes('🏔️ '+raid.details));
 assert.ok(text.includes('/raid hub')&&text.endsWith('\nOlympus '+raid.mark));

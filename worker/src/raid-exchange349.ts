@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** The client works offline. Its file can propose a first RSVP only. The
  * signed-in member reviews it on the current event and authorizes the insert. */
 import type {Env} from './env';
@@ -61,7 +62,7 @@ export async function exchange349(env:Env,a:GuildActor219,e:CalendarEvent219,val
        obj.startUtc!==startUtc||obj.reference!==packet.reference||typeof obj.choice!=='string'||!choices.includes(obj.choice))throw invalid();
     const choice=obj.choice,until=Math.min(a.deadline,row.cutoff,now()+120);
     const token=await sign(env.COOKIE_SECRET,'confirm-portable-rsvp349',seal(choice,until));
-    return {title,lines:['Your proposed response · '+choice+' · <t:'+e.starts_at+':F>',
+    return {title,lines:['Your proposed response · '+choice+' · '+discordDate397(e.starts_at),
       'Confirm to save this preference to your account. Your organizer decides seats.'],
       actions:[{label:'Confirm my '+choice+' reply',value:[choice,until,token].join(':')},back]};
   }

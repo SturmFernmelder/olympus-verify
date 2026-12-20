@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** A private, per-raid card. A share code is presentation data only. It
  * cannot name a raid, authorize a write or modify a public Discord post. */
 import {design354,matches354,type dictionary354} from './raid-categories354';
@@ -70,7 +71,7 @@ function render(s:Source,p:Layout,v:ReturnType<typeof dictionary354>){
   const yes=all.filter(x=>x[0]==='yes').length,bench=all.filter(x=>x[1]==='bench').length;
   const n=confirmed.length,cap=s.capacity,at=s.starts;
   const stats:Record<Key,string>={
-    D:'<t:'+at+':F> · '+s.minutes+' min',
+    D:discordDate397(at)+' · '+s.minutes+' min',
     T:(at>now()?'Starts ':'Started ')+'<t:'+at+':R>',
     L:'Organizer · '+label(s.leader,'You'),
     C:'Yes '+yes+' · Tentative '+(all.length-yes)+' · Bench '+bench,
@@ -83,7 +84,7 @@ function render(s:Source,p:Layout,v:ReturnType<typeof dictionary354>){
   if(p.short){
     stats.C=yes+' yes · '+(all.length-yes)+' maybe · '+bench+' bench';
     stats.S=n+(cap===null?' seated':'/'+cap+' seated');
-    stats.D='<t:'+at+':F>';
+    stats.D=discordDate397(at);
     stats.L='Host · '+label(s.leader,'You');
   }
   const order=[...p.order] as Key[];

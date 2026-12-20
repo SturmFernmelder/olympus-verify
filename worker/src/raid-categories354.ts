@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Personal labels for organizing the roster. A label never changes the
  * underlying class, role, seat policy, attendance or a character proof. */
 import type {Env} from './env';
@@ -119,7 +120,7 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
    const actions=[back];
    if(shared||other.length<8)actions.unshift({label:shared?'Stop sharing on this date':'Share labels on this date',value:await current.token(toggle)});
    return {title:'Review signup labels',lines:[
-     'For <t:'+e.starts_at+':F> only. The calendar title, event details, signups and seats stay unchanged.',
+     'For '+discordDate397(e.starts_at)+' only. The calendar title, event details, signups and seats stay unchanged.',
      shared?'Stop showing these choices to raiders on this date.':other.length>=8?'Eight dates already use this list. Stop sharing on another date first.':
       'All guild raid participants can see this heading, these group names and their class, spec or role mappings in Signup by category. Remove private information before sharing.',
      'Any edit to the list stops sharing everywhere. Event edits require fresh approval.'],copy:data.document,actions};
@@ -238,7 +239,7 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  };
  const show=async(view:OpsView343)=>{await fresh();return view;};
  const {title:heading,groups}=dictionary354(x.document),title=heading||'Signup by category';
- const stamp='Raid · <t:'+e.starts_at+':F>';
+ const stamp='Raid · '+discordDate397(e.starts_at);
  if(x.status!==null&&(x.status==='no'||x.start!==e.starts_at)){
    if(value!=='view')throw invalidChoice();
    return show({title,lines:[stamp,'Your existing answer needs the regular signup controls before choosing a category.']});

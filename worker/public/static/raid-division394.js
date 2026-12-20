@@ -24,6 +24,12 @@ function checked(info, account, prior, op, fields) {
   if ((info.delegated === true) !== delegated || (delegated && (!info.choices?.some(c =>
       c.revision === info.revision && c.name === info.name) || info.phase === "new"))) return false;
   if (op === "read") return !delegated || info.revision === fields.division;
+  if (op === "pilot") return info.pilot===true && !delegated && info.viewer===prior.viewer &&
+    info.phase==="building" && info.steps===0 && refOK(info.revision) && /^Owner Test [a-f0-9]{8}$/.test(info.name);
+  if (op === "retirePilot") return prior.pilot===true && !delegated && info.viewer===prior.viewer &&
+    (prior.steps<=1 ? info.phase==="new" && !info.pilot && !info.name :
+      info.name===prior.name && info.pilot===true && info.retiring===true && info.phase==="building" &&
+      refOK(info.revision) && info.revision!==prior.revision && info.steps===prior.steps-1);
   if (info.viewer !== prior.viewer || info.revision === prior.revision ||
       info.name !== (op === "claim" ? fields.name : prior.name)) return false;
   if (info.phase === "held") return true;
@@ -69,7 +75,7 @@ export async function mountDivision394(body, { h, api, live, account }) {
       content.append(h("p", { text:"Setup or access needs an officer’s review. Check the existing Discord rooms before continuing." }), refresh());
       return;
     }
-    if (info.phase === "building") {
+    if (info.phase === "building" && !info.pilot) {
       content.append(h("p", { text:"Resume to finish the remaining setup steps for " + info.name + "." }),
         h("div", { class:"btn-row" }, button("Resume setup", () => request("advance", info)), refresh()));
       return;
@@ -91,7 +97,17 @@ export async function mountDivision394(body, { h, api, live, account }) {
       review.hidden = false;
       cancel.focus();
     }
-    if (info.phase === "new") {
+    if (info.pilot) {
+      const cleanup = button("Review test cleanup", () => confirm("retirePilot", {},
+        "Check in Discord that nobody is in any voice room under “" + info.name + "”. If every room is empty, remove this test’s rooms, category and unassigned roles? This cannot be undone.",
+        "Remove test division"));
+      editor.append(h("h3", {text:info.name}), h("p", {text:info.retiring ?
+        "Test cleanup is in progress. Review the remaining resources to resume." :
+        "Owner-only test. Player assignments are disabled. Remove this test after checking each room."}),
+        h("div", {class:"dv-rooms"},info.rooms.map(r => h("a", {href:r.link,target:"_blank",rel:"noopener noreferrer",text:r.label}))),
+        h("div",{class:"btn-row"},info.phase==="building"&&!info.retiring ? button("Resume setup",()=>request("advance",info)) : null,
+          cleanup,refresh()));
+    } else if (info.phase === "new") {
       const field = h("input", { type:"text", minlength:"3", maxlength:"32", autocomplete:"off", placeholder:"Team name" });
       editor.append(h("label", null, "Division name", field), h("p", { text:"Use 3–32 letters, digits, spaces, hyphens or apostrophes. Start with a letter or digit and leave out Discord IDs." }),
         h("div", { class:"btn-row" }, button("Review claim", () => {
@@ -103,6 +119,12 @@ export async function mountDivision394(body, { h, api, live, account }) {
           }
           confirm("claim", { name }, "Claim “" + name + "” in Olympus Forever? This creates seven roles, one category and seven private voice rooms in Discord.", "Claim division");
         }), refresh()));
+      if (info.choices && !info.delegated) editor.append(h("details", null,
+        h("summary",{text:"Server owner · Test division setup"}),
+        h("p",{text:"Check the room hierarchy and role permissions without assigning any players. Remove the empty test afterward."}),
+        button("Review owner test", () => confirm("pilot", {},
+          "Create seven temporary roles and a private category with seven test voice rooms in Olympus Forever? Only your account can run this check. No member will be assigned or notified.",
+          "Create test division"))));
     } else {
       const id = h("input", { type:"text", autocomplete:"off", maxlength:"24", placeholder:"Discord ID or <@mention>" });
       const select = (items, title) => h("select", { "aria-label":title }, items.map(k => h("option", { text:k, value:k })));
@@ -162,9 +184,14 @@ export async function mountDivision394(body, { h, api, live, account }) {
         current = info;
         progress.value = info.steps;
         progress.hidden = info.phase !== "building";
-        if (info.phase === "building") {
+        if (op==="retirePilot" && info.phase==="building") {
+          status.textContent = info.name + " · " + info.steps + " test resources left to remove.";
+          prior=info;
+          await new Promise(resolve=>setTimeout(resolve,1800));
+          continue;
+        } else if (info.phase === "building") {
           status.textContent = info.name + " · " + info.steps + " / 15 setup steps complete.";
-          if (op === "claim" || op === "advance") {
+          if (op === "claim" || op === "pilot" || op === "advance") {
             if (op === "advance") await new Promise(resolve => setTimeout(resolve,900));
             prior = info;
             op = "advance";
@@ -172,7 +199,7 @@ export async function mountDivision394(body, { h, api, live, account }) {
             continue;
           }
         } else {
-          status.textContent = info.phase === "new" ? "No division claimed." : info.phase === "held" ? "Changes paused." :
+          status.textContent = info.phase === "new" ? (op==="retirePilot" ? "Test division removed." : "No division claimed.") : info.phase === "held" ? "Changes paused." :
             op === "assign" ? "Assignment confirmed." : op === "remove" ? "Removal confirmed." : "Division ready.";
         }
         render(info);

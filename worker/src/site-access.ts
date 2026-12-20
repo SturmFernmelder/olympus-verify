@@ -1,7 +1,8 @@
 /** Member-site delivery boundary (.154). No application source or guild payload is sent before Discord sign-in. */
 import type { Env } from './env';
 import { currentUser, originalUserSession, rememberGateUser, securityHeaders } from './site-core';
-import { membershipRecheckDue, stillMember } from './site-api';
+import { membershipRecheckDue, stillMember, type MemberDiagnostic397 } from './site-api';
+import type { SessionCheck397 } from './site-core';
 import { privacyBoundSiteEnv, privacySiteFailure } from './privacy-serving-authority';
 import { escapeText, loginHeaders, policyHeaders, policyShell } from './policy-render';
 import { errorRef, heldCause } from './log';
@@ -62,12 +63,13 @@ export async function siteSignInWithMedia(request:Request,env:Env,status=200,fla
 // A navigation failure must not deliver any member data, clear the cookie or
 // strand the browser on JSON. A same-document GET retains the fragment, which
 // the server cannot see. Keep only a validated event/return query if present.
-function accessRetryPage(request: Request): Response {
+function accessRetryPage(request: Request, reference: string): Response {
   const route = siteEntryReturn(new URL(request.url));
   const headers = policyHeaders(true);
   headers.set('Vary', 'Cookie');
   headers.set('Retry-After', '5');
   const body = `<p>Olympus couldn’t check your access. Wait a few seconds, then try this page again.</p>
+    <p>If it keeps happening, give an officer this reference <strong>${reference}</strong>.</p>
     <form method="get">${route ? `<input type="hidden" name="to" value="${escapeText(route)}">` : ''}
     <button class="policy-button" type="submit">Try again</button></form>`;
   return new Response(request.method === 'HEAD' ? null : policyShell('Access check interrupted', body), { status: 503, headers });
@@ -90,6 +92,18 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
   const trace = charterAccessTrace(request);
   const page = (path === '/' || path === '/index.html') && (request.method === 'GET' || request.method === 'HEAD');
   const gate = page ? 'page' : path === '/api/community/raid-planning' ? 'planner' : undefined;
+  const session: SessionCheck397 = { phase: 'session_proof' };
+  const membership: MemberDiagnostic397 = {};
+  // A support reference belongs to this failure only. No request details or
+  // identifiers enter the log, even on a shared Discord membership read.
+  function interrupted(response: Response, phase: SessionCheck397['phase'] | NonNullable<MemberDiagnostic397['reason']> | 'membership'): Response {
+    if (!gate) return response;
+    const reference = crypto.randomUUID().slice(0, 8);
+    try { console.error('site access reference', reference, gate, phase); } catch {}
+    const result = page ? accessRetryPage(request, reference) : response;
+    result.headers.set('X-Olympus-Check', reference);
+    return result;
+  }
   function unavailable(e: unknown, stage: 'current_user' | 'membership'): Response {
     const label=privacySiteFailure(e)?.cause??heldCause(e);
     noteCharterError(trace, e, label);
@@ -97,10 +111,10 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
       if (gate) console.error('site access unavailable', stage, errorRef(e), label, gate, accessFailureDetail(e, label));
       else console.error('site access unavailable', stage, errorRef(e), label);
     } catch {}
-    return page ? accessRetryPage(request) : new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) });
+    return interrupted(new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) }), stage === 'current_user' ? session.phase : 'membership');
   }
   let user;
-  try { user = await currentUser(env, request, gate); }
+  try { user = await currentUser(env, request, gate, session); }
   catch (e) { return unavailable(e, 'current_user'); }
   // Preserve the existing signed-in own-record reads, including a departed or denied identity.
   if (user && request.method === 'GET' && (path === '/api/me' || path === '/api/application' || path === '/api/community/context')) return null;
@@ -109,11 +123,11 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
     try {
       // Evergreen 12 Nov 2026 (CL2-073): when no Discord check is due nothing rewrites the row, so the page may reuse it.
       const unchanged = !membershipRecheckDue(user);
-      const held = await stillMember(privacyBoundSiteEnv(env, originalUserSession(user)), user);
+      const held = await stillMember(privacyBoundSiteEnv(env, originalUserSession(user)), user, membership);
       if (held) {
         if (trace && held.status === 503) trace.detail = 'membership_unavailable';
-        if (page && held.status === 503) return accessRetryPage(request);
-        return request.method === 'HEAD' ? new Response(null, { status: held.status, headers: held.headers }) : held;
+        const reply = request.method === 'HEAD' ? new Response(null, { status: held.status, headers: held.headers }) : held;
+        return held.status === 503 ? interrupted(reply, membership.reason ?? 'membership') : reply;
       }
       if (unchanged) rememberGateUser(request, user);
       return null;

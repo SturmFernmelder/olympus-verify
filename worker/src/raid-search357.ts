@@ -6,7 +6,7 @@ import { plainDiscordLabel280 } from './guild-utilities219';
 type SearchEvent = {id:string; title:string; starts_at:number; capacity:number|null; role_targets:string|null};
 const central = new Intl.DateTimeFormat('en-US', {
   timeZone:'America/Chicago', weekday:'long', year:'numeric', month:'numeric', day:'numeric',
-  hour:'numeric', minute:'2-digit', hour12:true
+  hour:'numeric', minute:'2-digit', hour12:true, timeZoneName:'short'
 });
 const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const fold = (value:string) => value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
@@ -18,7 +18,7 @@ export function localTime357(seconds:number) {
   const m=months[Number(month)-1]!, iso=year+'-'+month!.padStart(2,'0')+'-'+day!.padStart(2,'0');
   const clock=hour+(minute==='00'?'':':'+minute)+dayPeriod!.toLowerCase();
   return {
-    label: weekday!.slice(0,3)+' '+m.slice(0,3)+' '+day+' · '+clock+' CT',
+    label: weekday!.slice(0,3)+' '+m.slice(0,3)+' '+day+' · '+clock+' '+parts.timeZoneName,
     terms: [weekday!.toLowerCase(),m.toLowerCase(),day!,year!,clock,iso,month+'/'+day,month+'/'+day+'/'+year]
   };
 }

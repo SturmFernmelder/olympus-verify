@@ -13,7 +13,7 @@ const groups=['40','20 A','20 B','10 A1','10 A2','10 B1','10 B2'];
 const teams=['A1','A2','B1','B2'];
 const assistantSeats=['','','B','','A2','B1','B2'];
 const access=1024|1048576, mute=1<<22;
-type State={name:string; revision:string; ids:string[]; held:boolean};
+type State={name:string; revision:string; ids:string[]; held:boolean; pilot?:true; retiring?:true};
 type Obj=Record<string,unknown>;
 function object(v:unknown): v is Obj {return !!v&&typeof v==='object'&&!Array.isArray(v);}
 function ensure(yes:unknown):asserts yes {if(!yes)throw Error('division checks held');}
@@ -36,6 +36,7 @@ const format=(name:string)=>/^[\p{L}\p{N}][\p{L}\p{N} ’'-]{2,31}$/u.test(name)
 function payload(s:State,a:GuildActor219,viewer:string,choices:Choice[]|undefined,delegated:boolean) {
  const steps=s.ids.length;
  return apiJson({ok:true,account:a.id,viewer,revision:s.revision,name:s.name,steps,total:15,choices,delegated,
+   pilot:s.pilot===true,retiring:s.retiring===true,
    phase:s.held?'held':!s.name?'new':steps===15?'ready':'building',
    rooms:s.ids.slice(8).map((id,n)=>({label:roleName(s,n),link:'https://discord.com/channels/'+guild+'/'+id}))});
 }
@@ -93,7 +94,7 @@ function assistant(a:Division,s:State,n:number,r:Obj):string|undefined {
 function safeRole(s:State,n:number,r:Obj){
  ensure(r.name===roleName(s,n)&&r.permissions==='0'&&r.managed===false&&r.mentionable===false&&r.hoist===false&&r.id!==guild);
 }
-async function inventory(env:Env,a:Division,s:State) {
+async function inventory(env:Env,a:Division,s:State,cleanup=false) {
  const {roles:byId,channels,highest}=await resourceInventory394(env);
  const roles=[...byId.values()];
  ensure(channels.every(c=>object(c)&&snow343(c.id)&&c.guild_id===guild)&&new Set(channels.map(c=>c.id)).size===channels.length);
@@ -104,10 +105,13 @@ async function inventory(env:Env,a:Division,s:State) {
    if(i<7){
      const owned=unique(roles,id);
      safeRole(s,i,owned);
+     if(cleanup)ensure(owned.color===0&&owned.icon==null&&owned.unicode_emoji==null&&owned.tags==null);
      ensure(Number(owned.position)>0&&Number(owned.position)<highest);
    }
    else {
-     const user=assistant(a,s,i-8,unique(channels,id));
+     const channel=unique(channels,id);
+     const user=assistant(a,s,i-8,channel);
+     if(cleanup)ensure(!channel.topic&&!channel.status&&channel.last_message_id==null&&!channel.nsfw);
      if(user)assists.set(assistantSeats[i-8],user);
    }
  }
@@ -119,13 +123,62 @@ async function inventory(env:Env,a:Division,s:State) {
      if(index>=0)ensure(c.id===s.ids[8+index]);
    }
  }
- ensure(roles.length+Math.max(0,7-s.ids.length)<=250&&channels.length+Math.min(8,15-s.ids.length)<=500);
+ if(cleanup){
+   ensure(s.pilot&&!assists.size);
+   if(s.ids[7])ensure(!channels.some(c=>c.parent_id===s.ids[7]&&!s.ids.slice(8).includes(String(c.id))));
+   if(s.ids.length>8){
+     const events=await resourceRead(env,root+'/scheduled-events');
+     ensure(events.status===200&&Array.isArray(events.value)&&events.value.every(e=>object(e)&&!s.ids.includes(String(e.channel_id))));
+   }
+   if(s.ids.length){
+     const r=await resourceRead(env,root+'/roles/member-counts'),counts=r.value;
+     ensure(r.status===200&&object(counts)&&s.ids.slice(0,7).every(id=>counts[id]===0));
+   }
+ }else ensure(roles.length+Math.max(0,7-s.ids.length)<=250&&channels.length+Math.min(8,15-s.ids.length)<=500);
  for(const c of [...roles,...channels]){
    if(typeof c.name!=='string'||s.ids.includes(String(c.id)))continue;
    const label=c.name.toLowerCase();
    ensure(label!==title(s).toLowerCase()&&!groups.some((_,i)=>roleName(s,i).toLowerCase()===label));
  }
  return assists;
+}
+// A pilot can never be converted from a real team or delegated to another
+// leader. Consume its own creation receipts in reverse order, one per request.
+async function retirePilot(env:Env,a:GuildActor219,d:Division,s:State){
+ ensure(d.id===a.id&&s.pilot&&/^Owner Test [a-f0-9]{8}$/.test(s.name));
+ await inventory(env,d,s,true);
+ const n=s.ids.length-1,id=s.ids[n];
+ if(n>=8){
+   const messages=await resourceRead(env,'/channels/'+id+'/messages?limit=1');
+   ensure(messages.status===200&&Array.isArray(messages.value)&&messages.value.length===0);
+ }
+ ensure(await recheck(env,a,d)==='owner');
+ if(id){
+   s.retiring=true;
+   await persist(env,a,d,s,true);
+   const path=n<7?root+'/roles/'+id:'/channels/'+id;
+   const result=await discord(env,'DELETE',path);
+   if(result.status===429){
+     await persist(env,a,d,s,false);
+     return false;
+   }
+   if(n<7)ensure(result.status===204);
+   else {
+     ensure(result.status===200&&object(result.value)&&result.value.id===id);
+     ensure(!assistant(d,s,n-8,result.value));
+   }
+   ensure((await resourceRead(env,path)).status===404);
+   s.ids.pop();
+   await persist(env,a,d,s,false);
+ }
+ if(!s.ids.length){
+   const cleared=await env.DB.prepare(`DELETE FROM site_settings WHERE key=?2 AND updated_by=?1
+     AND value->>'revision'=?3 AND value->>'pilot'=1 AND json_array_length(value,'$.ids')=0
+     AND ${guildActorFence219(env,a,1)}`).bind(a.id,d.key,s.revision).run();
+   ensure(cleared.meta.changes===1);
+   s.revision='new';s.name='';delete s.pilot;delete s.retiring;
+ }
+ return true;
 }
 async function createStep(env:Env,a:Division,s:State){
  const step=s.ids.length,role=step<7;
@@ -205,25 +258,38 @@ export async function division394(env:Env,a:GuildActor219,b:Obj) {
    ensure(Array.isArray(s.ids)&&s.ids.length<=15&&s.ids.every(snow343)&&new Set(s.ids).size===s.ids.length&&
      (!row||typeof s.held==='boolean'&&typeof s.name==='string'&&format(s.name)&&validRevision(s.revision)));
    if(choice)ensure(choice.name===s.name&&choice.revision===s.revision);
+   if(s.pilot)ensure(!delegated&&grant==='owner');
    if(b.op==='read')return payload(s,a,viewer,choices,delegated);
    if(s.held||b.viewer!==viewer||b.revision!==s.revision)return failure('Reopen Team voice rooms to review the current setup.');
-   if(b.op==='claim'){
-     ensure(!row&&typeof b.name==='string');
-     s.name=b.name.trim().normalize('NFC');
+   if(b.op==='pilot'||b.op==='claim'){
+     ensure(!row&&!delegated);
+     if(b.op==='pilot'){
+       ensure(grant==='owner');
+       s.pilot=true;
+       s.name='Owner Test '+crypto.randomUUID().slice(0,8);
+     }else{
+       ensure(typeof b.name==='string');
+       s.name=b.name.trim().normalize('NFC');
+     }
      if(!format(s.name))return failure('Use 3–32 letters, digits, spaces, apostrophes or hyphens.',400);
      await inventory(env,d,s);
-     await recheck(env,a,d);
+     const refreshed=await recheck(env,a,d);
+     if(s.pilot)ensure(refreshed==='owner');
      await persist(env,a,d,s,false);
+   }else if(b.op==='retirePilot'){
+     ensure(row&&!delegated&&grant==='owner'&&s.pilot);
+     if(!await retirePilot(env,a,d,s))return failure('Discord rate limit. Wait a minute and check the current division before finishing cleanup.');
    }else if(b.op==='advance'){
-     ensure(row&&s.ids.length<15);
+     ensure(row&&!s.retiring&&s.ids.length<15);
      await inventory(env,d,s);
-     await recheck(env,a,d);
+     const refreshed=await recheck(env,a,d);
+     if(s.pilot)ensure(refreshed==='owner');
      await persist(env,a,d,s,true);
      const done=await createStep(env,d,s);
      await persist(env,a,d,s,false);
      if(!done)return failure('Discord rate limit. Wait a minute and reopen Team voice rooms to resume.');
    }else if(b.op==='assign'||b.op==='remove'){
-     ensure(row&&s.ids.length===15);
+     ensure(row&&!s.pilot&&s.ids.length===15);
      await assignment(env,a,d,s,b,await inventory(env,d,s));
    }else return failure('Choose a team action.',400);
    if(choice)choice.revision=s.revision;

@@ -1,4 +1,5 @@
 import {ownRecordedConfig339} from './raid-attendance-copy339';
+import { attendanceFence397, reviewAttendance397, staleImport397 } from './attendance-import397';
 import {reserveKey343,retireReserve343} from './raid-reserve-intent343';
 import {consumeRateLimit280,rateLimitHeaders280} from './soft-rate-limit280';
 import { eventParticipantSql226, eventParticipantNameSql226 } from './guild-event-owner226';
@@ -1135,9 +1136,12 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
   const reload = needPage(request);
   if (reload) return reload;
   try {
-    const body = await bodyOf(request, ["eventId", "entries"]);
+    const body = await bodyOf(request, ["eventId", "entries", "attendanceCsv", "evidence", "approval"]);
     const eventId = idOf(body.eventId);
-    const entries = parseEntries(body.entries);
+    const importing = body.attendanceCsv !== undefined;
+    if (!importing && (body.evidence !== undefined || body.approval !== undefined)) throw new Bad("bad_request");
+    let entries: Entry[] = importing ? [] : parseEntries(body.entries);
+    let imported: { fence: string; source: string; guid: boolean } | undefined;
     const t = now();
     const me = ctx.subject!.discordId;
     let viewer = viewerOf(ctx), creator: string | null = null;
@@ -1150,6 +1154,15 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
       if (s.pending === 1) return apiJson({ error: "event_not_started", event: await loadEvent(env, ctx, eventId, viewer) }, 409); // .67: the database clock
       return null;
     };
+    if (importing) {
+      const denied = await refuse(true);
+      if (denied) return denied;
+      const appointment = viewer.warHead || viewer.assistantEvent ? appointmentSql(viewer, 3) : { sql: "1", values: [] };
+      const result = await reviewAttendance397(request, env, ctx, eventId, body, creator, appointment);
+      if (result instanceof Response) return result;
+      entries = result.entries;
+      imported = result;
+    }
     // who each ref names, and whether the organizer may address them: an answer or a row on this event, or a listed profile; qualifying now.
     // Round 5 follow-up 2 (13 Nov 2026): read BEFORE the authority, which it does not depend on, so the Discord role read
     // in refuse(true) is the last await before the admitted batch (nothing from it is disclosed unless the batch admits).
@@ -1164,15 +1177,17 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
     if (refused) return refused;
     const idOfRef = new Map(targets.results.map((x) => [x.ref, x.discord_id]));
     const writes = entries.filter((x) => x.value !== null && idOfRef.has(x.ref));
+    if (imported && writes.length !== entries.length) return staleImport397();
     const payload = JSON.stringify(writes.map((x) => [idOfRef.get(x.ref)!, x.value!.state, x.value!.reasonCode, x.value!.revision, x.ref]));
     const creating = [...new Set(writes.filter((x) => x.value!.revision === 0).map((x) => idOfRef.get(x.ref)!))];
-    const nonce = randomToken(), war = appointmentSql(viewer, 10);
+    const nonce = randomToken(), war = appointmentSql(viewer, imported ? 11 : 10);
     const limit = scanLimit(env);
     const ADMITTED = "EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND attendance_nonce = ?2)";
     const member = "json_extract(j.value, '$[0]')";
     const statements: D1PreparedStatement[] = [
       // the admitted first statement: the event is open for recording, the calendar has room for every member this may add, the organizer still qualifies
-      env.DB.prepare(`UPDATE community_events SET attendance_nonce = ?2 WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND ${attendanceUnlocked219('community_events.id')} AND status = 'scheduled' AND starts_at <= ${DB_NOW} AND ?3 = ?3 AND ${calendarRoom("?4", "?5")} AND (?9 = 1 OR created_by = ?6 OR ${war.sql}) AND ${fenceSql("confirmedGuildData", 6, 7, 8,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`).bind(eventId, nonce, t, JSON.stringify(creating), limit, me, ctx.subject!.sessionVersion, ctx.subject!.expiresAt, viewer.organizer || viewer.roleSenior ? 1 : 0, ...war.values),
+      env.DB.prepare(`UPDATE community_events SET attendance_nonce = ?2 WHERE id = ?1 AND op_id NOT LIKE 'team316:%' AND ${attendanceUnlocked219('community_events.id')} AND status = 'scheduled' AND starts_at <= ${DB_NOW} AND ?3 = ?3 AND ${calendarRoom("?4", "?5")} AND (?9 = 1 OR created_by = ?6 OR ${war.sql}) AND ${fenceSql("confirmedGuildData", 6, 7, 8,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}
+        ${imported ? attendanceFence397(env, imported.guid) : ""}`).bind(eventId, nonce, t, JSON.stringify(creating), limit, me, ctx.subject!.sessionVersion, ctx.subject!.expiresAt, viewer.organizer || viewer.roleSenior ? 1 : 0, ...(imported ? [imported.fence] : []), ...war.values),
     ];
     if (writes.length > 0) {
       statements.push(
@@ -1193,7 +1208,7 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
     }
     statements.push(
       env.DB.prepare("UPDATE community_events SET attendance_generation = attendance_generation + 1 WHERE id = ?1 AND attendance_nonce = ?2 AND EXISTS (SELECT 1 FROM community_event_attendance WHERE event_id = ?1 AND write_nonce = ?2)").bind(eventId, nonce),
-      env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?4, 'community.attendance_recorded', ?1, ?5 WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND attendance_nonce = ?2)").bind(eventId, nonce, t, me, JSON.stringify({ entries: writes.length })),
+      env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?4, 'community.attendance_recorded', ?1, ?5 WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND attendance_nonce = ?2)").bind(eventId, nonce, t, me, JSON.stringify({ entries: writes.length, ...(imported ? { evidence: imported.source } : {}) })),
       // .67: the result's payload, read in the same batch (one instant) and requalifying every target: a member who no
       // longer qualifies has no row here, so nothing private of theirs enters an invalid, stale or committed result
       env.DB.prepare(
@@ -1210,6 +1225,7 @@ export async function recordAttendance(request: Request, env: Env, ctx: Communit
       if (withdrawn) return withdrawn;
       const r2 = await refuse();
       if (r2) return r2;
+      if (imported) return staleImport397();
       const room = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM json_each(?1) nj WHERE NOT ${inCalendar("nj.value")}) AS joining, ${calendarRoom("?1", "?2")} AS room`).bind(JSON.stringify(creating), limit).first<{ joining: number; room: number }>();
       if ((room?.joining ?? 0) > 0 && (room?.room !== 1 || (await stillManages(env, request, viewer)))) return apiJson({ error: "calendar_full", event: await loadEvent(env, ctx, eventId, viewer) }, 409);
       return refusal(env, request, "confirmedGuildData");

@@ -2267,6 +2267,26 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
 .comp394 .cp-needs {color:#ffdc84; margin:10px 0; font-weight:600}
 .comp394 .cp-status {color:#8ee8bf}
 .comp394 .cp-status:empty {display:none}
+.comp394 .cp-stats {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));
+  margin:9px 0; gap:1px; background:#564833; border:1px solid #564833; border-radius:5px; overflow:hidden}
+.comp394 .cp-stats div {display:grid; gap:2px; padding:8px 11px; background:linear-gradient(#201e20,#131318)}
+.comp394 .cp-stats span,.comp394 .cp-tasks small {font-size:.8rem; color:#ded7c6}
+.comp394 .cp-stats b {font:1.17rem var(--font); color:#ffd675}
+.comp394 .cp-mix {display:grid; gap:3px; padding:8px 3px 1px; font-size:.78rem; color:#d5cebf}
+.comp394 .cp-mix b {color:#9ccfea; font-weight:600}
+.comp394 .cp-tools h4,.comp394 .cp-review h4 {font:1.03rem var(--font); color:#ffe2a0; margin:7px 0}
+.comp394 .cp-tools .cp-utility {margin-bottom:12px}
+.comp394 .cp-spell {display:flex; align-items:center; gap:6px}
+.comp394 .cp-spell img {flex:none}
+.comp394 .cp-review:empty {display:none}
+.comp394 .cp-review {border:1px solid #bc9156; border-radius:5px; padding:10px 12px; background:#231c14}
+.comp394 .cp-review ul {max-height:40vh; overflow:auto; padding-left:20px; color:#ffd575}
+.comp394 .cp-library .cp-row {margin-bottom:8px}
+.comp394 .cp-library input {flex:1 1 16rem}
+.comp394 .cp-saved span {flex:1 1 15rem; color:#b1dbef; font-size:.85rem}
+.comp394 .cp-review button,.comp394 .cp-library button,.comp394 .cp-row button {white-space:normal}
+.comp394 .cp-row select {max-width:100%}
+.comp394 .cp-tools,.comp394 .cp-library,.comp394 .cp-dashboard,.comp394 .cp-party,.comp394 .cp-row {min-width:0}
 .comp394 .cp-heading {display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center;
   background:#15120e; border:1px solid #765a30; border-radius:6px; padding:14px; text-shadow:0 2px 3px #000}
 .comp394 .cp-heading h3 {margin:0 0 3px; color:#ffdf86; font-size:1.38rem}
@@ -2318,6 +2338,10 @@ button.rd-person:hover,button.rd-person[aria-pressed="true"] { background:#41301
 .cp-edit .cp-move {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding-top:10px; margin-top:5px; border-top:1px solid #665333}
 @media(max-width:600px) {
   .comp394 {padding:8px}
+  .comp394 .cp-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .comp394 .cp-row > :is(button,select) {flex:1 1 auto}
+  .comp394 .cp-library input {flex-basis:100%}
+  .comp394 .cp-dashboard .cp-utility {grid-template-columns:minmax(0,1fr)}
   .comp394 .cp-heading {grid-template-columns:auto minmax(0,1fr); gap:8px; padding:10px}
   .comp394 .cp-rating {grid-column:1/-1; grid-template-columns:auto auto; justify-content:space-between; align-items:center}
   :is(.comp394,.cp-edit) :is(select,input,button:not(.btn)) {min-height:44px}

@@ -1,3 +1,5 @@
+import {seriesRule336} from './raid-series336';
+import {discordDate397,serverSlot397} from './raid-server-time394';
 import {cadenceLabel354,cadenceField354} from './raid-cadence354';
 import { now } from './db';
 import {attendanceLabels339,labelSql339,outcomes339,type Outcome339} from './raid-attendance-label-data339';
@@ -391,7 +393,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       });
       splitMenu();
       if(page.length)components.push(select('Open a raid on this schedule','eventchoice',page.map(e=>({label:label(e.title),value:e.eventId,
-        description:label(new Date(e.startsAt*1000).toISOString().slice(0,16)+' UTC · '+e.status)}))));
+        description:label(serverSlot397(e.startsAt)+' · '+e.status)}))));
       controls(c.page*25<events.length||!!first.next&&c.page===2,'divisionpage',id,split.mask);
       if(d.canManage&&seats.length&&t.status!=='inactive')components.push(row(button('Schedule this roster…','schedule',id,t.revision,split.mask+1),
         button('With seat limits…','ruledraid',id,t.revision,split.mask+1),button('With signup form…','formraid',id,t.revision,split.mask+1)));
@@ -417,7 +419,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
       const events=first.next&&c.page>2?[...first.events,...(await getCalendar(id,undefined,first.next)).events]:first.events;
       const page=events.slice((c.page-1)*25,c.page*25);
       if(page.length)components.push(select('Choose a private occurrence','eventchoice',page.map(e=>({label:label(e.title),value:e.eventId,
-        description:label(new Date(e.startsAt*1000).toISOString().slice(0,16)+' UTC · '+e.groupLabel+' · '+e.status)}))));
+        description:label(serverSlot397(e.startsAt)+' · '+e.groupLabel+' · '+e.status)}))));
       controls(c.page*25<events.length||!!first.next&&c.page===2,'calendar',id);
       splitMenu();
       if(d.canManage)components.push(row(button('Schedule team raids…','schedule',id,t.revision),...(a.guild===OLYMPUS_FOREVER_ID?[button('Schedule with seat limits…','ruledraid',id,t.revision),button('Schedule with signup form…','formraid',id,t.revision)]:[])));
@@ -473,7 +475,7 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     if(view.e.own&&(s||e.status==='scheduled'&&e.startsAt>now()))actions.push(button(s?'Change future dates…':'Start private series…','seriesrule',id,c.rev,(s?.rev??0)+1));
     if(s)actions.push(button('Stop future dates…','seriesstop',id,c.rev,s.rev+1));
     return {content:s?(s.held?'Scheduling is on hold. Check the originating manager’s team and Discord access, subgroup seats and calendar limits, or choose a free time for this subgroup. ':'')+
-      'Repeats '+cadenceLabel354(s.weeks).toLowerCase()+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+'. Existing occurrences can be edited individually.':
+      'Repeats '+cadenceLabel354(s.weeks).toLowerCase()+' in '+s.zone+'. Next local date: '+s.wall.replace('T',' ')+' · '+discordDate397(seriesRule336(s.zone,s.wall,s.weeks).first)+'. Existing occurrences can be edited individually.':
       'Start a private recurring series from this raid. Olympus stages dates 21 days ahead, invites current members of the selected subgroup and leaves each RSVP to its player. Repeated or skipped local hours are omitted.',
       components:[row(...actions)]};
   }
@@ -568,8 +570,8 @@ export async function raidTeamHub330(env:Env,a:GuildActor219,i:Interaction):Prom
     }
     if(actions.length)components.push(row(...actions));
   }
-  return {content:outcome||undefined,embeds:[{title:txt(e.title,80),description:'<t:'+e.startsAt+':F> · '+e.durationMin+' minutes · '+txt(e.groupLabel,60)+' · '+txt(e.status,20),
-    fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Signups close',value:'<t:'+e.signupClosesAt+':F>'},{name:'Assemble',value:'<t:'+(e.startsAt-e.assemblyMinutes*60)+':F>'},
+  return {content:outcome||undefined,embeds:[{title:txt(e.title,80),description:discordDate397(e.startsAt)+' · '+e.durationMin+' minutes · '+txt(e.groupLabel,60)+' · '+txt(e.status,20),
+    fields:[{name:'Your RSVP',value:txt(e.answer??'No response',24)},{name:'Signups close',value:discordDate397(e.signupClosesAt)},{name:'Assemble',value:discordDate397((e.startsAt-e.assemblyMinutes*60))},
       {name:'Preparation',value:txt(e.preparation,600)},{name:'Loot rules',value:txt(e.loot,990)},{name:'Expectations',value:txt(e.expectations,990)},
       ...(e.seatPolicy?[{name:'Automatic seats',value:txt(seatPolicyLabel335(checkedSeatPolicy335(JSON.parse(e.seatPolicy))),1000)}]:[])]}],components};
 }

@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** .357 • An organizer's encounter board belongs to one occurrence. It is
  * independent of a player's in-game save, loot, attendance and seat. */
 import type {Env} from './env';
@@ -81,7 +82,7 @@ export async function bosses357(env:Env,a:GuildActor219,e:CalendarEvent219,value
   if(!row)throw held();
   const {raw,stage}=row,board=parse(raw,e,row,'board'),current=board?.bosses??[];
   const manager=row.own===1&&await guildStaffNow219(env,a);
-  const date='Raid · <t:'+e.starts_at+':F>';
+  const date='Raid · '+discordDate397(e.starts_at);
   if(value==='view'){
     const lines=[date,...(current.length?describe(current):['No encounters recorded for this date.']),
       'Organizer updates for this raid only. Check your actual instance save in WoW.'];

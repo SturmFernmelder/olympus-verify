@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Private single-date reconciliation shared by the planner and Discord.
  * Resolve people by account inside SQL only. Labels are for display alone. */
 import type {Env} from './env';
@@ -145,7 +146,7 @@ export async function review350(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const visible=matches.slice((n-1)*size,n*size);
   const count=(key:keyof typeof groups)=>rows.filter(r=>group(r)===key).length;
   const lines=[
-    '<t:'+e.starts_at+':F> · '+rows.length+' eligible records · '+(date.capacity===null?'no capacity set':'capacity '+date.capacity),
+    discordDate397(e.starts_at)+' · '+rows.length+' eligible records · '+(date.capacity===null?'no capacity set':'capacity '+date.capacity),
     count('accepted')+' accepted Yes · '+count('tentative')+' accepted tentative · '+count('bench')+' waitlisted · '+count('pending')+' undecided',
     count('no')+' No / withdrawn · '+count('moved')+' earlier date · '+count('missing')+' attendance records without an RSVP',
     started?rows.filter(missingMark).length+' seats need attendance · '+rows.filter(walkIn).length+' present without a seat. Verify attendance before awarding points.':

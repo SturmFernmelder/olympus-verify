@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import {now} from './db';
 import {communityFeatures} from './community-context';
@@ -82,7 +83,7 @@ export async function history345(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   const lines=['Your completed guild raids · '+first.dates+' retained · page '+index+' of '+pages,
     'This page · '+sum('yes')+' Yes · '+sum('accepted')+' accepted · '+sum('bench')+' bench · '+sum('present')+' present · '+sum('absent')+' absent',
     'Accepted seats by role · tank / healer / damage / unspecified',
-    ...rows.map(r=>'<t:'+r.starts_at+':f> · '+r.accepted+' accepted ('+[r.tank,r.healer,r.damage,r.unspecified].join('/')+') · '+r.present+' present · '+r.absent+' absent'),
+    ...rows.map(r=>discordDate397(r.starts_at,'f')+' · '+r.accepted+' accepted ('+[r.tank,r.healer,r.damage,r.unspecified].join('/')+') · '+r.present+' present · '+r.absent+' absent'),
     'Only currently eligible members count. Attendance includes walk-ins. Late and early departures count as present. Unrecorded seats stay separate from absences.',
     'Copy this page as CSV. Times are UTC in the export.'];
   const copy=[['start_utc',...columns].join(','),...rows.map(r=>[secondsToIso(r.starts_at),...columns.map(k=>r[k])].join(','))].join('\r\n');

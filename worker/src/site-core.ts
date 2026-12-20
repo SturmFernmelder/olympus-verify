@@ -143,7 +143,8 @@ export function originalUserSession(user:SiteUser):OriginalSiteSession{
  return s;
 }
 /** The signed-in user, or null. A cookie from before the last sign-out (older version) no longer counts. */
-export async function currentUser(env: Env, request: Request, gate?: 'page' | 'planner'): Promise<SiteUser | null> {
+export type SessionCheck397 = { phase: 'session_proof' | 'session_select' | 'session_retry' };
+export async function currentUser(env: Env, request: Request, gate?: 'page' | 'planner', diagnostic?: SessionCheck397): Promise<SiteUser | null> {
   const trace = charterAccessTrace(request);
   const previousStage = trace?.stage;
   if (trace) trace.stage = 'session_proof';
@@ -151,6 +152,7 @@ export async function currentUser(env: Env, request: Request, gate?: 'page' | 'p
   if (!s) return null;
   assertOriginalSiteSessionRead(s);
   if (trace) trace.stage = 'session_row';
+  if (diagnostic) diagnostic.phase = 'session_select';
   const select = () => env.DB.prepare(`SELECT * FROM site_users WHERE discord_id = ?1 AND account_incarnation = ?2 AND session_version = ?3 AND ?4>CAST(strftime('%s','now') AS INTEGER) AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)}`).bind(s.u,s.n,s.v,s.e).first<SiteUser>();
   let row: SiteUser | null | undefined;
   try { row = await select(); }
@@ -164,6 +166,7 @@ export async function currentUser(env: Env, request: Request, gate?: 'page' | 'p
     await new Promise(resolve => setTimeout(resolve, 80));
     if (request.signal.aborted) throw error;
     assertOriginalSiteSessionRead(s);
+    if (diagnostic) diagnostic.phase = 'session_retry';
     try { row = await select(); }
     finally {
       try { console.info('site session retry', gate, detail, row === undefined ? 'failed' : 'read'); } catch {}

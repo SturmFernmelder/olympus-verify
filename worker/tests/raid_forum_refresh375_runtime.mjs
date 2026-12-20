@@ -1,3 +1,4 @@
+import {serverSlot397} from '../src/raid-server-time394';
 import {advanceForum342,advanceForumRefresh375,forumButton342,reactionPost348} from '../src/raid-forum342';
 import {seriesDue336,advanceSeries336} from '../src/raid-series336';
 import {handleRaidComponent} from '../src/community-event-buttons';
@@ -72,7 +73,8 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   check('simultaneous ticks update the same three-hour starter and manually corrected heading once, without another post',
     live.edits===before.edits+1&&live.posts===before.posts&&live.renames===before.renames+1&&live.unexpected===0&&
     live.thread.id===thread&&live.message.id===thread&&live.message.channel_id===thread&&live.thread.name.includes('Hyjal Summit return')&&
-    live.message.content===before.message.content.replace('180 minutes','4 hours (240 minutes)')&&await cardIsCurrent(2)&&
+    live.message.content===before.message.content.replace('180 minutes','4 hours (240 minutes)')
+      .replace(serverSlot397(receipt.starts,receipt.starts+180*60),serverSlot397(receipt.starts,receipt.starts+240*60))&&await cardIsCurrent(2)&&
     await registrations()===original,{edits:live.edits,posts:live.posts,renames:live.renames});
   const buttonIds=buttons.filter(b=>b.custom_id.startsWith('raid:')).map(b=>b.custom_id);
   const roles=buttons.filter(b=>b.custom_id.startsWith('r222:')).map(b=>b.custom_id);
@@ -178,10 +180,11 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const row=await db.prepare('SELECT id,title,revision,starts_at,duration_min FROM community_events WHERE id=?').bind(artId).first();
   const match=value=>matchesStarter348(row,forum,rich.thread,value);
   check('Embed Links renders only the original approved text, one approved icon, and the signup and privacy controls',
-    rich.posts===next.posts+1&&m.content===''&&m.embeds.length===1&&embed.description===forumPreview342(row).content&&
+    rich.posts===next.posts+1&&m.content===''&&m.embeds.length===1&&embed.description===forumDisplay388(row).content&&
     embed.thumbnail.url.endsWith('icon-spell_nature_forceofnature.jpg')&&m.components.length===3&&
     embed.url==='https://olympus.roachcouncil.com/?to='+encodeURIComponent('community/calendar/'+artId)&&
     !JSON.stringify(m).includes('Private instructions')&&match(m)&&await forumButton342(env,artId,1,forum,forum));
+  check('original pre-clock starter still passes custody with the same buttons',match({...m,embeds:[{...embed,description:forumPreview342(row).content}]}));
   const providerEmbed=patch=>match({...m,embeds:[{...embed,id:1,content_scan_version:4,...patch}]});
   check('forum readback accepts numeric Discord embed ID and content scan metadata',providerEmbed({}));
   check('forum readback rejects malformed scan versions and unexpected embed metadata',
@@ -264,6 +267,8 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
   const friday=forumDisplay388({id,revision:1,starts_at:Date.UTC(2027,0,2,2)/1000,duration_min:240,title:night.title});
   check('Friday evening in Chicago remains Friday in the thread heading after UTC midnight',
     friday.name==='Fri, Jan 1 CT · Summit patrol'&&friday.content.includes('<t:'+Date.UTC(2027,0,2,2)/1000+':F>'));
+  check('the signup starter shows the next day for a four-hour midnight finish',
+    /Server Fri, Jan 1, 2027.*8:00.*PM CST.*Sat, Jan 2, 2027.*12:00.*AM CST/.test(friday.content));
   const date=await queue('parity',night),notice='raid-forum342:'+date;
   await makeDue(date);
   await fixture('theme');
@@ -291,6 +296,10 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     fixed.edits===prior.edits+1&&fixed.renames===prior.renames+1&&projected(fixed.message)===compact&&
     evidence.proof===published.proof&&evidence.copy388===published.copy388&&post?.thread===prior.thread.id&&
     matchesStarter348(post.event,post.thread,fixed.thread,fixed.message)&&await fingerprint()===firstAnswer);
+  const altered=structuredClone(fixed.message);
+  altered.embeds[0].description=compact.replace('Server ','Server late ');
+  check('a changed server label is never accepted as our approved post',
+    !matchesStarter348(post.event,post.thread,fixed.thread,altered));
   const update=()=>db.prepare("UPDATE site_settings SET value=json_remove(json_set(value,'$.checked382',0),'$.refreshAfter') WHERE key=?").bind(notice).run();
   const privacy='discordDirectoryHidden',priorPrivacy=await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(privacy).first();
   try{

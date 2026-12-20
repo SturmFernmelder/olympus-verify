@@ -1,3 +1,4 @@
+import {discordWindow397,discordDate397} from './raid-server-time394';
 /** One organizer-approved mirror per guild date. The signed signup thread
  * remains the authority. Only the public title and aggregate counts can
  * reach the card. No participant list survives a render. */
@@ -74,12 +75,12 @@ function buttons(id:string,rev:number,thread:string):ActionRow[]{
 export function liveLines357(s:Pick<Source,'starts_at'|'duration_min'|'cutoff'|'capacity'>,
   yes:number,tentative:number,firm:number,bench:number,roles:string):Record<string,string>{
  return {
-   D:'<t:'+s.starts_at+':F> – <t:'+(s.starts_at+s.duration_min*60)+':t> · <t:'+s.starts_at+':R>',
+   D:discordWindow397(s.starts_at,s.starts_at+s.duration_min*60,'F',true),
    C:'**Requests**  '+yes+' Yes · '+tentative+' Tentative',
    S:'**Confirmed**  '+firm+(s.capacity===null?'':' / '+s.capacity),
    R:'**Confirmed roles**  '+(roles||'No seats yet'),
    B:'**Officer waitlist**  '+bench,
-   K:s.cutoff>now()?'**Signup deadline**  <t:'+s.cutoff+':f>':'**Signups closed**'
+   K:s.cutoff>now()?'**Signup deadline**  '+discordDate397(s.cutoff,'f'):'**Signups closed**'
  };
 }
 function body(s:Source,r:Receipt,stop:boolean){

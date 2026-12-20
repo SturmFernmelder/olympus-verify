@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.67" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.68" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -3906,6 +3906,8 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("CHAT_MSG_WHISPER")
+-- Some clients have no Battle.net events. Never let optional guidance block WoW whispers.
+pcall(frame.RegisterEvent, frame, "CHAT_MSG_BN_WHISPER")
 frame:RegisterEvent("MAIL_SHOW")
 frame:RegisterEvent("MAIL_CLOSED")
 frame:RegisterEvent("MAIL_INBOX_UPDATE")
@@ -3965,6 +3967,19 @@ frame:SetScript("OnEvent", function(self, event, ...)
     end
     if C_Timer and C_Timer.After then C_Timer.After(10, function() local _, pending = CheckJoined(); if (pending or 0) > 0 then StartJoinTicker() end end) end
     self:UpdateButton()
+  elseif event == "CHAT_MSG_BN_WHISPER" then
+    -- 0.6.68: a friend chat can mix character and Battle.net whispers. Look only
+    -- for the command prefix. No sender lookup, captured token, reply or relay.
+    if SECRET then
+      local text = Presence.Readable((select(1, ...)))
+      if text and string.find(text, "^%s*![Vv][Ee][Rr][Ii][Ff][Yy]%s+") then
+        local now = time()
+        if not Presence.lastBattleNetHint or now - Presence.lastBattleNetHint >= 15 then
+          Presence.lastBattleNetHint = now
+          Print("Battle.net verification skipped. Ask the player to open WoW chat on their character and paste the full /w line from Discord. A Battle.net reply cannot verify a character.")
+        end
+      end
+    end
   elseif event == "CHAT_MSG_WHISPER" then
     -- 0.6.0 pushed the chat log to disk here on every whisper; measured, that never wrote it early, so from 0.6.3
     -- FlushChatLog does nothing unless asked by hand (see its comment). During chat lockdown the text and the sender

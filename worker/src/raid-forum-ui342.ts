@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type { Env } from './env';
 import type { GuildActor219 } from './guild-command-authority219';
 import type { CalendarEvent219 } from './guild-calendar219';
@@ -57,10 +58,10 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   if(v.state==='posted'&&v.url)buttons.push({type:2,style:5,label:'Open signup post',url:v.url});
   buttons.push({type:2,style:2,label:'Refresh status',custom_id:id('forum')});
   rows.push({type:1,components:buttons});
-  const time=due?'\nPost time <t:'+due+':F> · <t:'+due+':R>':'';
+  const time=due?'\nPost time '+discordDate397(due)+' · <t:'+due+':R>':'';
   const guidance=v.paired||v.state!=='none'?'':e.status!=='scheduled'||e.publication_closed||latest<now()+300?
     '\nThis raid has no time available for a new signup post.':
-    '\nOlympus checks every five minutes. Choose at least five minutes ahead, by <t:'+latest+':F>. Check for a Raid-Helper post to avoid duplicates.';
-  return {content:'**Forever · #raid-signups**\n'+status+time+'\nRaid starts <t:'+e.starts_at+':F>.'+guidance,
+    '\nOlympus checks every five minutes. Choose at least five minutes ahead, by '+discordDate397(latest)+'. Check for a Raid-Helper post to avoid duplicates.';
+  return {content:'**Forever · #raid-signups**\n'+status+time+'\nRaid starts '+discordDate397(e.starts_at)+'.'+guidance,
     embeds:v.name&&v.content&&(v.state==='none'||v.state==='queued')?[{title:v.name,description:v.content}]:[],components:rows};
 }

@@ -253,6 +253,21 @@ export async function checkRoster357(root, check) {
         draft.querySelectorAll(".cp-party").length===4&&slot(0).textContent.includes("Frost")&&
         slot(5).textContent.includes("Ungrouped")&&!draft.textContent.includes("Pending offer")&&fits(draft));
       const original=score();
+      draft.querySelector(".cp-library summary").click();
+      draft.querySelector(".cp-tools summary").click();
+      inDraft("Save on device").click();
+      const stored=localStorage.getItem("olympus.raid.formations.v1");
+      check("saved plans are anonymous and the expanded toolkit fits the viewport",
+        stored && JSON.parse(stored)[0].code.startsWith("OC1_")&&!/Player|Person|seat0|Raid test/.test(stored)&&
+        draft.textContent.includes("Counterspell")&&fits(draft)&&!saves.length);
+      inDraft("Load").click();
+      inDraft("Review group moves").click();
+      check("imported formations with hidden classes cannot place unidentified players",
+        !slot(0).textContent.includes("Player 0")&&!inDraft("Confirm group moves")&&draft.querySelector(".cp-review").textContent.includes("clear match"));
+      inDraft("Undo").click();
+      inDraft("Forget").click();
+      check("forget removes the saved plan and undo restores the in-memory player",
+        !JSON.parse(localStorage.getItem("olympus.raid.formations.v1")).length&&slot(0).textContent.includes("Player 0"));
       slot(6).click();pick("warrior");pick("protection");pick("tank");
       check("draft editor including specialization tiles fits the viewport",fits(draft.querySelector("dialog")));
       inDraft("Add to draft").click();
@@ -267,7 +282,15 @@ export async function checkRoster357(root, check) {
       check("40 players means eight draft groups",draft.querySelectorAll(".cp-party").length===8);
       inDraft("Reset draft").click();
       check("reset restores original confirmed seats and score",score()===original&&slot(0).textContent.includes("Frost")&&slot(6).textContent.includes("Add"));
+      inDraft("Review group moves").click();
+      check("live group changes are previewed individually without changing the board",
+        draft.querySelector(".cp-review").textContent.includes("Player 5")&&inDraft("Confirm group moves")&&
+        select(5).value===""&&saves.length===0);
+      inDraft("Cancel").click();
       type(select(5),"1");
+      inDraft("Review group moves").click();
+      check("an unsaved manual move blocks a competing formation",
+        !inDraft("Confirm group moves")&&draft.querySelector(".cp-review").textContent.includes("unsaved changes")&&saves.length===0);
       check("overfull draft is blocked until both sides of the move are ready",control("Save groups").disabled&&!!board().querySelector(".rg-over"));
       type(select(0),"2");
       const saveGroups=control("Save groups");
@@ -286,6 +309,21 @@ export async function checkRoster357(root, check) {
         check(next+" group update refreshes without a second write or changing a signup",saves.length===reads&&
           saves.at(-1).groups[0].groupNumber===null&&select(5).value==="1"&&app.querySelector(".rg-receipt").textContent.includes(next==="lost"?"lost":"changed"));
       }
+      mode="save";
+      const prior=reads;
+      app.querySelector(".comp394-open > summary").click();
+      await until(()=>app.querySelector(".comp394"));
+      const fresh=app.querySelector(".comp394");
+      const operation=text=>[...fresh.querySelectorAll("button")].find(b=>b.textContent===text);
+      fresh.querySelector('[data-slot="5"]').click();
+      type(fresh.querySelector(".cp-move select"),"10");operation("Move / swap").click();
+      operation("Review group moves").click();
+      const confirmed=operation("Confirm group moves");
+      confirmed.click();confirmed.click();
+      await until(()=>reads===prior+1&&select(0)&&!select(0).disabled);
+      check("a confirmed draft move sends one existing group assignment with no role, seat or signup edit",
+        saves.length===reads&&!saves.at(-1).entries&&saves.at(-1).signupGeneration===13&&
+        JSON.stringify(saves.at(-1).groups)===JSON.stringify([{ref:"seat0",groupNumber:3}])&&select(0).value==="3");
     };
     await group();
     const saved=[],options=[];

@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Event-only overrides. These never change grants, RSVP status, withdrawals,
  * channels, key contents or already-scheduled publication. */
 import type {Env} from './env';
@@ -46,7 +47,7 @@ export async function advanced355(env:Env,a:GuildActor219,e:CalendarEvent219,val
    'Language · '+(v.lang??cfg.lang)+' · Maximum specs · '+(v.specs??3)+' · Alert trigger · '+(v.trigger??'reply'),
    'Alert minutes · '+(v.alarms??shared.alarms).join(', ')+' · Follow-up roles · '+((v.roles??shared.roles).filter(r=>shared.roles.includes(r)).join(', ')||'off')];
  const defaults=['Forever defaults',...describe({}),cfg.zone+' · '+cfg.clock+'h · '+cfg.date+' · Mentions '+cfg.mentions+' · Forum idle '+cfg.idle+' · Archive suggestion '+shared.archive+' min'];
- const date=['This date · <t:'+e.starts_at+':F> · revision '+e.revision,...describe(current),
+ const date=['This date · '+discordDate397(e.starts_at)+' · revision '+e.revision,...describe(current),
    'Overrides · '+(Object.keys(current).join(', ')||'none')+' · Capacity '+(e.capacity??'open')+' · Deadline <t:'+e.signup_cutoff+':R>'];
  if(value==='view')return {title,form:true,lines:[...defaults,...date,
    'Set the complete override. Blanks inherit. Event edits restore inheritance. A personal language takes priority.',
