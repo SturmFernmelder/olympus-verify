@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** A private, read-only comparison of the generator, the actual calendar
  * and the signed per-occurrence forum receipts. A timer is not a receipt. */
 import type {Env} from './env';
@@ -12,7 +13,7 @@ import {forumEnabled342,forumReceipt344,type ForumSnapshot344} from './raid-foru
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 
 const title='Series and signup status';
-const stamp=(at:number)=>'<t:'+at+':f>';
+const stamp=(at:number)=>discordDate397(at,'f');
 const held=()=>new OpsInput343('Choose your current guild raid and reopen Series and signup status.');
 const action={label:'Refresh status',value:'view'};
 type Row=ForumSnapshot344&{paired:number;collision:number};

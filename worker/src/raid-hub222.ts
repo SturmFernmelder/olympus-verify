@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Private calendar controls. Every click recaptures the account and current
  * guild eligibility; mutations still use the original guarded calendar APIs.
  * No hub state, interaction token or attendance preference is persisted here. */
@@ -234,7 +235,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
        {content:'Your next signup for this date will stay hidden. You can show your name after signing up.',components:[row(back)]}:
        {content:'By default, readers of this raid’s Forever cards can see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. You can hide your name before you sign up.',components:[row(hide,back)]};
      if(state.shown)return {content:'Your current signup is visible on this raid’s Discord cards. Choose your class below to include its icon.',components:[row(hide,signupButton333(a,event),back)]};
-     return {content:'**'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F>\nShowing your name lets readers of this raid’s Forever signup and announcement cards see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. Your choice stays with this date if you change your answer. You can hide it again.',
+     return {content:'**'+safeDiscordText219(event.title,80)+'** · '+discordDate397(event.starts_at)+'\nShowing your name lets readers of this raid’s Forever signup and announcement cards see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. Your choice stays with this date if you change your answer. You can hide it again.',
        components:[row(button('Show me on card',cid(a,'cardshow',event,1,state.stamp),3),signupButton333(a,event),back)]};
    }
    const result=await visibility382(env,a,event.id,event.revision,p.action==='cardshow'?'show':'hide',p.target);
@@ -269,7 +270,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      const groups=[];for(let j=0;j<slice.length;j+=width)groups.push(row(...slice.slice(j,j+width)));
      const pages=[...(page>1?[button('Previous tools',cid(a,'raidops',ev,page-1))]:[]),
        ...(page<count?[button('More tools',cid(a,'raidops',ev,page+1),1)]:[])];
-     return {embeds:[{color:0xe5b358,title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:safeDiscordText219(ev.title,80)+' · <t:'+ev.starts_at+':F>\n'+(priority.length?'This room’s tools appear first. Only you see this reply.':'Choose a tool to see the current record.')}],
+     return {embeds:[{color:0xe5b358,title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:safeDiscordText219(ev.title,80)+' · '+discordDate397(ev.starts_at)+'\n'+(priority.length?'This room’s tools appear first. Only you see this reply.':'Choose a tool to see the current record.')}],
        components:[...groups,row(...pages,button('My raid access',cid(a,'opsview',ev,tools343.findIndex(t=>t.key==='access')+1)),button('Back to raid',cid(a,'roster',ev)),back)]};
    }
    const t=tools343[p.page-1];if(!t||p.action==='opssave'&&i.type!==5)throw Error('Open Raid operations again.');
@@ -294,7 +295,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(v.shortcuts?.length)rows.push(row(...v.shortcuts.map(x=>button(x.label,cid(a,'opsview',ev,x.page)))));
    if(v.links?.length)rows.push(row(...v.links.map(({label,url}):Button222=>({type:2,style:5,label,url}))));
    rows.push(nav);
-   const description=(v.discordStarts?'<t:'+v.discordStarts+':F>\n':'')+v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
+   const description=(v.discordStarts?discordDate397(v.discordStarts)+'\n':'')+v.lines.join('\n')+(v.copy?'\n```\n'+v.copy.replaceAll('`','\\u0060')+'\n```':'');
    if(description.length>4096)throw Error('Narrow the result and retry.');
    const embeds:GuildEmbed219[]=[{title:v.title,color:0xe5b358,description}];
    if(v.card)embeds.push({title:v.card.title,color:v.card.color,description:v.card.lines.join('\n'),
@@ -421,11 +422,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    if(!mayAssign||!p.revision||a.guild!==OLYMPUS_FOREVER_ID||p.page<1)throw Error('Open the current assignments as an organizer.');
    const offers=await pendingSeats374(env,a,event);
    const lines=offers.slice((p.page-1)*10,p.page*10).map(x=>
-    (x.expired?'Expired':x.flagged?'Follow up':'Pending')+' · '+safeDiscordText219(x.name,60)+' · <t:'+x.deadline+':f>');
+    (x.expired?'Expired':x.flagged?'Follow up':'Pending')+' · '+safeDiscordText219(x.name,60)+' · '+discordDate397(x.deadline,'f'));
    const buttons=[button('Assignments',cid(a,'assign',event)),button('Event details',cid(a,'event',event))];
    if(p.page>1)buttons.push(button('Previous offers',cid(a,'offers',event,p.page-1)));
    if(offers.length>p.page*10)buttons.push(button('More offers',cid(a,'offers',event,p.page+1)));
-   return {embeds:[{title:'Seat confirmations · '+offers.length+' outstanding',description:safeDiscordText219(event.title,80)+' · <t:'+event.starts_at+':f>\n\n'+
+   return {embeds:[{title:'Seat confirmations · '+offers.length+' outstanding',description:safeDiscordText219(event.title,80)+' · '+discordDate397(event.starts_at,'f')+'\n\n'+
      (lines.join('\n')||'No unconfirmed seats on this page.')+'\n\nFollow up 48 hours before the raid. Unconfirmed seats move to standby 24 hours before it. Late offers allow two hours or until the start, whichever comes first.'}],components:[row(...buttons)]};
   }
   if(['assign','assignpick','waitlist','waitpick'].includes(p.action)){
@@ -606,7 +607,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
       const lines=pending.map((e,n)=>{
        const label='Review RSVP '+(n+1);
        tools.components.push(transferButton392(a,e,label));
-       return '**'+label+'** · <t:'+e.startsAt+':f> · '+safeDiscordText219(e.title,100)+' · '+e.choice;
+       return '**'+label+'** · '+discordDate397(e.startsAt,'f')+' · '+safeDiscordText219(e.title,100)+' · '+e.choice;
       });
       note=['**Your Raid-Helper replies still need confirmation in Olympus.**',...lines,
         'Review each reply before adding it. Seats are offered separately.',note].join('\n');

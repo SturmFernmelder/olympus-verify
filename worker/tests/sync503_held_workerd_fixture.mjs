@@ -142,7 +142,7 @@ export const sync503Fixture={async fetch(request,bindings){
   const f=fault,gateReadAged=ageAfterGateRead?.aged??false;armed(null);ageAfterGateRead=null;
   if(out.error)return Response.json({thrown:true,logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged},200);
   const r=out.value;
-  return Response.json({status:r.status,body:await r.text(),location:r.headers.get('Location'),setCookies:r.headers.getSetCookie(),contentType:r.headers.get('Content-Type'),cache:r.headers.get('Cache-Control'),retry:r.headers.get('Retry-After'),csp:r.headers.get('Content-Security-Policy'),logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged,readGroupsOk:s.counts.readGroupsOk});
+  return Response.json({status:r.status,body:await r.text(),location:r.headers.get('Location'),setCookies:r.headers.getSetCookie(),contentType:r.headers.get('Content-Type'),cache:r.headers.get('Cache-Control'),retry:r.headers.get('Retry-After'),reference:r.headers.get('X-Olympus-Check'),csp:r.headers.get('Content-Security-Policy'),logs:out.logs,fault:faultFacts(f),wires:wireSlice(s,wireStart),membershipAgedAfterGateRead:gateReadAged,readGroupsOk:s.counts.readGroupsOk});
  }
  if(u.pathname==='/subject'){
   // Module level: a subject_generation layer directly on the admission database, alone and nested twice.

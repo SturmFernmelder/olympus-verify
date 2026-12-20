@@ -1,3 +1,4 @@
+import {serverSlot397} from './raid-server-time394';
 /** Only maintain an announcement previously published to Forever on this
  * particular event. No create, delete, role write, session or signup mutation.
  * The original publication's nonce, operation, sender and message stay put. */
@@ -242,8 +243,12 @@ export async function advanceRaidAnnouncement375(env:Env):Promise<void>{
     const budget=handoff?4850:5200;
     const snapshot=projecting?await raidSnapshot382(env,e.id,e.revision,budget):null;
     if(projecting&&(!snapshot||!readRosterFields382(snapshot.fields,5200)))return;
-    const itinerary=snapshot&&e.public_details?activityLines388(e.public_details,false,600):'';
-    const description=[itinerary,handoff?.copy].filter(Boolean).join('\n\n');
+    // Keep the organizer's sealed message content intact. The server clock
+    // belongs to the separately authenticated, silently updated roster embed.
+    const slot=snapshot?serverSlot397(e.starts_at,e.starts_at+60*e.duration_min):'';
+    const budgetText=(handoff?1024:600)-(handoff?.copy.length??0)-(handoff?2:0);
+    const itinerary=snapshot&&e.public_details?activityLines388(e.public_details,false,budgetText-slot.length-2):'';
+    const description=[itinerary.length+slot.length+2<=budgetText?slot:'',itinerary,handoff?.copy].filter(Boolean).join('\n\n');
     if(description.length>(handoff?1024:600))return;
     const roster=snapshot?await proof382(env,e,e.revision,target,snapshot.digest,description):'-';
     const intended={revision:e.revision,hash:target,roster};

@@ -1,3 +1,4 @@
+import {discordDate397,discordWindow397} from './raid-server-time394';
 /** Discord dates use native timestamps in message bodies. Select options and
  * footers are plain text, so never put Discord timestamp markup in those. */
 import type {CalendarEvent219} from './guild-calendar219';
@@ -11,7 +12,7 @@ import {palette357,raidTheme357,raidIcon357,roleLabel357} from './raid-theme357'
 
 const privateFooter='Private controls expire after three minutes. Reopen /raid hub to refresh.';
 const ratio=(n:number,capacity:number|null)=>capacity==null?String(n):n+' / '+capacity;
-const clock=(e:CalendarEvent219)=>'<t:'+e.starts_at+':f> – <t:'+(e.starts_at+60*e.duration_min)+':t>';
+const clock=(e:CalendarEvent219,relative=false)=>discordWindow397(e.starts_at,e.starts_at+60*e.duration_min,'f',relative);
 const active=(e:CalendarEvent219)=>e.status==='scheduled'&&e.starts_at>now();
 const open=(e:CalendarEvent219)=>active(e)&&e.signup_cutoff>now();
 const manual=(e:CalendarEvent219)=>e.guild_raid===1&&!e.seat_policy;
@@ -71,13 +72,13 @@ function statusLine(e:CalendarEvent219):string{
  if(e.status==='cancelled')return '**Cancelled**';
  if(!active(e))return e.starts_at+60*e.duration_min<=now()?'Raid ended':'Raid in progress';
  if(!open(e))return '**Signups closed** · You can still withdraw before the start.';
- return '**'+remaining(e)+'** · '+e.yes+' Yes'+(e.signup_cutoff!==e.starts_at?' · Closes <t:'+e.signup_cutoff+':f>':'');
+ return '**'+remaining(e)+'** · '+e.yes+' Yes'+(e.signup_cutoff!==e.starts_at?' · Closes '+discordDate397(e.signup_cutoff,'f'):'');
 }
 function headline(e:CalendarEvent219){
  const confirmed=e.confirmed??0;
  const other=confirmed-(e.tank??0)-(e.healer??0)-(e.damage??0);
  const lines=[
-  clock(e)+(active(e)?' · <t:'+e.starts_at+':R>':''),
+  clock(e,active(e)),
   statusLine(e),
   '**Roster**  '+rank(e)+(e.provisional?' · '+e.provisional+' unconfirmed':''),
   confirmed?roleLabel357('Tank')+' '+e.tank+'  ·  '+roleLabel357('Healer')+' '+e.healer+'  ·  '+roleLabel357('Damage')+' '+e.damage+(other>0?'  ·  Other '+other:''):'',

@@ -1283,16 +1283,18 @@ export function membershipRecheckDue(user: { checked_at: number | null }): boole
 type MemberCheck = "member" | "not_member" | "unavailable";
 const MEMBER_CHECK_SHARE_S: Record<MemberCheck, number> = { member: 30, not_member: 30, unavailable: 5 };
 const MEMBER_CHECK_WAIT_MS = 10_000; // credentialFetch gives up after 8 s; the D1 write then needs a moment more
-type MemberCheckFlight = { at: number; settled: number | null; result: MemberCheck | null; outcome: Promise<MemberCheck> };
+export type MemberDiagnostic397 = { reason?: 'config' | 'timeout' | 'discord_read' | 'discord_limited' | 'discord_denied' | 'membership_write' };
+type MemberCheckFlight = MemberDiagnostic397 & { at: number; settled: number | null; result: MemberCheck | null; outcome: Promise<MemberCheck> };
 const memberChecks = new Map<string, MemberCheckFlight>();
 const memberCheckKey = (user: SiteUser) =>
   JSON.stringify([user.discord_id, user.account_incarnation, user.session_version, user.privacyGeneration ?? null]);
 
 /** At most hourly before protected delivery or a save. A due check fails closed. */
-export async function stillMember(env: Env, user: SiteUser): Promise<Response | null> {
+export async function stillMember(env: Env, user: SiteUser, diagnostic?: MemberDiagnostic397): Promise<Response | null> {
   if (user.in_server !== 1) return notMember();
   if (!membershipRecheckDue(user)) return null;
   if (!env.DISCORD_BOT_TOKEN || !/^\d{17,20}$/.test(env.SITE_GUILD_ID ?? "")) {
+    if (diagnostic) diagnostic.reason = 'config';
     return apiJson({ error: 'membership_unavailable', message: 'Discord membership must be confirmed before protected access. Please try again shortly.' }, 503);
   }
   const key = memberCheckKey(user);
@@ -1307,7 +1309,7 @@ export async function stillMember(env: Env, user: SiteUser): Promise<Response | 
   if (!entry) {
     if (memberChecks.size > 2000) for (const [k, v] of memberChecks) if (v.settled !== null) memberChecks.delete(k);
     const created: MemberCheckFlight = { at: now(), settled: null, result: null, outcome: Promise.resolve("unavailable") };
-    created.outcome = checkMembership(env, user).then(
+    created.outcome = checkMembership(env, user, created).then(
       (outcome) => { created.result = outcome; created.settled = now(); return outcome; },
       (error) => { if (memberChecks.get(key) === created) memberChecks.delete(key); throw error; },
     );
@@ -1321,16 +1323,20 @@ export async function stillMember(env: Env, user: SiteUser): Promise<Response | 
     new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), MEMBER_CHECK_WAIT_MS); }),
   ]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
   if (outcome === "timeout") {
+    if (diagnostic) diagnostic.reason = 'timeout';
     if (memberChecks.get(key) === shared && shared.settled === null) memberChecks.delete(key);
     return membershipUnavailable();
   }
+  if (diagnostic && outcome === 'unavailable') diagnostic.reason = shared.reason ?? 'discord_read';
   return outcome === "member" ? null : outcome === "not_member" ? notMember() : membershipUnavailable();
 }
 
 /** The Discord read and its write, exactly as before the single-flight; the outcome, not a Response, is shared. */
-async function checkMembership(env: Env, user: SiteUser): Promise<MemberCheck> {
+async function checkMembership(env: Env, user: SiteUser, diagnostic: MemberDiagnostic397): Promise<MemberCheck> {
+  let writing = false;
   try {
     const m = await rest<{ nick?: string | null; avatar?: string | null; pending?: boolean }>(env, "GET", `/guilds/${env.SITE_GUILD_ID}/members/${user.discord_id}`, undefined, 1);
+    writing = true;
     if (m.pending) {
       await env.DB.prepare("UPDATE site_users SET in_server = 0, checked_at = ?2, session_version = session_version + 1 WHERE discord_id = ?1").bind(user.discord_id, now()).run();
       return "not_member";
@@ -1350,6 +1356,9 @@ async function checkMembership(env: Env, user: SiteUser): Promise<MemberCheck> {
       ]);
       return "not_member";
     }
+    diagnostic.reason = writing ? 'membership_write'
+      : e instanceof DiscordError && e.status === 429 ? 'discord_limited'
+      : e instanceof DiscordError && (e.status === 401 || e.status === 403) ? 'discord_denied' : 'discord_read';
     return "unavailable";
   }
 }

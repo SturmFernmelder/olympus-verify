@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** .356 keeps one creator-owned copy for a future guild date. Only a private,
  * opted-in request can select a note, using the reply at the time of the read. */
 import type {Env} from './env';
@@ -24,7 +25,7 @@ export const notesForm356:OpsForm343={title:'Preview raid notes',fields:[
   ['signed','Signed up · Yes or Tentative',240,false],
   ['unsigned','Unsigned · no reply yet',240,false]
 ]};
-const date=(e:CalendarEvent219)=>'Raid · <t:'+e.starts_at+':F>';
+const date=(e:CalendarEvent219)=>'Raid · '+discordDate397(e.starts_at);
 const stamp=(a:GuildActor219,e:CalendarEvent219)=>[a.guild,a.id,a.birth,a.generation,a.version,e.id,e.revision,e.starts_at,e.created_at];
 function identity(env:Env,a:GuildActor219){
   const account=JSON.stringify([a.guild,a.id,a.birth,a.generation]);

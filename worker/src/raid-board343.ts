@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** One opted-in overview in Forever's announcement room. Only public receipts
  * supply titles. The setting keeps hashes and an owned message pointer, never
  * a copy of the calendar or participants. Privacy erase clears updated_by. */
@@ -95,7 +96,7 @@ async function render(env:Env,mark:string,style:string):Promise<string>{
     if(!link)continue;
     const title=e.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim().slice(0,56).replace(/[\uD800-\uDBFF]$/,'')||'Guild raid';
     const count=seats?' · '+e.seated+(e.capacity===null?'':'/'+e.capacity)+' seated':'';
-    items.push('<t:'+e.starts_at+':f> · ['+title+'](https://discord.com/channels/'+venue.guild+'/'+link+')'+count+(e.cutoff<=now()?' · Closed':''));
+    items.push(discordDate397(e.starts_at,'f')+' · ['+title+'](https://discord.com/channels/'+venue.guild+'/'+link+')'+count+(e.cutoff<=now()?' · Closed':''));
   }
   return ['**Olympus Forever · Upcoming guild raids**',...(items.length?items:['No published raids are coming up.']),
     'Open /raid hub for the full calendar. · Board '+mark].join('\n');

@@ -23,7 +23,8 @@ module.exports=()=>{
         const lines=message.embeds[0].description.split('\n');
         const start=Number(lines[1].match(/^<t:(\d+):F>/)[1]);
         thread.name=new Date(start*1000).toISOString().slice(0,10)+' UTC · '+lines[0].slice(2,-2);
-        message.embeds[0].description=lines.slice(0,3).join('\n');
+        // Reconstruct the old card before the additional server time line.
+        message.embeds[0].description=lines.filter(line=>!line.startsWith('Server ')).slice(0,3).join('\n');
         mode='theme';
       }else if(input.mode==='pauseEdit'){
         pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};

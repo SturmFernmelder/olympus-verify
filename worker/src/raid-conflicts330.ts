@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type { Env } from './env';
 import { communityFeatures, DB_NOW } from './community-context';
 import { guildActorBatch219, type GuildActor219 } from './guild-command-authority219';
@@ -48,7 +49,7 @@ export async function personalConflicts340(env: Env, actor: GuildActor219) {
 }
 export async function raidConflicts330(env: Env, actor: GuildActor219): Promise<HubAnswer222> {
   const {conflicts,total,truncated}=await personalConflicts340(env,actor);
-  const notes=[conflicts.length?conflicts.map(c=>`<t:${c.begins}:f> · ${safeDiscordText219(c.first,75)} / ${safeDiscordText219(c.second,75)}`).join('\n'):'No overlapping commitments found.'];
+  const notes=[conflicts.length?conflicts.map(c=>`${discordDate397(c.begins,'f')} · ${safeDiscordText219(c.first,75)} / ${safeDiscordText219(c.second,75)}`).join('\n'):'No overlapping commitments found.'];
   if(total>conflicts.length) notes.push(`Showing the first ${conflicts.length} of ${total} overlaps checked.`);
   if(truncated) notes.push(`The first ${limit} bookings were checked. Additional bookings exist.`);
   return {embeds:[{title:'Your raid schedule conflicts',description:notes.join('\n'),footer:{text:'Next 30 days. Includes confirmed team assembly time. Tentative, benched and declined signups are excluded.'}}],

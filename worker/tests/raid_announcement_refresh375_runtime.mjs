@@ -1,4 +1,5 @@
 import {advanceRaidAnnouncement375,announcementDue375} from '../src/raid-announcement-refresh375';
+import {serverSlot397} from '../src/raid-server-time394';
 import {visibility382,visibilityState382} from '../src/raid-visibility382';
 import {renderBoard343} from '../src/raid-board343';
 import {plain354} from '../src/raid-board-style354';
@@ -61,6 +62,9 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     await fixture('ok');
     await Promise.all([advanceRaidAnnouncement375(env),advanceRaidAnnouncement375(env)]);
     const fixed=await fixture(),card=await read(),buttons=fixed.current.components[0].components;
+    const extended=shown.replace(serverSlot397(start,start+10800),serverSlot397(start,start+14400));
+    ok('the duration edit changes only the Central time window on the roster embed',
+      extended!==shown&&JSON.stringify(fixed.current.embeds)===extended);
     ok('overlapping refreshes preserve all RSVP columns and update the original message once',
       fixed.edited===2&&fixed.created===1&&fixed.current.content.includes('240 minutes')&&
       buttons.length===4&&buttons.every(b=>b.custom_id.includes(':'+id+':2'))&&card.event_revision===2&&
@@ -116,7 +120,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     await expire();
     const masked=await tick();
     ok('an opt-out overtakes an uncertain roster edit and removes the name without an extra post or signup write',
-      hidden===false&&masked.edited===9&&JSON.stringify(masked.current.embeds)===shown&&
+      hidden===false&&masked.edited===9&&JSON.stringify(masked.current.embeds)===extended&&
       (await read()).result_code.startsWith('published382:')&&await replies()===kept);
     await share();
     const visibleAgain=await tick(),approved=await read();
@@ -146,7 +150,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
       !gone.current.embeds.length&&gone.current.content===visibleAgain.current.content&&await replies()===kept);
     await visibility382(base,r,id,7,'hide');
     const restored=await tick(),projected=await read();
-    ok('the restored projection honors a new hide',restored.edited===14&&JSON.stringify(restored.current.embeds)===shown);
+    ok('the restored projection honors a new hide',restored.edited===14&&JSON.stringify(restored.current.embeds)===extended);
     await edit(7,{title:'Reviewed correction'});
     const review=await api(officerCookie,'/events/discord?eventId='+id,null,'GET',env);
     const changed=await post('/events/discord/publish',{eventId:id,revision:8,opId:'q'.repeat(22),payloadHash:review.data.payloadHash});
@@ -155,7 +159,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
     const renewed=await tick();
     ok('the automatic sweep applies the approved edit in place without dropping the roster',
       renewed.created===1&&renewed.edited===15&&renewed.current.content.includes('Reviewed correction')&&
-      JSON.stringify(renewed.current.embeds)===shown&&(await read()).message_id===old.message_id);
+      JSON.stringify(renewed.current.embeds)===extended&&(await read()).message_id===old.message_id);
     await edit(8,{details:'Gather under the south arch.'});
     const revised=await tick();
     ok('a details-only edit replaces the itinerary and leaves all signup fields and IDs intact',

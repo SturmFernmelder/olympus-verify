@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import {cadenceLabel354,cadenceField354} from './raid-cadence354';
 import type {Env} from './env';
 import {now} from './db';
@@ -5,7 +6,7 @@ import type {Interaction} from './discord';
 import type {GuildActor219} from './guild-command-authority219';
 import type {HubAnswer222} from './raid-hub222';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
-import {configureSeries336,seriesView336,listSeries336} from './raid-series336';
+import {seriesRule336,configureSeries336,seriesView336,listSeries336} from './raid-series336';
 import {plainDiscordLabel280} from './guild-utilities219';
 
 const cid=(a:GuildActor219,action:string,id:string,rev:number,series:number,until=a.deadline)=>
@@ -64,7 +65,7 @@ export async function seriesHub336(env:Env,a:GuildActor219,i:Interaction):Promis
  if(e.revision!==p.rev)throw Error('Open the current version of this event.');
  const btn=(label:string,action:string)=>({type:2 as const,style:2,label,custom_id:cid(a,action,p.id,e.revision,s?.revision??0,p.until)});
  const state=s?(s.status==='held'?'Waiting for the organizer’s current registration and raid permissions. ':'')+
-   cadenceLabel354(s.weeks)+' in '+s.zone+'. Next local start: '+s.wall.replace('T',' ')+'.':'Create a recurring series from this event’s title, preparation, capacity and signup rules.';
+   cadenceLabel354(s.weeks)+' in '+s.zone+'. Next local start: '+s.wall.replace('T',' ')+' · '+discordDate397(seriesRule336(s.zone,s.wall,s.weeks).first)+'.':'Create a recurring series from this event’s title, preparation, capacity and signup rules.';
  const buttons=[back];if(e.own)buttons.push(btn(s?'Change future schedule…':'Start recurring series…','rule'));if(s)buttons.push(btn('Stop future scheduling…','stop'));
  return {content:state+'\nOlympus creates new occurrences up to 21 days ahead. Returning to this occurrence lets you edit or cancel just that raid. Series edits only affect new dates. They stop automatic signup posts. Review Recurring signup posts to re-enable them. Local hours skipped or repeated at a daylight-saving change are omitted.',
    components:[{type:1,components:buttons}]};

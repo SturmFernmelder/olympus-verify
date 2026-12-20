@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
@@ -148,7 +149,7 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   if(size>indices.length)throw new OpsInput343('Only '+indices.length+' accepted Yes seats are in your voice channel. Choose a smaller draw after everyone joins.');
   const consent=JSON.stringify([a.id,a.birth,a.version,a.generation,...args,size,until,identities,voice]);
   if(!m[2])return {title,lines:[
-    'Pick '+size+' from '+indices.length+' eligible accepted Yes seats'+(voice?' in your voice channel':'')+' for <t:'+e.starts_at+':F> in random order without replacement.',
+    'Pick '+size+' from '+indices.length+' eligible accepted Yes seats'+(voice?' in your voice channel':'')+' for '+discordDate397(e.starts_at)+' in random order without replacement.',
     'This records the only draw for this start time. Only organizers see the result. A change to the eligible roster hides the names.',
     'No signup, loot, points or permissions change. Nobody will be contacted.'],
     actions:[{label:'Confirm seat draw',value:value+':'+until+':'+await sign(env.COOKIE_SECRET,'raid-draw-consent345',consent)},back]};

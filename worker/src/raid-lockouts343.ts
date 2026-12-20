@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
@@ -66,7 +67,7 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
   if(value==='form'){
     if(!manager)throw stale();
     const {instance,reset}=parse(input,e),rule=instance+':'+reset;
-    return {title,lines:['Compare '+instances.get(instance)+' signups from <t:'+e.starts_at+':F> until <t:'+reset+':F>.',
+    return {title,lines:['Compare '+instances.get(instance)+' signups from '+discordDate397(e.starts_at)+' until '+discordDate397(reset)+'.',
       'This warns about possible lockouts. It never changes signups, seats or in-game saves.'],
       actions:[{label:'Confirm reset window',value:'set:'+rule+':'+await authorize(rule)},{label:'Cancel',value:'view'}]};
   }
@@ -91,7 +92,7 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
   if(manager)lines.push('Instance codes · '+[...instances.keys()].join(', '));
   if(!selected)lines.push(manager?'Set the instance and next reset in UTC.':'The organizer has not set a current reset window.');
   else{
-    lines.push(instances.get(selected.instance)+' · <t:'+e.starts_at+':F> until <t:'+selected.reset+':F>.');
+    lines.push(instances.get(selected.instance)+' · '+discordDate397(e.starts_at)+' until '+discordDate397(selected.reset)+'.');
     if(manager)actions.push({label:'Clear this reset window',value:'set:off:0:'+await authorize('off:0')});
     if(selected.reset<=now())lines.push('This window has ended.');
     else{
@@ -120,7 +121,7 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
         const one=pair.name1&&communityKey(pair.name1)===pair.key1&&pair.guid1;
         const two=pair.name2&&communityKey(pair.name2)===pair.key2&&pair.guid2;
         if(one&&two&&one!==two)continue;
-        const label=manager?safeDiscordText219(pair.label,60):safeDiscordText219(pair.other,75)+' · <t:'+pair.at+':F>';
+        const label=manager?safeDiscordText219(pair.label,60):safeDiscordText219(pair.other,75)+' · '+discordDate397(pair.at);
         lines.push(label+' — '+(one&&two?'same verified character':'possible overlap on this account, confirm the characters'));
         matches++;
       }

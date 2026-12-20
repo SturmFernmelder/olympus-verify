@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import type {Interaction} from './discord';
 import {now} from './db';
@@ -178,7 +179,7 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
      '\nChoose a new title, start and notes. The new raid starts with empty signups and attendance. Signups close at the start. No series, reminders or announcements carry over.'+scheduleNotice,
      components:[row(button('Schedule with this setup…',id(a,'useevent',source,v.revision),1)),home(a)]};
    const event=await createCalendar219(env,a,{...f,...v.settings},{interaction:i.id,source:{event:source,revision:v.revision}});
-   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+discordDate397(event.starts_at)+' · '+event.id,components:[home(a)]};
  }
  if(!isSlot(p.ref))throw Error('Choose one of the three guild template slots.');
  const saved=await readRaidTemplate340(env,a,p.ref);
@@ -208,7 +209,7 @@ export async function extraRaidHub330(env:Env,a:GuildActor219,i:Interaction):Pro
  }else if(p.action==='created'){
    if(!saved.settings||!saved.raw||saved.revision!==p.revision)throw Error('The template changed. Open it again.');
    const f=scheduleValues380(a,i,forms.use!),event=await createCalendar219(env,a,{...f,...saved.settings},{interaction:i.id,source:{slot:p.ref,value:saved.raw}});
-   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · <t:'+event.starts_at+':F> · '+event.id,components:[home(a)]};
+   return {content:'Scheduled **'+safeDiscordText219(event.title,80)+'** · '+discordDate397(event.starts_at)+' · '+event.id,components:[home(a)]};
  }else if(p.action!=='slot'||i.type!==3)throw Error('Open the current organizer tools.');
  return {content:'**'+slots[p.ref]+' signup template**\n'+note+(saved.settings?summary(saved.settings)+scheduleNotice:'This slot is empty.'),
    components:[row(button('Configure template…',id(a,'edit',p.ref,saved.revision)),...(saved.settings?[...(a.guild===OLYMPUS_FOREVER_ID?[button('Automatic seat limits…',id(a,'limits',p.ref,saved.revision)),button('Questions & emoji…',id(a,'questionnaire',p.ref,saved.revision))]:[]),button('Schedule from template…',id(a,'use',p.ref,saved.revision),1)]:[])),home(a)]};

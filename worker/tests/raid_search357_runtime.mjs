@@ -33,7 +33,7 @@ export async function checkRaidSearch357(env,check,organizer,member){
      byName.components[0].components[0].options?.[0]?.value===id(7));
    const matches=await suggestions('HYJAL '+day+' dec 18 B1 20-man');
    check('unordered title, weekday, accent, B/1 and capacity terms find one guild date in Central time',
-     matches.length===1&&matches[0].value===id(1)&&matches[0].name.includes(day+' Dec 18')&&matches[0].name.includes('8pm CT'));
+     matches.length===1&&matches[0].value===id(1)&&matches[0].name.includes(day+' Dec 18')&&matches[0].name.includes('8pm CST'));
    const dst=await suggestions('07/19 hyjal 8 pm',false),iso=await suggestions(year+'-07-19 alpine');
    check('legacy find, month/day and ISO input all match the summer Central date',dst.length===1&&dst[0].value===id(2)&&iso.length===1&&iso[0].value===id(2));
    const goal=await suggestions('heal alpine');

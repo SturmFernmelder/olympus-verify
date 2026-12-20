@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** A leader can request an RSVP, never supply one. Private invitations and
  * personal replies share the Discord planner's existing participant records. */
 import type {Env} from './env';
@@ -172,7 +173,7 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
 async function notify(env:Env,e:CalendarEvent219,user:string,operation:string,key:string,refs:string){
  // The public notice names only its recipient. Details and role choices
  // stay in the participant's signed-in inbox.
- const content='<@'+user+'> '+(e.title.startsWith('TEST ONLY ')?'**TEST ONLY** · ':'')+'⚔️ You’re invited to raid <t:'+e.starts_at+':F>. Confirm or decline on the Olympus home page. This invitation does not reserve a seat.';
+ const content='<@'+user+'> '+(e.title.startsWith('TEST ONLY ')?'**TEST ONLY** · ':'')+'⚔️ You’re invited to raid '+discordDate397(e.starts_at)+'. Confirm or decline on the Olympus home page. This invitation does not reserve a seat.';
  const components:ActionRow[]=[{type:1,components:[{type:2,style:5,label:'Review invitation',url:'https://olympus.roachcouncil.com/'}]}];
  const payload={content,components,embeds:[],allowed_mentions:{parse:[],users:[user]},nonce:key.slice(-22),enforce_nonce:true};
  let state='unknown',pointer:string|null=null,sent=false;

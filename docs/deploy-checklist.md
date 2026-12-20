@@ -2,6 +2,14 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .397 · Raid readiness · 20 December 2026
+
+- Compare the original dates, replies, group assignments and delivery receipts. Check the weekly poll and a nameless draft on mobile and desktop. Only a separately approved poll notice may be posted, once without mentions.
+- Preview attendance against a dated combat log. Check the encounter, raid size and time. Record only matched, verified players with evidence. Never infer absence, change a reply or grant a seat from the log.
+- Verify Chicago time through both seasonal transitions, the private access reference on a simulated failure and the officer-only Battle.net warning. Never validate character ownership from a Battle.net message.
+- A server-owner pilot may create its own private rooms and empty roles only with explicit approval. Check saved IDs before cleanup and confirm removal. Do not change other divisions. Complete pilot cleanup before a routine rollback.
+- No schema or binding change. Keep the .396 release available for rollback and preserve attendance. Install only qualified addon files and leave local configuration untouched.
+
 ## Build .396 · Owner invitation check · 19 December 2026
 
 - Check that self-invitation requires live Forever ownership, a one-off created by that owner, the exact prefix `TEST ONLY `, the organizer as leader, the #raid-leads staff destination and an empty unpublished date. Reject any other target and recheck on save. Normal raid invitations retain their existing restrictions.

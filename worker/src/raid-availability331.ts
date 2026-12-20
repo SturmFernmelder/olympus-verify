@@ -1,3 +1,4 @@
+import {discordDate397,serverSlot397} from './raid-server-time394';
 import type {Env} from './env';
 import type {Interaction} from './discord';
 import type {HubAnswer222,HubRow222} from './raid-hub222';
@@ -11,7 +12,7 @@ import {canReadRaidPolls340} from './raid-poll-audience340';
 
 const tracks={progression:'Progression',farm:'Farm',pickup:'Pickup'} as const;
 type Track=keyof typeof tracks;
-type Receipt={revision:number;ref:string;state:'held'|'posted'|'finished'|'refused';dates:number[];hours:number;message:string|null;scheduled?:string};
+type Receipt={clock?:397;revision:number;ref:string;state:'held'|'posted'|'finished'|'refused';dates:number[];hours:number;message:string|null;scheduled?:string};
 type Button=Extract<HubRow222['components'][number],{type:2}>;
 const button=(label:string,custom_id:string,style=2):Button=>({type:2,style,label,custom_id});
 const row=(...components:Button[]):HubRow222=>({type:1,components});
@@ -65,6 +66,7 @@ function times(input:string){
  if(new Set(dates).size!==dates.length)throw Error('Each proposed time must be different.');
  return dates.sort((a,b)=>a-b);
 }
+const answerText=(p:Receipt,at:number)=>p.clock===397?serverSlot397(at)+' · '+format(at):format(at);
 const question=(track:Track)=>'Which '+tracks[track].toLowerCase()+' raid starts can you attend?';
 const reference=(ref:string)=>'Olympus raid availability · '+ref;
 const key=(track:Track)=>'raid-availability331:'+OLYMPUS_FOREVER_ID+':'+track;
@@ -75,7 +77,7 @@ async function get(env:Env,a:GuildActor219,track:Track){
  if(raw===undefined)return {raw:null,value:null};
  if(typeof raw!=='string')throw Error('The poll receipt is unavailable.');
  const value=JSON.parse(raw) as Receipt;
- if(!Number.isSafeInteger(value.revision)||value.revision<1||value.revision>999999998||!(/^[A-Za-z0-9_-]{20,24}$/).test(value.ref)||
+ if(value.clock!==undefined&&value.clock!==397||!Number.isSafeInteger(value.revision)||value.revision<1||value.revision>999999998||!(/^[A-Za-z0-9_-]{20,24}$/).test(value.ref)||
   !['held','posted','finished','refused'].includes(value.state)||!Array.isArray(value.dates)||value.dates.length<2||value.dates.length>10||
   !value.dates.every(n=>Number.isSafeInteger(n)&&n>0&&n<4e9)||!Number.isInteger(value.hours)||value.hours<1||value.hours>168||
   (value.message!==null&&!snow.test(value.message))||(value.state==='posted'||value.state==='finished')&&!value.message||
@@ -96,7 +98,7 @@ function observed(v:unknown,d:NonNullable<ReturnType<typeof destination>>,app:st
  if(!ownMessage(v,d,app)||id!==undefined&&v.id!==id||v.content!==reference(p.ref))return null;
  const poll=(v as {poll?:NativePoll}).poll;
  if(!poll||poll.question?.text!==question(track)||poll.allow_multiselect!==true||typeof poll.expiry!=='string'||!Number.isFinite(Date.parse(poll.expiry))||
- !Array.isArray(poll.answers)||poll.answers.length!==p.dates.length||!poll.answers.every((ans,index)=>Number.isSafeInteger(ans?.answer_id)&&ans.answer_id>0&&ans.poll_media?.text===format(p.dates[index]!))||
+ !Array.isArray(poll.answers)||poll.answers.length!==p.dates.length||!poll.answers.every((ans,index)=>Number.isSafeInteger(ans?.answer_id)&&ans.answer_id>0&&ans.poll_media?.text===answerText(p,p.dates[index]!))||
  new Set(poll.answers.map(x=>x.answer_id)).size!==p.dates.length)return null;
  const results=poll.results;
  if(results&&(!Array.isArray(results.answer_counts)||typeof results.is_finalized!=='boolean'||results.answer_counts.length>p.dates.length||
@@ -147,7 +149,7 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
   if(!/^[1-9]\d{0,2}$/.test(f.hours!)||hours>168||now()+hours*3600>=dates[0]!)throw Error('Choose 1–168 hours and close the poll before the first proposed start.');
   if(!maySend(i))throw Error('In this raid channel Olympus Verify needs View Channel, Send Messages, Read Message History and Send Polls.');
   const app=await qualifyDestination(env,d);if(!app)throw Error('The configured raid channel or bot identity could not be confirmed.');
-  const claim:Receipt={revision:c.revision+1,ref:randomToken(),state:'held',dates,hours,message:null};
+  const claim:Receipt={clock:397,revision:c.revision+1,ref:randomToken(),state:'held',dates,hours,message:null};
   if(!await swap(env,a,track,raw,claim))throw Error('The poll changed. Reopen the current poll.');
   raw=JSON.stringify(claim);value=claim;
   if(!await guildStaffNow219(env,a)||c.until<=now()){
@@ -155,7 +157,7 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
   }
   try{
    const r=await discord(env,'POST','/channels/'+d.channel+'/messages',{content:reference(claim.ref),allowed_mentions:{parse:[]},nonce:claim.ref,enforce_nonce:true,
-    poll:{question:{text:question(track)},answers:dates.map(ts=>({poll_media:{text:format(ts)}})),duration:hours,allow_multiselect:true,layout_type:1}});
+    poll:{question:{text:question(track)},answers:dates.map(ts=>({poll_media:{text:answerText(claim,ts)}})),duration:hours,allow_multiselect:true,layout_type:1}});
    if(r.status>=200&&r.status<300)snapshot=observed(r.value,d,app,track,claim);
    if(snapshot||[400,401,403,404,429].includes(r.status)){
     const settled:Receipt={...claim,state:snapshot?'posted':'refused',message:snapshot?.message??null};
@@ -184,25 +186,25 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
   if(c.until<=now()||!await currentGuildActor219(env,a)||!await guildStaffNow219(env,a))throw Error('Reopen the finalized poll with current organizer access.');
   const selected=c.action==='book'?c.start:i.type===3&&i.data?.component_type===3&&i.data.values?.length===1&&/^\d{10}$/.test(i.data.values[0]!)?Number(i.data.values[0]):0;
   if(!winners.includes(selected))throw Error('Discord must confirm this future date as a top choice on the finalized poll. Reopen the results.');
-  if(c.action==='choose')return {content:'Private raid draft for <t:'+selected+':F> ('+format(selected)+'). '+max+' vote'+(max===1?'':'s')+'.'+
+  if(c.action==='choose')return {content:'Private raid draft for '+discordDate397(selected)+' ('+format(selected)+'). '+max+' vote'+(max===1?'':'s')+'.'+
     (winners.length>1?' Other dates tied for first.':'')+' Review the title and duration to create the event. Each attendee signs up for the new raid separately.',
     components:[row(button('Schedule selected date…',code(a,'plan',track,c.revision)+':'+selected,1)),home(a)]};
   const data=fields(i,['title','minutes','consent']);
   if(data.consent!=='SCHEDULE'||!/^\d{2,3}$/.test(data.minutes!))throw Error('Enter a duration and type SCHEDULE to create the event.');
   const event=await createCalendar219(env,a,{title:data.title,minutes:Number(data.minutes),starts:new Date(selected*1000).toISOString().replace('.000Z','Z')},
    {interaction:i.id,source:{poll:track,ref:value.ref,raw,until:c.until}});
-  return {content:'Scheduled <t:'+selected+':F>. Event ID: '+event.id+'. Open /raid list to manage signups or publish an announcement.',components:[home(a)]};
+  return {content:'Scheduled '+discordDate397(selected)+'. Event ID: '+event.id+'. Open /raid list to manage signups or publish an announcement.',components:[home(a)]};
  }
  const controls:Button[]=[],options:HubRow222[]=[];
  const lines=[tracks[track]+' raid availability'];
  if(value?.message){
   lines.push('Open the poll to vote or change your availability: https://discord.com/channels/'+d.guild+'/'+d.channel+'/'+value.message);
-  if(snapshot?.counts)lines.push(snapshot.final?'Final totals':'Current totals',...snapshot.counts.map((n,j)=>'<t:'+value!.dates[j]+':F> · '+n));
+  if(snapshot?.counts)lines.push(snapshot.final?'Final totals':'Current totals',...snapshot.counts.map((n,j)=>discordDate397(value!.dates[j]!)+' · '+n));
   else if(!outcome)lines.push('Vote totals are currently unavailable.');
   if(value.scheduled)lines.push('Scheduled event: '+value.scheduled+' · /raid list');
   else if(staff&&snapshot?.final&&snapshot.counts){
    if(winners.length)options.push({type:1,components:[{type:3,custom_id:code(a,'choose',track,value.revision),placeholder:'Draft a raid from a winning date',min_values:1,max_values:1,
-    options:winners.map(date=>({label:format(date),value:String(date),description:winners.length>1?'Tied for most votes':'Most votes'}))}]});
+    options:winners.map(date=>({label:serverSlot397(date),value:String(date),description:winners.length>1?'Tied for most votes':'Most votes'}))}]});
    else lines.push(max===0?'Nobody voted. Schedule a raid separately or propose new dates.':'The leading dates have passed. Propose new dates.');
   }
  }else if(value?.state==='held'){

@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** Build .356. Forever groups delegate a fixed set of preparation tasks.
  * They are never an organizer proof and never change Discord permissions.
  * Only role IDs and anonymous task state survive a request. */
@@ -222,7 +223,7 @@ export async function groups356(env:Env,a:GuildActor219,e:CalendarEvent219,value
   }
   const prep=checklist(local,e),actions=choices(prep,level);
   const summary=(p:Prep)=>[
-    ...access,...duties,'Shared checklist · <t:'+e.starts_at+':F> · '+p.done.filter(Boolean).length+' of '+steps.length+' ready',
+    ...access,...duties,'Shared checklist · '+discordDate397(e.starts_at)+' · '+p.done.filter(Boolean).length+' of '+steps.length+' ready',
     ...steps.map((s,i)=>(p.done[i]?'Ready':p.priority===i?'Priority':'Open')+' · '+s.name),
     p.approved?'Signed off. A manager or organizer can reopen preparation.':
       p.done.every(Boolean)?'Waiting for manager or organizer sign-off.':'Check each task with the group before marking it ready.',

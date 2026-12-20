@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import {now} from './db';
 import {communityFeatures} from './community-context';
@@ -41,7 +42,7 @@ export async function unsigned344(env:Env,a:GuildActor219,e:CalendarEvent219,val
     for(const f of result.results as Choice[]){
       if(!f.id)continue;
       const n=actions.length+1;
-      lines.push(n+'. '+label(f.title)+' · <t:'+f.starts_at+':F>');
+      lines.push(n+'. '+label(f.title)+' · '+discordDate397(f.starts_at));
       actions.push({label:'Compare '+n+' · '+plainDiscordLabel280(f.title,54),value:'raid:'+f.id+':'+f.revision});
     }
     if(!actions.length)lines.push('There are no other retained guild raids you created.');
@@ -115,8 +116,8 @@ export async function unsigned344(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const data=(i:number)=>JSON.stringify([...args,a.birth,a.version,a.generation,id,first.revision,first.starts_at,
     first.sourceVersion,first.targetVersion,first.eligible,first.missing,first.earlier,i,until]);
   if(page&&!await verify(env.COOKIE_SECRET,purpose,data(index),page[4]!))throw held();
-  const lines=['From '+label(first.title)+' · <t:'+first.starts_at+':F>',
-    'For '+label(e.title)+' · <t:'+e.starts_at+':F>',
+  const lines=['From '+label(first.title)+' · '+discordDate397(first.starts_at),
+    'For '+label(e.title)+' · '+discordDate397(e.starts_at),
     first.eligible+' eligible accepted seats · '+(first.eligible-first.missing)+' replied · '+first.missing+' missing.'];
   if(first.earlier)lines.push(first.earlier+' replied before the time changed. Review those answers on the roster.');
   if(first.missing){

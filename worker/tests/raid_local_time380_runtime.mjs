@@ -1,4 +1,5 @@
-import {serverTime394} from '../src/raid-server-time394';
+import {whisperInstructions} from '../src/relays';
+import {serverTime394,serverSlot397,discordWindow397} from '../src/raid-server-time394';
 import {assertGuildAnswer219,executeGuildCommand219,handleGuildCommand219} from '../src/guild-commands219';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {rsvpCalendar219} from '../src/guild-calendar219';
@@ -39,6 +40,16 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
   const central = month=>serverTime394(Date.UTC(2026,month,3,3)/1000);
   check('server labels follow the Chicago date, time and seasonal zone',
     /Jan 2, 2026.*9:00.*PM CST/.test(central(0)) && /Jul 2, 2026.*10:00.*PM CDT/.test(central(6)));
+  const foldStart=Date.UTC(2026,10,1,6,30)/1000;
+  const folded=discordWindow397(foldStart,foldStart+3600);
+  check('a repeated Chicago hour keeps both seasonal labels alongside the viewer timestamps',
+    folded.includes('<t:'+foldStart+':F>') && folded.includes('<t:'+(foldStart+3600)+':t>') &&
+    /Server .*1:30.*AM CDT.*1:30.*AM CST/.test(folded));
+  const nextDay=Date.UTC(2027,0,2,2)/1000;
+  check('a midnight end names the next Chicago date',/Fri, Jan 1, 2027.*8:00.*PM CST.*Sat, Jan 2, 2027.*12:00.*AM CST/.test(serverSlot397(nextDay,nextDay+14400)));
+  const tips=whisperInstructions({OFFICER_CHARACTERS:'Officer Test'},'EXAMPLE',nextDay,{online:[],known:false});
+  check('verification issue distinguishes a character whisper from a Battle.net conversation',
+    tips.some(line=>line.includes('Battle.net')&&line.includes('character whisper'))&&tips.includes('/w Officer Test !verify EXAMPLE'));
   const db=env.DB,title='Local clock 380',channel_id=env.FOREVER_RAID_CHANNEL_ID;
   const date=day(now()+7*86400),start=Date.parse(date+'T00:00:00Z')/1000-5400;
   const fields={title,starts:date+' 8:00 AM',minutes:'240',capacity:'20',details:'Check _this_ time\nbefore confirming.'};

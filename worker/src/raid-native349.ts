@@ -154,7 +154,7 @@ async function current(env:Env,s:Source,claim:string,review?:Review){
 async function description387(env:Env,s:Source,mark:string){
   const original=nativePayload349(s,s.id,mark).description;
   if(!s.shared||s.creator==null||s.paired)return {text:original,copy:undefined};
-  const text=describe387({id:s.id,mark,community:!!s.community,details:s.details??'',
+  const text=describe387({id:s.id,mark,starts:s.starts,community:!!s.community,details:s.details??'',
     capacity:s.capacity??null,duration:(s.ends-s.starts)/60,creator:s.creator,handle:s.handle??undefined});
   return {text,copy:await nativeCopy387(env,s.id,mark,text)};
 }

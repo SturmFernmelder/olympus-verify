@@ -81,6 +81,11 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".397", date: "2026-12-20", lines: [
+    "Set your weekly availability on Home. Discord raid times include Chicago server time. Save a raid composition, compare encounter needs and share the plan without player names.",
+    "Organizers can review completed encounters from a local combat log and record attendance for verified characters. The original log stays on your device.",
+    "Access errors on Home and in raid planning include a private support reference. Olympus Verify 0.6.68 helps officers distinguish Battle.net messages from character whispers."
+  ]},
   {build: ".396", date: "2026-12-19", lines: [
     "The Olympus Forever server owner can try a raid invitation on an empty staff test date. Website-only delivery is the default. An optional Discord test mentions the owner once."
   ]},

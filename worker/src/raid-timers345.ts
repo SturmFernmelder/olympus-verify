@@ -1,3 +1,4 @@
+import {discordDate397} from './raid-server-time394';
 /** .345 · 12 December 2026. Discord renders these relative timestamps itself.
  * Shared timers are fixed milestones, never a scheduled message or signup. */
 import type {Env} from './env';
@@ -20,7 +21,7 @@ export const timersForm345:OpsForm343={title:'Preview a Discord timestamp',field
 const slots=['Invites','Ready check','Pull','Break','Resume','Loot'];
 const title='Raid timers',purpose='raid-timer345',back={label:'Back to timers',value:'view'};
 const stale=()=>new OpsInput343('The raid, timers or your access changed. Open Raid timers again.');
-const stamp=(at:number)=>'<t:'+at+':F> · <t:'+at+':R>';
+const stamp=(at:number)=>discordDate397(at)+' · <t:'+at+':R>';
 const current=`e.id=?1 AND e.revision=?2 AND e.starts_at=?3 AND e.ends_at=?4 AND e.status='scheduled'
   AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
   AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)`;
