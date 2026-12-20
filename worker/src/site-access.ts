@@ -93,7 +93,10 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
   function unavailable(e: unknown, stage: 'current_user' | 'membership'): Response {
     const label=privacySiteFailure(e)?.cause??heldCause(e);
     noteCharterError(trace, e, label);
-    try { console.error('site access unavailable', stage, errorRef(e), label, ...(gate ? [gate, accessFailureDetail(e, label)] : [])); } catch {}
+    try {
+      if (gate) console.error('site access unavailable', stage, errorRef(e), label, gate, accessFailureDetail(e, label));
+      else console.error('site access unavailable', stage, errorRef(e), label);
+    } catch {}
     return page ? accessRetryPage(request) : new Response(JSON.stringify({ error: 'site_access_unavailable' }), { status: 503, headers: securityHeaders(new Headers({ 'Content-Type': 'application/json; charset=utf-8' })) });
   }
   let user;
