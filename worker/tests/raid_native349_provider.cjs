@@ -38,6 +38,7 @@ module.exports=()=>{
         return Response.json({user:{id:'800000000000038401',username:'council',bot:false},
           roles:mode==='member384'?[]:[mode==='sub384'?'1579150288793636955':'1578862258501460035'],pending:false});
       if(mode==='unavailable'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)return Response.json({},{status:503});
+      if(mode==='organizer-left'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)return Response.json({},{status:404});
       if(mode==='timed-out'&&p.startsWith(base+'/members/')&&p!==base+'/members/'+bot)
         return Response.json({user:{id:p.split('/').at(-1),username:'fixture'},roles:[],communication_disabled_until:'2099-01-01T00:00:00Z'});
       if(p===base)return Response.json({id:guild,owner_id:'800000000000034999',roles:[

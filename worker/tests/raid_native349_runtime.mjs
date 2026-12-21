@@ -14,8 +14,8 @@ const provider=async(mode,other)=>(await fetch('https://discord.com/__fixture/ra
 const refused=async f=>{try{await f();return false;}catch{return true;}};
 // Move only this synthetic receipt's clock. Each case starts from the actual
 // successful Discord write and its failed confirmation, never a forged result.
-async function ageReceipt(env,id,receipt){
-  const due=Math.floor(Date.now()/1000)-60;
+async function ageReceipt(env,id,receipt,age=60){
+  const due=Math.floor(Date.now()/1000)-age;
   const at=due-((receipt.terminalRetryAt??receipt.at)-receipt.at);
   const q={...receipt,at,seal:undefined};
   if(receipt.terminalRetryAt)q.terminalRetryAt=due;
@@ -28,6 +28,10 @@ async function checkDelayedCreation(env,check,o,at,before,older){
   const db=env.DB,id='late352'.padEnd(22,'b'),key='raid-native349:'+id;
   const receipt=async()=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first()).value);
   const call=async value=>native349(env,o,(await readCalendar219(env,o,id))[0],value,{});
+  // The availability test leaves its newly scheduled raid eligible for
+  // first publication. Isolate the minute signal and restore that fixture.
+  const other=await db.prepare(`UPDATE community_events SET publication_closed=1
+    WHERE title='Final poll raid' AND status='scheduled' AND publication_closed=0 RETURNING id`).all();
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'Delayed date','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
   try{
@@ -67,11 +71,12 @@ async function checkDelayedCreation(env,check,o,at,before,older){
       closing==='unknown'&&cancel.mode==='unknown'&&cancel.pendingStatus===4&&cancel.id===created.last.id&&
       (await provider()).trace.join()==='detail,inventory,patch,detail'&&await advanceNative349(env)==='idle');
     const calendarDue=async()=>(await calendarSignals384(env,false)).calendar;
+    check('No calendar dispatch before the first cancellation check is due',!await calendarDue());
     await provider('ok');
     const waiting=await call('view');
     check('The organizer sees a pending cancellation and cannot consume the automatic check manually',
       waiting.lines.some(l=>/cancel/i.test(l))&&!waiting.actions.some(a=>a.value==='recover')&&
-      await refused(()=>call('recover'))&&!(await provider()).trace.length&&!await calendarDue());
+      await refused(()=>call('recover'))&&!(await provider()).trace.length);
     for(const mode of ['missing','wrong-id','foreign','drift','started','quarantine']){
       await ageReceipt(env,id,cancel);
       await provider(mode);
@@ -126,9 +131,50 @@ async function checkDelayedCreation(env,check,o,at,before,older){
     check('One POST and two PATCHes cover the rename and the delayed creation and cancellation confirmations',
       after.trace.join()==='detail'&&after.posts===before.posts+1&&after.writes===before.writes+3&&
       !after.unexpected&&done.id===created.last.id&&done.mode==='closed'&&!done.pendingStatus);
+    await checkAutomaticTerminal405(env,check,o,at);
   }finally{
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('UPDATE community_events SET publication_closed=0 WHERE id IN (SELECT value FROM json_each(?))')
+        .bind(JSON.stringify(other.results.map(e=>e.id))),
       db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
+      db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
+  }
+}
+
+async function checkAutomaticTerminal405(env,check,o,at){
+  const db=env.DB,id='terminal405'.padEnd(22,'r'),key='raid-native349:'+id;
+  const read=async()=>JSON.parse(await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value'));
+  await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
+    VALUES(?1,?1,'Automatic cancellation','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+36000,o.id,at).run();
+  try{
+    await provider('ok');
+    const posted=await ensureNative384(env,id,1);
+    await db.prepare("UPDATE community_events SET status='cancelled',revision=2 WHERE id=?").bind(id).run();
+    await provider('limited-readback');
+    const result=await advanceNative349(env),pending=await read(),initial=await provider();
+    check('An automatic date retains the confirmed cancellation target',
+      posted.state==='live'&&result==='unknown'&&pending.automatic&&pending.pendingStatus===4&&pending.id===posted.id);
+    for(const [mode,age] of [['ok',5401],['deny',60],['organizer-left',60]]){
+      await ageReceipt(env,id,pending,age);
+      await provider(mode);
+      await distribute384(env);
+      const held=await read();
+      check('Expired or unauthorized automatic confirmation stops before reading the listing '+mode,
+        held.mode==='unknown'&&!held.pendingStatus&&!(await provider()).trace.length);
+    }
+    await ageReceipt(env,id,pending);
+    await provider('unavailable');
+    await distribute384(env);
+    const unavailable=await read();
+    check('Automatic organizer read outage is retryable',unavailable.pendingStatus===4&&unavailable.terminalAttempts===1);
+    await ageReceipt(env,id,unavailable);
+    await provider('ok');
+    await distribute384(env);
+    const final=await read(),after=await provider();
+    check('An automatic cancellation follows the original ID without another write',
+      final.mode==='closed'&&final.id===posted.id&&after.trace.join()==='detail'&&after.writes===initial.writes);
+  }finally{
+    await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
       db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
   }
 }
