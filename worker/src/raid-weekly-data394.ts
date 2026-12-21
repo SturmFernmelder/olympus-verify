@@ -11,7 +11,7 @@ const source=(prefix:string)=>`FROM site_settings w
     AND w.value->>'retain'>unixepoch() AND w.value->>'hours' IS NOT NULL`;
 export const weeklySource394=source(weeklyPrefix394);
 export const titanSource400=source(titanPrefix400);
-export const titanCopy400=`SELECT 'titanVanguard',json_set(json_remove(w.value,'$.revision'),
+export const titanCopy400=`SELECT 'titanVanguard',json_set(json_remove(w.value,'$.revision','$.ref402'),
     '$.hours',replace(w.value->>'hours',' ',''),'$.updated',w.updated_at)
   ${titanSource400} AND w.updated_by=?1`;
 export const weeklyCopy394=`SELECT 'weeklyAvailability',json_object(

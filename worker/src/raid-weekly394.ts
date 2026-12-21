@@ -13,13 +13,13 @@ import {zoneList380} from './raid-zones380';
 import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400} from './raid-weekly-data394';
 import {invited400,titanAnswer400,character400,person400} from './raid-titan400';
 import {APPLICATION_SPECS_219} from './application-specs219';
+import {sharedLineups402,lineupRead402,lineupView402,verified402,standing402 as standing} from './raid-titan-lineups402';
 import {weeklyHistorySql394} from './raid-weekly-history394';
 
 const denied=()=>apiJson({error:'weekly_access',message:'Sign in with your current Discord server account.'},403);
 const invalid=()=>apiJson({error:'weekly_input',message:'Check the time zone, weekly hours and raid sizes on this form.'},400);
 const changed=()=>apiJson({error:'weekly_changed',message:'Your vote or account changed. Reload your weekly availability before editing again.'},409);
-const standing=(id:string)=>`NOT EXISTS(SELECT 1 FROM members m394 WHERE m394.discord_id=${id} AND m394.banned=1)
-  AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j394 WHERE j394.subject_id=${id} AND j394.state<>'complete')`;
+
 
 // Use the current scheduling roles. A Forever-only organizer can plan from
 // the poll but gains no access to attendance. A failed role check does not
@@ -69,6 +69,9 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   const id=s.discordId,titanPilot=await invited400(id);
   check();
   if(pilot&&!titanPilot)return denied();
+  if(pilot&&!new URL(request.url).search&&(mode==='listLineups'||mode==='saveLineup')){
+    try{return await sharedLineups402(env,ctx,b);}catch{return apiJson({error:'lineup_unavailable'},503);}
+  }
   const keys=mode==='read'?'action,mode':mode==='withdraw'?'action,mode,revision,viewer':
     mode==='save'?(pilot?'action,answer,mode,revision,viewer':'action,hours,mode,revision,sizes,viewer,zone'):null;
   if(new URL(request.url).search||!keys||Object.keys(b).sort().join(',')!==keys)return invalid();
@@ -81,7 +84,11 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   const viewer=await weeklyViewer394(ctx);
   if(write&&viewer!==b.viewer)return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the poll.'},403);
   try{
-    const access=await organizer(env,ctx);
+    // All three invited accounts plan together. Wider calendar access and
+    // attendance history still require their own current authority.
+    const authority=await organizer(env,ctx);
+    const access=pilot?{actor:null,history:{sql:"'[]'",values:[]}}:authority;
+    const history=pilot&&authority?.actor?{sql:`CASE WHEN ${guildActorFence219(env,authority.actor,1)} THEN ${authority.history.sql} ELSE '[]' END`,values:authority.history.values}:access?.history;
     check();
     const gate=access?.actor?guildActorFence219(env,access.actor,1):access?'1':'0';
     const reads=[
@@ -92,15 +99,14 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     if(access){
       // One snapshot for the entire poll. Recheck account incarnation, active
       // privacy generation and website eligibility for every respondent.
-      const extra=pilot?`w.key,w.value->>'profile' AS profile,
-        (w.value->>'$.profile.linked'=1 AND EXISTS(SELECT 1 FROM characters c WHERE ${character400('u.discord_id')}
-          AND c.name=(w.value->>'$.profile.first')||' '||(w.value->>'$.profile.last'))) AS verified,`:'';
+      const extra=pilot?`w.key,w.value->>'ref402' AS ref402,w.value->>'profile' AS profile,${verified402} AS verified,`:'';
       reads.push(env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,
-        ${extra}${columns},${access.history.sql} AS history ${pilot?titanSource400:weeklySource394}
+        ${extra}${columns},${history!.sql} AS history ${pilot?titanSource400:weeklySource394}
         AND (${gate}) AND ${standing('?1')}
         AND u.in_server=1 AND u.denied=0 AND (ps394.subject_id IS NULL OR ps394.state='active')
-        AND ${standing('u.discord_id')} ORDER BY w.key`).bind(id,...access.history.values));
+        AND ${standing('u.discord_id')} ORDER BY w.key`).bind(id,...history!.values));
     }
+    if(pilot)reads.push(lineupRead402(env,id));
     if(pilot)reads.push(env.DB.prepare(`SELECT DISTINCT c.name FROM characters c
       WHERE ${character400('?1')} AND ${standing('?1')} ORDER BY c.name`).bind(id));
     let result;
@@ -111,8 +117,13 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
       const fence=fenceSql('applicantWrite',1,2,3,s.privacyGeneration,s.accountIncarnation);
       const linked=titan?.profile.linked;
       const match=linked?`AND EXISTS(SELECT 1 FROM characters c WHERE ${character400('?1')} AND c.name=?8)`:'';
+      // A new answer after withdrawal must never recover a seat from the
+      // old answer. Existing active .400 replies have a stable empty salt.
+      const data=titan?`json_set(?5,'$.ref402',coalesce((SELECT coalesce(value->>'ref402','')
+        FROM site_settings WHERE key=?4 AND updated_by=?1 AND value->>'retain'>unixepoch()
+        AND value->>'hours' IS NOT NULL),lower(hex(randomblob(16)))))`:'?5';
       const save=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
-        SELECT ?4,json_set(?5,'$.retain',unixepoch()+31536000),?1,unixepoch()
+        SELECT ?4,json_set(${data},'$.retain',unixepoch()+31536000),?1,unixepoch()
         WHERE ${fence} AND ${standing('?1')} ${match} AND coalesce((
           SELECT value->>'revision' FROM site_settings WHERE key=?4 AND updated_by=?1
           AND value->>'retain'>unixepoch()),0)=?6
@@ -135,8 +146,9 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     const mine=result[1]!.results[0] as (Row&{revision:number;profile:string})|undefined;
     if(pilot){
       const responses=allowed.organizer===1?await Promise.all((result[2]!.results as Parameters<typeof person400>[0][]).map(row=>person400(row,viewer))):undefined;
+      const shared=await lineupView402(result[result.length-2]!.results[0] as Parameters<typeof lineupView402>[0]);
       check();
-      return apiJson({ok:true,account:id,viewer,zones:zoneList380(),specs:APPLICATION_SPECS_219,revision:mine?.revision??0,
+      return apiJson({ok:true,account:id,viewer,shared,zones:zoneList380(),specs:APPLICATION_SPECS_219,revision:mine?.revision??0,
         characters:(result[result.length-1]!.results as {name:string}[]).map(r=>r.name),
         mine:mine?.hours?{...vote(mine),...JSON.parse(mine.profile)}:null,organizer:allowed.organizer===1,responses});
     }

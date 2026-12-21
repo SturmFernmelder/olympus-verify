@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .402 · Shared Titan Vanguard planning · 20 December 2026
+
+- Limit collaborative planning to the same three invited site accounts. Keep attendance and raid management permissions separate. Check split team affiliations, compatible main and off-spec roles, individual days and Chicago conversions, including daylight changes. Review previous conflicting selections without rewriting a vote.
+- Use the existing fenced raid-planning POST. Each size, start and duration has an expiring shared settings row. The database accepts only the revision and poll snapshot originally reviewed. Confirm that disjoint edits can merge and overlapping edits or clears require review. No automatic publication of legacy private drafts. No new schema or providers.
+- Complete the bounded qualification, CI, D1 backup and catalogue restore. Check release identity, public routes, cron, RT-16 and the private pilot. Use a distinct, temporary planning window and clear only that draft. Compare pre/post replies, dates, seats, attendance and delivery records. No raid or Discord writes. To roll back, serve the previous qualified tree. Its planner ignores shared drafts. Pause poll edits on rollback because .401 does not collect team affiliations.
+
 ## Build .401 · Private lineup autosave · 20 December 2026
 
 - Keep the three-person pilot and organizer access unchanged. Test the exact window, sparse groups, offered duties, substitutions, undo, multiple drafts and explicit forget across navigation at both viewport widths. Verify actor isolation, revoked or changed characters, changed availability, blocked storage, conflicting edits and 35-day expiry. Browser-local references never authorize a seat.

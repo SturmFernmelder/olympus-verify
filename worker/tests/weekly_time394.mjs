@@ -1,7 +1,7 @@
 // node --test tests/weekly_time394.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import {weeklyMap, weeklyRanges, weekMonday, weekShift} from "../public/static/weekly-time394.js";
+import {weeklyMap, weeklyRanges, weekMonday, weekShift, weeklyIntervals402} from "../public/static/weekly-time394.js";
 
 const utc = iso => Date.parse(iso + ":00Z") / 1000;
 const week = "2026-12-14";
@@ -9,6 +9,31 @@ const hours = (...indices) => Array.from({length: 168}, (_, i) => indices.includ
 const person = (name, zone, hours, history = [], sizes = [40]) => ({name, zone, hours, history, sizes});
 const always = "1".repeat(168);
 const sunday = 6 * 24;
+
+test("Titan's local week keeps Monday midnight in the previous server day and preserves each weekday",()=>{
+  const local=weeklyIntervals402("Asia/Kathmandu",week);
+  assert.equal(local.length,168);
+  assert.deepEqual(local[0],[{start:utc("2026-12-13T18:15"),end:utc("2026-12-13T19:15")}]);
+  assert.deepEqual(local[sunday+23],[{start:utc("2026-12-20T17:15"),end:utc("2026-12-20T18:15")}]);
+  for(let i=0;i<168;i++){
+    const attendee=person("Test","Asia/Kathmandu",hours(i));
+    assert.deepEqual(local[i],weeklyRanges(attendee,attendee.zone,week));
+  }
+});
+
+test("Titan shows both repeated hours, skips local gaps and retains half-hour DST changes",()=>{
+  const chicago="America/Chicago";
+  const spring=weeklyIntervals402(chicago,"2027-03-08");
+  assert.deepEqual(spring[sunday+2],[]);
+  assert.equal(spring[sunday+1][0].end,spring[sunday+3][0].start);
+  const fall=weeklyIntervals402(chicago,"2027-11-01");
+  assert.deepEqual(fall[sunday+1],[
+    {start:utc("2027-11-07T06:00"),end:utc("2027-11-07T07:00")},
+    {start:utc("2027-11-07T07:00"),end:utc("2027-11-07T08:00")}
+  ]);
+  const partial=weeklyIntervals402("Australia/Lord_Howe","2027-09-27")[sunday+2];
+  assert.equal(partial[0].end-partial[0].start,1800);
+});
 
 test("a full local evening stays discoverable outside the viewer's hourly grid",()=>{
   const guest=person("Nepal","Asia/Kathmandu",hours(18,19,20,21));

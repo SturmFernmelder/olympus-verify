@@ -961,6 +961,7 @@
     if (method !== "GET") boardSummaryRead = null; // A lost write answer must invalidate the read cache too.
     const init = { method, headers: { "X-Olympus": PAGE_VERSION, ...(options.headers || {}) }, credentials: "same-origin" };
     if (options.signal) init.signal = options.signal;
+    if (options.keepalive === true) init.keepalive = true;
     if (body !== undefined) {
       init.headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);

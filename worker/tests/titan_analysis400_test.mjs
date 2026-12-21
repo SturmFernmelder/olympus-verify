@@ -1,14 +1,15 @@
 // Run with node --test tests/titan_analysis400_test.mjs from worker/.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze400, group400, edit400, lineup400, mountAnalysis400 } from "../public/static/titan-analysis400.js";
+import { analyze400, group400, edit400, lineup400, mountAnalysis400, targets402, guidance402 } from "../public/static/titan-analysis400.js";
 
 const monday = "2026-12-21";
 const full = "1".repeat(168);
 const hours = (...ix) => Array.from({length:168}, (_, i) => Number(ix.includes(i))).join("");
 const person = (id, role = "ranged", extra = {}) => ({
   id:String(id), name:"Player " + id, verified:true, guild:"Guild",
-  role, cls:{ tank:"warrior", healer:"priest", melee:"rogue", ranged:"mage" }[role], spec:"",
+  role, cls:{ tank:"warrior", healer:"priest", melee:"rogue", ranged:"mage" }[role],
+  spec:{tank:"protection",healer:"holy",melee:"combat",ranged:"frost"}[role],
   flex:[], history:[], sizes:[10,20,40], lead:[], zone:"America/Chicago", hours:full,
   notes:"Private note", standby:false, other:[], ...extra
 });
@@ -75,6 +76,59 @@ test("available players and balanced coverage together determine the best slot",
   assert.equal(analyze400(people, 10, monday, 2).top.pool[0].id, "1");
   const tie = [person(1, "tank", { hours:hours(5) }), person(2, "tank", { hours:hours(6), lead:[10] })];
   assert.equal(analyze400(tie, 10, monday, 1).top.pool[0].id, "2");
+});
+
+test("overrides cover exactly the selected size with four whole nonnegative role counts", () => {
+  assert.deepEqual(targets402(10), {tank:2,healer:2,melee:3,ranged:3});
+  assert.deepEqual(targets402(20), {tank:2,healer:4,melee:7,ranged:7});
+  assert.deepEqual(targets402(40), {tank:4,healer:8,melee:14,ranged:14});
+  const custom = {tank:1,healer:2,melee:0,ranged:7};
+  for (const bad of [null, [], {tank:1,healer:2,ranged:7}, {...custom,other:0},
+      {...custom,tank:"1"}, {...custom,tank:-1,ranged:9}, {...custom,healer:1.5,melee:.5},
+      {...custom,melee:1}, {...custom,healer:1}, {...custom,ranged:11}]) {
+    assert.throws(() => analyze400([],10,monday,4,bad),/invalid_targets/);
+    assert.throws(() => group400([],10,bad),/invalid_targets/);
+  }
+  assert.notStrictEqual(targets402(10,custom),custom);
+});
+
+test("custom targets change time ranking, exact damage mix and flex choices without duplicate seats", () => {
+  const candidates = Array.from({length:6},(_,i) => person(i,i<3?"tank":"ranged",{hours:hours(i<3?8:10)}));
+  assert.equal(analyze400(candidates,10,monday,1).top.pool[0].role,"tank");
+  const custom = {tank:0,healer:0,melee:0,ranged:10};
+  const {top} = analyze400(candidates,10,monday,1,custom);
+  assert.equal(top.pool[0].role,"ranged");
+  assert.equal(top.fit.report.rating,30);
+  assert.deepEqual(top.fit.report.needs,["7 Ranged DPS"]);
+  const pool = Array.from({length:10},(_,i) => person(i,"melee"));
+  assert.equal(analyze400(pool,10,monday,4,custom).top.fit.report.rating,40);
+  pool.push(...Array.from({length:10},(_,i) => person(i+10,"healer",{cls:"druid",spec:"restoration",flex:["ranged"]})));
+  const full = analyze400(pool,10,monday,4,custom).top;
+  assert.equal(full.fit.report.rating,100);
+  assert.equal(role(full.suggested,"ranged"),10);
+  const grouped = group400(pool.slice(-10),10,custom);
+  assert.equal(role(grouped,"ranged"),10);
+  assert.equal(new Set(grouped.map(s => s.person.id)).size,10);
+});
+
+test("missing builds use the actual role, roster, encounter tasks and available main specializations", () => {
+  const mage = person(1,"ranged");
+  const priest = person(2,"healer");
+  const { suggested, fit } = analyze400([mage],20,monday,4).top;
+  const { missing, suggestions } = guidance402(suggested,fit,[mage,priest]);
+  assert.ok(!missing.includes("mage") && missing.includes("priest"));
+  assert.equal(new Set(suggestions.map(o => o.cls)).size,suggestions.length);
+  const holy=suggestions.find(o => o.cls==="priest");
+  assert.equal(holy.role,"healer");
+  assert.equal(holy.spec,"holy");
+  assert.equal(holy.available,1);
+  assert.ok(holy.reasons.includes("Magic dispels"));
+  assert.equal(suggestions.filter(o => o.available).length,1);
+  const warrior=suggestions.find(o => o.cls==="warrior");
+  assert.equal(warrior.role,"melee");
+  assert.deepEqual(suggestions.filter(o=>o.cls==="paladin"&&o.role==="tank").map(o=>o.spec),["protection"]);
+  assert.ok(warrior.reasons.includes("Interrupts"));
+  assert.ok(suggestions.find(o => o.cls==="hunter").reasons.includes("Trueshot Aura"));
 });
 
 test("the rarer tank seat earns its proper share of the rating and equally qualified classes get representation", () => {
@@ -179,7 +233,74 @@ test("zero responses and declined sizes leave an informative, inert directory", 
   host.replaceChildren();
   mountAnalysis400(host, { h, people:[person("no", "tank", { sizes:[], other:[10] })] });
   assert.match(host.textContent, /Barrow Deeps · Already in another raid/);
+  assert.match(host.textContent, /Affiliation unknown/);
   assert.ok(!host.textContent.includes("Select suggested"));
+});
+
+test("the directory retains legacy answers but excludes an invalid main and any impossible flex from the planner", () => {
+  const host = h("div");
+  const people = [
+    person(1,"tank",{cls:"mage",spec:"frost",other:[20],sizes:[10],otherTeams:{20:"olympus"}}),
+    person(2,"ranged",{flex:["tank"],other:[40],sizes:[10],otherTeams:{40:"outside"}})
+  ];
+  const unchanged=structuredClone(people);
+  mountAnalysis400(host,{h,people});
+  assert.match(host.textContent,/All replies \(2\)/);
+  assert.match(host.textContent,/1 excluded for a main role mismatch/);
+  assert.match(host.textContent,/Already in another raid · OLYMPUS guild/);
+  assert.match(host.textContent,/Already in another raid · Outside OLYMPUS/);
+  assert.ok(!walk(host).some(el=>el["aria-label"]==="Select Player 1"));
+  const pick = walk(host).find(el=>el["aria-label"]==="Select Player 2");
+  pick.checked = true; pick.onchange();
+  assert.ok(!walk(host).some(el=>el["aria-label"]==="Duty for Player 2"));
+  assert.deepEqual(people,unchanged);
+});
+
+test("role goals validate before saving, preserve hand-picked seats and follow their own saved lineup", () => {
+  const host=h("div"), people=[person(1,"tank",{flex:["melee"]}),person(2,"healer")];
+  let saved;
+  const store={
+    list:()=>saved?[saved]:[],
+    read:()=>({draft:saved?.draft}),
+    save(key,draft){
+      const [size,start,duration]=key.split("/").map(Number);
+      saved={size,start,duration,draft,count:draft.slots.filter(Boolean).length};
+      return {ok:true};
+    }
+  };
+  const mount=()=>{host.replaceChildren();mountAnalysis400(host,{h,people,store});};
+  const find=label=>walk(host).find(el=>el["aria-label"]===label||el.tag==="button"&&el.textContent===label);
+  const set=(r,n)=>{const input=find(r+" target");input.value=String(n);input.oninput();};
+  mount();
+  const chosen=find("Select Player 1");
+  chosen.checked=true;chosen.onchange();
+  const original=saved.draft.slots;
+  assert.deepEqual(saved.draft.targets,targets402(40));
+  set("Tank","");
+  assert.equal(find("Apply targets").disabled,true);
+  assert.match(host.textContent,/whole number/);
+  set("Tank",2);
+  assert.match(host.textContent,/38 \/ 40 · Add 2/);
+  find("Apply targets").onclick();
+  assert.deepEqual(saved.draft.targets,targets402(40));
+  set("Healer",10);
+  assert.equal(find("Apply targets").disabled,false);
+  find("Apply targets").onclick();
+  const wanted={tank:2,healer:10,melee:14,ranged:14};
+  assert.deepEqual(saved.draft.targets,wanted);
+  assert.deepEqual(saved.draft.slots,original);
+  assert.match(host.textContent,/Class & spec suggestions/);
+  mount();
+  assert.equal(find("Tank target").value,"2");
+  assert.equal(find("Healer target").value,"10");
+  assert.ok(find("Select Player 1").checked);
+  assert.ok(!find("Select Player 2").checked);
+  find("Use defaults").onclick();
+  assert.equal(find("Healer target").value,"8");
+  assert.deepEqual(saved.draft.targets,wanted);
+  find("Apply targets").onclick();
+  assert.deepEqual(saved.draft.targets,targets402(40));
+  assert.deepEqual(saved.draft.slots,original);
 });
 
 test("draft UI compares voter hours, filters accented names, moves players, undoes replacements and stops on navigation", () => {

@@ -91,6 +91,18 @@ function validHours(hours) {
   return typeof hours === "string" && /^[01]{168}$/.test(hours);
 }
 
+// The local poll has 168 recurring choices. Preserve both real intervals for
+// a repeated hour and leave a skipped hour empty for this particular week.
+export function weeklyIntervals402(zone,monday) {
+  const base = mondayWall(monday);
+  const cells = Array.from({length:168}, () => []);
+  for (const period of spans(zone,base)) {
+    localHours([period],base,base-period.offset,base+WEEK-period.offset,
+      (i,start,end) => cells[i].push({start,end}));
+  }
+  return cells;
+}
+
 /** Exact availability in this viewer week, including partial hours that the
  * whole-hour start grid cannot show. End is exclusive. */
 export function weeklyRanges(person, zone, monday) {
