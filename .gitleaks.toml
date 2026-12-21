@@ -526,3 +526,20 @@ condition = "AND"
 paths = ['''^worker/tests/raid_titan400_runtime\.mjs$''', '''^worker/tests/raid_discord_no_show399_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^synthetic-schedule370-officer$''']
+
+# Public purpose strings passed separately from the environment-supplied signing key.
+[[allowlists]]
+description = "Exact purpose for reviewing every page of a season balance reset"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-points-dkp348\.ts$''']
+regexTarget = "secret"
+regexes = ['''^dkp-season403$''']
+
+[[allowlists]]
+description = "Exact purpose for an approved role's missing-reply page"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-unsigned344\.ts$''']
+regexTarget = "secret"
+regexes = ['''^raid-unsigned403$''']

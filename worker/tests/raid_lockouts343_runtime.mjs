@@ -48,7 +48,8 @@ export async function checkLockouts343(env,check,o,r){
     await two.read(o,await two.approve('Molten Core'));
     const personal=await one.read(r),organizer=await one.read(o);
     check('member sees the verified character conflict on their own signups, organizer sees only their roster label',
-      personal.lines.some(line=>line.includes('Two title')&&line.includes('same verified character'))&&!personal.form&&
+      personal.lines.some(line=>line.includes('Two title')&&line.includes('same verified character'))&&personal.form&&
+      await denied(()=>one.read(r,'form',{instance:'MC',reset:'Tue 15:00'}))&&
       organizer.lines.some(line=>line.includes('same verified character'))&&!JSON.stringify(organizer).includes('Two title')&&organizer.form);
     await db.prepare('UPDATE community_event_signups SET character_name=NULL,character_key=NULL WHERE event_id=?').bind(two.id).run();
     check('missing character proof warns only of an account overlap',await shows('possible overlap')&&!await shows('same verified character'));

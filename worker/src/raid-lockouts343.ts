@@ -18,10 +18,10 @@ const instances=new Map([
   ['MC','Molten Core'],['ONY',"Onyxia's Lair"],['BWL','Blackwing Lair'],['ZG',"Zul'Gurub"],
   ['AQ20',"Ruins of Ahn'Qiraj"],['AQ40',"Temple of Ahn'Qiraj"],['NAXX','Naxxramas'],
   ['KARA','Karazhan'],['GRUUL',"Gruul's Lair"],['MAG',"Magtheridon's Lair"],['SSC','Serpentshrine Cavern'],
-  ['TK','Tempest Keep'],['HYJAL','Mount Hyjal'],['BD','Barrows Deep'],['BT','Black Temple'],['ZA',"Zul'Aman"],['SWP','Sunwell Plateau'],
+  ['TK','Tempest Keep'],['HYJAL','Mount Hyjal'],['BD','Barrow Deeps'],['BT','Black Temple'],['ZA',"Zul'Aman"],['SWP','Sunwell Plateau'],
   ['UBRS','Upper Blackrock Spire']
 ]);
-export const lockoutsForm343:OpsForm343={title:'Set an instance reset',fields:[
+export const lockoutsForm343:OpsForm343={title:'Check or set a reset',fields:[
   ['instance','Instance code or MY ONY for a private check',30,true],['reset','UTC reset, Tue 15:00 or remaining 2d 4h',24,true]
 ]};
 const prefix='raid-tools343:lock:',title='Instance lockouts';
@@ -38,7 +38,7 @@ const distinctClaim=(c:'c'|'d',s:'s'|'x')=>`LEFT JOIN characters ${c} ON ${c}.di
     AND ${c}.guid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM characters dup WHERE dup.guid=${c}.guid AND dup.name_key<>${c}.name_key)`;
 
 function instanceCode403(value:string){
-  const text=value.trim().toUpperCase().replace(/^HYJAL SUMMIT$/,'HYJAL').replace(/^(?:THE )?BARROW DEEPS$/,'BD').replace('’',"'");
+  const text=value.trim().toUpperCase().replace(/^HYJAL SUMMIT$/,'HYJAL').replace(/^(?:THE )?BARROWS? DEEPS?$/,'BD').replace('’',"'");
   const instance=[...instances].find(([code,name])=>text===code||text===name.toUpperCase())?.[0];
   if(!instance)throw new OpsInput343('Choose a listed instance code, e.g. MC, BD or HYJAL.');
   return instance;
