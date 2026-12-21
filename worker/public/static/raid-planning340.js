@@ -170,8 +170,8 @@ let finderId357=0;
 function operationDirectory357(body,sections,tools,open){
  const byKey=new Map(tools.map(t=>[t.key,t]));
  const choices=sections.flatMap(([group,keys])=>keys.filter(key=>byKey.has(key)).map(key=>{
-   const {label}=byKey.get(key),name=normalizeTool357(label);
-   return {key,label,group,name,search:name+" "+(operationHints357[key]||"")};
+   const {label,commands=[]}=byKey.get(key),name=normalizeTool357(label);
+   return {key,label,group,name,search:name+" "+(operationHints357[key]||"")+" "+normalizeTool357(commands.join(" "))};
  }));
  const groups=[...new Set(choices.map(c=>c.group))];
  const root=node("div",undefined,"raid-tools357"),bar=node("div",undefined,"raid-tool-filters"),
@@ -181,7 +181,7 @@ function operationDirectory357(body,sections,tools,open){
    count=node("p",undefined,"muted small"),results=node("div",undefined,"raid-tool-results");
  const input=search.c,list=node("div",undefined,"raid-tool-matches");
  input.autocomplete="off";input.spellcheck=false;
- input.placeholder="Search by tool or task";
+ input.placeholder="Search tools or commands like /timer overview";
  list.id="raid-suggestions-"+(++finderId357);list.setAttribute("role","listbox");
  list.setAttribute("aria-label","Suggested tool names");
  input.setAttribute("role","combobox");input.setAttribute("aria-autocomplete","list");
@@ -203,7 +203,7 @@ function operationDirectory357(body,sections,tools,open){
    close();results.replaceChildren();
    const query=normalizeTool357(input.value.replace(/^\s*\/raid\s+/i,"")),tokens=query.split(" ");
    const matches=choices.filter(item=>(!category.c.value||category.c.value===item.group)&&tokens.every(t=>item.search.includes(t)));
-   const rank=item=>item.name===query?0:item.name.startsWith(query)?1:item.name.includes(query)?2:3;
+   const rank=item=>byKey.get(item.key)?.commands?.slice(0,byKey.get(item.key).primary||0).some(c=>normalizeTool357(c)===query)?-2:byKey.get(item.key)?.commands?.some(c=>normalizeTool357(c)===query)?-1:item.name===query?0:item.name.startsWith(query)?1:item.name.includes(query)?2:3;
    matches.sort((a,b)=>rank(a)-rank(b));
    if(suggest&&query&&matches.length&&matches[0].name!==query&&document.activeElement===input){
      for(const item of matches.slice(0,4)){
@@ -608,7 +608,9 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
          setTimeout(hide,60000);
        }
        body.append(output.box,button(secret?"Select private key":"Select export",()=>{output.c.focus();output.c.select();}));
-       const download=key==="settingsfile"?["Download Forever defaults (.json)","olympus-forever-defaults.json","application/json"]:
+       const download=key==="explorer"&&v.copy.startsWith("[")?["Download this roster page (.json)","olympus-roster-page.json","application/json"]:
+         key==="explorer"?["Download this roster page (.csv)","olympus-roster-page.csv","text/csv"]:
+         key==="settingsfile"?["Download Forever defaults (.json)","olympus-forever-defaults.json","application/json"]:
          (key==="reserves"||key==="softres")&&v.copy.startsWith("ItemId,")?["Download reserves (.csv)","olympus-reserves.csv","text/csv"]:
          key==="serverhooks"?["Download setup (.json)","olympus-webhook-setup.json","application/json"]:
          key==="webhook"?["Download snapshot (.json)","olympus-raid-snapshot.json","application/json"]:
@@ -620,6 +622,7 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
          key==="clients"?["Download comparison (.csv)","olympus-raid-comparison.csv","text/csv"]:
          (key==="reserves"||key==="softres")?["Download reserves (.txt)","olympus-reserves.txt","text/plain"]:
          key==="exchange"?["Download RSVP (.json)","olympus-rsvp.json","application/json"]:
+         key==="presets"&&v.copy.startsWith("{")?["Download template (.json)","olympus-template.json","application/json"]:
          key==="presets"?["Download template (.txt)","olympus-template.txt","text/plain"]:null;
        if(download)body.append(button(download[0],()=>{
          if(!active(loaded)||!output.c.isConnected)return;
@@ -636,9 +639,9 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
        });
        if(["exchange","compare","presets","clients","profilefile","settingsfile","reserves","softres","itemlookup"].includes(key)){
          const uploader=node("label",undefined,"stack"),picker=node("input"),feedback=node("p","","muted small");
-         picker.type="file";picker.accept=key==="softres"?".csv":key==="itemlookup"||key==="reserves"?".csv,.txt":key==="settingsfile"?".json":key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
-         const label=key==="softres"?"Load SoftRes (.csv)":key==="reserves"?"Load my SoftRes choices (.csv)":key==="itemlookup"?"Load item names (.csv or .txt)":key==="settingsfile"?"Load Forever defaults (.json)":key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
-           key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt)";
+         picker.type="file";picker.accept=key==="presets"?".json,.txt":key==="softres"?".csv,.txt":key==="itemlookup"||key==="reserves"?".csv,.txt":key==="settingsfile"?".json":key==="clients"?".csv,.json,.txt,.ics":key==="profilefile"?".json":key==="exchange"?".json":key==="compare"?".csv,.txt":".txt";
+         const label=key==="softres"?"Load SoftRes or Gargul (.csv or .txt)":key==="reserves"?"Load my SoftRes choices (.csv)":key==="itemlookup"?"Load item names (.csv or .txt)":key==="settingsfile"?"Load Forever defaults (.json)":key==="profilefile"?"Load raid profile (.json)":key==="clients"?"Load SoftRes, Gargul, Warcraft Logs or calendar file":
+           key==="exchange"?"Load my RSVP (.json)":key==="compare"?"Load SoftRes CSV or Warcraft Logs names":"Load Olympus template (.txt or .json)";
          feedback.setAttribute("role","status");
          uploader.append(node("span",label),picker);body.append(uploader,feedback);
          const fields=input.filter(item=>item.c.tagName==="TEXTAREA"&&(key==="reserves"?item.id==="item":key==="itemlookup"?item.id==="file":true));

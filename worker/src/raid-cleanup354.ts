@@ -35,6 +35,7 @@ const windows=`h.created_by=?5 AND h.starts_at>unixepoch() AND h.retain_until>un
  AND NOT EXISTS(SELECT 1 FROM community_event_reminders r WHERE r.event_id=h.id)
  AND NOT EXISTS(SELECT 1 FROM community_event_changes c WHERE c.event_id=h.id AND json_extract(c.fields,'$[0]') IN ('seriesMember336','seriesTemplate336'))
  AND NOT EXISTS(SELECT 1 FROM site_settings z WHERE z.key IN ('raid-tools343:transfer:'||h.id,'raid-forum342:'||h.id,
+  'event-announce384:'||h.id,'raid-linked389:'||h.id,'raid-mirror355:'||h.id,
   'raid-native349:'||h.id,'raid-resources343:'||h.id,'raid-tools343:archive349:'||h.id))
  AND (h.status='scheduled' OR h.retain_until>=h.ends_at AND
    NOT EXISTS(SELECT 1 FROM community_events replacement
@@ -71,12 +72,15 @@ export function cleanup354(dates:boolean){
  return async(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>=>{
   const title=dates?'Date cleanup & recovery':'Release seats';
   const action=/^apply:(\d):(\d{1,4}):(\d{1,5}):(\d{10}):([\w-]{43})$/.exec(value);
+  // A shortcut is a signed selection to review. It is never a confirmation.
+  // A stale page must not silently select a different person in the same row.
+  const pick=/^review:([0-3]):(\d{1,4}):(\d{1,5}):(\d{10}):([\w-]{43})$/.exec(value);
   const page=/^page:(\d{1,4})$/.exec(value);
-  const selecting=value==='form'||!!action;
+  const selecting=value==='form'||!!action||!!pick;
   if(!selecting&&!page&&value!=='view'||!await guildStaffNow219(env,a))throw held();
-  const op=action?Number(action[1]):modes.indexOf((fields.mode??'').toLowerCase());
+  const op=pick?Number(pick[1]):action?Number(action[1]):modes.indexOf((fields.mode??'').toLowerCase());
   const rows=fields.rows??'';
-  const index=value==='form'?Math.floor((Number(rows.split(',')[0])-1)/perPage):Number(action?.[2]??page?.[1]??0);
+  const index=value==='form'?Math.floor((Number(rows.split(',')[0])-1)/perPage):Number(pick?.[2]??action?.[2]??page?.[1]??0);
   if(!Number.isInteger(index)||index<0||index>666||value==='form'&&rows.split(',').some(t=>Math.floor((Number(t)-1)/perPage)!==index))
     throw new OpsInput343('Choose numbered rows from one page at a time.');
   const offset=index*perPage,params=[e.id,e.revision,e.starts_at,offset,a.id],snap=snapshot(env,dates),where=dates?gate:active;
@@ -95,9 +99,29 @@ export function cleanup354(dates:boolean){
     const actions=[];
     if(index)actions.push({label:'Previous page',value:'page:'+(index-1)});
     if(all.length>list.length)actions.push({label:'Next page',value:'page:'+(index+1)});
+    const until=Math.min(a.deadline,now()+180);
+    const preview=async(label:string,verb:number,mask:number)=>{
+      if(!mask)return;
+      const command=['review',verb,index,mask,until].join(':');
+      const seal=await sign(env.COOKIE_SECRET,'raid-cleanup-pick403',JSON.stringify([a.birth,a.generation,a.version,...params,command,raw]));
+      actions.push({label:plainDiscordLabel280(label,88),value:command+':'+seal});
+    };
+    if(dates){
+      lines.push('Cancel or restore by row, or preview a batch for this page. Permanent removal remains an administrator action for expired, cancelled dates without protected records.');
+      for(const [verb,state] of ['scheduled','cancelled'].entries()){
+        const mask=list.reduce((m,r,i)=>r[2]===state?m|(1<<i):m,0);
+        if(mask&(mask-1))await preview(verb?'Review restoring cancelled dates':'Review cancelling scheduled dates',verb,mask);
+      }
+    }
+    for(const [i,r] of list.entries()){
+      const verb=dates?Number(r[2]==='cancelled'):3;
+      await preview('Review '+modes[verb]+' · '+(i+offset+1)+' · '+display(r[1]),verb,1<<i);
+    }
     return {title,lines,form:!!list.length,actions};
   }
-  const mask=action?Number(action[3]):readMask(rows);
+  const mask=pick?Number(pick[3]):action?Number(action[3]):readMask(rows);
+  if(pick&&(Number(pick[4])<=now()||Number(pick[4])>now()+180||pick[5]!==await sign(env.COOKIE_SECRET,'raid-cleanup-pick403',
+    JSON.stringify([a.birth,a.generation,a.version,...params,value.slice(0,-44),raw]))))throw held();
   if(!modes[op]||dates!==(op<2)||!mask||mask>>list.length)throw held();
   const chosen=list.map((entry,i)=>({entry,i})).filter(x=>mask&(1<<x.i));
   // Never restore both cancelled copies of one slot in the same batch.
@@ -113,7 +137,7 @@ export function cleanup354(dates:boolean){
   const verb=modes[op]!;
   if(!action)return {title:'Review '+verb,lines:[
     'Check each row before confirming. No changes have been made.',
-    ...chosen.map(x=>describe(x.entry,x.i)),dates?'Existing replies stay on their dates. No notices or reminders will be sent.':
+    ...chosen.map(x=>describe(x.entry,x.i)),dates?(op===1?'Existing replies stay on their dates. Restoring a public date can resume automatic publication, including its first announcement and reminders.':'Existing replies stay on their dates. This cancellation sends no notices.'):
       'Decisions update the organizer roster. The waitlist and decline rules of this raid still apply.'],
     actions:[{label:'Confirm '+verb+' · '+chosen.length,value:command+':'+seal},home]};
   if(action[5]!==seal||!await guildStaffNow219(env,a))throw held();

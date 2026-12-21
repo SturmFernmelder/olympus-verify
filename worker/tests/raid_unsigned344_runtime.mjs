@@ -2,6 +2,7 @@ import {readCalendar219} from '../src/guild-calendar219';
 import {raidHub222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {unsigned344} from '../src/raid-unsigned344';
+import {members403} from '../src/raid-signups403';
 
 const refused=async fn=>{try{await fn();return false;}catch{return true;}};
 export async function checkUnsigned344(env,check,o,r){
@@ -56,6 +57,32 @@ export async function checkUnsigned344(env,check,o,r){
     check('private pagination moves both directions, returns the same rows as the event ID form, and refuses tampered continuations',
       first.lines.join() === (await read(prev)).lines.join() && first.lines.join()===(await compare()).lines.join() &&
       more.length<100&&await refused(()=>read(more.replace(':2:',':3:')))&&await refused(()=>read(more,{},r)));
+    const provider=async mode=>(await fetch('https://discord.com/__fixture/resources343',{method:'POST',body:JSON.stringify({mode})})).json();
+    const role='800000000000403001',full=Array.from({length:1000},(_,i)=>({user:{id:String(800000000000000100n+BigInt(i))},roles:[role]}));
+    check('role comparison refuses duplicate IDs and missing pages',
+      await refused(()=>members403(role,async()=>[full[0],full[0]]))&&
+      await refused(()=>members403(role,async after=>after==='0'?full:null)));
+    const policy='raid-notification354:forever';
+    await db.prepare('INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())')
+      .bind(policy,JSON.stringify({roles:[role],alarms:[60],archive:60})).run();
+    try{
+      await provider('audience403');
+      await db.prepare("UPDATE characters SET verified_at=? WHERE name_key LIKE 'private344%'").bind(at).run();
+      const item=(await read('view')).actions.find(x=>x.label.includes('Practice team'));
+      const report=await read(item.value),continuation=report.actions.find(x=>x.label==='Next page').value;
+      check('approved role shows only verified members without an RSVP, skipping bots, pending members, timeouts and privacy holds',
+        report.lines[0].includes('22 missing replies')&&report.lines.includes('• Tester 11')&&
+        (await read(continuation)).lines.includes('• Tester 32')&&
+        !JSON.stringify(report).includes('8000000003440000')&&continuation.length<=100&&
+        await refused(()=>read(item.value,{},r))&&await refused(()=>read(continuation.replace('role:0:','role:1:'))));
+      await db.prepare("UPDATE characters SET verified_at=NULL WHERE name_key='private34411'").run();
+      check('role reports close when eligibility changes before pagination',
+        await refused(()=>read(continuation))&&(await read(item.value)).lines[0].includes('21 missing replies'));
+    }finally{
+      await provider('off');
+      await db.prepare('DELETE FROM site_settings WHERE key=?').bind(policy).run();
+      await db.prepare("UPDATE characters SET verified_at=NULL WHERE name_key LIKE 'private344%'").run();
+    }
     const operation='344a'.repeat(8);
     await db.prepare(`INSERT INTO privacy_serving_jobs(operation_id,subject_id,subject_generation,request_digest,
       original_session_version,original_session_expires,state,created_at,retain_until)

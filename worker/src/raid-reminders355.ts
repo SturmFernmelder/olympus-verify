@@ -185,22 +185,47 @@ export async function reminders355(env:Env,a:GuildActor219,e:CalendarEvent219,va
    return result('Original notice verified. Earlier times are never repeated.');
  }
  if(f.message)throw held();
+ const pending=p?.slots.filter(t=>t.state==='queued')??[],past=p?.slots.filter(t=>t.state!=='queued')??[];
+ // Only a preview. Import the displayed clock as fixed lead times, never
+ // subscribe a room to future changes or reactivate a past dispatch.
+ const usable=(m:number)=>Number.isInteger(m)&&m>=10&&m<=10080&&Math.abs(m-60)>=10&&
+   s.starts_at-m*60>now()&&past.every(t=>Math.abs(t.lead-m)>=10);
+ const preset=[1440,120,30,15].filter(usable).slice(0,4-past.length);
  const token=async(times:number[],until:number)=>{
    const str='confirm:'+times.join(',')+':'+until;
    return str+':'+await sign(env.COOKIE_SECRET,'raid-notice-review355',JSON.stringify(
     [s.id,s.revision,s.title,s.starts_at,a.id,a.birth,a.generation,a.version,post.thread,raw,str]));
  };
  if(value==='view'){
-   const actions=p?.slots.some(t=>t.state==='queued')?[{label:'Preview stopping pending reminders',value:'stop'}]:[];
+   const actions=pending.length?[{label:'Preview stopping pending reminders',value:'stop'}]:[];
+   if(pending.length>1)for(const t of pending)actions.push({label:'Review removing '+t.lead+' min notice',value:'omit:'+t.lead});
+   if(preset.length)actions.push({label:'Preview countdown · '+preset.join(', ')+' min',value:'countdown'});
+   if(past.length<4)actions.push({label:'Preview from upcoming raid timers',value:'timerleads'});
    return {title,lines:[...lines,'Enter up to four lead times, separated by commas. Leave at least ten minutes between notices and from the one-hour reminder.',
-     'A new plan replaces unsent reminders. A delay of nine minutes or more skips a notice.'],form:true,actions};
+     'A new plan replaces unsent reminders. A delay of nine minutes or more skips a notice.'],form:true,actions,jump:['timers']};
+ }
+ if(value==='timerleads'){
+   const rawTimers=await env.DB.prepare('SELECT value FROM site_settings WHERE key=? AND updated_by IS NULL')
+     .bind('raid-tools343:timers:'+e.id).first<string>('value');
+   const t=JSON.parse(rawTimers??'null');
+   const candidates:number[]=t&&t.revision===e.revision&&t.starts===e.starts_at&&
+     t.retain===Math.min(e.starts_at+60*e.duration_min,e.retain_until)&&Array.isArray(t.times)&&t.times.length===6?
+     t.times.filter((at:unknown)=>Number.isSafeInteger(at)).map((at:number)=>(s.starts_at-at)/60).filter(usable):[];
+   if(!candidates.length)return {title,lines:['Set a future milestone 10–10,080 whole minutes before this raid. Keep ten minutes away from the one-hour reminder.'],actions:[home],jump:['timers']};
+   f={leads:[...new Set(candidates)].join(',')};value='form';
+   lines.push('These fixed times stay independent of future timer changes. Only eligible pre-raid milestones appear below.');
+ }else if(value==='countdown'){
+   f={leads:preset.join(',')};value='form';
+ }else if(value.startsWith('omit:')){
+   const keep=pending.filter(t=>'omit:'+t.lead!==value);
+   if(keep.length!==pending.length-1||!keep.length)throw held();
+   f={leads:keep.map(t=>t.lead).join(',')};value='form';
  }
  const cmd=/^confirm:([\d,]*):(\d{10}):([\w-]{43})$/.exec(value);
  if(!cmd&&value!=='form'&&value!=='stop')throw held();
  const cancel=cmd?!cmd[1]:value==='stop';
  const times=cancel?[]:leads(cmd?.[1]??f.leads??'');
  const until=cmd?Number(cmd[2]):Math.min(a.deadline,now()+180);
- const past=p?.slots.filter(t=>t.state!=='queued')??[];
  if(past.length+times.length>4||cancel&&!p?.slots.some(t=>t.state==='queued')||
    times.some(m=>s.starts_at-m*60<now()-120||past.some(t=>Math.abs(m-t.lead)<10)))throw held();
  if(!cmd)return {title,lines:[...lines,cancel?'Cancel all unsent times?':'Replace pending times with these notices for '+s.title.replace(/[^\p{L}\p{M}\p{N} \-’]/gu,' '),

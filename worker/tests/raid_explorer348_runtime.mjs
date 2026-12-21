@@ -49,6 +49,15 @@ export async function checkExplorer348(env,check,o,r){
       !/8000000003485000|Private officer|Hidden alt|Unlinked/.test(projected)&&first.actions.length<=25&&
       first.actions.every(x=>x.value.length<=100)&&first.lines.join().includes('1 accepted · 9 open of 10')&&
       first.lines.join().includes('healer 1/2')&&first.lines.join().includes('priest/holy +1'));
+    const formats=await run(choose(first,'Sort & export'));
+    const reserveFirst=await run(choose(formats,'Sort · Reserve requests first'));
+    const csv=await run(choose(formats,'Export CSV')),json=await run(choose(formats,'Export JSON'));
+    const last=await run(choose(json,'Next export page'));
+    const out=[...JSON.parse(json.copy),...JSON.parse(last.copy)];
+    check('advanced sorts and signed filtered exports cover all pages and withhold login names, private notes and hidden alts',
+      names(reserveFirst)[0]==='Explorer 03'&&out.length===13&&out[0].spec==='holy'&&out[2].reserve&&
+      csv.copy.includes('"priest","holy"')&&!/Explorer |8000000003485000|Private officer|Hidden alt|Unlinked/.test([csv.copy,json.copy,last.copy].join())&&
+      await held(()=>run(choose(formats,'Export CSV').replace('csv:','json:'))));
     const filtered=async text=>names(await run(choose(first,text))).join(',');
     check('reserve requests match the original write and remain separate from waitlist decisions, withdrawals and older dates',
       await filtered('Waitlisted')==='Explorer 02'&&await filtered('Reserve requests')==='Explorer 03'&&

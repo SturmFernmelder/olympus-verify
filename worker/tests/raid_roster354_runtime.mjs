@@ -70,7 +70,12 @@ export async function checkRoster354(env,check,o,r,api,officerCookie,regularCook
     const prev=first(await ask(past));
     await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=?").bind(past).run();
     check('source seat change holds a pending copy approval',await refused(()=>tool(o,'invites',prev))&&!await appointments());
+    const standbyCopy=first(await ask(past,'bench')),allCopy=first(await ask(past,'all'));
+    check('standby and all-active pools allow a private preview while tentative does not match',
+      standbyCopy!==allCopy&&await refused(()=>ask(past,'tentative'))&&await refused(()=>ask(past,'unknown'))&&!await appointments());
     await db.prepare("UPDATE community_event_signups SET decision='accepted' WHERE event_id=?").bind(past).run();
+    check('revised source invalidates even an all-active copy without changing the target',
+      await refused(()=>tool(o,'invites',standbyCopy))&&await refused(()=>tool(o,'invites',allCopy))&&!await appointments());
     const copy=first(await ask(past));
     const race=await Promise.allSettled([tool(o,'invites',copy),tool(o,'invites',copy)]);
     const inbox=await site(regularCookie,member.viewer,'invites');
@@ -87,8 +92,11 @@ export async function checkRoster354(env,check,o,r,api,officerCookie,regularCook
       (await site(regularCookie,member.viewer,'invites',reply)).status!==200&&await refused(()=>ask(past)));
     const select=()=>tool(o,'seatcleanup','form',{mode:'decline',rows:'1'});
     const oldConsent=first(await select());
+    const seatPick=(await tool(o,'seatcleanup')).actions.find(x=>x.value.startsWith('review:3:')).value;
+    check('a signed single-seat shortcut opens a review without deciding the signup',
+      first(await tool(o,'seatcleanup',seatPick)).startsWith('apply:3:')&&(await seat()).decision===null);
     await db.prepare("UPDATE community_event_signups SET revision=revision+1 WHERE event_id=?").bind(id).run();
-    check('a changed signup invalidates the whole seat preview',await refused(()=>tool(o,'seatcleanup',oldConsent))&&(await seat()).decision===null);
+    check('a changed signup invalidates the whole seat preview',await refused(()=>tool(o,'seatcleanup',oldConsent))&&await refused(()=>tool(o,'seatcleanup',seatPick))&&(await seat()).decision===null);
     const decision=first(await select());
     await tool(o,'seatcleanup',decision);
     check('decline releases the seat without deleting a player reply and stale replay fails',
@@ -97,7 +105,11 @@ export async function checkRoster354(env,check,o,r,api,officerCookie,regularCook
     const review=async mode=>{
       const list=await tool2();
       const row=list.lines.find(x=>x.includes('Roster354 spare')).split('.')[0];
-      return first(await tool2('form',{mode,rows:row}));
+      const pick=list.actions.find(x=>x.label.includes('Roster354 spare')).value;
+      const selected=first(await tool2(pick));
+      check('single date '+mode+' preview preserves the current date selection',selected.split(':').slice(0,4).join(':')===
+        first(await tool2('form',{mode,rows:row})).split(':').slice(0,4).join(':'));
+      return selected;
     };
     const cancel=await review('cancel');
     const status=()=>db.prepare('SELECT status FROM community_events WHERE id=?').bind(other).first('status');
@@ -147,6 +159,19 @@ export async function checkRoster354(env,check,o,r,api,officerCookie,regularCook
       db.prepare(numbered+"INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) SELECT lower("+name+"),"+name+",'Player-354-'||printf('%08x',x),"+subject+",'member',?1,?1 FROM n").bind(at),
       db.prepare(numbered+"INSERT INTO community_event_signups(event_id,discord_id,status,rsvp_starts_at,updated_at,decision,raid_role) SELECT ?1,"+subject+",'yes',?2,?2,'accepted','healer' FROM n").bind(other,start+60)
     ]);
+    const oneWallet=first(await dkp('season403'));
+    await db.prepare(numbered+"INSERT INTO raid_points339(receipt,subject,recorded_by,event_id,starts_at,kind,lot,amount,at) SELECT '403r'||"+subject+","+subject+",?1,?2,?3,'award',0,4,?4 FROM n WHERE x<=21")
+      .bind(o.id,other,earlier,at).run();
+    const step=first(await dkp('season403'));
+    check('season-wide review is admin only and a changed wallet set invalidates the original preview',
+      step.startsWith('season403:page:1:')&&await refused(()=>dkp(oneWallet))&&await refused(()=>dkp('season403',r))&&
+      await refused(()=>dkp(step.replace(':page:',':save:')))&&await balance()===7);
+    const finish=first(await dkp(step));
+    const result403=await dkp(finish);
+    check('season reset posts reviewed wallets together across pages and preserves a receipt per page',
+      result403.lines[0].includes('22 wallets')&&result403.lines.length===3&&await balance()===0&&await refused(()=>dkp(finish)));
+    for(const group of result403.lines.slice(1))await dkp(first(await dkp('undo:'+group)));
+    check('season reset can be wholly reversed with the original ledger',await balance()===7);
     const big=await ask(other);
     await tool(o,'invites',first(big));
     const pending=await click(o,'invites');

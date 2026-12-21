@@ -44,7 +44,7 @@ export async function advanced355(env:Env,a:GuildActor219,e:CalendarEvent219,val
  const cfg={...preferenceDefaults354,...JSON.parse(x.general??'{}')};
  const current=dateOptions355(x.raw,e),title='Advanced raid settings';
  const describe=(v:Date355)=>[
-   'Language · '+(v.lang??cfg.lang)+' · Maximum specs · '+(v.specs??3)+' · Alert trigger · '+(v.trigger??'reply'),
+   'Language · '+(v.lang??cfg.lang)+' · Maximum specs · '+(v.specs??3)+' · Alert trigger · '+(v.trigger??shared.trigger??'reply'),
    'Alert minutes · '+(v.alarms??shared.alarms).join(', ')+' · Follow-up roles · '+((v.roles??shared.roles).filter(r=>shared.roles.includes(r)).join(', ')||'off')];
  const defaults=['Forever defaults',...describe({}),cfg.zone+' · '+cfg.clock+'h · '+cfg.date+' · Mentions '+cfg.mentions+' · Forum idle '+cfg.idle+' · Archive suggestion '+shared.archive+' min'];
  const date=['This date · '+discordDate397(e.starts_at)+' · revision '+e.revision,...describe(current),
@@ -53,7 +53,11 @@ export async function advanced355(env:Env,a:GuildActor219,e:CalendarEvent219,val
    'Set the complete override. Blanks inherit. Event edits restore inheritance. A personal language takes priority.',
    'Triggers · '+roles355.join(', ')+'. Reply includes Yes and Tentative. Roles uses the approved Discord role subset. Alerts are opt-in. No DMs or automatic mentions.',
    'An absence reason stays optional. Changing the spec limit retires earlier optional choices. Primary specs, seats and published posts stay intact.'],
-   actions:resets.map(k=>({label:'Review reset · '+k,value:'reset:'+k}))};
+   actions:[...resets.map(k=>({label:'Review reset · '+k,value:'reset:'+k})),
+     ...roles355.filter(r=>r!==current.trigger&&(r!=='roles'||(current.roles??shared.roles).some(id=>shared.roles.includes(id))))
+       .map(r=>({label:'Change alert audience · '+r,value:'audience:'+r})),
+     ...[1,2,3].filter(n=>n!==current.specs).map(n=>({label:'Set maximum specs · '+n,value:'limit:'+n})),
+     ...['60,15','120,30,10','30'].map(v=>({label:'Set alerts · '+v+' min',value:'alarms:'+v}))]};
  const proof=(next:Date355,nonce:string,until:number)=>sign(env.COOKIE_SECRET,'advanced355',JSON.stringify(
    [a.id,a.version,a.birth,a.generation,a.guild,e.id,e.revision,e.starts_at,x.raw,x.general,notice,next,nonce,until]));
  const save=value.startsWith('apply:');
@@ -68,6 +72,13 @@ export async function advanced355(env:Env,a:GuildActor219,e:CalendarEvent219,val
      if(next.roles.some(r=>!shared.roles.includes(r)))throw new OpsInput343('Use only a subset of the owner-approved follow-up roles.');
    }
    if(next.trigger==='roles'&&!(next.roles??shared.roles).length)throw new OpsInput343('Select at least one approved role to use the roles trigger.');
+ }else if(roles355.some(r=>value==='audience:'+r)){
+   next={...current,trigger:value.slice(9)};
+   if(next.trigger==='roles'&&!(next.roles??shared.roles).some(id=>shared.roles.includes(id)))throw stale();
+ }else if(/^limit:[123]$/.test(value)){
+   next={...current,specs:Number(value.slice(6))};
+ }else if(['alarms:60,15','alarms:120,30,10','alarms:30'].includes(value)){
+   next={...current,alarms:parseNotifications354({alarms:value.slice(7)}).alarms};
  }else if(save){
    const v=JSON.parse(x.draft??'null');
    if(!v||v.retain<=now()||value!=='apply:'+v.nonce||v.mac!==await proof(v.next,v.nonce,v.retain))throw stale();

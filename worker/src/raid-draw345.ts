@@ -87,6 +87,15 @@ async function voicePool355(env:Env,actor:string,seats:Seat[]){
 }
 
 export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
+  const selected=/^r([2-9]):(.+)$/.exec(value);
+  const round=Number(selected?.[1]??1);
+  const response=await drawRound403(env,a,e,selected?.[2]??value,fields,round);
+  if(!selected)return response;
+  return {...response,title:title+' · Draw '+round,form:false,actions:[
+    ...(response.actions??[]).map(op=>({...op,value:'r'+round+':'+op.value})),
+    {label:'All draws',value:'view'}]};
+}
+async function drawRound403(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>,round:number):Promise<OpsView343>{
   if(!validForeverInstall(env)||destination(env)?.guild!==OLYMPUS_FOREVER_ID||a.guild!==OLYMPUS_FOREVER_ID||
      !communityFeatures(env).has('events')||!/^[A-Za-z0-9_-]{22}$/.test(e.id))throw held();
   const args=[e.id,e.revision,e.starts_at,e.retain_until] as const;
@@ -96,6 +105,7 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   if(request)value=(request[1].toLowerCase()==='voice'?'voice:':'pick:')+request[2];
   const manager=value==='form'?null:await retainedRaidOrganizer331(env,a,e,7);
   if(!manager){
+    if(round!==1)throw held();
     const [allowed]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 FROM community_events e WHERE ${scope}`).bind(...args)]);
     if(!allowed?.results.length)throw held();
     if(value==='form')return personal(fields.dice);
@@ -103,16 +113,26 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
     return {title,lines,form:true};
   }
 
-  const key='raid-tools343:draw:'+e.id+':'+e.starts_at;
+  const first='raid-tools343:draw:'+e.id+':'+e.starts_at;
+  const key=round===1?first:first+':r'+round;
   const argsWithManager=[...args,a.id,key,...manager.values];
   const where=`${scope} AND ${qualifiesSql('?5')} AND (${manager.sql})`;
   const [read]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${pool(env)} seats,e.ends_at ends,
+    (SELECT value FROM site_settings WHERE key=substr(?6,1,length(?6)-3) AND updated_by IS NULL) anchor,
     (SELECT value FROM site_settings WHERE key=?6) prior FROM community_events e WHERE ${where}`).bind(...argsWithManager)]);
-  const row=read?.results[0] as {seats:string;ends:number;prior:string|null}|undefined;
+  const row=read?.results[0] as {seats:string;ends:number;prior:string|null;anchor:string|null}|undefined;
   if(!row)throw held();
   const seats:Seat[]=JSON.parse(row.seats),n=seats.length;
   const identities=seats.map(([id,birth,generation])=>[id,birth,generation]);
-  const evidence=(r:Omit<Record345,'seal'>)=>JSON.stringify([key,r.at,r.retain,r.receipt,r.picks,identities,...(r.voiceCount===undefined?[]:[r.voiceCount])]);
+  const evidence=(r:Omit<Record345,'seal'>,receiptKey=key)=>JSON.stringify([receiptKey,r.at,r.retain,r.receipt,r.picks,identities,...(r.voiceCount===undefined?[]:[r.voiceCount])]);
+  // Slot one remains immutable. Extra slots cannot bypass a changed or
+  // damaged primary drawing, or overwrite earlier results.
+  if(round!==1){
+    if(!row.anchor)throw held();
+    let anchor:Record345;
+    try{anchor=JSON.parse(row.anchor);}catch{throw held();}
+    if(!anchor||!await verify(env.COOKIE_SECRET,'raid-draw345',evidence(anchor,first),anchor.seal))throw held();
+  }
   if(row.prior!==null){
     const page=/^result:([1-9])$/.exec(value);
     if(value!=='view'&&!page)throw held();
@@ -125,10 +145,11 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
     if(offset>=r.picks.length)throw held();
     lines.push('Organizer draw · '+(r.voiceCount===undefined?n:r.voiceCount+' in voice of '+n)+' eligible accepted Yes seats · <t:'+r.at+':F>','Receipt '+r.receipt,
       ...r.picks.slice(offset,offset+16).map((i,j)=>(offset+j+1)+'. '+label(seats[i][3])+' · pool position '+(i+1)),
-      'One draw for this start time. No seats or rewards were changed.');
+      'Draw '+round+' of 9 · Each draw keeps a separate receipt. No seats or rewards were changed.');
     const actions=[];
     if(part)actions.push({label:'First picks',value:'view'});
     if(offset+16<r.picks.length)actions.push({label:'Next picks',value:'result:'+(part+1)});
+    if(round===1)for(let i=2;i<=9;i++)actions.push({label:'Open draw '+i,value:'r'+i+':view'});
     return {title,lines,form:true,actions};
   }
   if(n<1||n>100||row.ends<=now()){
@@ -137,8 +158,15 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   }
   if(value==='view'){
     lines.push('Organizer draw · '+n+' eligible accepted Yes seats for this start. Preview without replacement. In Roll privately enter draw 15 for a custom size, or voice 2 to draw from accepted seats in your current Forever voice channel. Join the channel first.');
-    return {title,lines,form:true,actions:Array.from({length:Math.min(10,n)},(_,i)=>({
-      label:'Preview '+(i+1)+(i?' picks':' pick'),value:'pick:'+(i+1)}))};
+    const actions=Array.from({length:Math.min(10,n)},(_,i)=>({
+      label:'Preview '+(i+1)+(i?' picks':' pick'),value:'pick:'+(i+1)}));
+    if(round!==1){
+      lines.pop();
+      lines.push('Additional independent draw · '+n+' eligible accepted seats. Prior winners can appear again. Each slot can be used only once.');
+      for(let i=1;i<=Math.min(10,n);i++)actions.push({label:'Preview in voice · '+i,value:'voice:'+i});
+      if(n>10)actions.push({label:'Shuffle all '+n+' seats',value:'pick:'+n});
+    }
+    return {title,lines,form:true,actions};
   }
   const m=/^(?:pick|voice):([1-9]\d?|100)(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   if(!m||Number(m[1])>n)throw held();
@@ -147,10 +175,10 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   const voice=value.startsWith('voice:')?await voicePool355(env,a.id,seats):null;
   const indices=voice?.indices??seats.map((_,i)=>i);
   if(size>indices.length)throw new OpsInput343('Only '+indices.length+' accepted Yes seats are in your voice channel. Choose a smaller draw after everyone joins.');
-  const consent=JSON.stringify([a.id,a.birth,a.version,a.generation,...args,size,until,identities,voice]);
+  const consent=JSON.stringify([a.id,a.birth,a.version,a.generation,...args,key,size,until,identities,voice]);
   if(!m[2])return {title,lines:[
     'Pick '+size+' from '+indices.length+' eligible accepted Yes seats'+(voice?' in your voice channel':'')+' for '+discordDate397(e.starts_at)+' in random order without replacement.',
-    'This records the only draw for this start time. Only organizers see the result. A change to the eligible roster hides the names.',
+    'This permanently fills draw '+round+' of 9. Only organizers see the result. A change to the eligible roster hides the names.',
     'No signup, loot, points or permissions change. Nobody will be contacted.'],
     actions:[{label:'Confirm seat draw',value:value+':'+until+':'+await sign(env.COOKIE_SECRET,'raid-draw-consent345',consent)},back]};
   if(!await verify(env.COOKIE_SECRET,'raid-draw-consent345',consent,m[3]))throw held();
@@ -168,8 +196,9 @@ export async function draw345(env:Env,a:GuildActor219,e:CalendarEvent219,value:s
   const stillEligible=`${scope} AND ${qualifiesSql('?5')} AND (${current.sql})`;
   const [write]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
     SELECT ?6,?${k+1},unixepoch() FROM community_events e WHERE ${stillEligible} AND e.ends_at>unixepoch()
-      AND unixepoch()<?${k+2} AND ${pool(env)}=?${k+3} ON CONFLICT(key) DO NOTHING`)
-    .bind(...values,saved,until,row.seats)]);
+      AND unixepoch()<?${k+2} AND ${pool(env)}=?${k+3}
+      AND (?${k+4} IS NULL OR EXISTS(SELECT 1 FROM site_settings WHERE key=substr(?6,1,length(?6)-3) AND updated_by IS NULL AND value=?${k+4})) ON CONFLICT(key) DO NOTHING`)
+    .bind(...values,saved,until,row.seats,round===1?null:row.anchor)]);
   if(write?.meta.changes!==1)throw held();
-  return draw345(env,a,e,'view',{});
+  return drawRound403(env,a,e,'view',{},round);
 }

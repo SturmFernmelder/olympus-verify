@@ -1,3 +1,5 @@
+import {rsvpPreferenceSql219} from './guild-calendar-metadata219';
+import {seatMeter403} from './raid-templates403';
 import {discordDate397} from './raid-server-time394';
 /** A private, per-raid card. A share code is presentation data only. It
  * cannot name a raid, authorize a write or modify a public Discord post. */
@@ -18,20 +20,20 @@ import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const layoutForm348:OpsForm343={title:'Customize or import a raid card',fields:[
   ['code','Layout code (blank uses saved card)',32,false],
-  ['order','Line order, e.g. DCSRK (blank keeps it)',8,false],
+  ['order','Line order, e.g. DCSRK (blank keeps it)',11,false],
   ['color','Accent, e.g. #D9A84C (blank keeps it)',7,false],
   ['style','Text style, full or short (blank keeps it)',5,false]
 ]};
 const title='Raid card designer',purpose='raid-card348';
 const stale=()=>new OpsInput343('Reopen this guild raid as the original organizer and review the current card.');
-const invalid=()=>new OpsInput343('Use an Olympus OLY1 layout code, a six-digit hex color and a unique sequence of D, T, L, C, S, R, K or G.');
-const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes',G:'My categories'};
+const invalid=()=>new OpsInput343('Use an Olympus OLY1 layout code, a six-digit hex color and a unique sequence of D, T, L, C, S, R, K, G, B, O or P.');
+const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes',G:'My categories',B:'Waitlist',O:'Unassigned seats',P:'Seat progress'};
 type Key=keyof typeof lines;
 type Layout={order:string;color:string;short:boolean;named:boolean};
 const encode=(p:Layout)=>['OLY1',p.order,p.color,(p.short?'S':'F')+(p.named?'Y':'N')].join('-');
 const standard='OLY1-DTLCSRK-D9A84C-FY';
 function decode(code:string):Layout{
-  const m=/^OLY1-([DTLCSRKG]{1,8})-([0-9A-F]{6})-([SF])([YN])$/.exec(code);
+  const m=/^OLY1-([DTLCSRKGBOP]{1,11})-([0-9A-F]{6})-([SF])([YN])$/.exec(code);
   if(!m||new Set(m[1]).size!==m[1]!.length)throw invalid();
   return {order:m[1]!,color:m[2]!,short:m[3]==='S',named:m[4]==='Y'};
 }
@@ -46,7 +48,7 @@ function edit(f:Record<string,string>,saved:string){
   return decode(encode(p));
 }
 
-type Seat=[string,string|null,string|null,string|null,string|null];
+type Seat=[string,string|null,string|null,string|null,string|null,string|null];
 type Source={name:string;leader:string;starts:number;minutes:number;capacity:number|null;seats:string;raw:string|null};
 const scope=`e.id=?1 AND e.revision=?2 AND e.created_by=?3 AND e.retain_until=?4
   AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled'
@@ -76,10 +78,13 @@ function render(s:Source,p:Layout,v:ReturnType<typeof dictionary354>){
     L:'Organizer · '+label(s.leader,'You'),
     C:'Yes '+yes+' · Tentative '+(all.length-yes)+' · Bench '+bench,
     S:n+(cap===null?' confirmed · Uncapped':'/'+cap+' confirmed · '+(n>cap?(n-cap)+' over capacity':(cap-n)+' unassigned')),
+    B:'Officer waitlist · '+bench,
+    O:cap?'Unassigned places · '+Math.max(cap-n,0):'No fixed capacity',
+    P:seatMeter403(cap,n),
     R:'Roles · '+composition(confirmed,2,['tank','healer','damage']),
     K:'Classes · '+composition(confirmed,3,Object.keys(APPLICATION_SPECS_219)),
     G:v.groups.length?'Categories · '+v.groups.map(g=>g.label+' '+confirmed.filter(x=>
-      matches354(g,{cls:x[3],spec:x[4],role:x[2]})).length).join(' · '):'Set up groups in Roster categories.'
+      matches354(g,{cls:x[3],spec:x[4],role:x[2],preference:x[5]})).length).join(' · '):'Set up groups in Roster categories.'
   };
   if(p.short){
     stats.C=yes+' yes · '+(all.length-yes)+' maybe · '+bench+' bench';
@@ -101,8 +106,8 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title name,e.starts_at starts,
     e.duration_min minutes,e.capacity,${eventParticipantNameSql226(env,'u')} leader,
     (SELECT value FROM site_settings WHERE key=?5) raw,
-    (SELECT json_group_array(json_array(status,decision,raid_role,class_name,spec)) FROM (
-      SELECT s.status,s.decision,s.raid_role,d.class_name,d.spec FROM community_event_signups s
+    (SELECT json_group_array(json_array(status,decision,raid_role,class_name,spec,preference)) FROM (
+      SELECT s.status,s.decision,s.raid_role,d.class_name,d.spec,CASE WHEN s.raid_role='damage' THEN ${rsvpPreferenceSql219()} END preference FROM community_event_signups s
       LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
       WHERE s.event_id=e.id AND s.rsvp_starts_at=e.starts_at AND s.status IN ('yes','tentative')
       AND ${eventParticipantSql226(env,'s.discord_id')}
@@ -181,6 +186,7 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
     if(!on||p.order.length>1)option((on?'Hide ':'Show ')+l,{order:on?p.order.replace(k,''):p.order+k});
   }
   option(p.short?'Use full text':'Use short text',{short:!p.short});
+  option('Preset · Capacity',{order:'DPOBR',short:true,color:'D9A84C',named:true});
   option('Preset · Roster',{order:'SKRC',short:false,color:'24A38A',named:true});
   option('Preset · Schedule',{order:'DTLS',short:true,color:'7389E6',named:true});
   actions.push({label:'Copy layout code',value:'share:'+current},{label:'Copy anonymous text',value:'text:'+current});
@@ -193,6 +199,6 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   return {title,card:view.card,form:true,actions,copy:op==='text'?view.text:op==='share'?current:undefined,
     lines:[(draft?'Unsaved preview':'Current layout')+' · '+current+' · #'+p.color,
       'Private preview. Only confirmed Yes seats count toward roles and classes. Bench is a separate decision.',
-      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes · G my categories and heading',
+      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes · G my categories and heading · B waitlist · O unassigned · P progress',
       'Set line order and color in Customize or import. Paste the preview code to continue an unsaved edit.',...(notice?[notice]:[])]};
 }

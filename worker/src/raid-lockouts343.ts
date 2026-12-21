@@ -22,7 +22,7 @@ const instances=new Map([
   ['UBRS','Upper Blackrock Spire']
 ]);
 export const lockoutsForm343:OpsForm343={title:'Set an instance reset',fields:[
-  ['instance','Instance code, e.g. MC or ONY',30,true],['reset','Next reset in UTC (YYYY-MM-DD HH:mm)',16,true]
+  ['instance','Instance code or MY ONY for a private check',30,true],['reset','UTC reset, Tue 15:00 or remaining 2d 4h',24,true]
 ]};
 const prefix='raid-tools343:lock:',title='Instance lockouts';
 const stale=()=>new OpsInput343('Open the current guild raid again to check its reset window.');
@@ -37,13 +37,30 @@ const distinctClaim=(c:'c'|'d',s:'s'|'x')=>`LEFT JOIN characters ${c} ON ${c}.di
     AND ${c}.name_key=substr(${s}.character_key,1,instr(${s}.character_key||'-','-')-1) AND ${c}.status='member'
     AND ${c}.guid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM characters dup WHERE dup.guid=${c}.guid AND dup.name_key<>${c}.name_key)`;
 
-function parse(input:Record<string,string>,e:CalendarEvent219){
-  const text=input.instance?.trim().toUpperCase();
+function instanceCode403(value:string){
+  const text=value.trim().toUpperCase().replace(/^HYJAL SUMMIT$/,'HYJAL').replace(/^(?:THE )?BARROW DEEPS$/,'BD').replace('’',"'");
   const instance=[...instances].find(([code,name])=>text===code||text===name.toUpperCase())?.[0];
   if(!instance)throw new OpsInput343('Choose a listed instance code, e.g. MC, BD or HYJAL.');
-  const iso=input.reset?.replace(' ','T')+':00.000Z',reset=Date.parse(iso)/1000;
-  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(iso)||!Number.isSafeInteger(reset)||
-      new Date(reset*1000).toISOString()!==iso||reset<=Math.max(now(),e.starts_at)||reset>e.starts_at+14*86400||reset>e.retain_until)
+  return instance;
+}
+
+export function reset403(value:string,after:number){
+  const weekly=/^(sun|mon|tue|wed|thu|fri|sat) ([01]\d|2[0-3]):([0-5]\d)$/i.exec(value);
+  if(weekly){
+    const day=['sun','mon','tue','wed','thu','fri','sat'].indexOf(weekly[1]!.toLowerCase());
+    const today=Math.floor(after/86400)*86400;
+    const time=today+((day-new Date(today*1000).getUTCDay()+7)%7)*86400+(+weekly[2]!)*3600+(+weekly[3]!)*60;
+    return time<=after?time+7*86400:time;
+  }
+  const iso=value.replace(' ','T')+':00.000Z',reset=Date.parse(iso)/1000;
+  return /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(iso)&&Number.isSafeInteger(reset)&&
+    new Date(reset*1000).toISOString()===iso?reset:NaN;
+}
+
+function parse(input:Record<string,string>,e:CalendarEvent219){
+  const instance=instanceCode403(input.instance??'');
+  const reset=reset403(input.reset??'',Math.max(e.starts_at,now()));
+  if(!Number.isSafeInteger(reset)||reset<=Math.max(now(),e.starts_at)||reset>e.starts_at+14*86400||reset>e.retain_until)
     throw new OpsInput343('Enter the next UTC reset after the raid starts, within 14 days and its retention window.');
   return {instance,reset};
 }
@@ -64,6 +81,18 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
     prior.retain===e.retain_until&&Number.isSafeInteger(prior.reset)&&prior.reset>prior.starts&&prior.reset<=prior.retain?prior:null;
   const authorize=(rule:string)=>sign(env.COOKIE_SECRET,'lockout-confirm343',JSON.stringify([a.id,a.birth,a.generation,a.version,...args,row.raw,rule]));
   const actions:NonNullable<OpsView343['actions']>=[];
+  if(value==='form'&&/^MY /i.test(input.instance??'')){
+    if(!selected||selected.instance!==instanceCode403(input.instance!.slice(3)))throw new OpsInput343('Use MY followed by the instance code shown for this date. The organizer must set its reset window first.');
+    const remaining=/^(?:(\d{1,2})d\s*)?(?:(\d{1,2})h\s*)?(?:(\d{1,2})m)?$/i.exec(input.reset??'');
+    const offset=remaining?Number(remaining[1]??0)*86400+Number(remaining[2]??0)*3600+Number(remaining[3]??0)*60:0;
+    const expires=offset?now()+offset:reset403(input.reset??'',now());
+    if(!Number.isSafeInteger(expires)||expires<=now()||expires>now()+14*86400)throw new OpsInput343('Enter the remaining time from Raid Info, such as 2d 4h 15m, or the exact UTC reset.');
+    return {title:'My lockout check',form:true,actions:[{label:'Back to comparisons',value:'view'}],
+      lines:[instances.get(selected.instance)+' · '+discordDate397(e.starts_at),'Reported reset · '+discordDate397(expires),
+        expires>e.starts_at?'Possible conflict. Your reported save is active at pull time. Check the instance ID with the raid leader.':
+        'Your reported save expires by pull time. Recheck Raid Info before entering.',
+        'This check uses what you entered. Nothing was stored or changed.']};
+  }
   if(value==='form'){
     if(!manager)throw stale();
     const {instance,reset}=parse(input,e),rule=instance+':'+reset;
@@ -89,7 +118,8 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const page=value==='view'?1:Number(value.slice(5));
   const lines=['Only current guild raid Yes signups are compared. Benched, declined and private-team bookings are excluded.',
     'These warnings reflect signups, not in-game saves. Check the raid ID in WoW before joining.'];
-  if(manager)lines.push('Instance codes · '+[...instances.keys()].join(', '));
+  if(manager)lines.push('Instance codes · '+[...instances.keys()].join(', '),'Set a UTC date as YYYY-MM-DD HH:mm or a weekly reset like Tue 15:00. Review the computed reset for this raid before saving.');
+  if(selected)lines.push('In WoW open Raid Info. To check a save privately enter MY '+selected.instance+' and the time left, such as 2d 4h 15m.');
   if(!selected)lines.push(manager?'Set the instance and next reset in UTC.':'The organizer has not set a current reset window.');
   else{
     lines.push(instances.get(selected.instance)+' · '+discordDate397(e.starts_at)+' until '+discordDate397(selected.reset)+'.');
@@ -131,5 +161,5 @@ export async function lockouts343(env:Env,a:GuildActor219,e:CalendarEvent219,val
     }
   }
   if(manager&&!await guildStaffNow219(env,a))throw stale();
-  return {title,lines,actions,form:manager,jump:['bosses']};
+  return {title,lines,actions,form:manager||!!selected,jump:['bosses']};
 }

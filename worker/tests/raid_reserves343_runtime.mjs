@@ -68,6 +68,9 @@ export async function checkReserves343(env,check,o,r){
    check('SoftRes organizer export roundtrips through comparison and is withheld from ordinary members',
      roster.trim()===csv&&(await intake(o,'COMPARE',roster)).lines.join(' ').includes('1 exact name')&&await denied(()=>bridge(r,'csv')));
    const page=await exportList(),out=await unpack(page.copy);
+   check('SoftRes accepts an exact Gargul roster and protects an existing reserve against replacement',
+     (await intake(o,'COMPARE',page.copy)).lines.join(' ').includes('1 exact name')&&
+     await denied(()=>intake(r,'MINE',page.copy,name))&&await denied(()=>intake(r,'MINE',page.copy,'Other Player')));
    check('accepted reserves round-trip as Gargul base64 zlib JSON with Unicode, lowercase class and numeric item objects',
      out.metadata.hidden===true&&out.metadata.raidStartsAt===starts&&out.softreserves.length===1&&out.softreserves[0].name===name&&
      out.softreserves[0].class==='mage'&&out.softreserves[0].items[0].id===19364&&out.hardreserves.length===0&&
@@ -96,7 +99,10 @@ export async function checkReserves343(env,check,o,r){
    await run(r,clear);
    check('an explicit withdrawal clears only this reserve and cannot replay',!(await status()).results.length&&await denied(()=>run(r,clear)));
    await db.prepare('UPDATE community_event_signups SET rsvp_starts_at=? WHERE event_id=?').bind(starts,id).run();
-   await save();
+   const personal=await intake(r,'MINE',page.copy,name);
+   check('Gargul text offers review for an exact verified match without writing',personal.actions[0].label==='Confirm my reserve'&&
+     !(await status()).results.length&&await denied(()=>intake(r,'MINE',page.copy,'Other Player')));
+   await bridge(r,personal.actions[0].value);
    check('a real RSVP withdrawal clears the class and item',
      await rsvpCalendar219(env,r,id,e.revision,'absent')&&!(await status()).results.length&&!(await own()).class_name);
    check('returning after withdrawal and declaring the same class never restores the old item',

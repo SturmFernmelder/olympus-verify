@@ -3,6 +3,7 @@ import {discordDate397} from './raid-server-time394';
  * underlying class, role, seat policy, attendance or a character proof. */
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
+import {rsvpPreferenceSql219} from './guild-calendar-metadata219';
 import {rsvpCalendar219} from './guild-calendar219';
 import {now} from './db';
 import {communityFeatures,qualifiesSql,randomToken} from './community-context';
@@ -19,28 +20,43 @@ import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 export const categoriesForm354:OpsForm343={title:'Preview roster categories',fields:[
   ['text','One title or category per line',1500,true]
 ]};
-type Rule={cls?:string;spec?:string;role?:string};
-type Row={cls:string|null;spec:string|null;role:string|null};
+type Rule={alias?:string;cls?:string;spec?:string;role?:string};
+type Row={preference?:string|null;cls:string|null;spec:string|null;role:string|null};
 type Category={label:string;rules:Rule[]};
 type Dictionary={title:string;groups:Category[]};
 type Display=[id:string,revision:number,start:number];
 type Design={nonce?:string;display?:Display[];document:string;gallery:string[];draft?:string;until?:number};
 const title='Roster categories';
-const bad=()=>new OpsInput343('Use Title = heading and up to 16 unique labels. Add class, class/spec or role/tank, role/healer or role/damage selectors. See the example for combinations.');
+const bad=()=>new OpsInput343('Use Title = heading and up to 16 unique labels. Add class, class/spec or role/tank, role/healer role/melee, role/ranged or role/damage selectors. See the example for combinations.');
 const stale=()=>new OpsInput343('The raid or your saved settings changed. Reopen this tool as the organizer.');
 const example=['Title = Progression crew','🛡 Front line = warrior/protection, paladin/protection, druid/feral-combat+tank',
   'Clerics = priest/holy, paladin/holy, priest/discipline, priest/shadow','Spell damage = mage, warlock, priest/shadow','Support = role/healer'].join('\n');
 const instruction=['Name your own groups, one per line. The first match sets sort order. Overlapping categories can each count a raider.',
-  'Use class, class/spec, role/healer or class/spec+tank. Combine alternatives with commas. Order groups by moving lines.',
+  'Rename each choice with an optional alias, for example Torch > mage/fire+damage. Raiders see its original mapping before confirming.',
+  'Use class, class/spec, role/melee, role/ranged, role/healer or class/spec+tank. Unspecified damage only matches role/damage. Combine alternatives with commas. Order groups by moving lines.',
   'Offer two or three specs of the same class so players can choose backups. Only the primary spec affects seating.',
   'Labels stay private by default. To offer them to raiders, save the list and review sharing on a specific date. Editing the list stops sharing on every date.'];
-const role=(s:string)=>/^(?:tank|healer|damage)$/.test(s);
+const starters403={
+  crew:['Title = Core roster','🛡 Tanks = Shield > role/tank','Healing = Medic > role/healer','Attack = Frontliner > role/melee, Marksman > role/ranged, Flexible > role/damage'],
+  specs:['Title = Class choices','Shapeshifters = Bear > druid/feral-combat+tank, Tree > druid/restoration+healer',
+    'Spell damage = Torch > mage/fire+damage, Ice > mage/frost+damage','Support = Cleric > priest/holy+healer, Light > paladin/holy+healer'],
+  classes:['Title = Raid classes',...classes333.map(c=>c[0]!.toUpperCase()+c.slice(1)+' = '+c)]
+};
+function safeName403(name:string,max:number){
+ if(name.length>max||!/^(\p{Extended_Pictographic}\uFE0F? )?[\p{L}\p{N}][\p{L}\p{N}\p{M} '&-]*$/u.test(name)||
+   /\d{9}|[A-Za-z0-9]{25}|\b(?:token|key|secret|password|bearer)\b/iu.test(name))throw bad();
+ return name;
+}
+const role=(s:string)=>/^(?:tank|healer|damage|melee|ranged)$/.test(s);
 function rule(text:string):Rule{
- const input=text.replace(/\s+/g,'').toLowerCase();
- if(input.startsWith('role/')&&role(input.slice(5)))return {role:input.slice(5)};
+ const [first,second,...rest]=text.split('>').map(v=>v.trim());
+ if(rest.length||second==='')throw bad();
+ const alias=second?safeName403(first!,24):undefined;
+ const input=(second??first!).replace(/\s+/g,'').toLowerCase();
+ if(input.startsWith('role/')&&role(input.slice(5)))return {alias,role:input.slice(5)};
  const v=/^([a-z]+)(?:\/([a-z-]+))?(?:\+([a-z]+))?$/.exec(input);
  if(!v||!classes333.includes(v[1]!)||v[2]&&!specs333(v[1]!)!.some(s=>s.key===v[2])||v[3]&&!role(v[3]))throw bad();
- return {cls:v[1],spec:v[2],role:v[3]};
+ return {alias,cls:v[1],spec:v[2],role:v[3]};
 }
 export function dictionary354(document:string):Dictionary{
  const result:Dictionary={title:'',groups:[]};
@@ -53,17 +69,21 @@ export function dictionary354(document:string):Dictionary{
    if(!label||!input||rest.length||names.has(label.toLowerCase()))throw bad();
    names.add(label.toLowerCase());
    const isTitle=label.toLowerCase()==='title',name=isTitle?input:label;
-   if(name.length>(isTitle?50:24)||!/^(\p{Extended_Pictographic}\uFE0F? )?[\p{L}\p{N}][\p{L}\p{N}\p{M} '&-]*$/u.test(name)||
-     /\d{9}|[A-Za-z0-9]{25}|\b(?:token|key|secret|password|bearer)\b/iu.test(name))throw bad();
+   safeName403(name,isTitle?50:24);
    if(isTitle){result.title=name;continue;}
    const rules=input.split(',').map(rule);
-   if(rules.length>12||result.groups.length>=16)throw bad();
+   const aliases=rules.flatMap(r=>r.alias?[r.alias.toLowerCase()]:[]);
+   if(new Set(aliases).size!==aliases.length||rules.length>12||result.groups.length>=16)throw bad();
    result.groups.push({label,rules});
  }
  return result;
 }
+function roleMatch403(role:string|undefined,actual:string|null,preference?:string|null){
+ if(role==='ranged'||role==='melee')return actual==='damage'&&preference===role;
+ return !role||role===actual;
+}
 export function matches354(group:Category,x:Row){
- return group.rules.some(r=>(!r.cls||r.cls===x.cls)&&(!r.spec||r.spec===x.spec)&&(!r.role||r.role===x.role));
+ return group.rules.some(r=>(!r.cls||r.cls===x.cls)&&(!r.spec||r.spec===x.spec)&&roleMatch403(r.role,x.role,x.preference));
 }
 
 const gate="e.id=?1 AND e.revision=?2 AND e.created_by=?3 AND e.status='scheduled' AND e.retain_until>unixepoch() "+
@@ -163,6 +183,7 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
  }
  if(value==='view'){
    const actions=[{label:'Show class and spec keys',value:'keys'},{label:'Show example',value:'example'}];
+   for(const k of Object.keys(starters403))actions.push({label:'Preview starter · '+k,value:'starter:'+k});
    if(shared)actions.push({label:'Review additional specs',value:'flex:0'});
    if(offer)actions.push({label:shared?'Review hiding signup labels':'Review sharing signup labels',value:'sharing'});
    if(data.document)actions.push({label:'Review reset',value:'reset'});
@@ -171,8 +192,9 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
  }
  if(value==='keys')return {title,lines:classes333.map(c=>c+' · '+specs333(c)!.map(s=>s.key).join(', ')),actions:[back],form:true};
  if(value==='example')return {title,lines:instruction,copy:example,actions:[back],form:true};
- if(value==='form'||value==='reset'||/^drop\d+:/.test(value)){
-   let draft=value==='form'?fields.text!:'';
+ const starter=Object.entries(starters403).find(([k])=>value==='starter:'+k)?.[1];
+ if(starter||value==='form'||value==='reset'||/^drop\d+:/.test(value)){
+   let draft=starter?starter.join('\n'):value==='form'?fields.text!:'';
    if(value.startsWith('drop')){
      const label=current.dictionary.groups[Number(value.slice(4).split(':')[0])]?.label;
      if(!label)throw stale();
@@ -199,13 +221,13 @@ export async function categories354(env:Env,a:GuildActor219,e:CalendarEvent219,v
 // Only explicitly shared labels can reach another account. The organizer's
 // draft and saved layouts never enter the response. These are display choices:
 // confirmation submits one ordinary, canonical operation on the caller's seat.
-type Available={issuer:string;birth:string;generation:string|null;key:string;document:string;nonce:string;
+type Available={preference:string|null;issuer:string;birth:string;generation:string|null;key:string;document:string;nonce:string;
   advanced:string|null;backup:string|null;status:string|null;role:string|null;start:number|null;sr:number|null;dr:number;cls:string|null;spec:string|null};
 const reopen={label:'View signup categories',value:'view'};
 const invalidChoice=()=>new OpsInput343('Reopen Signup by category to check the latest date, labels and your signup.');
 const choices=['tank','healer','melee','ranged'];
 const canonical=(p:string)=>p==='melee'||p==='ranged'?'damage':p;
-const nameOf=(r:Rule)=>[r.cls,r.spec,r.role].filter(Boolean).join(' / ');
+const nameOf=(r:Rule)=>(r.alias?r.alias+' · ':'')+[r.cls,r.spec,r.role].filter(Boolean).join(' / ');
 export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!communityFeatures(env).has('events'))throw invalidChoice();
  const flexKey='raid-tools343:spec355:'+e.id+':'+await sign(env.COOKIE_SECRET,'spec355',JSON.stringify([a.id,a.birth,a.generation]));
@@ -214,7 +236,7 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    json_extract(z.value,'$.document') document,json_extract(z.value,'$.nonce') nonce,
    (SELECT value FROM site_settings WHERE key=?5 AND updated_by=?3) backup,
    (SELECT value FROM site_settings WHERE key=?6 AND updated_by IS NULL) advanced,
-   s.status,s.raid_role role,s.rsvp_starts_at start,s.revision sr,COALESCE(d.revision,0) dr,d.class_name cls,d.spec
+   s.status,s.raid_role role,CASE WHEN s.raid_role='damage' THEN ${rsvpPreferenceSql219()} END preference,s.rsvp_starts_at start,s.revision sr,COALESCE(d.revision,0) dr,d.class_name cls,d.spec
    FROM community_events e JOIN site_users u ON u.discord_id=e.created_by
    LEFT JOIN privacy_subjects p ON p.subject_id=u.discord_id
    JOIN site_settings z ON z.updated_by=e.created_by AND z.key GLOB 'raid-tools343:designer354:*'
@@ -273,7 +295,8 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  const target=group.rules[Number(r)];
  if(!target)throw invalidChoice();
  const lines=[stamp,group.label+' · '+nameOf(target)];
- const eligible=available&&target.cls===x.cls&&target.spec&&target.spec!==x.spec&&(!target.role||target.role===x.role);
+ const matches=roleMatch403(target.role,x.role,x.preference);
+ const eligible=available&&target.cls===x.cls&&target.spec&&target.spec!==x.spec&&matches;
  if(verb==='choose'){
    const actions=[reopen];
    if(eligible&&(extras.includes(target.spec!)||extras.length<cap-1)){
@@ -283,9 +306,9 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
    }
    if(!x.sr){
      lines.push('Confirm your first RSVP for this date. Only your role is submitted. Declare the class and specialization separately. Normal limits apply.');
-     for(const [n,pick] of choices.entries())if(!target.role||canonical(pick)===target.role)
+     for(const [n,pick] of choices.entries())if(roleMatch403(target.role,canonical(pick),pick))
        actions.unshift({label:'Confirm my '+pick+' RSVP',value:await token('reply'+g+'-'+r+'-'+n)});
-   }else if(target.role&&target.role!==x.role)lines.push('This group requires '+target.role+'. Use the normal signup to change your role first.');
+   }else if(!matches)lines.push('This group requires '+target.role+'. Use the normal signup to change your role first.');
    else if(!target.cls||target.cls===x.cls&&(!target.spec||target.spec===x.spec))lines.push('Your signup already matches this choice. No changes needed.');
    else{
      lines.push('Replace your current class and spec with '+nameOf(target)+'. A class change clears your reserve. Seat rules may reassign your place.');
@@ -318,10 +341,10 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  }
  if(verb==='reply'&&!x.sr){
    const pick=choices[Number(p)];
-   if(!pick||target.role&&canonical(pick)!==target.role||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
+   if(!pick||!roleMatch403(target.role,canonical(pick),pick)||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
    return {title:'Signup by category',lines:['Saved your '+pick+' response. Check your actual seat in the roster. Reopen these categories to declare a class and spec.'],actions:[reopen]};
  }
- if(verb!=='class'||!x.sr||!target.cls||target.role&&x.role!==target.role||
+ if(verb!=='class'||!x.sr||!target.cls||!matches||
    !await change333(env,a,e,until,x.sr,x.dr,{cls:target.cls,spec:target.spec??''},labels))throw invalidChoice();
  return {title:'Signup by category',lines:['Declaration saved. Check current seat status in the roster.'],actions:[reopen]};
 }

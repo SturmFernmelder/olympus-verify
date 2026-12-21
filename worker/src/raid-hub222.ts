@@ -48,6 +48,7 @@ import {currentEmoji338,readForm338} from './raid-signup-form-data338';
 import {raidWords355} from './raid-language355';
 import {effective348,signupLabels348} from './raid-preferences348';
 import {roomPriority356} from './raid-desks356';
+import {localized403} from './raid-locale403';
 import {operations343,tools343,available356} from './raid-ops343';
 import {pairedDate391} from './raid-handoff391';
 import {privateReminders392} from './raid-legacy-view392';
@@ -173,8 +174,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  if(isTeamControl(i))return raidTeamHub330(env,a,i);
  if(isExtraRaid330(i))return extraRaidHub330(env,a,i);
  if(i.type===3&&i.data?.custom_id?.startsWith('r222:creator354:')){
-   await (await import('./raid-board343')).boardCreator354(env,a,i);
-   return extraRaidHub330(env,a,{...i,data:{custom_id:extraRaidButton330(a).custom_id,component_type:2}});
+   return (await import('./raid-board343')).launchBoard403(env,a,i);
  }
  const confirmation=isConfirm374(i)?await parseConfirmation374(env,a,i):null;
  // A public role or roster button has no embedded actor. Bind its signed
@@ -293,10 +293,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      const manager=await retainedRaidOrganizer331(env,a,ev,6);
      const priority=manager&&i.channel_id?await roomPriority356(env,i.channel_id):[];
      const tools=await available356(env,a,!!manager,ev);
+     const lang=(await effective348(env,a,ev).catch(()=>({lang:'en'}))).lang;
      // Keep the channel's pinned tools first and the private import shortcut ahead of fill-ins.
-     const rank=(key:string)=>priority.includes(key)?3:key==='transfer'?2:key==='fill394'?1:0;
+     const rank=(key:string)=>priority.includes(key)?3:key==='transfer'?2:key==='fill394'||key==='find403'?1:0;
      const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>rank(y.key)-rank(x.key))
-       .map(t=>button(t.label,cid(a,'opsview',ev,tools343.indexOf(t)+1)));
+       .map(t=>button(localized403(t.key,lang,t.label),cid(a,'opsview',ev,tools343.indexOf(t)+1)));
      // Reserve the fifth component row for navigation. Keep the original tool
      // indices on every button so existing private controls still resolve.
      const count=Math.ceil(choices.length/16),page=p.page;
@@ -321,7 +322,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    });
    const rows:HubRow222[]=[];
    if(v.actions?.length)rows.push(row({type:3,custom_id:cid(a,'opschoose',ev,p.page),placeholder:'Choose an action',min_values:1,max_values:1,options:v.actions}));
-   if(t.key==='myrole'&&v.actions?.length===1){
+   if(t.key==='myrole'&&v.actions?.length){
      const option=v.actions[0]!,match=/^(yes|no):([0-9]{10}):([a-zA-Z0-9_-]{22})$/.exec(option.value);
      if(match)rows.push(row(button(option.label,cid({...a,deadline:Number(match[2])},match[1]==='yes'?'ry':'rn',ev,p.page,match[3]),1)));
    }

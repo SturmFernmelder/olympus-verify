@@ -4,6 +4,7 @@ import {discordDate397} from './raid-server-time394';
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
+import {plainDiscordLabel280,safeDiscordText219} from './guild-utilities219';
 import {communityFeatures,randomToken} from './community-context';
 import {destination} from './community-event-delivery';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
@@ -55,6 +56,29 @@ function previous(raw:string|null,e:CalendarEvent219,retain:number):(number|null
   return q.starts===e.starts_at&&q.revision===e.revision&&q.retain===retain&&retain>now()?q.times:empty();
 }
 
+// Calendar visibility applies to every row. Never export stale revisions,
+// expired dates, private team titles, or the contents of a timer draft.
+async function agenda403(env:Env,a:GuildActor219,page:number):Promise<OpsView343>{
+  const [res]=await guildActorBatch219(env,a,[env.DB.prepare(`
+    SELECT e.title,j.key AS slot,j.value AS at FROM community_events e
+    JOIN site_settings s ON s.key='raid-tools343:timers:'||e.id AND s.updated_by IS NULL
+    JOIN json_each(CASE WHEN json_valid(s.value) THEN s.value END,'$.times') j
+    WHERE e.status='scheduled' AND e.op_id NOT LIKE 'team316:%'
+      AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
+      AND CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$.revision')=e.revision
+        AND json_extract(s.value,'$.starts')=e.starts_at
+        AND json_extract(s.value,'$.retain')=min(e.ends_at,e.retain_until)
+        AND json_array_length(s.value,'$.times')=6 END
+      AND j.type='integer' AND j.key BETWEEN 0 AND 5 AND j.value>unixepoch()
+      AND j.value<=min(e.ends_at,e.retain_until)
+    ORDER BY j.value,e.id,j.key LIMIT 13 OFFSET ?1`).bind(page*12)]);
+  const entries=res!.results as {title:string;slot:number;at:number}[],actions=[back];
+  if(page)actions.push({label:'Earlier timers',value:'agenda:'+(page-1)});
+  if(entries.length>12)actions.push({label:'Later timers',value:'agenda:'+(page+1)});
+  const lines=entries.slice(0,12).map(t=>slots[t.slot]+' · '+safeDiscordText219(plainDiscordLabel280(t.title,48),98)+' · '+stamp(t.at));
+  return {title:'Upcoming guild timers',lines:lines.length?lines:['No more scheduled milestones.'],actions};
+}
+
 export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fields:Record<string,string>):Promise<OpsView343>{
   if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||destination(env)?.guild!==a.guild||
      !communityFeatures(env).has('events')||!/^[\w-]{22}$/.test(e.id))throw stale();
@@ -72,6 +96,21 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
     actions.push({label,value:op+':'+await sign(env.COOKIE_SECRET,purpose,data(op))});
   };
 
+  const agenda=/^agenda:(0|[1-9]\d{0,4})$/.exec(value);
+  if(agenda)return agenda403(env,a,Number(agenda[1]));
+  // These three offsets only fill empty slots. The signed mask prevents
+  // a clock boundary from silently reducing a reviewed set.
+  const setup=[e.starts_at-900,e.starts_at-300,e.starts_at];
+  const mask=setup.reduce((m,t,i)=>times[i]===null&&t>now()&&t<=row.retain?m|(1<<i):m,0);
+  const additions=setup.flatMap((at,i)=>mask&(1<<i)?[{at,i}]:[]);
+  if(value==='template'||value==='clearall'){
+    const add=value==='template';
+    if(!manages||!(add?additions.length:times.some(t=>t!==null)))throw stale();
+    await option(add?'Add these milestones':'Remove all milestones',add?'preset':'clear',add?mask:0,e.starts_at);
+    return {title,actions:[...actions,back],lines:[add?'Fill only the open countdowns below.':'Remove these milestones for everyone?',
+      ...(add?additions:times.flatMap((at,i)=>at===null?[]:[{at,i}])).map(({at,i})=>slots[i]+' · '+stamp(at)),
+      'Existing calendar downloads and separately scheduled channel reminders stay unchanged.']};
+  }
   if(value==='alarms'){
     const active=times.flatMap((t,i)=>t!==null&&t>now()?[{t,i}]:[]);
     if(!active.length)throw stale();
@@ -95,9 +134,12 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
       if(manages)await option('Review removal · '+slots[i],'review',i,t);
     }
     if(list.some(({t})=>t>now()))actions.push({label:'Export personal calendar alarms',value:'alarms'});
+    actions.push({label:'All upcoming guild timers',value:'agenda:0'});
+    if(manages&&mask)actions.push({label:'Preview invites, ready check and pull',value:'template'});
+    if(manages&&list.length)actions.push({label:'Review clearing this raid’s timers',value:'clearall'});
     lines.push('Preview any time to copy Discord formatting. Relative times update in Discord. No alerts are sent.');
     if(manages)lines.push('To share a countdown here, preview a future time up to the raid end and choose a milestone. Editing the event clears its timers.');
-    return {title,lines,actions,copy:copy.join('\n'),form:true};
+    return {title,lines,actions,copy:copy.join('\n'),form:true,jump:manages?['reminders']:[]};
   }
   if(value==='form'){
     const prefs=await effective348(env,a);
@@ -114,16 +156,25 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
       copy:['t','T','d','D','f','F','R'].map(code=>'<t:'+at+':'+code+'>').join('\n')};
   }
 
-  const op=/^(save|review|drop):(\d):(\d{10}):(\d{10}):([\w-]{43})$/.exec(value);
-  if(!manages||!op||Number(op[2])>=slots.length||Number(op[4])<=now()||Number(op[4])>now()+180||
+  const op=/^(save|review|drop|preset|clear):(\d):(\d{10}):(\d{10}):([\w-]{43})$/.exec(value);
+  if(!manages||!op||op[1]!=='preset'&&Number(op[2])>=slots.length||Number(op[4])<=now()||Number(op[4])>now()+180||
     !await verify(env.COOKIE_SECRET,purpose,data(value.slice(0,-44)),op[5]!))throw stale();
   const i=Number(op[2]),at=Number(op[3]),until=Number(op[4]),save=op[1]==='save';
+  let cutoff=save?at:row.retain;
+  if(op[1]==='preset'){
+    if(!mask||mask!==i||at!==e.starts_at)throw stale();
+    for(const m of additions)times[m.i]=m.at;
+    cutoff=additions[0]!.at;
+  }else if(op[1]==='clear'){
+    times.fill(null);
+  }else{
   if(save?at<=now()||at>row.retain:times[i]!==at)throw stale();
   if(op[1]==='review'){
     await option('Remove · '+slots[i],'drop',i,at);
     return {title,lines:['Remove '+slots[i]+' · '+stamp(at)+' for this raid? Copied timestamps will stay in existing messages.'],actions:[...actions,back]};
   }
   times[i]=save?at:null;
+  }
   // Keep a fresh version even on last removal so an old save cannot reappear.
   const next:Saved={starts:e.starts_at,revision:e.revision,retain:row.retain,nonce:randomToken(),times};
   const [changed]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
@@ -131,7 +182,7 @@ export async function timers345(env:Env,a:GuildActor219,e:CalendarEvent219,value
       AND MIN(e.ends_at,e.retain_until)=?8 AND unixepoch()<MIN(?8,?9,?10)
       AND (SELECT value FROM site_settings WHERE key=?6) IS ?11
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch(),updated_by=NULL WHERE site_settings.value=?11`)
-    .bind(...args,JSON.stringify(next),row.retain,until,save?at:row.retain,row.raw)]);
+    .bind(...args,JSON.stringify(next),row.retain,until,cutoff,row.raw)]);
   if(changed?.meta.changes!==1)throw stale();
   return timers345(env,a,e,'view',{});
 }

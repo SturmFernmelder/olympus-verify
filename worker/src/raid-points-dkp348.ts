@@ -98,14 +98,14 @@ function snapshot(env:Env,undo:boolean){
 // current site admin with organizer standing can see other eligible wallets.
 // Rank the aggregate on the server and re-read that exact page inside the
 // ledger transaction. No balance is ever deleted or changed by more than 10k.
-function seasonPool354(env:Env,offset:string){
+function seasonPool354(env:Env,offset:string,all=false){
   return `(SELECT json_group_array(json_array(subject,birth,generation,label,balance,last,0,NULL,place,total)) FROM (
     SELECT u.discord_id AS subject,u.account_incarnation birth,v.generation,${eventParticipantNameSql226(env,'u')} AS label,
       SUM(w.amount) AS balance,MAX(w.id) AS last,rank() OVER(ORDER BY SUM(w.amount) DESC) place,count(*) OVER() total
     FROM raid_points339 w JOIN site_users u ON w.subject=u.discord_id LEFT JOIN privacy_subjects v ON v.subject_id=u.discord_id
     WHERE ${eventParticipantSql226(env,'u.discord_id')}
       AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs j WHERE j.subject_id=u.discord_id AND j.state<>'complete')
-    GROUP BY u.discord_id ORDER BY balance DESC,u.discord_id LIMIT 20 OFFSET `+offset+'))';
+    GROUP BY u.discord_id ${all?'HAVING SUM(w.amount)>0':''} ORDER BY balance DESC,u.discord_id LIMIT ${all?1001:20} OFFSET `+offset+'))';
 }
 // A reversal shows a full receipt beside each row. Even 40 of the longest
 // balances and names must fit in a single 4,096-unit Discord description.
@@ -131,9 +131,11 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
   const reversal=/^undo:([\w-]{22})(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   const commit=/^apply:([0-4])([0-4]):(0|[1-9]\d{0,5}):([1-9a-f][0-9a-f]{0,9}):(\d{10}):([A-Za-z0-9_-]{43})$/.exec(value);
   const history=/^ledger:(0|[1-9]\d{0,6})$/.exec(value);
+  const all=/^season403(?::(page|save):(\d{1,2}):(\d{10}):([\w-]{43}))?$/.exec(value);
+  if(all&&!isSiteAdmin(env,a.id))throw changed();
   const season=/^(wallets|reset):(\d{1,5})(?::(\d{10}):([A-Za-z0-9_-]{43}))?$/.exec(value);
   if(season&&(!isSiteAdmin(env,a.id)||season[1]==='wallets'&&season[3]))throw changed();
-  if(!season&&!reversal&&!commit&&!history&&value!=='view'&&value!=='form'&&value!=='standings')throw changed();
+  if(!all&&!season&&!reversal&&!commit&&!history&&value!=='view'&&value!=='form'&&value!=='standings')throw changed();
   const manager=await authorized(env,a,e);
   if(e.status!=='scheduled'||e.starts_at>now()||e.retain_until<=now()){
     if(value!=='view')throw changed();
@@ -172,7 +174,7 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
     return {title,lines:['New adjustments require attendance recording to be enabled.'],actions:[ledger]};
   }
   const page=Number(season?.[2]??0);
-  const pool=season?seasonPool354(env,'?'+args.push(page*20)):snapshot(env,!!target);
+  const pool=all?seasonPool354(env,'0',true):season?seasonPool354(env,'?'+args.push(page*20)):snapshot(env,!!target);
   const key=prefix(e)+(target??'');
   const index=target?await indexValue(env,key,e):null;
   if(target)args.push(key,index);
@@ -183,9 +185,54 @@ export async function dkp348(env:Env,a:GuildActor219,e:CalendarEvent219,value:st
   const raw=(record?.results[0] as {seats:unknown}|undefined)?.seats;
   if(typeof raw!=='string')throw changed();
   const rows:Row[]=JSON.parse(raw);
+  if(all){
+    // Review every page of the *same* positive-wallet snapshot. No interim
+    // mutations, no advancing by offset after balances have moved.
+    if(!rows.length||rows.length>1000||rows.some(r=>!Number.isSafeInteger(r[4])||r[4]<=0||r[4]>10000))
+      throw new OpsInput343('Use individual pages first. A single season reset needs 1–1,000 positive wallets of at most 10,000 points each.');
+    const part=Number(all[2]??0),pages=Math.ceil(rows.length/20),until=Number(all[3]??Math.min(a.deadline,now()+180));
+    if(part>=pages||until<=now()||until>a.deadline||until>now()+180)throw changed();
+    const evidence=(step:string)=>JSON.stringify([a.guild,a.birth,a.version,a.generation,...args,step,until,raw]);
+    if(all[1]&&!await verify(env.COOKIE_SECRET,'dkp-season403',evidence(all[1]+':'+part),all[4]))throw changed();
+    if(all[1]!=='save'){
+      const last=part===pages-1,step=last?'save:'+part:'page:'+(part+1);
+      return {title:'Review complete season reset',lines:[
+        'Page '+(part+1)+' of '+pages+' · '+rows.length+' wallets · '+rows.reduce((sum,r)=>sum+r[4],0)+' points total.',
+        'Final confirmation resets every listed balance to zero together. Each page gets its own reversible receipt in the ledger.',
+        ...rows.slice(part*20,part*20+20).map((r,i)=>(part*20+i+1)+'. '+label(r)+' · '+r[4]+' → 0')
+      ],actions:[{label:last?'Confirm reset of all '+rows.length+' wallets':'Review next 20',value:'season403:'+step+':'+until+':'+await sign(env.COOKIE_SECRET,'dkp-season403',evidence(step))},{...home,label:'Cancel'}]};
+    }
+    if(part!==pages-1)throw changed();
+    const groups=Array.from({length:pages},()=> 'DKP54'+randomToken().slice(0,17));
+    const writes=rows.map((r,i)=>['DKP'+randomToken().slice(0,19),r[0],groups[Math.floor(i/20)],-r[4]]);
+    const indexes=await Promise.all(groups.map(async(g,i)=>{
+      const k=prefix(e)+g;
+      return [k,await indexValue(env,k,e),g,writes[i*20][0]];
+    }));
+    const fresh=await authorized(env,a,e);
+    if(fresh.sql!==manager.sql||JSON.stringify(fresh.values)!==JSON.stringify(manager.values))throw changed();
+    const n=args.length,refs=JSON.stringify(indexes);
+    const [posted,indexed]=await guildActorBatch219(env,a,[
+      env.DB.prepare(`WITH allowed AS MATERIALIZED (
+        SELECT starts_at FROM community_events e WHERE ${eligible} AND unixepoch()<?${n+1} AND ${pool}=?${n+2}
+        AND NOT EXISTS(SELECT 1 FROM json_each(?${n+3}) g
+          WHERE EXISTS(SELECT 1 FROM community_events WHERE id=json_extract(g.value,'$[2]'))
+          OR EXISTS(SELECT 1 FROM raid_points339 WHERE event_id=json_extract(g.value,'$[2]'))))
+        INSERT INTO raid_points339(receipt,subject,recorded_by,event_id,starts_at,kind,lot,amount,reversed_receipt,at)
+        SELECT json_extract(j.value,'$[0]'),json_extract(j.value,'$[1]'),?5,json_extract(j.value,'$[2]'),allowed.starts_at,
+          'spend',1,json_extract(j.value,'$[3]'),NULL,unixepoch() FROM allowed CROSS JOIN json_each(?${n+4}) j`)
+        .bind(...args,until,raw,refs,JSON.stringify(writes)),
+      env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+        SELECT json_extract(g.value,'$[0]'),json_extract(g.value,'$[1]'),unixepoch() FROM json_each(?1) g
+        WHERE EXISTS(SELECT 1 FROM raid_points339 WHERE event_id=json_extract(g.value,'$[2]') AND receipt=json_extract(g.value,'$[3]'))`).bind(refs)
+    ]);
+    if(posted?.meta.changes!==rows.length||indexed?.meta.changes!==pages)throw changed();
+    return {title,lines:[rows.length+' wallets reset. Review or reverse each batch in the ledger.',...groups],actions:[ledger,home]};
+  }
   if(season?.[1]==='wallets'){
     const actions=[home];
     const total=rows[0]?.[9]??0;
+    if(!page&&rows[0]?.[4]>0)actions.push({label:'Review all positive balances',value:'season403'});
     if(page)actions.push({label:'Highest balances',value:'wallets:0'});
     if((page+1)*20<total)actions.push({label:'More wallets',value:'wallets:'+(page+1)});
     if(rows.some(r=>r[4]>0))actions.push({label:'Preview season reset for this page',value:'reset:'+page});

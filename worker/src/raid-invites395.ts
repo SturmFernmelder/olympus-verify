@@ -117,7 +117,8 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
      return conflict('Only the server owner can invite themselves on an isolated test raid.');
  }else if(user===account||selfTest!==undefined)return conflict('Select another player for this raid.');
  const isolation=selfTestOnly?' AND '+isolated396:" AND e.title NOT GLOB 'TEST ONLY *'";
- const silent=selfTest==='silent';
+ if(b.privateOnly!==undefined&&(selfTestOnly||b.privateOnly!==true))return conflict();
+ const silent=selfTest==='silent'||b.privateOnly===true;
  const snap=pool(env,false),params=[...args,user,role];
  const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";
  const [read]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${snap} roster,${marker} version
@@ -136,7 +137,7 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  const until=send?Number(/^(\d{10}):[\w-]{43}$/.exec(String(b.token))?.[1]):Math.min(a.deadline,now()+120);
  if(!Number.isInteger(until)||until<=now()||until>Math.min(a.deadline,now()+120))return conflict();
  const token=until+':'+await sign(env.COOKIE_SECRET,'raid-invite-preview395',JSON.stringify([
-    viewer,a.version,params,e.title,e.duration_min,row.roster,row.version,until,channel,operation,selfTest??null]));
+    viewer,a.version,params,e.title,e.duration_min,row.roster,row.version,until,channel,operation,selfTest??null,silent]));
  if(!send)return apiJson({ok:true,account,viewer,name,title:e.title,startsAt:iso(e.starts_at),
    channel:silent?null:'#raid-announcements',selfTest,token});
  if(b.token!==token)return conflict();

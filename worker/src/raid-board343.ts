@@ -6,7 +6,7 @@ import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
 import type {Interaction} from './discord';
-import {boardFeatures354,boardBody354,readBoardDigest354,boardStyle354,plain354,boardDigest354} from './raid-board-style354';
+import {boardFeatures354,boardBody354,readBoardDigest354,creatorSlots403,creatorButtons403,boardStyle354,plain354,boardDigest354} from './raid-board-style354';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {sign} from './site-core';
 import {randomToken} from './community-context';
@@ -255,7 +255,7 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   const launch=value.startsWith('on'),stopRequest=value.startsWith('of'),preview=value.startsWith('preview:');
   if(!launch&&!stopRequest&&!preview&&value!=='view')throw changed();
   const current=b?.style??plain354;
-  const style=preview?value.slice(8):launch?value.slice(12,14):current;
+  const style=preview?value.slice(8):launch?value.slice(12,-43):current;
   if(!boardStyle354(style)||style!==current&&b?.id&&s.owner&&s.owner!==a.id)throw changed();
   const features=boardFeatures354(style),text=await render(env,mark,style);
   if(text.length>2000)throw new OpsInput343('Choose a shorter board layout before publishing.');
@@ -284,10 +284,15 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
     live?'Apply this design to the original board':'Resume updates on the original message':'Publish one board and enable automatic updates',value:await token(false)});
   if(!b?.id||!s.owner||s.owner===a.id){
     for(const [key,label] of Object.entries({p:'Plain text',g:'Gold embed',b:'Blue embed',v:'Green embed'})){
-      if(key!==style[0])actions.push({label:'Preview · '+label,value:'preview:'+key+style[1]});
+      if(key!==style[0])actions.push({label:'Preview · '+label,value:'preview:'+key+style.slice(1)});
     }
+    creatorSlots403.forEach((slot,n)=>{
+      const bit=1<<n;
+      actions.push({label:'Preview · '+(features.launchers&bit?'Remove ':'Add ')+slot+' launcher',
+        value:'preview:'+style.slice(0,2)+((features.launchers^bit)||'')});
+    });
     const flags=parseInt(style[1]!,16);
-    const choose=(label:string,bits:number)=>actions.push({label:'Preview · '+label,value:'preview:'+style[0]+bits.toString(16)});
+    const choose=(label:string,bits:number)=>actions.push({label:'Preview · '+label,value:'preview:'+style[0]+bits.toString(16)+style.slice(2)});
     for(const [mask,label] of [[1,'organizer template button'],[4,'accepted seat totals']] as const){
       const resetOrder=mask===4&&features.order===3;
       choose((flags&mask?'Hide ':'Show ')+label+(resetOrder?' · Soonest first':''),resetOrder?flags&1:flags^mask);
@@ -298,6 +303,7 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   }
   lines.push((style===current?'Current design':'Unsaved preview')+' · '+(features.color!==null?'Embed #'+features.color.toString(16):'Plain text')+
     ' · '+orderLabels[features.order]+(features.seats?' · Seated totals':''));
+  if(features.launchers)lines.push('Private organizer shortcuts · '+creatorSlots403.filter((_,n)=>features.launchers&(1<<n)).join(', ')+'. Each opens your own setup for review before scheduling.');
   if(features.creator)lines.push('Organizer templates button visible to everyone. Only verified organizers can open the private creation controls.');
   if(features.seats)lines.push('Shows accepted Yes seats on the current date. Tentative and bench responses are excluded.');
   lines.push('Only published guild raids appear. Olympus checks the next eight dates every five minutes and edits one message in #raid-announcements.',
@@ -310,7 +316,7 @@ export async function board343(env:Env,a:GuildActor219,e:CalendarEvent219,value:
 }
 
 // A public button is only a route into the existing private menu. It never
-// signs for another actor, carries a slot or creates an event. Discord's
+// signs for another actor, carries a template body or creates an event. Discord's
 // interaction callback for this ID is always a new ephemeral reply.
 export async function boardCreator354(env:Env,a:GuildActor219,i:Interaction){
  const denied=()=>new OpsInput343('Open a current organizer board in Forever or use /raid hub.');
@@ -318,10 +324,15 @@ export async function boardCreator354(env:Env,a:GuildActor219,i:Interaction){
     i.application_id!==VERIFY_APP_ID||i.channel_id!==venue.channel||i.message?.channel_id!==venue.channel||
     i.member?.user.id!==a.id||!await guildStaffNow219(env,a))throw denied();
  const saved=await settings(env),b=saved.board;
- if(!b?.id||b.id!==i.message.id||b.state!=='live'||!boardFeatures354(b.style??plain354).creator||
-    i.data.custom_id!=='r222:creator354:'+b.mark||await readMessage(env,b.id)!==b.digest)throw denied();
+ if(!b?.id||b.id!==i.message.id||b.state!=='live'||!creatorButtons403(b.mark,b.style??plain354).some(btn=>btn.custom_id===i.data?.custom_id)||await readMessage(env,b.id)!==b.digest)throw denied();
  const issuer=await approval(env,saved);
  if(!issuer||!await permitted(env,issuer)||!await currentRaidParticipant338(env,a.id)||
     !await permissions(env,a.id)||!await guildStaffNow219(env,a))throw denied();
  if((await settings(env)).raw!==saved.raw)throw denied();
+ return creatorSlots403.find(slot=>i.data?.custom_id==='r222:creator354:'+b.mark+':'+slot);
+}
+export async function launchBoard403(env:Env,a:GuildActor219,i:Interaction){
+ const slot=await boardCreator354(env,a,i);
+ const {extraRaidHub330,extraRaidButton330}=await import('./raid-extra330');
+ return extraRaidHub330(env,a,{...i,data:{custom_id:extraRaidButton330(a,slot).custom_id,component_type:2}});
 }

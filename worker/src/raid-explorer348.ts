@@ -3,13 +3,14 @@
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
+import {cleanLabel,encodeCsv} from './raid-exports331';
 import {communityFeatures} from './community-context';
 import {RAID_ROLES,scanLimit,type RaidRole} from './community-directory';
 import {destination} from './community-event-delivery';
 import {OLYMPUS_FOREVER_ID,validForeverInstall} from './forever-discord';
 import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-command-authority219';
 import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
-import {markerPrefix219} from './guild-calendar-metadata219';
+import {markerPrefix219,rsvpPreferenceSql219} from './guild-calendar-metadata219';
 import {plainDiscordLabel280,safeDiscordText219} from './guild-utilities219';
 import {design354,matches354} from './raid-categories354';
 import {classes333,specs333,targets333} from './raid-signup-details333';
@@ -18,8 +19,8 @@ import {OpsInput343,type OpsView343} from './raid-ops-types343';
 
 const size=10,title='Roster explorer',purpose='raid-explorer348';
 const held=()=>new OpsInput343('Open an upcoming guild raid you created. Refresh the explorer if replies, settings or your organizer access changed.');
-type Reply={name:string;status:'yes'|'no'|'tentative';decision:'accepted'|'bench'|'declined'|null;
-  role:RaidRole|null;cls:string|null;spec:string|null;earlier:number;reserve:number;updated:number};
+type Reply={name:string;alias:string|null;status:'yes'|'no'|'tentative';decision:'accepted'|'bench'|'declined'|null;
+  role:RaidRole|null;preference?:string|null;cls:string|null;spec:string|null;earlier:number;reserve:number;updated:number};
 type Head={capacity:number|null;role_targets:string|null;signup_generation:number};
 const signed=(x:Reply)=>!x.earlier&&x.status!=='no';
 const accepted=(x:Reply)=>signed(x)&&x.decision==='accepted';
@@ -49,12 +50,13 @@ function describe(x:Reply){
   if(x.earlier)return name+'Earlier date · reconfirm';
   if(x.status==='no')return name+'Withdrawn / absent';
   const spec=x.cls&&specs333(x.cls)?.some(s=>s.key===x.spec)?'/'+x.spec:'';
-  return name+(x.cls??'no class')+spec+' · '+(x.role??'no role')+' · '+x.status+
+  return name+(x.cls??'no class')+spec+' · '+(x.preference==='melee'||x.preference==='ranged'?x.preference:x.role??'no role')+' · '+x.status+
     (x.reserve?' · requested reserve':'')+' · '+(x.decision??'undecided');
 }
 
 export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
-  const page=/^show:(\d{1,2}):(\d):([1-9]\d{0,3}):(\d{10}):([\w-]{43})$/.exec(value);
+  const mode=value.split(':')[0]!;
+  const page=/^(?:more|csv|json|show):(\d{1,2}):(\d{1,2}):([1-9]\d{0,3}):(\d{10}):([\w-]{43})$/.exec(value);
   const index=page?Number(page[1]):0,sort=page?Number(page[2]):0,n=page?Number(page[3]):1;
   const {dictionary}=await design354(env,a,e);
   const {groups}=dictionary;
@@ -63,7 +65,16 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
     return i===-1?groups.length:i;
   };
   const byGroup:[string,(x:Reply,y:Reply)=>number]=['My category order',(x,y)=>groupIndex(x)-groupIndex(y)];
-  const orders=groups.length?[...sorts,byGroup]:sorts;
+  const baseOrders=groups.length?[...sorts,byGroup]:sorts;
+  const orders:typeof sorts=[...baseOrders,
+    ['Specialization',(x,y)=>(x.spec??'~').localeCompare(y.spec??'~')],
+    ['RSVP',(x,y)=>Number(x.earlier)-Number(y.earlier)||x.status.localeCompare(y.status)],
+    ['Seat decision',(x,y)=>(x.decision??'~').localeCompare(y.decision??'~')],
+    ['Reserve requests first',(x,y)=>y.reserve-x.reserve],
+    ['Role then class',(x,y)=>sorts[2]![1](x,y)||sorts[1]![1](x,y)],
+    ['Melee / ranged',(x,y)=>(x.preference??x.role??'~').localeCompare(y.preference??y.role??'~')],
+    ['Name descending',(x,y)=>y.name.localeCompare(x.name)]
+  ];
   const category=groups[index-filters.length];
   const filter=filters[index]??(category?[category.label,(x:Reply)=>signed(x)&&matches354(category,x)] as const:undefined);
   const order=orders[sort],until=page?Number(page[4]):now()+180;
@@ -88,6 +99,9 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
     )
     SELECT CASE WHEN s.character_key IS NULL THEN ${eventParticipantNameSql226(env,'u')}
       ELSE (SELECT c.name FROM characters c WHERE c.name_key=s.character_key AND c.discord_id=s.discord_id) END name,
+      CASE WHEN s.character_key IS NOT NULL THEN (SELECT c.name FROM characters c WHERE c.name_key=s.character_key AND c.discord_id=s.discord_id)
+        WHEN u.nick IS NOT NULL AND lower(trim(u.nick))<>lower(trim(COALESCE(u.username,''))) THEN u.nick END alias,
+      CASE WHEN s.raid_role='damage' THEN ${rsvpPreferenceSql219()} END preference,
       s.status,s.decision,s.raid_role role,d.class_name cls,d.spec,s.rsvp_starts_at<>e.starts_at earlier,
       r.actor IS NOT NULL reserve,s.updated_at updated
     FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
@@ -103,8 +117,8 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const raid=head?.results[0] as Head|undefined,rows=result?.results as Reply[]|undefined;
   if(!raid||!rows||rows.length>limit)throw held();
   const snapshot=await sign(env.COOKIE_SECRET,purpose,JSON.stringify([...args,a.birth,a.generation,a.version,dictionary,raid,targets,rows]));
-  const mac=(f:number,s:number,p:number)=>[snapshot,f,s,p,until].join(':');
-  if(page&&!await verify(env.COOKIE_SECRET,purpose,mac(index,sort,n),page[5]!))throw held();
+  const mac=(f:number,s:number,p:number,m='show')=>[snapshot,f,s,p,until,m].join(':');
+  if(page&&!await verify(env.COOKIE_SECRET,purpose,mac(index,sort,n,mode),page[5]!))throw held();
   const counts=filters.map(([,test])=>rows.filter(test).length),seats=rows.filter(accepted);
   if(value==='categories'){
     const actions=await Promise.all(groups.map(async(g,i)=>{
@@ -118,6 +132,30 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
   const matches=rows.filter(filter[1]).sort((a,b)=>order[1](a,b)||a.name.localeCompare(b.name));
   const pages=Math.max(1,Math.ceil(matches.length/size));
   if(n>pages)throw held();
+  const nav=async(label:string,m:string,s=sort,p=n)=>({label,
+    value:[m,index,s,p,until,await sign(env.COOKIE_SECRET,purpose,mac(index,s,p,m))].join(':')});
+  const summary=filter[0]+' · '+matches.length+' · '+order[0]+' · page '+n+'/'+pages;
+  if(mode==='more'){
+    const actions=[await nav('Return to roster','show'),await nav('Export CSV','csv'),await nav('Export JSON','json')];
+    for(const [i,[name]] of orders.entries())if(i!==sort)actions.push(await nav('Sort · '+name,'show',i,1));
+    return {title:'Sort & export',lines:[summary,'Export the current filtered list, one page at a time. Only selected characters or distinct nicknames are included.'],actions};
+  }
+  if(mode==='csv'||mode==='json'){
+    // Never export login handles, notes, IDs, unselected alts or free text.
+    const records=matches.slice((n-1)*size,n*size).map(x=>({
+      name:cleanLabel(x.alias)||'Name withheld',role:x.preference==='melee'||x.preference==='ranged'?x.preference:x.role&&RAID_ROLES.includes(x.role)?x.role:'',
+      class:x.cls&&classes333.some(c=>c===x.cls)?x.cls:'',
+      spec:x.cls&&specs333(x.cls)?.some(s=>s.key===x.spec)?x.spec!:'',
+      reply:x.status,seat:x.decision??'undecided',reserve:!!x.reserve,earlier:!!x.earlier
+    }));
+    const copy=mode==='json'?JSON.stringify(records):
+      [encodeCsv(['name','role','class','spec','reply','seat','reserve','earlier']),
+        ...records.map(r=>encodeCsv(Object.values(r).map(String)))].join('\r\n');
+    const actions=[await nav('Return to roster','show'),await nav('Sort & export','more')];
+    if(n>1)actions.push(await nav('Previous export page',mode,sort,n-1));
+    if(n<pages)actions.push(await nav('Next export page',mode,sort,n+1));
+    return {title:'Private roster · '+mode.toUpperCase(),lines:[summary],copy,actions};
+  }
   const roles=raid.role_targets?JSON.parse(raid.role_targets):{};
   const composition=RAID_ROLES.map(role=>{
     const count=seats.filter(x=>x.role===role).length,target=roles[role];
@@ -146,9 +184,10 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
   if(n>1)choices.push(['Previous page',index,sort,n-1]);
   if(n<pages)choices.push(['Next page',index,sort,n+1]);
   filters.forEach(([name],i)=>{if(i!==index)choices.push([name+' ('+counts[i]+')',i,sort,1]);});
-  orders.forEach(([name],i)=>{if(i!==sort)choices.push(['Sort · '+name,index,i,1]);});
+  baseOrders.forEach(([name],i)=>{if(i!==sort)choices.push(['Sort · '+name,index,i,1]);});
   const actions=await Promise.all(choices.map(async([label,f,s,p])=>({label,
     value:['show',f,s,p,until,await sign(env.COOKIE_SECRET,purpose,mac(f,s,p))].join(':')})));
+  actions.push(await nav('Sort & export','more'));
   if(groups.length)actions.push({label:'My categories',value:'categories'});
   return {title:dictionary.title||title,lines,actions};
 }

@@ -5,19 +5,27 @@ import {FOREVER_RAID_CHANNEL,OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from './forever-d
 import {b64u} from './site-core';
 
 export const plain354='p0';
-export const boardStyle354=(s:unknown):s is string=>typeof s==='string'&&/^[pgbv][0-9c-f]$/.test(s);
+export const boardStyle354=(s:unknown):s is string=>typeof s==='string'&&/^[pgbv][0-9c-f][1-7]?$/.test(s);
 export function boardFeatures354(style:string){
  const mask=parseInt(style[1]!,16),color=style[0]==='g'?0xd9a84c:style[0]==='b'?0x7389e6:style[0]==='v'?0x24a38a:null;
- return {color,creator:!!(mask&1),order:(mask&2?1:0)+(mask&8?2:0),seats:!!(mask&4)};
+ return {color,launchers:Number(style[2]??'0'),creator:!!(mask&1),order:(mask&2?1:0)+(mask&8?2:0),seats:!!(mask&4)};
 }
 const heading='Olympus Forever · Upcoming guild raids';
-function launcher(mark:string):ActionRow[]{
- return [{type:1,components:[{type:2,label:'Organizer templates',style:2,custom_id:'r222:creator354:'+mark}]}];
+export const creatorSlots403=['progression','farm','pickup'] as const;
+export function creatorButtons403(mark:string,style:string){
+ const {creator,launchers}=boardFeatures354(style);
+ const make=(label:string,suffix='')=>({type:2 as const,label,style:2 as const,custom_id:'r222:creator354:'+mark+suffix});
+ return [...(creator?[make('Organizer templates')]:[]),...creatorSlots403.flatMap((slot,n)=>
+   launchers&(1<<n)?[make('Create · '+slot,':'+slot)]:[])];
+}
+function launcher(mark:string,style:string):ActionRow[]{
+ const components=creatorButtons403(mark,style);
+ return components.length?[{type:1,components}]:[];
 }
 export function boardBody354(text:string,style:string,mark:string){
- const {color,creator}=boardFeatures354(style),rich=color!==null;
+ const {color}=boardFeatures354(style),rich=color!==null;
  return {
-   content:rich?'':text,components:creator?launcher(mark):[],
+   content:rich?'':text,components:launcher(mark,style),
    embeds:rich?[{title:heading,description:text.split('\n').slice(1).join('\n'),color}]:[],
    allowed_mentions:{parse:[]},flags:rich?0:4
  };
@@ -54,7 +62,11 @@ export async function readBoardDigest354(m:unknown,id:string){
  const mark=/Board ([\w-]{10})$/.exec(text)?.[1];
  const creation=!!m.components?.length;
  if(creation&&!mark)return null;
- const body=boardBody354(text,style+(creation?'1':'0'),mark??'');
- if(!exactPayload({...m,embeds:[]},body.content,body.components))return null;
- return boardDigest354(body);
+ // Rebuild from the bounded set of allowed launcher combinations. Never
+ // accept a label, destination or custom ID supplied by a fetched message.
+ for(let n=creation?1:0;n<=(creation?15:0);n++){
+   const body=boardBody354(text,style+(n&1)+((n>>1)||''),mark??'');
+   if(exactPayload({...m,embeds:[]},body.content,body.components))return boardDigest354(body);
+ }
+ return null;
 }

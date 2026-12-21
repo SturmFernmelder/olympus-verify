@@ -3,7 +3,9 @@ import {assertGuildAnswer219} from '../src/guild-commands219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {forumOperation342} from '../src/raid-forum342';
-import {operations343} from '../src/raid-ops343';
+import {operations343,tools343} from '../src/raid-ops343';
+import {findTool403,equivalents403} from '../src/raid-finder403';
+import {findLoot403} from '../src/raid-loot403';
 import {checkHandoff391} from './raid_handoff391_runtime.mjs';
 
 export async function checkImport343(env,check,api,officerCookie,regularCookie,o,r){
@@ -21,6 +23,19 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    await fixture('ok');
    const e=(await readCalendar219(env,o,id))[0],call=(a,key,value='view',f={})=>operations343(env,a,e,key,value,f);
    const om=await menu(o),rm=await menu(r);
+   const aliases=Object.entries(equivalents403).flatMap(([key,names])=>names.map(name=>[key,name]));
+   check('all comparison actions have a distinct search alias with the primary destination first',
+     new Set(aliases.map(x=>x[1])).size===51&&aliases.every(([key,name])=>findTool403(tools343,'form','/'+name).jump[0]===key));
+   const find=(actor,query)=>call(actor,'find403','form',{query});
+   const loot=await findLoot403({...env,ASSETS:{fetch:async()=>Response.json([[223,'Star Bow','Ranged','Bow',70,60,4],[225,'Blue Bow','Ranged','Bow',52,49,3]])}},'epic bow');
+   check('legacy command discovery leads to permitted operations and item search resolves quality and type',
+     (await find(o,'/item')).shortcuts.some(t=>t.key==='itemlookup')&&
+     (await find(o,'/softres')).shortcuts[0].key==='softres'&&
+     !(await find(r,'/apikey refresh')).shortcuts?.some(t=>t.key==='serverapi')&&
+     loot.actions.length===1&&loot.actions[0].value==='item:223');
+   const times=await call(r,'ping403');
+   check('raid response time reports both services without offering staff tools to raiders',
+     times.lines[0].includes('Calendar database')&&times.lines[1].includes('Discord REST')&&!times.shortcuts?.length);
    check('raid operations use the current member or organizer menu',item(om,'Recurring signup posts')&&!item(rm,'Recurring signup posts')&&!!item(rm,'Instance lockouts'));
    const control=item(om,'Bring my Raid-Helper RSVP'),view=await press(o,control.custom_id);
    const modal=raidModal222({type:3,data:{custom_id:item(view,'Preview Raid-Helper connection').custom_id}},o);

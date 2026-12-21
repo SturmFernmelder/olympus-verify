@@ -61,6 +61,10 @@ export async function checkRaidResources343(env,check,o,r){
       check('private opt-in cannot prevent removal on loss of membership',!(await provider()).seat);
       await provider('ok');await test.consent('sync');
       check('access returns only while consent and membership are current',(await provider()).seat);
+      const beforeReset=(await pick('view')).actions[0].value;
+      await test.consent('pickagain');
+      check('reviewed private reset invalidates old preferences and pending actions while retaining the role',
+        !(await provider()).seat&&await refused(()=>pick(beforeReset))&&!!JSON.parse(await read(id)).role);
       await test.consent('reset');await test.consent('pick');
       check('reset and re-enable requires a new private choice',!(await provider()).seat);
       await pick((await pick('view')).actions[0].value);
@@ -142,6 +146,29 @@ export async function checkRaidResources343(env,check,o,r){
       check('a refused cleanup cannot replace a withdrawal or replay',(await personal(failed)).lines[1].includes('unconfirmed')&&await refused(()=>personal(failed)));
       await test.consent('sync');
       check('a retained reaction cannot override the raider’s private withdrawal',!(await provider()).seat);
+      await provider('ok');
+      const overrides=await personal(),follow=overrides.actions.find(x=>x.value.startsWith('follow:')).value;
+      await personal(follow);await test.consent('sync');
+      const opted=await personal(),revoke=opted.actions.find(x=>x.value.startsWith('revoke:')).value;
+      check('a signed return to reaction control restores only the caller’s temporary access',
+        (await provider()).seat&&await refused(()=>personal(follow))&&/^no:\d{10}:[\w-]{22}$/.test(opted.actions[0].value));
+      await provider('reactionPartial');await due(id);
+      const paused=await personal();
+      check('a follower can still withdraw while the reaction list is unavailable',
+        paused.actions.length===1&&paused.actions[0].value.startsWith('no:')&&
+        !paused.lines.join().includes('withdrawal is saved')&&await refused(()=>personal(revoke)));
+      await personal(paused.actions[0].value);await due(id);
+      check('an explicit withdrawal from reaction mode takes effect during the outage',
+        !(await provider()).seat&&!(await personal()).actions);
+      await provider('ok');await test.consent('sync');
+      await personal((await personal()).actions.find(x=>x.value.startsWith('follow:')).value);
+      await test.consent('sync');
+      const freshRemoval=(await personal()).actions.find(x=>x.value.startsWith('revoke:')).value;
+      const removed=await personal(freshRemoval);
+      await test.consent('sync');
+      check('a single personal withdrawal clears just their check and preserves their seat',
+        !(await provider()).seat&&removed.lines[1].includes('was cleared')&&await refused(()=>personal(freshRemoval))&&
+        await db.prepare("SELECT decision FROM community_event_signups WHERE event_id=? AND discord_id=?").bind(id,r.id).first('decision')==='accepted');
       await provider('noEmoji');
       await test.consent('reset');
       check('reviewed reset restores standard accepted-seat behavior',(await provider()).seat&&!JSON.parse(await read(id)).reaction);

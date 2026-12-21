@@ -37,7 +37,7 @@ function parse(i:Interaction,a:GuildActor219){
    calendarKind341(match[3]!)!==(match[4]==='-')||(match[6]==='-'&&Number(match[5])>0))throw Error('Open the export again from your raid hub.');
  return {kind:match[3] as Kind,ref:match[4]!,page:Number(match[5]),anchor:match[6]!,until:Number(match[2])};
 }
-const cleanLabel=(value:unknown):string=>{
+export const cleanLabel=(value:unknown):string=>{
  if(typeof value!=='string')return '';
  const s=value.normalize('NFKC').trim();
  // Only calendar labels and roster display fields reach this formatter. Suppress
@@ -45,7 +45,7 @@ const cleanLabel=(value:unknown):string=>{
  if(!s||/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}`@]/u.test(s)||/^[=+\-]/.test(s)||/(?:https?:\/\/|www\.|discord\.(?:gg|com)\/|mailto:|[\p{L}\d]#\d{4}\b|(?:\d[\s.()-]*){7,}|<[^>]+>)/iu.test(s))return '';
  return Array.from(s).slice(0,80).join('');
 };
-const encodeCsv=(cells:string[])=>cells.map(v=>'"'+v.replace(/"/g,'""')+'"').join(',');
+export const encodeCsv=(cells:string[])=>cells.map(v=>'"'+v.replace(/"/g,'""')+'"').join(',');
 function csvPages(headers:string[],rows:string[][],pageLength=1470):string[]{
  const head=encodeCsv(headers);
  const pages:string[]=[];let part=head;

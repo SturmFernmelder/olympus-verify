@@ -30,6 +30,16 @@ module.exports=()=>{
       else if(input.mode)mode=input.mode;
       return Response.json({role,room:roomView(),seat,writes,lapseObserved:mode==='voiceRechecked'});
     }
+    if(mode==='audience403'&&request.headers.get('Authorization')==='Bot synthetic-signup-deadline'&&request.method==='GET'){
+      const role403='800000000000403001';
+      if(p===appRole)return Response.json([{id:role403,name:'Practice team',managed:false}]);
+      if(p===path+'/members'&&u.search==='?limit=1000&after=0'){
+        const list=Array.from({length:32},(_,i)=>({user:{id:'8000000003440000'+String(i+1).padStart(2,'0'),bot:i===3},
+          roles:[role403],pending:i===4,communication_disabled_until:i===5?'2999-01-01T00:00:00Z':null}));
+        return Response.json(list);
+      }
+      return null;
+    }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
     const method=request.method;

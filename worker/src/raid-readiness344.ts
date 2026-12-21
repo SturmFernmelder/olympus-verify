@@ -18,6 +18,22 @@ import {archiveSummary350} from './raid-archive349';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {OpsInput343,type OpsView343} from './raid-ops-types343';
 
+// The interaction Worker has no persistent gateway connection. Measure the
+// two round trips that this organizer or raider can actually exercise.
+export async function ping403(env:Env,a:GuildActor219,e:CalendarEvent219,value:string):Promise<OpsView343>{
+  if(value!=='view')throw held();
+  const initial=Date.now();
+  const [date]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 AS ok FROM community_events WHERE id=? AND retain_until>unixepoch()').bind(e.id)]);
+  if(!date?.results.length)throw held();
+  const middle=Date.now();
+  const r=await discord(env,'GET','/users/@me',undefined,AbortSignal.timeout(4000)).catch(()=>null);
+  const end=Date.now(),ok=r?.status===200&&obj(r.value)&&r.value.id===bot&&r.value.bot===true;
+  return {title:'Raid service response times',lines:['Calendar database · '+(middle-initial)+' ms',
+    'Discord REST · '+(ok?'available':'unavailable')+' · '+(end-middle)+' ms',
+    'Both checks · '+(end-initial)+' ms. Excludes your connection to Olympus.'],
+    actions:[{label:'Measure again',value:'view'}],jump:['readiness']};
+}
+
 const read=(1n<<10n)|(1n<<16n),send=1n<<11n;
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const snow=(v:unknown):v is string=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test(v);

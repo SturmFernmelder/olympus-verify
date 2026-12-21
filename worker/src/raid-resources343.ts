@@ -404,8 +404,9 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
     if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s))actions.push({label:'Review seat sync',value:'sync'});
     if(!q.closingHold&&q.role&&(!q.voice||q.room)&&q.owner===owner&&current(s)){
       if(!q.choice)actions.push({label:'Review private button or menu opt-in',value:'pick'});
+      else actions.push({label:'Review clearing private opt-ins',value:'pickagain'});
       if(q.reaction||q.choice)actions.push({label:'Review reset to all accepted seats',value:'reset'});
-      else if(post)actions.push({label:'Review requiring ✅ for access',value:'optin'});
+      if(!q.reaction&&post)actions.push({label:'Review requiring ✅ for access',value:'optin'});
     }
     if(q.role)actions.push({label:'Review early cleanup',value:'end'});
   }
@@ -427,8 +428,11 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
     JSON.stringify([guild,bot,owner,s.revision,raw,op,until,s.accepted,opt?post?.thread:null]));
   if(time===undefined){
     const until=Math.min(a.deadline,now()+180);
-    const choice=op==='pickrole'?'Create private opt-in role':op==='pickvoice'?'Create opt-in role and room':op==='pick'?'Require private opt-in':op==='reset'?'Give all eligible seats access':op==='optin'?'Require ✅ on this post':op==='optvoice'?'Create opt-in role and room':op==='optrole'?'Create opt-in role':op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
-    if(opt&&post)lines.push('Require ✅ on the original #raid-signups message '+post.thread+'. Only accepted Yes seats qualify. Holders without that reaction lose temporary access. My temporary role lets them opt in privately and clear their own ✅.');
+    const choice=op==='pickagain'?'Require fresh private choices':op==='pickrole'?'Create private opt-in role':op==='pickvoice'?'Create opt-in role and room':op==='pick'?'Require private opt-in':op==='reset'?'Give all eligible seats access':op==='optin'?'Require ✅ on this post':op==='optvoice'?'Create opt-in role and room':op==='optrole'?'Create opt-in role':op==='end'?'Retire role and any room':op==='sync'?'Sync accepted seats':op==='voice'?'Create role and voice room':'Create role only';
+    if(opt&&post)lines.push('Use ✅ on the original #raid-signups message '+post.thread+'. Only accepted Yes seats qualify. Saved private choices still override reactions. Other holders without ✅ lose temporary access. My temporary role can clear your own ✅.');
+    if(op==='optin'&&q?.choice)lines.push('Existing private opt-ins and withdrawals carry over. Raiders who have no saved choice will follow the ✅ on the original post.');
+    if(op==='pick'&&q?.reaction)lines.push('Switching to private access resets previous choices. Everyone must opt in again. Existing ✅ reactions stay on the post but no longer control access.');
+    if(op==='pickagain')lines.push('This resets every previous private choice. All holders lose temporary access until they opt in again. This does not change their signups or seats.');
     if(op.startsWith('pick'))lines.push('Existing holders without an explicit private choice will lose this temporary role. Each accepted Yes seat must opt in under My temporary role. Earlier reactions do not carry over.');
     if(op==='reset')lines.push('Remove the opt-in requirement. Every eligible accepted seat can now receive this role even without reacting.');
     if(fresh){
@@ -446,7 +450,8 @@ export async function resources343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   if(opt){
     if(!post)throw changed();
     await readReactions348(env,e.id,e.revision,post.thread).catch(()=>{throw new OpsInput343('Could not verify the original Discord post and its reactions. No mode change was saved.');});
-    job.reaction=post.thread;job.recovery=randomToken();
+    // Keep an explicit private withdrawal across the switch to reactions.
+    job.reaction=post.thread;job.recovery=job.choice??randomToken();delete job.choice;
   }
   if(op==='reset'||op.startsWith('pick')){
     delete job.choice;delete job.reaction;delete job.recovery;delete job.optIns;
@@ -473,7 +478,7 @@ async function selectedSeats354(env:Env,id:string,q:Entry,seats:Map<string,Seat>
     if(keys.get(row.key)===row.updated_by&&c.starts===q.starts&&c.eventId===id&&c.retain>now()){
       if(c.choice==='yes')selected.add(row.updated_by);
       else if(c.choice==='no')selected.delete(row.updated_by);
-      else throw changed();
+      else if(!q.reaction||c.choice!=='follow')throw changed();
     }
   }
   return selected;
@@ -502,24 +507,33 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
   // saves a private override. Never infer an opt-in from a deleted reaction.
   const reactions=q.reaction&&!withdrawalOnly?await readReactions348(env,e.id,e.revision,q.reaction).catch(()=>null):null;
   const reacted=!!reactions?.has(a.id);
-  if(q.reaction&&!reactions&&(!old||JSON.parse(old).choice!=='yes')){
+  const offline=!!q.reaction&&!reactions;
+  // Missing evidence can never authorize access. A holder who follows the
+  // original reaction may still withdraw while Discord reads are on hold.
+  if(offline&&old&&JSON.parse(old).choice==='no'){
     if(value!=='view')throw changed();
-    return {title,lines:[old?'Your withdrawal is saved.':'The reaction list is unavailable.','Ask the organizer to check the original post and run seat sync. New requests are paused.']};
+    return {title,lines:['Your withdrawal is saved.','Ask the organizer to check the original post and run seat sync. New requests are paused.']};
   }
-  const yes=old?JSON.parse(old).choice==='yes':reacted,verb=yes?'no':'yes';
+  // A follow marker preserves replay protection while restoring the live
+  // reaction as the source of consent. Never delete the signed generation.
+  const override=!!old&&JSON.parse(old).choice!=='follow';
+  const yes=override?JSON.parse(old!).choice==='yes':reacted,verb=yes||offline?'no':'yes';
   const expAt=Math.min(a.deadline,now()+180);
-  const recovery=async(op:string,at:number)=>op+':'+at+':'+await sign(env.COOKIE_SECRET,'reaction-recovery355',
-    JSON.stringify([key,old,a.version,e.revision,at,op,reacted]));
-  const clear=value.startsWith('clear:'),remember=value.startsWith('remember:');
+  const recovery=async(op:string,at:number)=>op+':'+at+':'+(await sign(env.COOKIE_SECRET,'reaction-recovery355',
+    JSON.stringify([key,old,a.version,e.revision,at,op,reacted,q.reaction]))).slice(0,op==='yes'||op==='no'?22:43);
+  const revoke=value.startsWith('revoke:'),follow=value.startsWith('follow:');
+  const clear=revoke||value.startsWith('clear:'),remember=value.startsWith('remember:');
   const signed=async(exp:number)=>verb+':'+exp+':'+(await sign(env.COOKIE_SECRET,'role-confirm354',JSON.stringify([key,old,a.version,e.revision,exp,verb]))).slice(0,22);
   if(q.reaction&&value==='view'){
-    const actions=[{label:yes?'Withdraw temporary access':'Restore my temporary opt-in',value:await recovery(verb,expAt)}];
+    const actions=[{label:verb==='no'?'Withdraw temporary access':'Restore my temporary opt-in',value:await recovery(verb,expAt)}];
     if(reacted){
-      if(!old)actions.push({label:'Keep my access privately and leave ✅',value:await recovery('remember',expAt)});
+      if(!override)actions.push({label:'Keep my access privately and leave ✅',value:await recovery('remember',expAt)});
+      if(yes)actions.push({label:'Withdraw and clear my ✅',value:await recovery('revoke',expAt)});
       actions.push({label:'Save my current choice and clear my ✅',value:await recovery('clear',expAt)});
     }
-    if(!reactions)return {title,lines:['Reactions are on hold. You can still withdraw your saved temporary access.'],actions};
-    return {title,lines:[yes?'Opted in.':'No active request.',old?'Your private choice overrides ✅. Use this menu to change it.':
+    if(!reactions)return {title,lines:['The reaction list is unavailable. You can still withdraw temporary access. New requests are paused.'],actions};
+    if(override)actions.push({label:reacted?'Use ✅ again · opt in':'Use ✅ again · withdraw until I react',value:await recovery('follow',expAt)});
+    return {title,lines:[yes?'Opted in.':'No active request.',override?'Your private choice overrides ✅. Use ✅ again lets the original post control your access.':
       reacted?'Removing ✅ withdraws access unless you save a private choice.':'You can restore a lost reaction here, even if the original ✅ disappeared.',
       'Saving a choice makes it private for this temporary role. Clear removes only your own ✅ from the original post. The next seat check applies access. Your signup stays unchanged.'],actions};
   }
@@ -528,9 +542,10 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
   const exp=Number(value.split(':')[1]);
   if(!Number.isSafeInteger(exp)||exp<=now()||exp>now()+180)throw changed();
   if(q.reaction){
-    if((clear||remember)&&!reacted||remember&&old||value!==await recovery(clear?'clear':remember?'remember':verb,exp))throw changed();
+    if((clear||remember)&&!reacted||remember&&override||revoke&&!yes||follow&&(!override||!reactions)||
+       value!==await recovery(revoke?'revoke':follow?'follow':clear?'clear':remember?'remember':verb,exp))throw changed();
   }else if(value!==await signed(exp))throw changed();
-  const choice=clear||remember?(yes?'yes':'no'):verb;
+  const choice=follow?'follow':revoke?'no':clear||remember?(yes?'yes':'no'):verb;
   const row=JSON.stringify({eventId:e.id,starts:s.starts,retain:q.expires,revision:s.revision,choice,nonce:randomToken()});
   const [out]=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at,updated_by)
     SELECT ?1,?2,unixepoch(),?3 WHERE (SELECT value FROM site_settings WHERE key=?1) IS ?4
@@ -541,7 +556,7 @@ export async function myRole354(env:Env,a:GuildActor219,e:CalendarEvent219,value
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by=?3`)
     .bind(key,row,a.id,old??null,prefix+e.id,raw!,e.id,e.revision)]);
   if(!out?.meta.changes)throw changed();
-  const feedback=choice==='no'?'Withdrawal recorded.':'Opt-in recorded.';
+  const feedback=follow?'Private override cleared. Your ✅ on the original post now controls access.':choice==='no'?'Withdrawal recorded.':'Opt-in recorded.';
   // Save before removing. Recheck post ownership, seat and the exact intent.
   // An uncertain DELETE is never retried by cron or a replay of this click.
   if(clear&&q.reaction){

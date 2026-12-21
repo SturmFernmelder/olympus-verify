@@ -21,7 +21,7 @@ const held=()=>new OpsInput343('Check the event, your access, the player and any
 const display=(s:string)=>safeDiscordText219(plainDiscordLabel280(s.replace(/[\[\]\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\d{15,}/g,'…').replace(/https?:\S+/gi,'…'),32),48)||'Player';
 export const invitationForm354:OpsForm343={title:'Preview invitations',fields:[
   ['source','Discord ID or previous Olympus event ID',22,true],
-  ['choice','Optional role for one player',9,false]
+  ['choice','Role or copy pool (yes, bench, tentative)',9,false]
 ]};
 type Player=[id:string,name:string,preference:string,birth:string,generation:string|null];
 const eligible=(env:Env)=>`${eventParticipantSql226(env,'u.discord_id')}
@@ -42,22 +42,35 @@ const available=`iv.updated_by=u.discord_id AND iv.key GLOB ?4||'*'
 // Bind the complete eligible set in the SELECT and recheck inside the INSERT.
 // One source can have at most 100 accepted seats. Existing replies, including
 // withdrawals, take precedence. Never infer the melee/ranged split for damage.
-function pool(env:Env,copy:boolean){
+// Each roster import requires personal confirmation. Restrict the optional
+// source to current responses on a raid owned by this same organizer.
+const cohorts403=['accepted','yes','bench','tentative','pending','all'] as const;
+function pool(env:Env,copy:boolean,cohort:number=0){
+  const match=[
+    "s.status='yes' AND s.decision='accepted'",
+    "s.status='yes'",
+    "s.decision='bench'",
+    "s.status='tentative'",
+    's.decision IS NULL',
+    '1'
+  ][cohort];
+  if(!match)throw held();
   const prior=copy?`JOIN community_event_signups s ON s.discord_id=u.discord_id AND s.event_id=?6
     JOIN community_events p ON p.id=s.event_id AND p.created_by=?5 AND p.id<>?1 AND p.status='scheduled'
     AND p.retain_until>unixepoch() AND p.op_id NOT LIKE 'team316:%'
     AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=p.id)
-    AND s.status='yes' AND s.decision='accepted' AND p.starts_at=s.rsvp_starts_at`:'';
+    AND s.status IN ('yes','tentative') AND s.decision IS NOT 'declined' AND (${match})
+    AND p.starts_at=s.rsvp_starts_at`:'';
   const preference=copy?`CASE WHEN s.raid_role IN ('tank','healer') THEN s.raid_role
     WHEN s.raid_role='damage' AND ${rsvpPreferenceSql219()} IN ('melee','ranged') THEN ${rsvpPreferenceSql219()} ELSE '' END`:'?7';
   return `(SELECT json_group_array(entry) FROM (SELECT json_array(u.discord_id,${eventParticipantNameSql226(env,'u')},
-    ${preference},u.account_incarnation,ps.generation) entry FROM site_users u ${prior}
+    ${preference},u.account_incarnation,ps.generation${copy?',s.revision,s.decision_revision,p.revision,p.starts_at,s.status,s.decision':''}) entry FROM site_users u ${prior}
     LEFT JOIN privacy_subjects ps ON ps.subject_id=u.discord_id
     WHERE ${copy?"?7=''":"u.discord_id=?6"} AND ${eligible(env)}
       AND NOT EXISTS(SELECT 1 FROM community_event_signups x WHERE x.event_id=?1 AND x.discord_id=u.discord_id)
       AND NOT EXISTS(SELECT 1 FROM site_settings iv WHERE ${available})
       AND (SELECT count(*) FROM site_settings lim WHERE lim.updated_by=u.discord_id AND lim.key GLOB '${prefix}*')<24
-    ORDER BY u.discord_id LIMIT 101))`;
+    ORDER BY ${copy?'s.updated_at,':''}u.discord_id LIMIT 101))`;
 }
 
 // The website uses the same participant proof, retention and reply format.
@@ -144,8 +157,8 @@ export async function invites354(env:Env,a:GuildActor219,e:CalendarEvent219,valu
       return {title,lines:['Invitation withdrawn. No reply or seat was changed.'],actions:[home]};
     }
     const total=rows[0]?.total??0;
-    lines.push('Invite one eligible Discord account or copy up to 100 accepted Yes seats from a guild raid you created.',
-      'Suggested roles are tank, healer, melee or ranged. Each invited person chooses their own reply here. No message is sent.',
+    lines.push('Enter one Discord ID and optionally tank, healer, melee or ranged. For a raid ID, leave the role blank for accepted Yes seats or choose yes, bench, tentative, pending or all.',
+      'Copy up to 100 eligible players in reply order. Skips declines, absences and old dates. Each person confirms separately. No messages.',
       total+' invited without a reply'+(total>12?' · page '+(page+1):''));
     for(const [i,r] of rows.entries()){
       const label=(i+1)+'. '+display(r.name);
@@ -156,21 +169,23 @@ export async function invites354(env:Env,a:GuildActor219,e:CalendarEvent219,valu
     if((page+1)*12<total)actions.push({label:'More invitations',value:'list:'+(page+1)});
     return {title,lines,actions,form:true};
   }
-  const saved=/^send:([\w-]{17,22}):([0-4]):/.exec(value);
+  const saved=/^send:([\w-]{17,22}):([0-5]):/.exec(value);
   const source=saved?.[1]??fields.source??'',copy=/^[\w-]{22}$/.test(source);
-  const suggestion=saved?choices[Number(saved[2])-1]??'':(fields.choice??'').toLowerCase();
-  if(!saved&&value!=='form'||!copy&&!/^[1-9]\d{16,19}$/.test(source)||suggestion&&(copy||!choices.slice(0,4).includes(suggestion)))throw held();
-  const snap=pool(env,copy);
+  const input=(fields.choice??'').toLowerCase();
+  const cohort=copy?(saved?Number(saved[2]):cohorts403.findIndex(c=>c===(input||'accepted'))):0;
+  const suggestion=copy?'':saved?choices[Number(saved[2])-1]??'':input;
+  if(!saved&&value!=='form'||!copy&&!/^[1-9]\d{16,19}$/.test(source)||suggestion&&!choices.slice(0,4).includes(suggestion))throw held();
+  const snap=pool(env,copy,cohort);
   const params=[...args,source,suggestion];
   const [result]=await guildActorBatch219(env,a,[env.DB.prepare('SELECT '+snap+' roster FROM community_events e WHERE '+owned).bind(...params)]);
   const raw=(result?.results[0] as {roster?:unknown}|undefined)?.roster;
   if(typeof raw!=='string')throw held();
   const rows:Player[]=JSON.parse(raw).map((entry:string)=>JSON.parse(entry));
   if(!rows.length||rows.length>100)throw new OpsInput343('No available invitees or more than 100 seats. Check eligibility, your event ID, current replies and invitations. Each player can have 24 invitations pending cleanup.');
-  const command='send:'+source+':'+(choices.indexOf(suggestion)+1);
+  const command='send:'+source+':'+(copy?cohort:choices.indexOf(suggestion)+1);
   if(!saved){
-    return {title:'Review invitations',lines:[rows.length+' eligible players. Existing replies and invitations are skipped. No signup or seat will be copied.',
-      ...rows.map(p=>plainDiscordLabel280(display(p[1]),24)+(p[2]?' · '+p[2]:''))],actions:[{label:'Add '+rows.length+' private invitations',value:await issue(command,[row.version,raw])},home]};
+    return {title:'Review invitations',lines:[(copy?'Copy · '+cohorts403[cohort]+' · ':'')+rows.length+' eligible players. Existing replies and invitations are skipped. No signup or seat will be copied.',
+      ...rows.map(p=>plainDiscordLabel280(display(p[1]),22)+(p[2]?' · '+p[2]:''))],actions:[{label:'Add '+rows.length+' private invitations',value:await issue(command,[row.version,raw])},home]};
   }
   const until=await consume(command,[row.version,raw]);
   const [sent]=await guildActorBatch219(env,a,[env.DB.prepare(`WITH allowed AS MATERIALIZED (
