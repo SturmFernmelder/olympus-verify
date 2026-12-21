@@ -40,7 +40,7 @@ function sourceGraph(logs) {
       target: ts.ScriptTarget.ES2022 } }).outputText;
     vm.runInContext('(function(require,module,exports){' + js + '\n})', context, { filename: name })(q => {
       if (q === 'node:async_hooks') return require(q);
-      if (q === '../public/static/raid-art357.js' || q === '../public/static/titan-roles402.js') return require(q);
+      if (q === '../public/static/raid-art357.js' || q === '../public/static/titan-roles402.js' || q === '../public/static/titan-bosses404.js') return require(q);
       if (!q.startsWith('./')) throw Error('external source dependency refused');
       return load(q.slice(2));
     }, module, module.exports);
