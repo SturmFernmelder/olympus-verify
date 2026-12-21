@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".402", date: "2026-12-20", lines: [
+    "Titan Vanguard’s three pilot organizers can edit a shared lineup from any device. The planner checks the saved version before applying edits and shows conflicts.",
+    "Plan each day in your own time zone alongside Chicago time, identify other teams and review compatible roles. Set composition targets and see which classes and specializations might help."
+  ]},
   {build: ".401", date: "2026-12-20", lines: [
     "Titan Vanguard organizers can reopen private lineup drafts in the same browser for 35 days after editing. Reopening checks each seat against current availability and offered roles."
   ]},

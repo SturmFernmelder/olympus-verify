@@ -1,6 +1,7 @@
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {cleanTimeZone} from './site-data';
 import {DISCORD_BOT_OWNER_225} from './discord-command-owner225';
+import {rolesFor402,flexFor402} from '../public/static/titan-roles402.js';
 
 // Bind invitations to immutable Discord accounts, never a handle, role, or link.
 // These are account selectors, not secrets or bearer credentials.
@@ -18,7 +19,6 @@ export async function invited400(id:string) {
 export const character400=(id:string)=>'c.discord_id='+id+" AND c.status='member' AND c.verified_at IS NOT NULL "+
   'AND c.guid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM characters d WHERE d.guid=c.guid AND d.name_key<>c.name_key)';
 
-const roles=['tank','healer','melee','ranged'];
 const name=(v:unknown):v is string=>typeof v==='string'&&/^\p{L}[\p{L}\p{M}'’-]{0,23}$/u.test(v);
 function fields(v:unknown,limit:number):v is string {
   return typeof v==='string' && v.trim()===v && v.length<=limit &&
@@ -29,25 +29,28 @@ function subset<T>(v:unknown,options:T[]):v is T[] {
 }
 export function titanAnswer400(input:unknown) {
   if(!input||typeof input!=='object'||Array.isArray(input))return null;
-  if(Object.keys(input).sort().join(',')!=='cls,first,flex,guild,hours,last,lead,linked,notes,other,role,sizes,spec,standby,zone')return null;
-  const {first,last,guild,linked,cls,spec,role,flex,sizes,other,lead,standby,notes,zone,hours}=input as Record<string,unknown>;
+  if(Object.keys(input).sort().join(',')!=='cls,first,flex,guild,hours,last,lead,linked,notes,other,otherTeams,role,sizes,spec,standby,zone')return null;
+  const {first,last,guild,linked,cls,spec,role,flex,sizes,other,otherTeams,lead,standby,notes,zone,hours}=input as Record<string,unknown>;
   if(!name(first)||!name(last)||!fields(guild,48)||!guild||typeof linked!=='boolean'||
     (linked && guild!=='OLYMPUS PRIME')||typeof cls!=='string'||!Object.hasOwn(APPLICATION_SPECS_219,cls)||
     typeof spec!=='string'||!APPLICATION_SPECS_219[cls]!.some(v=>v.key===spec)||
-    typeof role!=='string'||!roles.includes(role)||!subset(flex,roles)||flex.includes(role)||
+    typeof role!=='string'||!rolesFor402(cls,spec).includes(role)||!subset(flex,flexFor402(cls,role))||
     !subset(sizes,[40,20,10])||!subset(other,[40,20,10])||other.some(s=>sizes.includes(s))||
+    !otherTeams||typeof otherTeams!=='object'||Array.isArray(otherTeams)||Object.keys(otherTeams).length!==other.length||
+    !Object.entries(otherTeams).every(([size,team])=>other.some(n=>String(n)===size)&&(team==='olympus'||team==='outside'))||
     !subset(lead,[20,10])||lead.some(s=>!sizes.includes(s))||typeof standby!=='boolean'||!fields(notes,160)||
     typeof zone!=='string'||zone!==cleanTimeZone(zone)||typeof hours!=='string'||!/^[01]{168}$/.test(hours))return null;
-  return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,standby,notes}};
+  return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,otherTeams,standby,notes}};
 }
-type PilotRow={name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
+type PilotRow={ref402?:string;name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
 export async function person400(r:PilotRow,viewer:string) {
   const p=JSON.parse(r.profile);
   // Persisted seats belong to the chosen character on this account. A new
   // character or loss of a verified link requires a fresh organizer choice.
   const id=(await digest(JSON.stringify(['draft401',viewer,r.key,p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
-  return {id,accountLabel:r.name,name:p.first+' '+p.last,
+  const sharedId=(await digest(JSON.stringify(['titan402',r.key,r.ref402??'',p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
+  return {id,sharedId,accountLabel:r.name,name:p.first+' '+p.last,
     verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
-    lead:p.lead,other:p.other,standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
+    lead:p.lead,other:p.other,otherTeams:p.otherTeams??{},standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
     hours:r.hours,zone:r.zone,updated:r.updated};
 }

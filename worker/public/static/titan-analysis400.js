@@ -4,7 +4,8 @@ import { openDrafts401 } from "./titan-drafts401.js";
 import { weekMonday, weekShift, weeklyMap, weeklyRanges } from "./weekly-time394.js";
 import { createDraft394, rateDraft394 } from "./raid-composition394.js";
 import { raidArt357 } from "./raid-art357.js";
-import { raidClasses357 } from "./raid-ui357.js";
+import { raidClasses357, raidSpecIcons357 } from "./raid-ui357.js";
+import { flexFor402, rolesFor402 } from "./titan-roles402.js";
 
 const raids = { 40: "Onyxia’s Lair", 20: "Hyjal Summit", 10: "Barrow Deeps" };
 const encounters = { 40: "ONY", 20: "HYJAL", 10: "BD" };
@@ -23,12 +24,24 @@ const labelTime = (start, duration, timeZone) => {
   return clock.format(start * 1000) + " – " + clock.format((start + duration * 3600) * 1000);
 };
 
-function targetsFor(size) {
+export function targets402(size, input) {
   if (![10,20,40].includes(size)) throw new RangeError("invalid_size");
+  if (input !== undefined) {
+    if (!input || Array.isArray(input) || Object.keys(input).length !== roles.length ||
+        !roles.every(r => Object.hasOwn(input, r) && Number.isInteger(input[r]) && input[r] >= 0 && input[r] <= size) ||
+        roles.reduce((n,r) => n + input[r], 0) !== size) throw new RangeError("invalid_targets");
+    return Object.fromEntries(roles.map(r => [r, input[r]]));
+  }
   const { tank, healer, damage } = createDraft394({ capacity:size }).targets;
   const ranged = Math.ceil(damage / 2);
   return { tank, healer, melee:damage - ranged, ranged };
 }
+
+// Share the damage budget in proportion to the requested range split.
+// The assignment and the score both use this denominator. A type with
+// zero seats is never requested and contributes no points.
+const budget = (targets, r) => broad(r) === "damage" ? targets.melee + targets.ranged : targets[r];
+const needed = (role,n) => n + " " + (broad(role) === "damage" ? labels[role] : role + (n === 1 ? "" : "s"));
 
 // Minimum-cost assignment with rectangular rows <= columns. A free player
 // can be rearranged along a whole chain of flex choices to cover a shortage.
@@ -67,14 +80,10 @@ function assignment(cost) {
   return result;
 }
 
-function recommend(pool, size) {
+function recommend(pool, size, targets) {
   if (!pool.length) return [];
-  const targets = targetsFor(size);
   const seats = roles.flatMap(role => Array(targets[role]).fill(role));
-  // Each broad role gets an equal share of the composition rating. 168
-  // is divisible by every target (2/2/6, 2/4/14, 4/8/28). Even its smallest
-  // unit outweighs all 40 tie-breaks combined.
-  const missed = role => 168000000 / (broad(role) === "damage" ? targets.melee + targets.ranged : targets[role]);
+  const missed = role => 168000000 / budget(targets, role);
   const repeats = new Map();
   const duplicate = pool.map(p => {
     const key = p.cls + "/" + p.role;
@@ -83,14 +92,13 @@ function recommend(pool, size) {
     return Math.min(count, 40);
   });
   const map = new Map();
-  for (const role of roles) {
+  for (const role of roles.filter(r => targets[r] > 0)) {
     const options = pool.map((p, i) => {
       const offered = choices(p);
-      const duty = offered.includes(role) ? role : offered.find(r => broad(r) === broad(role)) ?? p.role;
-      // Role coverage first, then DPS mix, previous attendance and lead
-      // interest. Use a flex option only to improve fit.
-      const miss = broad(duty) !== broad(role);
-      const cost = (miss ? missed(role) : duty === role ? 0 : 4000) +
+      const duty = offered.includes(role) ? role : p.role;
+      // Match the exact duty first. Returning players and lead volunteers
+      // retain priority when two assignments offer equal coverage.
+      const cost = (duty === role ? 0 : missed(role)) +
         (isPrior(p, size) ? 0 : 80) + (volunteer(p, size) ? 0 : 2) +
         (duty !== p.role ? 1 : 0) + duplicate[i] / 2048;
       return { duty, cost };
@@ -103,8 +111,7 @@ function recommend(pool, size) {
   return picks.flatMap((ix, i) => ix < pool.length ? [{ person:pool[ix], role:map.get(seats[i])[ix].duty }] : []);
 }
 
-function summarize(slots, size) {
-  const targets = targetsFor(size);
+function summarize(slots, size, targets) {
   const active = slots.filter(Boolean);
   const count = Object.fromEntries(roles.map(role => [role, active.filter(s => s.role === role).length]));
   const players = slots.map(s => s && { cls:s.person.cls, role:broad(s.role), distance:s.role,
@@ -114,13 +121,18 @@ function summarize(slots, size) {
   const leads = active.filter(s => volunteer(s.person, size));
   const prior = active.filter(s => isPrior(s.person, size)).length;
   const mix = roles.reduce((sum, r) => sum + Math.min(count[r], targets[r]), 0);
+  const requested = roles.filter(r => targets[r] > 0);
+  const weight = new Set(requested.map(broad)).size;
+  const coverage = requested.reduce((n,r) => n + Math.min(count[r], targets[r]) / budget(targets, r), 0);
+  rating.rating = mix === size ? 100 : Math.min(99, Math.round(40 * active.length / size + 60 * coverage / weight));
+  rating.needs = requested.filter(r => targets[r] > count[r]).map(r => needed(r, targets[r] - count[r]));
   return { targets, count, report:rating, prior, leads, mix, filled:active.length };
 }
 
 // Cache identical pools. Time overlap is for the entire real window, down
 // to the quarter hour, even if local clock changes or the week rolls over.
-export function analyze400(people, size, monday, duration) {
-  targetsFor(size);
+export function analyze400(people, size, monday, duration, goals) {
+  const targets = targets402(size, goals);
   if (!Number.isInteger(duration) || duration < 1 || duration > 5) throw new RangeError("invalid_duration");
   if (new Set(people.map(p => p.id)).size !== people.length) throw new RangeError("duplicate_person");
   const { slots, skipped } = weeklyMap(people, server, monday, size, duration);
@@ -132,8 +144,8 @@ export function analyze400(people, size, monday, duration) {
     if (!pool.length) continue;
     const key = JSON.stringify(pool.map(p => p.id));
     if (!pools.has(key)) {
-      const suggested = recommend(pool, size);
-      const fit = summarize(suggested, size);
+      const suggested = recommend(pool, size, targets);
+      const fit = summarize(suggested, size, targets);
       const volunteers = pool.filter(p => volunteer(p, size)).length;
       pools.set(key, { pool, suggested, fit, volunteers });
     }
@@ -145,7 +157,7 @@ export function analyze400(people, size, monday, duration) {
     b.fit.prior - a.fit.prior || b.fit.report.planned - a.fit.report.planned ||
     b.fit.report.spread - a.fit.report.spread || a.start - b.start;
   const best = days.map(day => day.sort((a,b) => a.start - b.start).slice().sort(compare)[0]);
-  return { days, best, top:best.filter(Boolean).sort(compare)[0], skipped };
+  return { days, best, top:best.filter(Boolean).sort(compare)[0], skipped, targets };
 }
 
 // Spread scarce roles and classes first. Prefer a healer per group and share
@@ -161,13 +173,13 @@ function partyCost(group, coverage) {
     20 * duplicates + 3 * (melee ** 2 + ranged ** 2) - (support ? 4 * melee : 0) - 10 * covered;
 }
 
-export function group400(selected, size) {
-  targetsFor(size);
+export function group400(selected, size, goals) {
+  const targets = targets402(size, goals);
   if (selected.length > size || new Set(selected.map(p => p.id)).size !== selected.length ||
       selected.some(p => !where(p, size) || !roles.includes(p.role))) throw new RangeError("invalid_selection");
   const groups = Array.from({length:size / 5}, () => []);
-  const picks = recommend(selected, size);
-  const report = summarize(picks, size).report;
+  const picks = recommend(selected, size, targets);
+  const report = summarize(picks, size, targets).report;
   const coverage = report.utility.filter(u => report.tasks.some(t => t.title === u.title)).map(u => new Set(u.candidates));
   const cost = group => partyCost(group, coverage);
   for (const s of picks) {
@@ -210,7 +222,7 @@ export function edit400(draft, edit, pool) {
     if (old) replacements.push({ from:old.person, to:person, group:Math.floor(index / 5) + 1 });
     slots[index] = { person, role:person.role };
   } else throw new RangeError("invalid_edit");
-  return { slots, replacements };
+  return { ...draft, slots, replacements };
 }
 
 function responseLabel(people) {
@@ -236,6 +248,57 @@ const timeAt = new Intl.DateTimeFormat("en-US", { timeZone:server, hour:"numeric
 
 const formatBuild = s => s.replace(/(^|-)([a-z])/g, (_, dash, first) => (dash ? " " : "") + first.toUpperCase());
 
+const builds = Object.keys(raidSpecIcons357).flatMap(key => {
+  const cls = key.split("-")[0], spec = key.slice(cls.length + 1);
+  return rolesFor402(cls, spec).map(role => ({ cls, spec, role }));
+});
+const duties = new Map([["Tank rotation","tank"],["Healing teams","healer"],["Ranged damage","ranged"]]);
+const validMain = p => rolesFor402(p.cls,p.spec).includes(p.role);
+const validFlex = p => p.flex.filter(r => flexFor402(p.cls,p.role).includes(r));
+const reviewRole = p => !validMain(p) ? "Main role needs review · excluded from planning" :
+  validFlex(p).length !== p.flex.length ? "Unavailable flex ignored" : "";
+const otherTeam = (p, size) => p.otherTeams?.[size] === "olympus" ? "OLYMPUS guild" :
+  p.otherTeams?.[size] === "outside" ? "Outside OLYMPUS" : "Affiliation unknown";
+
+// Reuse the encounter tasks and potential utility from the composition
+// builder. A flex declaration alone cannot identify a player's second spec.
+export function guidance402(slots, fit, pool) {
+  const selected = new Set(slots.filter(Boolean).map(s => s.person.id));
+  const present = new Set(slots.filter(Boolean).map(s => s.person.cls));
+  const missing = raidClasses357.filter(c => !present.has(c));
+  const open = pool.filter(p => !selected.has(p.id));
+  const gaps = fit.report.tasks.filter(t => t.sources.length < t.minimum);
+  const options = [];
+  for (const {cls, spec, role} of builds) {
+    const short = Math.max(0, fit.targets[role] - fit.count[role]);
+    const covers = fit.report.utility.filter(u => Object.hasOwn(u.spells, cls) && (!u.spec || u.spec === spec));
+    const tasks = gaps.filter(t => duties.get(t.title) === role || covers.some(u => t.title === u.title));
+    const utility = covers.filter(u => !u.matches && !tasks.some(t => t.title === u.title))
+      .sort((a,b) => Number(!!b.spec) - Number(!!a.spec));
+    if (!short && !tasks.length && !utility.length) continue;
+    const available = open.filter(p => p.cls === cls && p.spec === spec && p.role === role).length;
+    if (!available && slots.some(s => s?.person.cls === cls && s.person.spec === spec && s.role === role)) continue;
+    const score = 1000 * Number(!!short) + 100 * tasks.length + 50 * Number(!!available) +
+      20 * Number(missing.includes(cls)) + 10 * Number(utility.some(u => u.spec)) + utility.length;
+    const reasons = [
+      ...(short ? [needed(role,short) + " needed"] : []),
+      ...tasks.map(t => t.title), ...utility.map(u => u.spells[cls])
+    ];
+    options.push({ cls, spec, role, available, score, reasons:reasons.slice(0,3) });
+  }
+  // Highlight one alternative per short duty first, then other classes.
+  // These examples never participate in player selection or assignment.
+  options.sort((a,b) => b.score - a.score);
+  const byClass = new Map();
+  for (const role of roles) {
+    if (fit.count[role] >= fit.targets[role]) continue;
+    const choice = options.find(o => o.role === role && !byClass.has(o.cls));
+    if (choice) byClass.set(choice.cls,choice);
+  }
+  for (const o of options) if (!byClass.has(o.cls)) byClass.set(o.cls,o);
+  return { missing, suggestions:[...byClass.values()] };
+}
+
 function weeklyHours(h, person, monday) {
   let ranges;
   try {
@@ -250,7 +313,12 @@ function weeklyHours(h, person, monday) {
     person.zone !== server && h("small", { text:labelTime(start, (end - start) / 3600, person.zone) + " local" }))));
 }
 
-export function mountAnalysis400(host, { h, people, viewer, live = () => true }) {
+export function mountAnalysis400(host, { h, people:answers, viewer, live = () => true, store = openDrafts401(viewer) }) {
+  // Keep earlier replies intact in the directory. Only compatible offers
+  // can contribute to a suggestion or return to a saved seat.
+  const people = answers.filter(validMain).map(p => ({ ...p, flex:validFlex(p) }));
+  const excluded = answers.length - people.length;
+  const ignored = answers.filter(p => validMain(p) && validFlex(p).length !== p.flex.length).length;
   const root = h("section", { class:"tva400", "aria-label":"Titan Vanguard raid analysis" });
   const txt = (tag, text, cls) => h(tag, { class:cls, text });
   const hint = text => txt("p", text, "muted");
@@ -265,19 +333,30 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
   const sizes = [40,20,10];
   const week = weekMonday(server);
   const drafts = new Map(), messages = new Map();
-  const store = openDrafts401(viewer);
+  const preferences = new Map();
   const saved = h("div", { class:"tva-saved" });
   const keyOf = d => [d.size, d.start, d.duration].join("/");
   const latest = store.list()[0];
+  let displayed="",receiptNode;
+  store.subscribe?.((key,reopen)=>{
+    if(!live())return;
+    if(reopen){
+      drafts.delete(key);
+      messages.delete(key);
+      if(displayed===key){redraw(Number(key.split("/")[1]));return;}
+    }
+    showSaved(displayed);
+    if(receiptNode)receiptNode.textContent=stateLabel(displayed);
+  });
   const counts = s => people.filter(p => where(p, s)).length;
   let monday = weekShift(week, 1), duration = 4;
   let size = sizes.find(counts) ?? 40;
   let analysis;
-  const name = responseLabel(people);
+  const name = responseLabel(answers);
   const icon = p => raidClasses357.includes(p.cls) &&
     h("img", { src:"/static/wow/class-" + p.cls + ".png", width:24, height:24, alt:p.cls, class:"rp-emblem" });
-  const build = p => [formatBuild(p.cls), formatBuild(p.spec), labels[p.role]].filter(Boolean).join(" · ");
-  const directory = h("details", { class:"tva-note" }, txt("summary", "All replies (" + people.length + ")"));
+  const build = p => [formatBuild(p.cls), formatBuild(p.spec), labels[p.role], reviewRole(p)].filter(Boolean).join(" · ");
+  const directory = h("details", { class:"tva-note" }, txt("summary", "All replies (" + answers.length + ")"));
   const search = h("input", { type:"search", "aria-label":"Search all replies", autocomplete:"off",
     placeholder:"Character, Discord, guild, class or role" });
   const list = h("div", { class:"tva-list" });
@@ -285,10 +364,10 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
   function replyList() {
     if (!live()) return;
     const query = fold(search.value || "");
-    const matches = people.filter(p => fold([p.name,p.accountLabel,p.guild,build(p)].join(" ")).includes(query));
+    const matches = answers.filter(p => fold([p.name,p.accountLabel,p.guild,build(p)].join(" ")).includes(query));
     list.replaceChildren();
     if (!matches.length) {
-      list.append(hint(people.length ? "No replies match this search." : "No replies yet."));
+      list.append(hint(answers.length ? "No replies match this search." : "No replies yet."));
       return;
     }
     for (const p of matches) {
@@ -298,7 +377,7 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
       } }, h("summary", null, icon(p), " ", name(p), " · ", build(p)),
         hint([p.accountLabel, p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
         h("ul", null, sizes.map(s => txt("li", raids[s] + " · " +
-          (where(p, s) ? "Interested" : p.other.includes(s) ? "Already in another raid" : "No") +
+          (where(p, s) ? "Interested" : p.other.includes(s) ? "Already in another raid · " + otherTeam(p,s) : "No") +
           (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : "")))),
         hint((p.flex.length ? "Flex · " + p.flex.map(r => labels[r]).join(", ") : "Main role only") +
           (p.standby ? " · Standby OK" : " · No standby")),
@@ -319,17 +398,95 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
 
   function redraw(start) {
     if (!live()) return;
-    analysis = analyze400(people, size, monday, duration);
+    analysis = analyze400(people, size, monday, duration, preferences.get(size));
     draw(start ? analysis.days.flat().find(w => w.start === start) : analysis.top, start);
   }
 
+  function persist(key,draft) {
+    const result = store.save(key, draft);
+    messages.set(key, result.ok ? (store.note ? "" : "Saved on this browser · " + new Date().toLocaleTimeString()) : result.warning);
+    showSaved(key);
+  }
+
+  function goalEditor(key, window) {
+    const current = analysis.targets;
+    const invalid = "Enter a whole number from 0 to " + size + " for each role.";
+    const totals = h("span", { role:"status", class:"tva-message" });
+    const inputs = Object.fromEntries(roles.map(r => [r,h("input", {
+      type:"number", min:0, max:size, step:1, value:String(current[r]), inputmode:"numeric",
+      "aria-label":labels[r] + " target", oninput:validate
+    })]));
+    const apply = button("Apply targets", () => {
+      const next = validate();
+      if (!next) return;
+      preferences.set(size, next);
+      if (window) {
+        const draft = { ...drafts.get(key), targets:next };
+        drafts.set(key,draft);
+        persist(key,draft);
+      }
+      redraw(window?.start);
+    });
+    const reset = button("Use defaults", () => {
+      const defaults = targets402(size);
+      for (const r of roles) inputs[r].value = String(defaults[r]);
+      validate();
+    });
+    function validate() {
+      const values = roles.map(r => inputs[r].value.trim());
+      apply.disabled = true;
+      if (values.some(v => !/^\d+$/.test(v) || Number(v) > size)) {
+        totals.textContent = invalid;
+        return;
+      }
+      const used = values.reduce((sum,v) => sum + Number(v), 0);
+      const count = used + " / " + size;
+      if (used !== size) {
+        totals.textContent = count + " · " + (used < size ? "Add " : "Remove ") + Math.abs(size - used);
+        return;
+      }
+      const next = targets402(size, Object.fromEntries(roles.map((r,i) => [r,Number(values[i])])));
+      const changed = roles.some(r => current[r] !== next[r]);
+      totals.textContent = count + (changed ? " · Ready to apply" : " · In use");
+      apply.disabled = !changed;
+      return changed ? next : null;
+    }
+    validate();
+    return h("fieldset", { class:"tva-targets" },
+      txt("legend", "Role targets · " + size + " players"),
+      h("div", { class:"tva-counts" }, roles.map(r => h("label", { class:"tva-control" }, labels[r], inputs[r]))),
+      h("div", { class:"tva-row" }, apply, reset, totals),
+      hint(window ? "Apply to recalculate times and suggestions. Your selected players, groups and duties stay in place." :
+        "These targets apply to this size in this tab until a time is available."));
+  }
+
+  function suggestions(slots, fit, pool, expanded) {
+    const { missing, suggestions:options } = guidance402(slots,fit,pool);
+    if (!missing.length && !options.length) return hint("Every class is represented and the coverage checks have candidates.");
+    return h("details", { class:"tva-note", open:expanded }, txt("summary", "Class & spec suggestions · " +
+      (missing.length ? missing.length + (missing.length === 1 ? " missing class" : " missing classes") : "Check coverage")),
+      missing.length ? hint("Classes absent · " + missing.map(formatBuild).join(", ")) : null,
+      options.length ? h("ul", { class:"tva-options" }, options.map(o => h("li", null,
+        h("div", { class:"tva-row" }, h("img", { src:raidSpecIcons357[o.cls + "-" + o.spec], width:24, height:24, alt:"", class:"rp-emblem" }),
+          txt("strong", formatBuild(o.spec) + " " + formatBuild(o.cls))),
+        txt("small", labels[o.role] + (o.available ? " · " + o.available + " available in main role" : " · Ask about flex or recruit")),
+        txt("small", o.reasons.join(" · "), "muted")
+      ))) : null,
+      hint("Examples for missing roles, encounter jobs and utility. Confirm talents and spells with players before assigning a job."));
+  }
+
+  function stateLabel(key){
+    return [store.note?.(key),messages.get(key),store.warning].filter(Boolean).join(" ");
+  }
   function showSaved(key) {
+    displayed=key;
+    const state=store.options?.(key);
     const items = store.list();
     const selected = items.find(d => keyOf(d) === key);
     const row = h("div", { class:"tva-row" });
     const note = h("p", { role:"status", class:"tva-message" });
     if (items.length) {
-      const options = items.map(d => [keyOf(d), raids[d.size] + " · " +
+      const options = items.map(d => [keyOf(d), (d.kind ? d.kind+" · " : "") + raids[d.size] + " · " +
         labelTime(d.start, d.duration, server) + " · " + d.count + "/" + d.size + " saved"]);
       row.append(control("Saved lineups", [["", "Open a draft…"], ...options], selected ? key : "", value => {
         const item = items.find(d => keyOf(d) === value);
@@ -337,26 +494,73 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
         else showSaved(key);
       }));
     }
-    if (selected) {
+    if(store.refresh)row.append(button("Check shared lineups",()=>store.refresh()));
+    if(state?.local&&drafts.has(key))row.append(button("Share this draft",()=>persist(key,drafts.get(key))));
+    if(state?.blocked){
+      if(state.review&&drafts.has(key))row.append(button("Apply reviewed draft",()=>store.adopt(key,drafts.get(key))));
+      if(state.retry)row.append(button("Retry my save",()=>store.retry(key)));
+      if(state.canMerge)row.append(button("Merge separate edits",()=>store.merge(key)));
+      row.append(button("Use shared version",()=>{
+        row.replaceChildren(txt("strong","Discard your unsaved edits on this device and open the shared version?"),
+          button("Confirm discard",()=>store.discard(key)),button("Cancel",()=>showSaved(key)));
+      }));
+    }
+    if (selected&&!state?.blocked&&!state?.busy&&!state?.stale) {
       const forget = button("Forget lineup", () => {
         const confirm = button("Confirm forget", () => {
-          const result = store.remove(key);
+          const result = store.remove(key,state?.revision);
           if (!result.ok) { note.textContent = result.warning; return; }
+          if(store.options?.(key).busy){showSaved(key);return;}
           drafts.delete(key);
           messages.delete(key);
           redraw(analysis.days.flat().some(w => w.start === selected.start) ? selected.start : undefined);
         });
-        row.replaceChildren(txt("strong", "Forget this saved lineup on this browser?"), confirm,
+        row.replaceChildren(txt("strong", state&&!state.local?"Clear this lineup for all three planners? This leaves real signups unchanged.":"Forget this saved lineup on this browser?"), confirm,
           button("Cancel", () => showSaved(key)));
       });
       row.append(forget);
     }
-    note.textContent = messages.get(key) || store.warning || "Drafts save automatically on this browser. Opening a suggestion leaves your lineup unchanged.";
-    saved.replaceChildren(row, note);
+    note.textContent=stateLabel(key)||(state?"Edits save to Olympus for all three planners. Suggestions leave the lineup unchanged until you select them.":"Drafts save automatically on this browser. Opening a suggestion leaves your lineup unchanged.");
+    saved.replaceChildren(row,note);
+    if(state?.raced){
+      const seat=s=>s?(people.find(p=>p.sharedId===s[0])?.name||"Unavailable")+" · "+labels[s[1]]:"Open";
+      const details=h("details",{class:"tva-note",open:true},txt("summary","Compare your changes with Olympus"));
+      if(!state.current||!state.pending)details.append(hint(state.current?"Your request to clear the lineup did not apply.":"The shared lineup was cleared."));
+      else{
+        const differences=[];
+        state.current.slots.forEach((s,i)=>{
+          if(JSON.stringify(s)!==JSON.stringify(state.pending.slots[i]))
+            differences.push(txt("li",indexInParty(i)+" · Yours — "+seat(state.pending.slots[i])+" · Shared — "+seat(s)));
+        });
+        for(const r of roles)if(state.current.targets[r]!==state.pending.targets[r])
+          differences.push(txt("li",labels[r]+" target · Yours "+state.pending.targets[r]+" · Shared "+state.current.targets[r]));
+        if(JSON.stringify(state.current.replacements)!==JSON.stringify(state.pending.replacements))
+          differences.push(txt("li","The replacement histories differ."));
+        details.append(h("ul",null,differences),hint(state.canMerge?"Separate edits can be merged safely.":"Copy your lineup before discarding changes. Reapply conflicting edits after reviewing the shared version."));
+      }
+      saved.append(details);
+    }
   }
 
   function draw(window, requestedStart) {
     if (!live()) return;
+    receiptNode=null;
+    const activeStart = window?.start ?? requestedStart;
+    const key = activeStart ? keyOf({size, start:activeStart, duration}) : "";
+    if (window && !drafts.has(key)) {
+      const result = store.read(key, window.pool);
+      const restored=result.draft ?? { slots:Array(size).fill(null), replacements:[] };
+      restored.targets??=targets402(size,preferences.get(size));
+      drafts.set(key,restored);
+      messages.set(key, result.warning || (result.draft && !store.note ? "Restored from this browser. Check the lineup before using it." : ""));
+    }
+    // A saved window can override the last preference for this size. Keep
+    // the exact start open when its recomputed best time moves elsewhere.
+    const goals = targets402(size, drafts.get(key)?.targets ?? (key ? store.targets?.(key) : undefined) ?? preferences.get(size));
+    if (roles.some(r => goals[r] !== analysis.targets[r])) {
+      analysis = analyze400(people, size, monday, duration, goals);
+      if (window) window = analysis.days.flat().find(w => w.start === activeStart);
+    }
     const weeks = Array.from({length:9}, (_, i) => {
       const day = weekShift(week, i);
       return [day, day + (i === 0 ? " · This week" : i === 1 ? " · Next week" : "")];
@@ -370,20 +574,25 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
     }));
     replyList();
     root.replaceChildren(
-      directory, saved,
+      directory,
+      (excluded || ignored) ? h("p", { class:"tva-short" },
+        excluded ? excluded + " excluded for a main role mismatch. " : "",
+        ignored ? ignored + " with unsupported flex roles ignored. " : "",
+        "Open All replies and ask the flagged players to update My reply.") : "",
+      saved,
       txt("h3", "Find a raid time"),
       raidTabs,
       h("div", { class:"tva-row" },
         control("Week of Monday", weeks, monday, v => { monday = v; redraw(); }),
         control("Duration", [1,2,3,4,5].map(n => [n,n === 1 ? "1 hour" : n + " hours"]), duration, v => { duration = Number(v); redraw(); }),
         txt("span", "Server time · Chicago", "muted")),
+      goalEditor(key, window),
       h("details", { class:"tva-note" }, txt("summary", "How times and players are ranked"),
         hint("Each day shows the strongest quarter-hour start. Every player must be available for the whole run in their own time zone. Choose a week to account for daylight saving."),
-        hint("Seat coverage earns up to 40 points. Tanks, healers and damage share 60 points equally, up to their targets. Ties favor more available players, melee and ranged balance, lead interest, returning players and class coverage."),
+        hint("Filled seats earn up to 40 points. Requested tank, healer and damage roles split 60 points equally. Melee and ranged split the damage points in proportion to your targets. Ties favor more available players, role coverage, lead interest, returning players and class coverage."),
         hint("Only recorded attendance in a raid of the same size earns a returning marker. Suggested groups use offered roles and spread healing and class support. A draft never changes attendance, seats, permissions or signups.")));
     if (analysis.skipped) root.append(hint(analysis.skipped + " responses could not be converted. Check browser time-zone support."));
     if (!window) {
-      const key = requestedStart ? keyOf({size, start:requestedStart, duration}) : "";
       showSaved(key);
       if (requestedStart) {
         root.append(hint("Nobody is currently available for the full saved time. The draft stays saved until you forget it or it expires."));
@@ -395,6 +604,7 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
       return;
     }
     const dayGrid = h("div", { class:"tva-days" }, analysis.best.map((candidate, day) => {
+      if(day===window.day)candidate=window;
       const date = dateAt.format(Date.parse(monday + "T12:00:00Z") + day * 86400000);
       if (!candidate) return h("div", { class:"tva-empty" }, date, txt("small", "No overlap"));
       return button([
@@ -418,14 +628,8 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
       h("div", { class:"tva-summary" },
         txt("strong", "Suggested lineup · " + fit.report.rating + "/100 fit"),
         txt("p", pool.length + " available · " + fit.filled + " of " + size + " seats · " + fit.prior +
-          " returning in suggestion · " + leader), roleTiles(fit)));
+          " returning in suggestion · " + leader), roleTiles(fit), suggestions(suggested,fit,pool,false)));
 
-    const key = [size, start, duration].join("/");
-    if (!drafts.has(key)) {
-      const result = store.read(key, pool);
-      drafts.set(key, result.draft ?? { slots:Array(size).fill(null), replacements:[] });
-      messages.set(key, result.warning || (result.draft ? "Restored from this browser. Check the lineup before using it." : ""));
-    }
     showSaved(key);
     let draft = drafts.get(key), moving = null;
     const controls = h("div", { class:"tva-row" });
@@ -441,10 +645,10 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
     }
     function edit(action, message) { change(edit400(draft, action, pool), message); }
     const selectSuggested = button("Select suggested", () => {
-      change({ ...draft, slots:group400(suggested.map(s => s.person), size) }, "Suggested groups ready. You can swap or replace players.");
+      change({ ...draft, slots:group400(suggested.map(s => s.person), size, goals) }, "Suggested groups ready. You can swap or replace players.");
     });
     const arrange = button("Balance selected", () => change({ ...draft,
-      slots:group400(draft.slots.filter(Boolean).map(s => s.person), size) }, "Groups and roles rebalanced for your selection."));
+      slots:group400(draft.slots.filter(Boolean).map(s => s.person), size, goals) }, "Groups and roles rebalanced for your selection."));
     const undo = button("Undo", () => show(history.pop(), "Last change undone."));
     const count = txt("strong", "");
     controls.append(count, selectSuggested, arrange, undo);
@@ -468,19 +672,16 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
           suggestedIds.has(p.id) && badge("Suggested", "")))));
     }
     const receipt = h("p", { role:"status", class:"tva-message" });
+    receiptNode=receipt;
     root.append(txt("h3", "Choose players"), hint("Select players or start with the suggestion. Each start time and duration has its own draft."),
       controls, candidates, status, receipt, board);
 
     function show(next, message) {
       if (!live()) return;
-      draft = next;
+      draft = message ? { ...next, targets:goals } : next;
       drafts.set(key, draft);
-      if (message) {
-        const result = store.save(key, draft);
-        messages.set(key, result.ok ? "Saved on this browser · " + new Date().toLocaleTimeString() : result.warning);
-        showSaved(key);
-      }
-      receipt.textContent = messages.get(key);
+      if (message) persist(key,draft);
+      receipt.textContent = stateLabel(key);
       moving = null;
       const taken = new Set(draft.slots.filter(Boolean).map(s => s.person.id));
       const reserve = pool.filter(p => !taken.has(p.id));
@@ -524,7 +725,7 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
               () => move(i), { "aria-label":(canMove ? moving === i ? "Cancel move" : "Choose destination" : "Move") +
                 " · " + indexInParty(i) + " · " + title })));
       }
-      const score = summarize(draft.slots, size);
+      const score = summarize(draft.slots, size, goals);
       const report = score.report;
       const output = h("div");
       const copy = button("Copy lineup", async () => {
@@ -551,6 +752,7 @@ export function mountAnalysis400(host, { h, people, viewer, live = () => true })
           size !== 40 ? txt("p", score.leads.length ?
             "Willing to lead · " + score.leads.map(s => name(s.person)).join(", ") : "No lead volunteer selected.") : null,
           hint(report.needs.length ? "Still needed · " + report.needs.join(", ") : "All basic role targets met."),
+          suggestions(draft.slots,score,pool,true),
           gaps.length ? h("details", { class:"tva-note", open:true }, txt("summary", "Check encounter coverage"),
             h("ul", null, gaps.map(t => txt("li", t.title + " · " + t.text))),
             hint("Check actual abilities with players. Class and specialization only suggest potential coverage.")) : null,

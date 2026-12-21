@@ -10,7 +10,7 @@ const unavailable = "Autosave is unavailable in this browser. Copy the lineup be
 const unreadable = "A saved draft could not be read. Check your lineup before making changes.";
 const conflict = "Another tab changed this draft. Copy your changes, then reload to see the saved version.";
 
-function windowInfo(key) {
+export function windowInfo(key) {
   const match = typeof key === "string" && /^(10|20|40)\/([1-9]\d{0,9})\/([1-5])$/.exec(key);
   if (!match || Number(match[2]) % 900) return null;
   return { size:Number(match[1]), start:Number(match[2]), duration:Number(match[3]) };
@@ -35,8 +35,8 @@ function pack(draft, size) {
   return { slots, replacements };
 }
 
-function restore(row, pool) {
-  const eligible = new Map(pool.filter(p => opaque(p.id) && p.sizes.includes(row.slots.length)).map(p => [p.id,p]));
+export function restore(row, pool, identity = p => p.id) {
+  const eligible = new Map(pool.filter(p => opaque(p.id) && p.sizes.includes(row.slots.length)).map(p => [identity(p),p]));
   const seen = new Set();
   let changed = false;
   const slots = row.slots.map(s => {

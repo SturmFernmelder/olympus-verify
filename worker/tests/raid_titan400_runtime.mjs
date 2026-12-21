@@ -6,6 +6,8 @@ import { CANONICAL_PROFILE233, CANONICAL_RANKS233 } from '../src/canonical-ranks
 import { communityPackedExportPlan, communityScopedExportPlan } from '../src/community-data-registry';
 import { clearSettingsAttribution348 } from '../src/raid-feeds-data348';
 
+import { checkLineups402 } from './titan_shared402_runtime.mjs';
+
 export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie,memberCookie,officer}) {
   const env={...fixture,GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,INTROS_GUILD_ID:ASMONGOLD_ID,
     DISCORD_APP_ID:VERIFY_APP_ID,DISCORD_BOT_TOKEN:'synthetic-schedule370-officer',
@@ -28,7 +30,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     return records.find(record=>record.entry==='titanVanguard')?.value;
   };
   const answer={first:'Fern',last:'Melder',guild:'OLYMPUS PRIME',linked:true,cls:'paladin',spec:'holy',role:'healer',
-    flex:['tank','melee'],sizes:[40,20],other:[10],lead:[20],standby:true,notes:'Test availability only.',
+    flex:['tank','melee'],sizes:[40,20],other:[10],otherTeams:{10:'olympus'},lead:[20],standby:true,notes:'Test availability only.',
     zone:'Asia/Kathmandu',hours:'00110011'.repeat(21)};
   const identity='titan400-owner',event='titan400attendance0001';
   const attendance=()=>sql('SELECT state FROM community_event_attendance WHERE event_id=?',event).first();
@@ -63,6 +65,10 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       (await poll(save,ownerCookie,env,{'X-Olympus':'1'})).status===409);
     for (const [label,bad] of [['missing last name',{last:''}],['wrong guild',{guild:'Other Guild'}],
       ['wrong specialization',{spec:'arms'}],['overlapping sizes',{other:[20]}],['unavailable leadership',{lead:[10]}],
+      ['mismatched main role',{role:'ranged'}],['specialization conflict',{spec:'protection',role:'healer'}],
+      ['impossible flex role',{flex:['ranged']}],['missing team answer',{otherTeams:{}}],
+      ['team for a different size',{otherTeams:{20:'outside'}}],['invented team category',{otherTeams:{10:'allied'}}],
+      ['extra team entry',{otherTeams:{10:'olympus',40:'outside'}}],['invalid team format',{otherTeams:['outside']}],
       ['duplicate role',{flex:['healer']}],['short week',{hours:answer.hours.slice(1)}],['invalid zone',{zone:'Bad/Zone'}],
       ['account field',{account:officer}]]) {
       check('invalid Titan response refused · '+label,(await poll({...save,answer:{...answer,...bad}})).status===400);
@@ -80,8 +86,10 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       submitted.status===200 && current.revision>0 && current.revision===submitted.data.revision &&
       Object.keys(answer).every(k=>JSON.stringify(current.mine?.[k])===JSON.stringify(answer[k])) &&
       current.responses.length===1 && row.verified && row.name==='Fern Melder' && row.hours===answer.hours &&
+      row.otherTeams[10]==='olympus' && row.sharedId?.length===24 && row.sharedId!==row.id &&
       row.history.join()==='20' && row.id.length===24 && !JSON.stringify(row).includes(owner) &&
       !('revision' in row) && !('key' in row),submitted.status);
+    await checkLineups402({poll,check,sql,current,memberCookie,officerCookie,verify,owner});
     const noHistory=await read({...env,COMMUNITY_FEATURES:'events'});
     check('lineup identity survives an ordinary read without attendance access',noHistory.responses[0].id===row.id);
     const separate=await weekly(ownerCookie);
@@ -89,18 +97,27 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       !separate.mine && !JSON.stringify(separate).includes(answer.notes) && !noHistory.responses[0].history.length);
     const packed=await copy(), scoped=await copy(communityScopedExportPlan);
     check('privacy copies include only the account’s own Titan character, profile and hours',
-      packed?.profile?.first===answer.first && packed.profile.lead.join()==='20' && packed.hours===answer.hours &&
+      packed?.profile?.first===answer.first && packed.profile.lead.join()==='20' && packed.profile.otherTeams[10]==='olympus' && packed.hours===answer.hours &&
       JSON.stringify(packed)===JSON.stringify(scoped) && !('revision' in packed) && !await copy(communityScopedExportPlan,officer));
     await verify(false);
     const stale=await read(), edit={...save,revision:current.revision};
     check('loss of the exact verified link removes its badge, selection and save authority immediately',
       !stale.characters.length && stale.responses[0].id!==row.id && stale.responses[0].verified===false && (await poll(edit)).status===409);
     await verify(true);
-    const manual=await poll({...edit,answer:{...answer,linked:false,guild:'Another Guild',first:'Ñò',last:'Life',sizes:[],other:[40,20,10],lead:[]}});
+    const manual=await poll({...edit,answer:{...answer,linked:false,guild:'Another Guild',first:'Ñò',last:'Life',sizes:[],other:[40,20,10],
+      otherTeams:{40:'outside',20:'olympus',10:'outside'},lead:[],cls:'druid',spec:'feral-combat',role:'tank',flex:['healer','melee','ranged']}});
     const after=await read();
     check('a manually entered character may decline all three sizes and never inherits the linked badge',
       manual.status===200 && after.responses[0].id!==row.id && after.mine?.first==='Ñò' && !after.mine.sizes.length && after.responses[0].verified===false &&
+      after.mine.otherTeams[40]==='outside' && after.responses[0].otherTeams[20]==='olympus' && after.responses[0].otherTeams[10]==='outside' &&
       after.revision!==current.revision && (await poll(edit)).status===409);
+    // A pre-.402 reply has no affiliation or enforced role mapping. Do not
+    // manufacture an answer, mutate it on read or revoke withdrawal rights.
+    await sql("UPDATE site_settings SET value=json_remove(value,'$.profile.otherTeams') WHERE key GLOB 'raid-tools343:titan400:*' AND updated_by=?",owner).run();
+    const legacy=await read();
+    check('legacy replies remain readable without assuming any guild affiliation',
+      legacy.revision===after.revision && !legacy.mine.otherTeams && legacy.mine.other.length===3 &&
+      Object.keys(legacy.responses[0].otherTeams).length===0 && legacy.responses[0].sharedId===after.responses[0].sharedId);
     const withdraw=revision=>poll({mode:'withdraw',viewer:first.viewer,revision});
     check('a stale withdrawal cannot erase a newer answer',(await withdraw(current.revision)).status===409);
     const withdrawn=await withdraw(after.revision), empty=await read();

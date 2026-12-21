@@ -18,9 +18,27 @@
 .tv400 .tv-form [hidden]{display:none}
 .tv400 .tv-form .wa-sizes{align-items:center;flex-wrap:wrap}
 .tv400 .tv-form .wa-sizes legend{white-space:normal}
+.tv400 .tv-fields{align-items:end}
+.tv400 .tv-class,.tv400 .tv-date{display:flex;align-items:center;gap:.5rem}
+.tv400 .tv-day{min-width:0;border-top:1px solid var(--line);padding-top:.85rem}
+.tv400 .tv-date{justify-content:space-between;flex-wrap:wrap;color:var(--gold-soft);margin-bottom:.55rem}
+.tv400 .tv-date strong{font-size:1.06rem}
+.tv400 .tv-hours.wa-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:.28rem}
+.tv400 .tv-form .tv-hours button{padding:.32rem .06rem;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.2;gap:.2rem;font-size:.94rem;min-height:3.8rem}
+.tv400 .tv-hours button small{font-size:.76rem;color:#b6ccdf}
+.tv400 .tv-hours button[aria-pressed="true"] small{color:#bff6df}
+.tv400 .tv-hours button[aria-pressed="true"] span::before{content:"✓ ";color:#8effc8}
+.tv400 .tv-server{margin-top:.45rem;font-size:.9rem;line-height:1.4;color:#bad3e8;overflow-wrap:anywhere}
+.tv400 .tv-server strong{color:#99e7cc}
 @media(max-width:860px){
  .tv400 .tv-fields,.tv400 .tv-cards{grid-template-columns:minmax(0,1fr)}
  .tv400 .tv-form .wa-grid button{padding-inline:0;min-width:0}
  .tv400 .tv-form .wa-stack{min-width:0}
  .tv400 .tv-section{padding:.55rem}
+ .tv400 .tv-hours.wa-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:520px){
+ .tv400 .tv-hours.wa-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .tv400 .wa-controls .wa-control{flex:1 1 8rem}
+ .tv400 .tv-form .tv-hours button{font-size:.9rem}
 }

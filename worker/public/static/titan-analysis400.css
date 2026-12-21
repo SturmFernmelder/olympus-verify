@@ -41,6 +41,30 @@
 }
 .tva400 .tva-days { grid-template-columns:repeat(auto-fit,minmax(min(100%,7.65rem),1fr)) }
 .tva400 .tva-counts { grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)) }
+.tva400 .tva-targets {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:.65rem;
+  min-width:0;
+  margin:0;
+  padding:.6rem .8rem .8rem;
+  border:1px solid var(--brass);
+  border-radius:6px;
+  background:var(--tooltip);
+}
+.tva400 .tva-targets legend { padding:0 .35rem; color:var(--gold-soft) }
+.tva400 .tva-targets input { width:100%; min-width:0; box-sizing:border-box; font-size:1rem }
+.tva400 .tva-targets p { font-size:.9rem }
+.tva400 .tva-note .tva-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));
+  gap:.5rem;
+  padding:0;
+  list-style:none;
+}
+.tva400 .tva-options li { padding:.55rem; border:1px solid var(--line); border-radius:5px; background:var(--tooltip) }
+.tva400 .tva-options strong { color:var(--gold-soft) }
+.tva400 .tva-options small { margin-top:.28rem }
 .tva400 :is(.tva-pool,.tva-groups) { grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)) }
 .tva400 :is(.tva-tab,.tva-day,.tva-empty,.tva-counts div,.tva-person) {
   border:1px solid var(--line);
@@ -84,6 +108,7 @@
 .tva400 .tva-seat .tva-row + .tva-row { margin-top:.35rem; font-size:.93rem }
 .tva400 .tva-seat select { flex:1 1 6.5rem }
 @media (max-width:35rem) {
+  .tva400 .tva-targets .tva-counts { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .tva400 :is(.tva-raids,.tva-groups,.tva-pool) { grid-template-columns:1fr }
   .tva400 button { min-height:44px }
   .tva400 .tva-row > .btn { flex:auto }

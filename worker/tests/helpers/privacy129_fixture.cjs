@@ -17,6 +17,7 @@ function load(name) {
     if (q === 'node:async_hooks') return require(q);
     if (q === '../public/static/raid-utilities341.js') return require('../../public/static/raid-utilities341.js');
     if (q === '../public/static/raid-art357.js') return require('../../public/static/raid-art357.js');
+    if (q === '../public/static/titan-roles402.js') return require('../../public/static/titan-roles402.js');
     if (!q.startsWith('./')) throw Error('external module refused');
     return load(q.slice(2));
   }, module, module.exports);
