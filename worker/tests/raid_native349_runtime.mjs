@@ -3,7 +3,8 @@ import {checkNative384} from './raid_native384_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
 import {readCalendar219} from '../src/guild-calendar219';
 import {assertGuildAnswer219} from '../src/guild-commands219';
-import {seriesDue336} from '../src/raid-series336';
+import {calendarSignals384,seriesDue336} from '../src/raid-series336';
+import {distribute384} from '../src/event-dispatch384';
 import {sign} from '../src/site-core';
 import {OLYMPUS_FOREVER_ID,VERIFY_APP_ID} from '../src/forever-discord';
 
@@ -14,13 +15,16 @@ const refused=async f=>{try{await f();return false;}catch{return true;}};
 // Move only this synthetic receipt's clock. Each case starts from the actual
 // successful Discord write and its failed confirmation, never a forged result.
 async function ageReceipt(env,id,receipt){
-  const at=Math.floor(Date.now()/1000)-60, q={...receipt,at,seal:undefined};
+  const due=Math.floor(Date.now()/1000)-60;
+  const at=due-((receipt.terminalRetryAt??receipt.at)-receipt.at);
+  const q={...receipt,at,seal:undefined};
+  if(receipt.terminalRetryAt)q.terminalRetryAt=due;
   const seal=await sign(env.COOKIE_SECRET,'raid-native-receipt349',JSON.stringify([OLYMPUS_FOREVER_ID,VERIFY_APP_ID,id,q]));
   await env.DB.prepare('UPDATE site_settings SET value=?,updated_at=? WHERE key=?')
     .bind(JSON.stringify({...q,seal}),at,'raid-native349:'+id).run();
 }
 
-async function checkDelayedCreation(env,check,o,at,before){
+async function checkDelayedCreation(env,check,o,at,before,older){
   const db=env.DB,id='late352'.padEnd(22,'b'),key='raid-native349:'+id;
   const receipt=async()=>JSON.parse((await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first()).value);
   const call=async value=>native349(env,o,(await readCalendar219(env,o,id))[0],value,{});
@@ -52,26 +56,79 @@ async function checkDelayedCreation(env,check,o,at,before){
       renamedEvent.last.entity_metadata.location===created.last.entity_metadata.location&&renamedEvent.last.description===created.last.description&&
       renamedEvent.last.description.includes('Meet at the entrance.')&&!renamedEvent.patch.includes('description')&&
       await advanceNative349(env)==='idle');
+    await db.prepare("INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at) VALUES(?,?,'yes','accepted',?,unixepoch())")
+      .bind(id,o.id,at+28800).run();
+    const reply=async()=>JSON.stringify(await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(id).first());
+    const original=await reply();
     await db.prepare("UPDATE community_events SET revision=revision+1,status='cancelled' WHERE id=?").bind(id).run();
     await provider('limited-readback');
     const closing=await advanceNative349(env),cancel=await receipt();
     check('A verified cancellation response waits for independent confirmation after a 429',
       closing==='unknown'&&cancel.mode==='unknown'&&cancel.pendingStatus===4&&cancel.id===created.last.id&&
       (await provider()).trace.join()==='detail,inventory,patch,detail'&&await advanceNative349(env)==='idle');
-    await ageReceipt(env,id,cancel);
-    await provider('missing');
-    check('A missing listing cannot confirm a cancellation',
-      await advanceNative349(env)==='unknown'&&!(await receipt()).pendingStatus&&await advanceNative349(env)==='idle');
-    await ageReceipt(env,id,cancel);
+    const calendarDue=async()=>(await calendarSignals384(env,false)).calendar;
     await provider('ok');
-    check('Only an exact delayed terminal read closes the original listing',
-      await advanceNative349(env)==='closed'&&await advanceNative349(env)==='idle');
+    const waiting=await call('view');
+    check('The organizer sees a pending cancellation and cannot consume the automatic check manually',
+      waiting.lines.some(l=>/cancel/i.test(l))&&!waiting.actions.some(a=>a.value==='recover')&&
+      await refused(()=>call('recover'))&&!(await provider()).trace.length&&!await calendarDue());
+    for(const mode of ['missing','wrong-id','foreign','drift','started','quarantine']){
+      await ageReceipt(env,id,cancel);
+      await provider(mode);
+      const outcome=await advanceNative349(env),held=await receipt();
+      check('A '+mode+' result cannot confirm a cancellation or authorize a retry',
+        outcome==='unknown'&&held.mode==='unknown'&&!held.pendingStatus&&!held.terminalRetryAt&&
+        await advanceNative349(env)==='idle'&&!await calendarDue());
+    }
+    await ageReceipt(env,id,cancel);
+    await provider('unavailable');
+    await distribute384(env);
+    const unavailable=await receipt();
+    check('An unavailable organizer lookup defers confirmation without reading the event or repeating the change',
+      unavailable.pendingStatus===4&&unavailable.terminalAttempts===1&&!(await provider()).trace.length);
+    await ageReceipt(env,id,unavailable);
+    await provider('ok');
+    check('The slower fallback can confirm the exact cancellation after the organizer becomes available',
+      await advanceNative349(env)==='closed'&&(await provider()).trace.join()==='detail'&&(await receipt()).id===cancel.id);
+    // Race the regular five-minute fallback against the faster calendar check.
+    // Each simulated tick starts from the receipt actually saved by its predecessor.
+    let current=cancel,stale;
+    for(const [i,mode] of ['limited-detail','stale-cancel','limited-detail','limited-detail'].entries()){
+      await ageReceipt(env,id,current);
+      await provider(mode);
+      check('An accepted cancellation wakes the minute scheduler for read '+(i+1),await calendarDue()===1);
+      if(!i)await Promise.all([distribute384(env),advanceNative349(env)]);
+      else await distribute384(env);
+      current=await receipt();
+      check('Read '+(i+1)+' uses one detail GET, with no immediate repeat in either lane',
+        current.mode==='unknown'&&current.id===cancel.id&&await advanceNative349(env)==='idle'&&
+        !await calendarDue()&&(await provider()).trace.join()==='detail');
+      if(i<3)check('Temporary failure '+(i+1)+' keeps the exact target and a future read time',
+        current.pendingStatus===4&&current.terminalAttempts===i+1&&current.terminalRetryAt>Math.floor(Date.now()/1000));
+      if(i===1)stale=current;
+    }
+    check('Four failed checks return the cancellation to attended readback only',
+      !current.pendingStatus&&!current.terminalRetryAt&&(await call('view')).actions.some(a=>a.value==='recover'));
+    // Replay the transient case with a healthy provider. An older, unrelated
+    // cleanup is waiting in the slow queue and must remain untouched.
+    await ageReceipt(env,id,stale);
+    await db.batch([
+      db.prepare('UPDATE community_events SET retain_until=unixepoch() WHERE id=?').bind(older),
+      db.prepare('UPDATE site_settings SET updated_at=unixepoch()-4900 WHERE key=?').bind('raid-native349:'+older)
+    ]);
+    await provider('ok');
+    await distribute384(env);
+    check('An exact read settles the original cancellation ahead of unrelated five-minute work',
+      (await receipt()).mode==='closed'&&!await calendarDue()&&await advanceNative349(env)==='expired'&&
+      await advanceNative349(env)==='idle');
     const after=await provider(),done=await receipt();
+    check('The original accepted signup survives every cancellation read',original!=='null'&&await reply()===original);
     check('One POST and two PATCHes cover the rename and the delayed creation and cancellation confirmations',
       after.trace.join()==='detail'&&after.posts===before.posts+1&&after.writes===before.writes+3&&
       !after.unexpected&&done.id===created.last.id&&done.mode==='closed'&&!done.pendingStatus);
   }finally{
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_events WHERE id=?').bind(id)]);
   }
 }
@@ -341,10 +398,9 @@ export async function checkNative349(env,check,o,r,api,officerCookie,regularCook
     check('Native receipts store no title or user ID and never fetch interested users',
       !JSON.stringify(await receipt()).includes('New title')&&!JSON.stringify(await receipt()).includes(o.id)&&
       final.posts===1&&final.writes===5&&!final.unexpected);
-    await db.prepare('UPDATE community_events SET retain_until=unixepoch() WHERE id=?').bind(id).run();
-    check('Native receipt is removed only after the retained occurrence expires',await advanceNative349(env)==='expired'&&
+    await checkDelayedCreation(env,check,o,at,final,id);
+    check('Native receipt is removed only after the retained occurrence expires',
       !await db.prepare('SELECT 1 FROM site_settings WHERE key=?').bind(key).first());
-    await checkDelayedCreation(env,check,o,at,final);
     await checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie);
     await checkNative384(env,check,o,provider,api,regularCookie);
   }finally{

@@ -47,7 +47,7 @@ const checks350={
   rejected:'Discord refused the request. Compare the title, date and location with the original before trying again.',
   forbidden:'Discord denied publication. Ask a moderator to check the bot’s current event permissions.'
 };
-type Receipt={retryAt?:number;copy?:string;draft?:string;formatted?:true;reservedStart?:number;automatic?:true;pendingEdit?:number;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
+type Receipt={terminalAttempts?:number;terminalRetryAt?:number;retryAt?:number;copy?:string;draft?:string;formatted?:true;reservedStart?:number;automatic?:true;pendingEdit?:number;pendingStatus?:1|3|4;issue?:keyof typeof checks350;mode:'live'|'held'|'sending'|'unknown'|'closed'|'refused';revision:number;at:number;
   issuer:string;authority:string;id:string|null;mark:string;digest:string;target:string;nonce:string;seal?:string};
 type Review={a:GuildActor219;until:number};
 const scope=`e.id=?1 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()
@@ -135,8 +135,8 @@ async function save(env:Env,id:string,old:string|null,q:Receipt,review?:Review,s
   return raw;
 }
 
-async function authorize(env:Env,s:Source){
-  const ok=s.automatic?await autoAuthority384(env,{id:s.id,actor:s.actor,revision:s.revision,community:!!s.community}):
+async function authorize(env:Env,s:Source,trackRead=false){
+  const ok=s.automatic?await autoAuthority384(env,{id:s.id,actor:s.actor,revision:s.revision,community:!!s.community},trackRead):
     await deliveryOrganizer350(env,s.actor,guild);
   if(!ok)throw changed();
 }
@@ -221,8 +221,8 @@ async function publish(env:Env,s:Source,q:Receipt|null,mark:string,stop:boolean,
           const written=await ownedNative349(env,s.id,mark,id,sent.value,copy.copy);
           if(written.status===(stop?terminal:1)&&written.digest===(stop?next.digest:target)){
             result.id=written.id;
-            // Only the verified successful write response can grant one
-            // later GET. A missing or malformed write reply cannot do so.
+            // Only a verified successful response grants delayed GETs.
+            // An ambiguous write never authorizes a retry.
             const pending:Receipt={...result,pendingEdit:s.edit,pendingStatus:stop?terminal:1};
             try{
               const read=await readNative349(env,s.id,mark,written.id,copy.copy,id&&q?q:undefined);
@@ -280,7 +280,10 @@ const messages={
   refused:'No event confirmed. Check the original date in Forever before reviewing again.'
 };
 const issue350=(q:Receipt|null)=>q?.issue&&(q.mode==='held'||q.mode==='refused')?[checks350[q.issue]]:[];
-const message352=(q:Receipt)=>q.mode==='unknown'&&q.pendingStatus
+const confirming405=(q:Receipt)=>q.mode==='unknown'&&(q.pendingStatus===3||q.pendingStatus===4);
+const message352=(q:Receipt)=>confirming405(q)
+  ?'Discord accepted the '+(q.pendingStatus===4?'cancellation':'end of the event')+'. Olympus is checking the original listing automatically. No action is needed.'
+  :q.mode==='unknown'&&q.pendingStatus
   ?'Discord accepted the change. Olympus will check this exact listing again on the next scheduled pass. No change will be sent twice.'
   :messages[q.mode];
 const statusView=(q:Receipt):OpsView343=>({title,lines:[message352(q),...issue350(q)],actions:[refresh],links:links(q.id)});
@@ -307,11 +310,11 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
   }
   const q=s.raw===null?null:await parse(env,s.id,s.raw);
   if(q&&q.issuer!==await issuer(env,s))throw changed();
-  if(value==='recover'&&q)return statusView(await recover(env,s,q,a));
+  if(value==='recover'&&q&&!confirming405(q))return statusView(await recover(env,s,q,a));
   if(q&&['sending','unknown','closed'].includes(q.mode)){
     if(value!=='view')throw changed();
     const view=statusView(q);
-    if(q.mode==='unknown'||q.mode==='sending'&&q.at<=now()-180)
+    if(q.mode==='unknown'&&!confirming405(q)||q.mode==='sending'&&q.at<=now()-180)
       view.actions!.unshift({label:'Read back original Discord event',value:'recover'});
     return view;
   }
@@ -368,9 +371,15 @@ export async function native349(env:Env,a:GuildActor219,e:CalendarEvent219,value
 // receipt on the original clock. Check the retained event in the DELETE itself.
 const retained=`EXISTS(SELECT 1 FROM community_events e
   WHERE e.id=substr(site_settings.key,${prefix.length+1}) AND e.retain_until>unixepoch()`;
+const delayedTerminal405=`json_extract(value,'$.mode')='unknown' AND json_extract(value,'$.pendingStatus') IN (3,4)
+  AND json_extract(value,'$.at')<=unixepoch()-30
+  AND COALESCE(json_extract(value,'$.terminalRetryAt'),0)<=unixepoch()`;
+const terminalDue405=`key GLOB '${prefix}*' AND CASE WHEN json_valid(value) THEN ${delayedTerminal405} END`;
+export const terminalSignal405=`EXISTS(SELECT 1 FROM site_settings WHERE ${terminalDue405})`;
 export const nativeDue349=`key GLOB '${prefix}*' AND (NOT ${retained}) OR
   CASE WHEN json_valid(value) THEN
-    (json_extract(value,'$.mode')='unknown' AND json_extract(value,'$.pendingStatus') IN (1,3,4)
+    (${delayedTerminal405})
+    OR (json_extract(value,'$.mode')='unknown' AND json_extract(value,'$.pendingStatus')=1
       AND json_extract(value,'$.at')<=unixepoch()-30)
     OR json_extract(value,'$.mode')='live' AND ${retained}
     AND (e.revision<>json_extract(site_settings.value,'$.revision') OR e.status='cancelled'
@@ -443,11 +452,52 @@ async function redactNative387(env:Env,id:string,raw:string,q:Receipt){
   }
 }
 
-// Consume the sealed read allowance before any external I/O. A crash,
+// A verified terminal PATCH may briefly read back as the exact prior
+// listing. Reserve each read before I/O so the minute and series passes
+// cannot spend the same attempt. The original clock never moves. No
+// missing listing, edited copy or failed permission check proves closure.
+async function confirmTerminal405(env:Env,id:string,raw:string,q:Receipt){
+  if(!confirming405(q)||q.at>now()-30||(q.terminalRetryAt??0)>now())return 'idle';
+  const held:Receipt={...q,pendingStatus:undefined,pendingEdit:undefined,terminalAttempts:undefined,terminalRetryAt:undefined};
+  const attempt=(q.terminalAttempts??0)+1;
+  if(!q.id||isLinked389(id)||q.target!==''||q.copy!==q.draft||q.at<now()-5400||
+     !Number.isSafeInteger(attempt)||attempt<1||attempt>4){
+    await save(env,id,raw,held);
+    return 'unknown';
+  }
+  const next=now()+60*2**(attempt-1);
+  const retry=attempt<4&&next<=q.at+5400;
+  const claim=await save(env,id,raw,retry?{...q,terminalAttempts:attempt,terminalRetryAt:next}:held)
+    .catch(error=>{if(error instanceof OpsInput343)return null;throw error;});
+  if(!claim)return 'raced';
+  try{
+    const s=await source(env,id,null,q.automatic).first<Source>();
+    if(!s||s.raw!==claim||s.paired||s.revision!==q.revision||
+       q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))throw changed();
+    await authorize(env,s,true);
+    await nativeBot349(env,false,false,true);
+    const event=await readNative349(env,id,q.mark,q.id,q.draft);
+    if(event.digest!==q.digest||event.copy!==q.draft)throw blocked();
+    await current(env,s,claim);
+    if(event.status===q.pendingStatus){
+      await save(env,id,claim,{...held,mode:'closed',draft:undefined,formatted:true});
+      return 'closed';
+    }
+    if(event.status===(q.pendingStatus===4?1:2))return 'unknown';
+  }catch(error){
+    if(error instanceof SeatRead344)return 'unknown';
+  }
+  if(retry)await save(env,id,claim,held);
+  return 'unknown';
+}
+
+// Creation and edit receipts still have just one delayed read. A crash,
 // moderator hold, expired authority or second outage leaves the receipt
 // available for manual inspection only. No delivery here.
 async function confirm352(env:Env,id:string,raw:string,q:Receipt){
   if(!q.pendingStatus||q.mode!=='unknown'||q.at>now()-30)return 'idle';
+  if(confirming405(q))return confirmTerminal405(env,id,raw,q);
+  if(q.pendingStatus!==1)return 'idle';
   const pending={...q,pendingStatus:undefined,pendingEdit:undefined};
   const claim=await save(env,id,raw,pending);
   if(!q.id||!snow343(q.id)||q.at<now()-5400)return 'unknown';
@@ -455,26 +505,25 @@ async function confirm352(env:Env,id:string,raw:string,q:Receipt){
     const s=await source(env,id,null,q.automatic).first<Source>();
     if(!s||s.raw!==claim||s.paired||
        q.issuer!==await issuer(env,s)||q.authority!==await authority(env,s))return 'unknown';
-    const live=q.pendingStatus===1;
     const newer=s.revision!==q.revision;
     if(newer){
       // A second edit may arrive before Discord serves the first one (17 Dec
       // 2026). Confirm only a signed, still-public original. Keep q.revision:
       // the new schedule needs its own inventory and approval checks next tick.
-      if(!live||!q.draft||!s.shared||s.creator==null||!canPublish(s)||
+      if(!q.draft||!s.shared||s.creator==null||!canPublish(s)||
          !Number.isSafeInteger(s.revision)||s.revision<=q.revision)return 'unknown';
       // Role targets and signup rules can change without altering a single
       // Discord field. Require a new organizer edit beyond the sealed cursor
       // in that case. An unexplained revision bump remains held.
       if(q.target===await nativeDigest349(env,s)&&q.draft===(await description387(env,s,q.mark)).copy&&
          (q.pendingEdit===undefined||!Number.isSafeInteger(q.pendingEdit)||!Number.isSafeInteger(s.edit)||s.edit<=q.pendingEdit))return 'unknown';
-    }else if(live?(!canPublish(s)||q.target!==await nativeDigest349(env,s)):q.target!=='')return 'unknown';
+    }else if(!canPublish(s)||q.target!==await nativeDigest349(env,s))return 'unknown';
     await Promise.all([authorize(env,s),nativeBot349(env,false)]);
     const record=await readNative349(env,id,q.mark,q.id,q.draft);
-    if(record.status!==q.pendingStatus||record.digest!==(live?q.target:q.digest)||record.copy!==q.draft)return 'unknown';
+    if(record.status!==q.pendingStatus||record.digest!==q.target||record.copy!==q.draft)return 'unknown';
     await current(env,s,claim);
-    if(live&&(!canPublish(s)||record.starts<=now()))return 'unknown';
-    const confirmed:Receipt={...pending,copy:q.draft,draft:undefined,formatted:true,mode:live?'live':'closed',digest:record.digest,target:''};
+    if(!canPublish(s)||record.starts<=now())return 'unknown';
+    const confirmed:Receipt={...pending,copy:q.draft,draft:undefined,formatted:true,mode:'live',digest:record.digest,target:''};
     await save(env,id,claim,confirmed);
     return confirmed.mode;
   }catch{return 'unknown';}
@@ -482,10 +531,12 @@ async function confirm352(env:Env,id:string,raw:string,q:Receipt){
 
 // Only a newer calendar revision may rename a live, opted-in occurrence.
 // The prior listing still has to match the signed digest and fresh inventory.
-export async function advanceNative349(env:Env,formatOnly=false){
+export async function advanceNative349(env:Env,lane:boolean|'terminal'=false){
   if(!enabled(env))return 'disabled';
   const db=env.DB;
-  const row=await db.prepare('SELECT key,value FROM site_settings WHERE '+(formatOnly?nativeFormatDue387():nativeDue349)+' ORDER BY updated_at,key LIMIT 1')
+  const formatOnly=lane===true;
+  const due=lane==='terminal'?terminalDue405:formatOnly?nativeFormatDue387():nativeDue349;
+  const row=await db.prepare('SELECT key,value FROM site_settings WHERE '+due+' ORDER BY updated_at,key LIMIT 1')
     .first<{key:string;value:string}>();
   if(!row)return 'idle';
   const id=row.key.slice(prefix.length),raw=row.value;
@@ -496,6 +547,7 @@ export async function advanceNative349(env:Env,formatOnly=false){
     await db.prepare("UPDATE site_settings SET value=json_set(value,'$.mode','damaged') WHERE key=? AND value=?").bind(row.key,raw).run();
     return 'held';
   }
+  if(lane==='terminal')return confirmTerminal405(env,id,raw,q);
   if(formatOnly&&q.draft&&['unknown','sending'].includes(q.mode)&&await concealed387(env,id,raw))
     return pendingRedaction387(env,id,raw,q);
   if(q.mode==='unknown'&&q.pendingStatus)return confirm352(env,id,raw,q);

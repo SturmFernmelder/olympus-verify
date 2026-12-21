@@ -59,11 +59,13 @@ module.exports=()=>{
       if(!p.startsWith(path+'/'))return null;
       const duplicate=trace.includes('detail')&&!trace.includes('patch');
       trace.push('detail');
+      if(mode==='limited-detail')return Response.json({},{status:429});
       if(mode==='single-read'&&duplicate)return Response.json({},{status:429});
       if(mode==='lost-readback'&&trace.includes('patch'))return Response.json({},{status:503});
       if(mode==='limited-readback'&&(trace.includes('post')||trace.includes('patch')))return Response.json({},{status:429});
       const e=events.find(x=>p===path+'/'+x.id);
       if(!e||mode==='missing')return Response.json({},{status:404});
+      if(mode==='stale-cancel'&&e.status===4)return Response.json({...e,status:1});
       if(mode==='foreign')return Response.json({...e,creator_id:role});
       if(mode==='wrong-id')return Response.json({...e,id:'800000000000034915'});
       if(mode==='started')return Response.json({...e,status:2});

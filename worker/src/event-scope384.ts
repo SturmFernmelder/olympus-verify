@@ -4,7 +4,7 @@
 import type {Env} from './env';
 import {OLYMPUS_FOREVER_ID,validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {privacySubjectKey} from './privacy-serving-authority';
-import {portalAuthority370} from './portal-authority370';
+import {portalAuthority370,portalRoles370} from './portal-authority370';
 import {raidStaffPreview381} from './guild-calendar-metadata219';
 
 // A weekly child copies a signed profile, but has no destination of its own.
@@ -26,7 +26,7 @@ export const autoScope384=`(${autoKind384} AND e.status='scheduled' AND e.public
 
 // A scheduler can be a Council member without a verified character. Recheck
 // their live scheduling rights without giving them access to the private roster.
-export async function autoAuthority384(env:Env,e:{id:string;revision:number;actor:string;community:boolean}){
+export async function autoAuthority384(env:Env,e:{id:string;revision:number;actor:string;community:boolean},trackRead=false){
   if(!validForeverInstall(env)||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL||
      !/^[1-9]\d{16,19}$/.test(e.actor)||!/^[-_\w]{22}$/.test(e.id))return false;
   const actor=await env.DB.prepare(`SELECT EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=e.created_by AND c.status='member') verified
@@ -41,9 +41,10 @@ export async function autoAuthority384(env:Env,e:{id:string;revision:number;acto
     .bind(e.id,e.revision,e.actor,e.community?1:0,await privacySubjectKey(env,e.actor)).first<{verified:number}>();
   if(!actor)return false;
   if(actor.verified){
-    const roles=await (await import('./guild-command-authority219')).guildCalendarRolesNow219(env,e.actor,OLYMPUS_FOREVER_ID);
+    const roles=await (await import('./guild-command-authority219')).guildCalendarRolesNow219(env,e.actor,OLYMPUS_FOREVER_ID,trackRead);
     return e.community?roles.scheduleEvent:roles.scheduleRaid;
   }
-  const role=await portalAuthority370(env,e.actor);
+  const role=trackRead?portalRoles370(await (await import('./forever-raid-account')).foreverMemberRoles370(env,e.actor,true)??[]):
+    await portalAuthority370(env,e.actor);
   return role.officer||role.council||(!e.community&&role.raidLeader);
 }
