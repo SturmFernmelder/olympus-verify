@@ -108,7 +108,7 @@ function body(s:Source,r:Receipt,stop:boolean){
  const closed=s.cutoff<=now();
  Object.assign(rows,{
    T:'Starts <t:'+s.starts_at+':R>',
-   O:s.capacity?'**Unassigned**  '+Math.max(0,s.capacity-accepted.length):'No fixed capacity',
+   O:s.capacity?'**Still to confirm**  '+Math.max(0,s.capacity-accepted.length)+' (includes holds)':'No fixed capacity',
    P:seatMeter403(s.capacity,accepted.length),
    W:'[View the original roster on Olympus](https://olympus.roachcouncil.com/#/community/calendar/'+encodeURIComponent(s.id)+'/roster)'
  });
@@ -377,7 +377,7 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
  }
  if(!draft)return {title,lines:[...lines,'This card needs the current signup in the original thread. After an edit, wait for the signup to refresh. Paired dates stay separate.'],actions:[...actions,home]};
  const preview=body(s,draft,false).embeds[0]!;
- lines.push('Edit the line order · D date, C replies, S seats, R roles, B bench, K deadline, T countdown, O unassigned, P seat bar, W website roster. Include each once. Sort accepted roles by role, name, most or least.',
+ lines.push('Edit the line order · D date, C replies, S seats, R roles, B bench, K deadline, T countdown, O still to confirm, P seat bar, W website roster. Include each once. Sort accepted roles by role, name, most or least.',
   'Preview · '+style.order+' · #'+design.split('-')[1]+' · '+style.sort,
   s.cutoff<=now()?'Signups closed. Buttons return when signups reopen.':'Sign up · Tentative · Can’t make it · Remind me · Original signup',
    'The card follows the original signup as raid details and counts change. At the start or on cancellation, Olympus removes the buttons and marks the card inactive.');

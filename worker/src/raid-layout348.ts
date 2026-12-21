@@ -27,7 +27,7 @@ export const layoutForm348:OpsForm343={title:'Customize or import a raid card',f
 const title='Raid card designer',purpose='raid-card348';
 const stale=()=>new OpsInput343('Reopen this guild raid as the original organizer and review the current card.');
 const invalid=()=>new OpsInput343('Use an Olympus OLY1 layout code, a six-digit hex color and a unique sequence of D, T, L, C, S, R, K, G, B, O or P.');
-const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes',G:'My categories',B:'Waitlist',O:'Unassigned seats',P:'Seat progress'};
+const lines={D:'Date',T:'Countdown',L:'Organizer',C:'RSVP counters',S:'Seats',R:'Roles',K:'Classes',G:'My categories',B:'Waitlist',O:'Still to confirm',P:'Seat progress'};
 type Key=keyof typeof lines;
 type Layout={order:string;color:string;short:boolean;named:boolean};
 const encode=(p:Layout)=>['OLY1',p.order,p.color,(p.short?'S':'F')+(p.named?'Y':'N')].join('-');
@@ -77,9 +77,9 @@ function render(s:Source,p:Layout,v:ReturnType<typeof dictionary354>){
     T:(at>now()?'Starts ':'Started ')+'<t:'+at+':R>',
     L:'Organizer · '+label(s.leader,'You'),
     C:'Yes '+yes+' · Tentative '+(all.length-yes)+' · Bench '+bench,
-    S:n+(cap===null?' confirmed · Uncapped':'/'+cap+' confirmed · '+(n>cap?(n-cap)+' over capacity':(cap-n)+' unassigned')),
+    S:n+(cap===null?' confirmed · Uncapped':'/'+cap+' confirmed · '+(n>cap?(n-cap)+' over capacity':(cap-n)+' still to confirm (includes holds)')),
     B:'Officer waitlist · '+bench,
-    O:cap?'Unassigned places · '+Math.max(cap-n,0):'No fixed capacity',
+    O:cap?'Still to confirm · '+Math.max(cap-n,0)+' (includes holds)':'No fixed capacity',
     P:seatMeter403(cap,n),
     R:'Roles · '+composition(confirmed,2,['tank','healer','damage']),
     K:'Classes · '+composition(confirmed,3,Object.keys(APPLICATION_SPECS_219)),
@@ -199,6 +199,6 @@ export async function layout348(env:Env,a:GuildActor219,e:CalendarEvent219,value
   return {title,card:view.card,form:true,actions,copy:op==='text'?view.text:op==='share'?current:undefined,
     lines:[(draft?'Unsaved preview':'Current layout')+' · '+current+' · #'+p.color,
       'Private preview. Only confirmed Yes seats count toward roles and classes. Bench is a separate decision.',
-      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes · G my categories and heading · B waitlist · O unassigned · P progress',
+      'D date · T countdown · L organizer · C counters · S seats · R roles · K classes · G my categories and heading · B waitlist · O still to confirm · P progress',
       'Set line order and color in Customize or import. Paste the preview code to continue an unsaved edit.',...(notice?[notice]:[])]};
 }

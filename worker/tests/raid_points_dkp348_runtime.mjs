@@ -33,7 +33,11 @@ export async function checkDkp348(env,check,o,r,api,officerCookie,regularCookie)
     };
     const control=(v,text)=>v.components.flatMap(row=>row.components).find(c=>c.label===text||c.placeholder===text);
     const menu=a=>click(a,['r222',a.id,a.deadline,'raidops',id,1,1].join(':'));
-    const desk=await click(o,control(await menu(o),'DKP adjustments').custom_id);
+    const firstPage=await menu(o);
+    check('the finder shares the first page with DKP without displacing staff controls',
+      !!control(firstPage,'Find a raid command')&&!!control(firstPage,'DKP adjustments')&&
+      firstPage.components.length<=5&&firstPage.components.every(row=>row.components.length<=5));
+    const desk=await click(o,control(firstPage,'DKP adjustments').custom_id);
     const open=control(desk,'Preview DKP adjustment');
     const modal=raidModal222({type:3,guild_id:o.guild,data:{custom_id:open.custom_id,component_type:2}},o);
     const pot=fields('split','11','1,2','share');

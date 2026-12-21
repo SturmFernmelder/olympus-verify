@@ -295,8 +295,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      const tools=await available356(env,a,!!manager,ev);
      const lang=(await effective348(env,a,ev).catch(()=>({lang:'en'}))).lang;
      // Keep the channel's pinned tools first and the private import shortcut ahead of fill-ins.
-     const rank=(key:string)=>priority.includes(key)?3:key==='transfer'?2:key==='fill394'||key==='find403'?1:0;
-     const choices=tools.filter(t=>t.key!=='access').sort((x,y)=>rank(y.key)-rank(x.key))
+     const rank=(key:string)=>priority.includes(key)?3:key==='transfer'?2:key==='fill394'?1:0;
+     const choices=tools.filter(t=>t.key!=='access'&&t.key!=='find403').sort((x,y)=>rank(y.key)-rank(x.key))
        .map(t=>button(localized403(t.key,lang,t.label),cid(a,'opsview',ev,tools343.indexOf(t)+1)));
      // Reserve the fifth component row for navigation. Keep the original tool
      // indices on every button so existing private controls still resolve.
@@ -304,7 +304,11 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      if(page<1||page>count)throw Error('Open the current Raid operations menu again.');
      const slice=choices.slice((page-1)*16,page*16),width=Math.max(3,Math.ceil(slice.length/4));
      const groups=[];for(let j=0;j<slice.length;j+=width)groups.push(row(...slice.slice(j,j+width)));
-     const pages=[...(page>1?[button('Previous tools',cid(a,'raidops',ev,page-1))]:[]),
+     // The first page has space for one more navigation action. Keep all
+     // existing tools on their original pages, including the DKP reviewer.
+     const search=tools.find(t=>t.key==='find403');
+     const pages=[...(page===1&&search?[button(localized403(search.key,lang,search.label),cid(a,'opsview',ev,tools343.indexOf(search)+1),1)]:[]),
+       ...(page>1?[button('Previous tools',cid(a,'raidops',ev,page-1))]:[]),
        ...(page<count?[button('More tools',cid(a,'raidops',ev,page+1),1)]:[])];
      return {embeds:[{color:0xe5b358,title:'Raid operations'+(count>1?' · '+page+' of '+count:''),description:safeDiscordText219(ev.title,80)+' · '+discordDate397(ev.starts_at)+'\n'+(priority.length?'This room’s tools appear first. Only you see this reply.':'Choose a tool to see the current record.')}],
        components:[...groups,row(...pages,button('My raid access',cid(a,'opsview',ev,tools343.findIndex(t=>t.key==='access')+1)),button('Back to raid',cid(a,'roster',ev)),back)]};

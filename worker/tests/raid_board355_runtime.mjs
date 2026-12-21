@@ -53,8 +53,8 @@ export async function checkMirror355(env,check,o,r){
    check('an updated seat invalidates a signed public preview and arbitrary colors and section keys are refused',
       await denied(()=>view(stale))&&await denied(()=>form('violet'))&&await denied(()=>form('#123456','most','LC'))&&!(await provider()).posts);
    const progress=(await view('design:progress')).card.lines.join(' ');
-   check('a preset previews seat progress, unassigned places and only the linked Olympus roster without publishing',
-     progress.includes('/20 confirmed')&&progress.includes('Unassigned')&&progress.includes('/calendar/'+id+'/roster')&&!(await provider()).posts);
+   check('a preset previews seat progress, holds included among unconfirmed places and only the linked Olympus roster without publishing',
+     progress.includes('/20 confirmed')&&progress.includes('Still to confirm')&&progress.includes('includes holds')&&progress.includes('/calendar/'+id+'/roster')&&!(await provider()).posts);
    const card=await form(),publish=first(card);
    await provider('starter-mismatch');
    check('a drifted signup post cannot authorize a new mirror',await denied(()=>view(publish))&&!await state()&&!(await provider()).posts);
