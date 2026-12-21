@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .405 · Discord cancellation confirmation · 21 December 2026
+
+- Compare retained events, signups, assignments, attendance and original listing receipts before and after deployment. Do not reopen or republish a date for verification. Inspect the three January 8–10 receipts and the scheduled callback. Existing closed receipts require no changes.
+- Exercise the raid planner under Workerd with real D1. A verified Discord terminal response followed by an unavailable or stale read can use the existing signed minute calendar pass, with the five-minute series pass as fallback. Each check claims the same signed receipt before external reads. At most four delayed checks fit inside the original 90-minute window, with 60, 120 and 240 seconds between attempts. A definitive conflict, missing listing, authority loss or exhausted allowance requires review. No Discord change is retried.
+- No schema, bindings, commands, signup or access changes. Roll back to the qualified .404 bundle if needed. Leave the signed receipts intact. The earlier scheduler may spend one remaining read without the new pacing.
+
 ## Build .404 · Titan Vanguard availability · 21 December 2026
 
 - Open Community → Titan Vanguard poll as a signed-in site member. Check the return link after sign-in, each local week, Chicago conversions, and separate skipped and unavailable responses. For each Yes, require explicit self-reported Forever clears or None yet. Check a full report, edits, and no answers for declined sizes on mobile and desktop. The pilot and its organizer drafts remain separate. Only the existing three Titan planners can view the response list or collaborate on this poll's drafts.

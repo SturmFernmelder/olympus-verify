@@ -49,8 +49,9 @@ export const nativePayload349=(p:NativePlan349,id:string,mark:string)=>({
   entity_metadata:{location},privacy_level:2,entity_type:3,channel_id:null,description:description(id,mark)
 });
 
-export async function nativeBot349(env:Env,creating:boolean,foreign=false){
-  const [self,group,member]=await Promise.all(['/users/@me',server,server+'/members/'+bot].map(p=>discord(env,'GET',p)));
+export async function nativeBot349(env:Env,creating:boolean,foreign=false,trackRead=false){
+  const [self,group,member]=await Promise.all(['/users/@me',server,server+'/members/'+bot].map(p=>
+    trackRead?resourceRead(env,p):discord(env,'GET',p)));
   const b=self.value,m=member.value;
   // No channel overwrite can grant a guild-level permission. Use the common
   // Discord role validator with no overwrites, plus the installation hold.

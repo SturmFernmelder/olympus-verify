@@ -96,7 +96,7 @@ export async function deliveryOrganizer350(env:Env,id:string,guild:string){
  * roles are never `council`; an admin is `council` only through a role. Same refusals as the predicate above: a
  * provider failure, a pending or bot member, or a malformed answer is false for both. No REST retry, no cache. */
 export type CalendarPermissions370 = Readonly<{officer:boolean;council:boolean;scheduleEvent:boolean;scheduleRaid:boolean}>;
-export async function guildCalendarRolesNow219(env:Env,id:string,guild:string):Promise<CalendarPermissions370> {
+export async function guildCalendarRolesNow219(env:Env,id:string,guild:string,trackRead=false):Promise<CalendarPermissions370> {
   const none=Object.freeze({officer:false,council:false,scheduleEvent:false,scheduleRaid:false});
   if(!/^[0-9]{17,20}$/.test(id)||guild!==destination(env)?.guild)return none;
   const { captureLaneConfig }=await import('./full-release-roles');
@@ -105,9 +105,10 @@ export async function guildCalendarRolesNow219(env:Env,id:string,guild:string):P
   const leaders=new Set([env.ROLE_GUILD_LEADER,env.ROLE_GUILD_MASTER].filter(Boolean));
   const council=new Set([...officers.filter(role=>role!==env.ROLE_OFFICER||leaders.has(role)),...cap.staffMap.filter(row=>[0,1].includes(row.idx)).map(row=>row.role),...[0,1].map(slot=>cap.cfg?.native[slot])].filter(Boolean));
   const admins=new Set((env.SITE_ADMINS??'').split(',').map(x=>x.trim()));
-  const forever = foreverRaidMode(env) ? await (await import('./forever-raid-account')).foreverMemberRoles370(env,id) : [];
+  const forever = foreverRaidMode(env) ? await (await import('./forever-raid-account')).foreverMemberRoles370(env,id,trackRead) : [];
   if (!forever) return none;
-  const r=await discord(env,'GET',`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`);
+  const path=`/guilds/${foreverRaidMode(env)?env.GUILD_ID:guild}/members/${id}`;
+  const r=trackRead?await (await import('./raid-resources343-provider')).resourceRead(env,path):await discord(env,'GET',path);
   const m=r.value as {user?:{id?:unknown;bot?:unknown};pending?:unknown;roles?:unknown}|null;
   if (r.status!==200 || !m || m.user?.id!==id || (m.user.bot!==undefined&&m.user.bot!==false) || (m.pending!==undefined&&m.pending!==false) || !Array.isArray(m.roles) || m.roles.some(x=>typeof x!=='string'||!/^[0-9]{17,20}$/.test(x))) return none;
   const held=m.roles as string[];

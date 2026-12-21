@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".405", date: "2026-12-21", lines: [
+    "When Discord accepts a cancellation, Olympus now checks the original event on the minute calendar schedule. Temporary read failures get another check without resending the cancellation or changing signups."
+  ]},
   {build: ".404", date: "2026-12-21", lines: [
     "The Titan Vanguard poll is open to website members. Choose your usual raid hours and give separate answers for Christmas and New Year’s weeks.",
     "For every raid you want to join, check the bosses you have cleared in WoW Forever or choose None yet. These answers stay separate from recorded attendance.",

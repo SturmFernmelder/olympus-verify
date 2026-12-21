@@ -6,7 +6,7 @@ import {now} from './db';
 import {autoScope384,autoAuthority384,noTransfer384} from './event-scope384';
 import {announceEvent384,eventNoticeDue384,eventNoticeExpiry384} from './event-announce384';
 import {eventNoticeKey384,expiredNoticeSql394} from './event-notice-key384';
-import {advanceNative349,nativeFormatDue387,ensureNative384,nativeLink384} from './raid-native349';
+import {advanceNative349,nativeFormatDue387,ensureNative384,nativeLink384,terminalSignal405} from './raid-native349';
 import {forumEnabled342} from './raid-forum342';
 import {validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {errorRef} from './log';
@@ -39,7 +39,7 @@ const expiredNotice=`EXISTS(SELECT 1 FROM site_settings x WHERE ${expiredNoticeS
   AND NOT EXISTS(SELECT 1 FROM privacy_provider_messages pm WHERE pm.operation_id=x.key
     AND pm.cleanup_requested=1 AND pm.state NOT IN ('removed','refused')))`;
 export const calendarDue384=`(EXISTS(SELECT 1 ${due}) OR EXISTS(SELECT 1 FROM site_settings WHERE ${stale}) OR ${expiredNotice})`;
-export const formatSignal387=()=>`EXISTS(SELECT 1 FROM site_settings WHERE ${nativeFormatDue387()})`;
+export const formatSignal387=()=>`EXISTS(SELECT 1 FROM site_settings WHERE ${nativeFormatDue387()}) OR ${terminalSignal405}`;
 
 type Candidate={
  id:string; actor:string; revision:number; generation:string|null; status:'scheduled'|'cancelled'; community:number;
@@ -54,6 +54,10 @@ export async function distribute384(env:Env){
     ${eventNoticeDue384} notice,${nativeDue} listing,${suppressed} suppressed,${receipt} prior ${due}
     ORDER BY attempt.key IS NOT NULL,notice DESC,COALESCE(attempt.updated_at,0),e.starts_at,e.id LIMIT 1`).first<Candidate>();
  if(!e){
+   // A cancellation read need not wait behind every five-minute calendar
+   // edit. Keep the original lane as a fallback when publication is busy.
+   const terminal=await advanceNative349(env,'terminal');
+   if(terminal!=='idle')return terminal;
    const update=await advanceNative349(env,true);
    if(update!=='idle')return update;
    const linked=await advanceLinked389(env);
