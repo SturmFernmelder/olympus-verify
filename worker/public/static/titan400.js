@@ -1,4 +1,4 @@
-import { titanWeek402 } from "./titan-week402.js";
+import { titanWeek402, holidays404, hours404 } from "./titan-week402.js";
 import { rolesFor402, flexFor402 } from "./titan-roles402.js";
 import { raidArt357 } from "./raid-art357.js";
 import { sharedDrafts402 } from "./titan-shared402.js";
@@ -10,7 +10,7 @@ const label=s=>s[0].toUpperCase()+s.slice(1);
 const validName=/^\p{L}[\p{L}\p{M}'’-]{0,23}$/u;
 const plain=/^[\p{L}\p{M}\p{N} .,'’!?():+&/-]*$/u;
 
-function survey(h,data,request) {
+function survey(h,data,request,publicPoll) {
   const a=data.mine||{};
   const field=(text,input)=>h("label",{class:"wa-control"},text,input);
   const dropdown=(title,items,value="",empty="Choose…")=>h("select",{"aria-label":title,required:true},
@@ -96,7 +96,7 @@ function survey(h,data,request) {
         h("div",null,h("small",{text:size+" players"}),h("strong",{text:title}))),
       field("Would you join?",pick),affiliation,leadership)};
   });
-  const week=titanWeek402(h,data);
+  const week=titanWeek402(h,data,publicPoll);
   const message=h("p",{role:"alert",class:"tv-alert",tabindex:"-1"});
   const submit=h("button",{class:"btn",type:"submit",text:data.mine?"Update my reply":"Save my reply"});
   const remove=h("button",{class:"btn small",type:"button",text:"Withdraw reply",onclick:()=>{confirm.hidden=false;}});
@@ -128,13 +128,14 @@ function survey(h,data,request) {
       h("label",null,standby," I can fill in from standby"),
       field("Anything else the leader should know?",notes),
       h("p",{class:"muted small",text:"Use in-game details only. Leave out account IDs and private contact information. Manual characters stay unverified."})),
-    group("3","Your usual week",week.panel,
-      h("p",{class:"muted",text:"Leave all hours blank if you have no regular slot. This reply is separate from your general availability and does not reserve a seat."})),
+    group("3",publicPoll?"Usual hours & holiday weeks":"Your usual week",week.panel,
+      h("p",{class:"muted",text:"Leave your usual week blank if you have no regular slot. This reply is separate from your general availability and does not reserve a seat."})),
     h("p",{class:"muted",text:"Only invited organizers can see individual replies. Your answer lasts one year. You can update or withdraw it here."}),
     message,h("div",{class:"btn-row"},submit,data.mine&&remove),confirm);
 }
 
-export async function mountTitan400(body,{h,api,live,account}){
+export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
+  const action=publicPoll?"titan404":"titan400";
   const shell=h("section",{class:"frame week394 tv400"});
   const status=h("p",{role:"status",tabindex:"-1"});
   const actions=h("div",{class:"btn-row"}),view=h("div",{class:"wa-stack"});
@@ -143,7 +144,7 @@ export async function mountTitan400(body,{h,api,live,account}){
   let current,busy=false,analysis=false;
   const button=(text,onclick)=>h("button",{class:"btn small",type:"button",text,onclick});
   function render(info) {
-    const editor=survey(h,info,request);
+    const editor=survey(h,info,request,publicPoll);
     const plan=h("div");
     let mounted=false;
     function show(next){
@@ -155,8 +156,8 @@ export async function mountTitan400(body,{h,api,live,account}){
       if(analysis&&!mounted){
         const active=()=>live()&&current===info;
         const store=sharedDrafts402({viewer:info.viewer,shared:info.shared,
-          request:payload=>api("POST","/api/community/raid-planning",{action:"titan400",...payload},{live:active,keepalive:payload.mode==="saveLineup"})});
-        mountAnalysis400(plan,{h,viewer:info.viewer,people:info.responses,live:active,store});
+          request:payload=>api("POST","/api/community/raid-planning",{action,...payload},{live:active,keepalive:payload.mode==="saveLineup"})});
+        mountAnalysis400(plan,{h,viewer:info.viewer,people:info.responses,live:active,store,publicPoll});
         const timer=setInterval(()=>{
           if(!active()||!shell.isConnected){clearInterval(timer);return;}
           if(analysis&&!document.hidden)void store.refresh();
@@ -176,18 +177,22 @@ export async function mountTitan400(body,{h,api,live,account}){
     status.textContent=mode==="read"?"Checking access…":"Saving reply…";
     try {
       const payload=mode==="read"?{}:{revision:current.revision,viewer:current.viewer,...extra};
-      const info=await api("POST","/api/community/raid-planning",{action:"titan400",mode,...payload},{live});
+      const info=await api("POST","/api/community/raid-planning",{action,mode,...payload},{live});
       if(!live())return;
       if(!info?.ok||info.account!==account||!info.viewer||!Number.isSafeInteger(info.revision)||
         (mode!=="read"&&info.viewer!==current.viewer)||!Array.isArray(info.characters)||
         (info.organizer&&(!Array.isArray(info.responses)||!Array.isArray(info.shared?.lineups)||!info.shared.roster)))throw Error("Account changed");
       if(!shell.querySelector(".plaque"))shell.prepend(
         h("div",{class:"plaque"},h("h2",{text:"Division II · Titan Vanguard"}),h("a",{class:"btn small",href:"#/community/raid-availability",text:"Weekly availability"})),
-        h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Fernmelder, Heuto and Torqky can see the replies and edit shared lineups from any device. Open Plan groups to resume. Drafts expire 35 days after the last edit."));
+        publicPoll?h("div",{class:"tv-intro"},h("strong",{text:"Raid availability poll"}),
+          " Choose your raids, your usual hours and separate hours for Christmas and New Year’s weeks. Only Fernmelder, Heuto and Torqky can review your answers. Saving a reply does not sign you up for a raid."):
+          h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Fernmelder, Heuto and Torqky can see the replies and edit shared lineups from any device. Open Plan groups to resume. Drafts expire 35 days after the last edit."));
       current=info;
       render(info);
-      status.textContent=info.mine?(mode==="save"?"Saved":"Last reply")+" · "+new Date(info.mine.updated*1000).toLocaleString():
+      status.textContent=info.mine?(mode==="save"?"Reply saved":"Last reply")+" · "+new Date(info.mine.updated*1000).toLocaleString():
         mode==="withdraw"?"Your reply has been withdrawn.":"No reply saved yet.";
+      if(publicPoll&&info.mine)status.textContent+=" · Usual week "+hours404(info.mine.hours)+
+        holidays404.map(w=>" · "+w.label+" "+hours404(info.mine.holidays?.[w.monday])).join("");
     } catch(e) {
       if(!live())return;
       if(mode==="save"&&e.status===400&&e.data?.error==="titan_input"){
@@ -197,7 +202,7 @@ export async function mountTitan400(body,{h,api,live,account}){
       current=null;
       view.replaceChildren();
       actions.replaceChildren(button("Check again",()=>request("read")));
-      status.textContent=e.status===403?"This pilot is invitation only. Check your signed-in account.":
+      status.textContent=e.status===403?(publicPoll?"Sign in with your Olympus Discord account to answer the poll.":"This pilot is invitation only. Check your signed-in account."):
         e.status===409?"Your reply or character link changed. Reload saved replies before editing.":
         mode==="read"?"Couldn’t open the poll. Check again in a moment.":"Your change couldn’t be confirmed. Check your saved reply before trying again.";
     } finally {

@@ -301,8 +301,9 @@ export async function mountWeekly394(body,{h,api,live,account}) {
       results.setAttribute("aria-pressed",String(view==="results"));
       content.replaceChildren(view==="results"?dashboard:editor);
     }
-    actions.replaceChildren(...(info.organizer?[own,results]:[]),reload,...(info.titanPilot?
-      [h("a",{class:"btn small",href:"#/community/titan-vanguard",text:"Division II · Titan Vanguard"})]:[]));
+    actions.replaceChildren(...(info.organizer?[own,results]:[]),reload,
+      h("a",{class:"btn small",href:"#/community/titan-vanguard-poll",text:"Titan Vanguard poll"}),...(info.titanPilot?
+      [h("a",{class:"btn small",href:"#/community/titan-vanguard",text:"Titan Vanguard · private pilot"})]:[]));
     if(!info.organizer)view="mine";
     switchTo(view);
   }

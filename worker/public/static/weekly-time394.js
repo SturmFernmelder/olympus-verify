@@ -76,7 +76,9 @@ function localHours(periods, base, start, stop, visit) {
     const limit = Math.ceil((end + offset - base) / HOUR);
     for (let i = Math.floor((first + offset - base) / HOUR); i < limit; i++) {
       const at = base + i * HOUR - offset;
-      visit((i + 168) % 168, Math.max(first, at), Math.min(end, at + HOUR));
+      // Keep the signed wall-hour index. Wrapping Sunday to Monday here
+      // would also wrap a dated answer onto a different local week.
+      visit(i, Math.max(first, at), Math.min(end, at + HOUR));
     }
   }
 }
@@ -89,6 +91,21 @@ function requiredHours(periods, base, start, duration) {
 
 function validHours(hours) {
   return typeof hours === "string" && /^[01]{168}$/.test(hours);
+}
+
+const unavailable = "0".repeat(168);
+
+// A viewer week can touch both neighboring weeks for people elsewhere.
+// Precompute the three local masks once per person, keeping the shared
+// quarter-hour projections independent of who supplied a holiday reply.
+function hourWindow(base, requireHoliday) {
+  const weeks = [base - WEEK, base, base + WEEK].map(dateLabel);
+  return person => weeks.map(week => {
+    if (week !== "2026-12-21" && week !== "2026-12-28") return person.hours;
+    const mask = person.holidays?.[week];
+    if (mask === undefined) return requireHoliday ? unavailable : person.hours;
+    return validHours(mask) ? mask : unavailable;
+  }).join("");
 }
 
 // The local poll has 168 recurring choices. Preserve both real intervals for
@@ -105,16 +122,17 @@ export function weeklyIntervals402(zone,monday) {
 
 /** Exact availability in this viewer week, including partial hours that the
  * whole-hour start grid cannot show. End is exclusive. */
-export function weeklyRanges(person, zone, monday) {
+export function weeklyRanges(person, zone, monday, requireHoliday = false) {
   if (!validHours(person?.hours)) throw new RangeError("invalid_hours");
   const base = mondayWall(monday);
+  const hours = hourWindow(base, requireHoliday)(person);
   const viewer = spans(zone, base);
   const periods = person.zone === zone ? viewer : spans(person.zone, base);
   const ranges = [];
   for (const {from, to, offset} of viewer) {
     const first = Math.max(from, base - offset), stop = Math.min(to, base + WEEK - offset);
     localHours(periods, base, first, stop, (hour, start, end) => {
-      if (person.hours[hour] !== "1") return;
+      if (hours[168 + hour] !== "1") return;
       const prev = ranges.at(-1);
       if (prev?.end === start) prev.end = end;
       else ranges.push({start, end});
@@ -126,7 +144,7 @@ export function weeklyRanges(person, zone, monday) {
 /** One response per account. Names are display labels, never identity keys.
  * cells[Monday=0..Sunday=6][hour] lists the actual starts in time order.
  * A gap is [], and a repeated start has two separately counted slots. */
-export function weeklyMap(responses, zone, monday, size, duration = 1) {
+export function weeklyMap(responses, zone, monday, size, duration = 1, requireHoliday = false) {
   if (![10, 20, 40].includes(size)) throw new RangeError("invalid_size");
   if (!Number.isInteger(duration) || duration < 1 || duration > 6) throw new RangeError("invalid_duration");
   const base = mondayWall(monday);
@@ -147,6 +165,7 @@ export function weeklyMap(responses, zone, monday, size, duration = 1) {
   }
 
   const byZone = new Map();
+  const hoursFor = hourWindow(base, requireHoliday);
   const previous = person => Array.isArray(person.history) && person.history.includes(size);
   const people = responses.filter(person => Array.isArray(person?.sizes) && person.sizes.includes(size));
   people.sort((a, b) => Number(previous(b)) - Number(previous(a)) || String(a.name).localeCompare(String(b.name)));
@@ -172,8 +191,9 @@ export function weeklyMap(responses, zone, monday, size, duration = 1) {
       continue;
     }
     const prior = previous(person);
+    const hours = hoursFor(person);
     for (const [i, slot] of slots.entries()) {
-      if (!required[i].every(hour => person.hours[hour] === "1")) continue;
+      if (!required[i].every(hour => hours[168 + hour] === "1")) continue;
       slot.people.push(person);
       slot.count++;
       if (prior) slot.prior++;

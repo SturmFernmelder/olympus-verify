@@ -42,9 +42,28 @@ export function titanAnswer400(input:unknown) {
     typeof zone!=='string'||zone!==cleanTimeZone(zone)||typeof hours!=='string'||!/^[01]{168}$/.test(hours))return null;
   return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,otherTeams,standby,notes}};
 }
+const holidayWeeks404=new Set(['2026-12-21','2026-12-28']);
+export function titanAnswer404(input:unknown) {
+  if(!input||typeof input!=='object'||Array.isArray(input))return null;
+  const {holidays,...usual}=input as Record<string,unknown>;
+  if(!holidays||typeof holidays!=='object'||Array.isArray(holidays))return null;
+  const masks:Record<string,string>={};
+  for(const [date,mask] of Object.entries(holidays)){
+    if(!holidayWeeks404.has(date)||typeof mask!=='string'||!/^[01]{168}$/.test(mask))return null;
+    masks[date]=mask.match(/.{12}/g)!.join(' ');
+  }
+  const answer=titanAnswer400(usual);
+  return answer?{...answer,profile:{...answer.profile,holidays:masks}}:null;
+}
+export function titanProfile404(profile:string){
+  const p=JSON.parse(profile);
+  if(p.holidays) p.holidays=Object.fromEntries(Object.entries(p.holidays as Record<string,string>)
+    .map(([date,mask])=>[date,mask.replaceAll(' ','')]));
+  return p;
+}
 type PilotRow={ref402?:string;name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
 export async function person400(r:PilotRow,viewer:string) {
-  const p=JSON.parse(r.profile);
+  const p=titanProfile404(r.profile);
   // Persisted seats belong to the chosen character on this account. A new
   // character or loss of a verified link requires a fresh organizer choice.
   const id=(await digest(JSON.stringify(['draft401',viewer,r.key,p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
@@ -52,5 +71,5 @@ export async function person400(r:PilotRow,viewer:string) {
   return {id,sharedId,accountLabel:r.name,name:p.first+' '+p.last,
     verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
     lead:p.lead,other:p.other,otherTeams:p.otherTeams??{},standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
-    hours:r.hours,zone:r.zone,updated:r.updated};
+    hours:r.hours,zone:r.zone,updated:r.updated,holidays:p.holidays as Record<string,string>|undefined};
 }

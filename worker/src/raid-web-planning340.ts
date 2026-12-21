@@ -150,7 +150,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
  const body=write?await readJson(request):null;
  // The weekly poll admits website members. All event and template operations
  // retain their original verified character and Forever participant checks.
- if(body?.action==='weekly394'||body?.action==='titan400')return weeklyAvailability394(request,env,ctx,body);
+ if(body?.action==='weekly394'||body?.action==='titan400'||body?.action==='titan404')return weeklyAvailability394(request,env,ctx,body);
  if(!ctx.subject||!ctx.capabilities.confirmedGuildData)return apiJson({error:'raid_member_required'},403);
  let actor:GuildActor219;
  try{actor=await captureWebRaidPlanner340(env,ctx);}catch{return apiJson({error:'raid_access_unavailable',message:'Confirm that you belong to Olympus Forever and have a verified guild character, then try again.'},403);}

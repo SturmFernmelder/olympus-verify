@@ -18,6 +18,7 @@ export async function checkTitan400(root,check,until) {
   };
   const fits=q=>all(q).every(n=>n.scrollWidth<=n.clientWidth+2);
   let allowed=true,mine=null,revision=0;
+  let publicPoll=false,planner=false;
   const owner="A".repeat(22);
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
@@ -31,6 +32,7 @@ export async function checkTitan400(root,check,until) {
       if(url!=="/api/community/raid-planning"||init?.method!=="POST")return Response.json({error:"denied"},{status:403});
       const b=JSON.parse(init.body);
       if(b.action==="titan400"&&!allowed)return Response.json({error:"weekly_access"},{status:403});
+      if(publicPoll&&b.action!=="titan404")throw Error("Public poll used the pilot action");
       if(b.mode==="listLineups")return Response.json({ok:true,viewer,...shared});
       if(b.mode==="saveLineup"){
         const {key,draft}=b;
@@ -43,15 +45,16 @@ export async function checkTitan400(root,check,until) {
       }
       if(b.mode!=="read"){
         writes.push(b);
-        if(b.viewer!==viewer||b.revision!==revision||b.action!=="titan400")throw Error("unsafe write");
+        if(b.viewer!==viewer||b.revision!==revision||b.action!==(publicPoll?"titan404":"titan400"))throw Error("unsafe write");
         revision++;
         mine=b.mode==="save"?{...b.answer,updated:1700000000}:null;
       }
-      return Response.json({ok:true,account:user.id,viewer,mine,revision,shared,titanPilot:allowed,
+      const organizer=!publicPoll||planner;
+      return Response.json({ok:true,account:user.id,viewer,mine,revision,shared:organizer?shared:undefined,titanPilot:allowed,
         zones:["UTC","America/Chicago","America/New_York","Asia/Kathmandu","Australia/Eucla"],characters:["Test Player"],
         specs:{mage:[{key:"frost",label:"Frost"}],paladin:[{key:"holy",label:"Holy"}],
-          druid:[{key:"balance",label:"Balance"},{key:"feral-combat",label:"Feral Combat"}]},organizer:true,
-        responses:mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",verified:true,history:[20]}]:[]});
+          druid:[{key:"balance",label:"Balance"},{key:"feral-combat",label:"Feral Combat"}]},organizer,
+        responses:!organizer?undefined:mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",verified:true,history:[20]}]:[]});
     };
     await go("raid-availability");
     check("invited weekly viewer can find pilot",!!el('a[href="#/community/titan-vanguard"]'));
@@ -197,6 +200,53 @@ export async function checkTitan400(root,check,until) {
     check("ordinary weekly view has no pilot button",!el('a[href="#/community/titan-vanguard"]'));
     await go("titan-vanguard");
     check("uninvited direct access displays no form or data",app.textContent.includes("invitation only")&&!el(".tv-form,.tva400")&&writes.length===2);
+    publicPoll=true;viewer="C".repeat(22);revision=0;
+    const path="titan-vanguard-poll",christmas="2026-12-21",newYear="2026-12-28",none="0".repeat(168);
+    const tab=name=>el('[aria-label="Edit '+name+'"]');
+    const hours=()=>all('.tv-hours button[aria-pressed="true"]').length;
+    await go(path);
+    check("public poll admits ordinary voters without showing private planning or pilot controls",
+      !!button("Save my reply")&&!!tab("Christmas week")&&!!tab("New Year’s week")&&!app.textContent.includes("Plan groups")&&
+      !app.textContent.includes("Private pilot")&&writes.length===2);
+    pick("Class","mage");pick("Specialization","frost");
+    pick("Join Onyxia’s Lair","no");pick("Join Hyjal Summit","yes");pick("Lead Hyjal Summit","no");
+    pick("Join Barrow Deeps","no");pick("My time zone","America/Chicago");
+    pick("Days","0");button("Add hours").click();
+    tab("Christmas week").click();
+    check("blank Christmas week ignores usual hours and shows exact local dates",
+      hours()===0&&el(".tv-date").textContent.includes("Dec 21")&&tab("Christmas week").textContent.includes("Unanswered"));
+    button("Copy usual hours").click();pick("Days","6");pick("Until","2");
+    button("Add hours").click();
+    check("Christmas Sunday overnight range stops before next Monday without wrapping",
+      hours()===8&&all(".tv-day")[0].querySelectorAll('[aria-pressed="true"]').length===4&&
+      all(".tv-server")[6].textContent.includes("Dec 28"));
+    tab("New Year’s week").click();
+    button("Unavailable all week").click();button("Skip this week").click();
+    check("skipped differs from unavailable and holiday controls fit",tab("New Year’s week").textContent.includes("Unanswered")&&
+      fits(".tv-form,.tv-section,.tva-raids,.tv-hours,.tva-day,.wa-key"));
+    button("Undo").click();
+    check("undo restores explicit holiday unavailability without changing the usual week",
+      tab("New Year’s week").textContent.includes("Unavailable")&&tab("Usual week").textContent.includes("4 h")&&
+      tab("Christmas week").textContent.includes("8 h")&&el("form").checkValidity());
+    button("Save my reply").click();
+    await until(()=>button("Update my reply"));
+    check("public submit stores three independent weeks and displays confirmation",writes.length===3&&
+      mine.holidays[newYear]===none&&mine.holidays[christmas].endsWith("1111")&&mine.hours.endsWith("0000")&&
+      app.textContent.includes("Reply saved")&&!app.textContent.includes("Plan groups"));
+    await go(path);
+    tab("Christmas week").click();
+    check("holiday dates and choices survive reload",hours()===8&&el(".tv-date").textContent.includes("Dec 21"));
+    tab("New Year’s week").click();button("Skip this week").click();button("Update my reply").click();
+    await until(()=>writes.length===4&&button("Update my reply")&&app.textContent.includes("New Year’s week Unanswered"));
+    check("public reply can leave one week unanswered",Object.keys(mine.holidays).join()===christmas);
+    planner=true;await go(path);button("Plan groups (1)").click();
+    const planWeek=name=>all(".tva-raids .tva-day").find(el=>el.textContent.startsWith(name)).click();
+    planWeek("New Year’s week");
+    check("unanswered New Year’s week excludes the usual Monday from organizer suggestions",
+      choice("Week of Monday").value===newYear&&!choice("Available starts")&&app.textContent.includes("1 unanswered"));
+    planWeek("Christmas week");
+    check("organizer can compare the dated holiday weeks",choice("Week of Monday").value===christmas&&!!choice("Available starts")&&
+      app.textContent.includes("1 with hours")&&fits(".tva400,.tva-raids,.tva-day")&&writes.length===4);
   } finally{
     Object.assign(S,prior);
     history.replaceState(null,"",orig);
