@@ -79,7 +79,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   const parseTitan=publicPoll?titanAnswer404:titanAnswer400;
   const titan=pilot&&mode==='save'?parseTitan(b.answer):null;
   const choice=pilot?titan:mode==='save'?selection(b):null;
-  if(mode==='save'&&!choice)return pilot?apiJson({error:'titan_input',message:'Check your character, build, hours and leadership choices.'},400):invalid();
+  if(mode==='save'&&!choice)return pilot?apiJson({error:'titan_input',message:publicPoll?'For each Yes, select cleared bosses or None yet. Check your character, build, hours and leadership choices.':'Check your character, build, hours and leadership choices.'},400):invalid();
   const rev=b.revision;
   if(write&&(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0))return invalid();
   const key=(publicPoll?titanPrefix404:pilot?titanPrefix400:weeklyPrefix394)+s.accountIncarnation+':'+(s.privacyGeneration??'-');

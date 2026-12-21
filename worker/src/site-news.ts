@@ -83,6 +83,7 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".404", date: "2026-12-21", lines: [
     "The Titan Vanguard poll is open to website members. Choose your usual raid hours and give separate answers for Christmas and New Year’s weeks.",
+    "For every raid you want to join, check the bosses you have cleared in WoW Forever or choose None yet. These answers stay separate from recorded attendance.",
     "Only the three Titan planners can see individual responses and prepare shared lineups. The original pilot stays separate."
   ]},
   {build: ".403", date: "2026-12-20", lines: [

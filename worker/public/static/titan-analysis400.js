@@ -3,6 +3,7 @@
 import { openDrafts401 } from "./titan-drafts401.js";
 import { weekMonday, weekShift, weeklyMap, weeklyRanges } from "./weekly-time394.js";
 import { holidays404, hours404 } from "./titan-week402.js";
+import { bosses404 } from "./titan-bosses404.js";
 import { createDraft394, rateDraft394 } from "./raid-composition394.js";
 import { raidArt357 } from "./raid-art357.js";
 import { raidClasses357, raidSpecIcons357 } from "./raid-ui357.js";
@@ -363,6 +364,14 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     placeholder:"Character, Discord, guild, class or role" });
   const list = h("div", { class:"tva-list" });
   const fold = s => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  // Player answers describe boss experience only. Returning status continues
+  // to come exclusively from recorded attendance of the same raid size.
+  function experience(p,s){
+    const cleared=p.clears?.[s];
+    if(!Array.isArray(cleared))return "Self-reported clears · Unanswered";
+    if(!cleared.length)return "Self-reported clears · None yet";
+    return "Self-reported clears · "+cleared.length+" of "+bosses404[s].length+" · "+cleared.join(" • ");
+  }
   function replyList() {
     if (!live()) return;
     const query = fold(search.value || "");
@@ -378,9 +387,10 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
         if (live() && entry.open && !availability.firstChild) availability.append(weeklyHours(h, p, monday, publicPoll));
       } }, h("summary", null, icon(p), " ", name(p), " · ", build(p)),
         hint([p.accountLabel, p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
-        h("ul", null, sizes.map(s => txt("li", raids[s] + " · " +
+        h("ul", null, sizes.map(s => h("li", null, raids[s] + " · " +
           (where(p, s) ? "Interested" : p.other.includes(s) ? "Already in another raid · " + otherTeam(p,s) : "No") +
-          (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : "")))),
+          (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : ""),
+          publicPoll && where(p,s) && hint(experience(p,s))))),
         hint((p.flex.length ? "Flex · " + p.flex.map(r => labels[r]).join(", ") : "Main role only") +
           (p.standby ? " · Standby OK" : " · No standby")),
         publicPoll && hint(holidays.map(w => w.label + " · " + hours404(p.holidays?.[w.monday])).join(" / ")),
@@ -680,6 +690,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
       candidates.append(h("label", { class:"tva-person" }, input, icon(p), h("span", null,
         txt("strong", name(p)), txt("small", [p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
         txt("small", build(p)),
+        publicPoll && txt("small", experience(p,size)),
         p.flex.length ? txt("small", "Flex · " + p.flex.map(r => labels[r]).join(", ")) : null,
         txt("small", labelTime(start, duration, p.zone) + " · " + p.zone),
         p.notes && txt("small", p.notes),

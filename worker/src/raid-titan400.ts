@@ -1,3 +1,4 @@
+import {bosses404} from '../public/static/titan-bosses404.js';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {cleanTimeZone} from './site-data';
 import {DISCORD_BOT_OWNER_225} from './discord-command-owner225';
@@ -24,7 +25,7 @@ function fields(v:unknown,limit:number):v is string {
   return typeof v==='string' && v.trim()===v && v.length<=limit &&
     /^[\p{L}\p{M}\p{N} .,'’!?():+&/-]*$/u.test(v) && !/\d{12}/.test(v);
 }
-function subset<T>(v:unknown,options:T[]):v is T[] {
+function subset<T>(v:unknown,options:readonly T[]):v is T[] {
   return Array.isArray(v)&&v.length<=options.length&&new Set(v).size===v.length&&v.every(x=>options.includes(x));
 }
 export function titanAnswer400(input:unknown) {
@@ -45,7 +46,7 @@ export function titanAnswer400(input:unknown) {
 const holidayWeeks404=new Set(['2026-12-21','2026-12-28']);
 export function titanAnswer404(input:unknown) {
   if(!input||typeof input!=='object'||Array.isArray(input))return null;
-  const {holidays,...usual}=input as Record<string,unknown>;
+  const {holidays,clears,...usual}=input as Record<string,unknown>;
   if(!holidays||typeof holidays!=='object'||Array.isArray(holidays))return null;
   const masks:Record<string,string>={};
   for(const [date,mask] of Object.entries(holidays)){
@@ -53,7 +54,19 @@ export function titanAnswer404(input:unknown) {
     masks[date]=mask.match(/.{12}/g)!.join(' ');
   }
   const answer=titanAnswer400(usual);
-  return answer?{...answer,profile:{...answer.profile,holidays:masks}}:null;
+  // Require a deliberate answer for each interested raid. An own key
+  // containing [] records "None yet". An omitted size is never a zero.
+  if(!answer||!clears||typeof clears!=='object'||Array.isArray(clears)||
+     Object.keys(clears).length!==answer.sizes.length)return null;
+  const reports:Record<string,string[]>={};
+  for(const size of answer.sizes){
+    if(!Object.hasOwn(clears,size))return null;
+    const names=(clears as Record<string,unknown>)[size];
+    const options=bosses404[size];
+    if(!options||!subset(names,options))return null;
+    reports[size]=options.filter(boss=>names.includes(boss));
+  }
+  return {...answer,profile:{...answer.profile,holidays:masks,clears:reports}};
 }
 export function titanProfile404(profile:string){
   const p=JSON.parse(profile);
@@ -71,5 +84,5 @@ export async function person400(r:PilotRow,viewer:string) {
   return {id,sharedId,accountLabel:r.name,name:p.first+' '+p.last,
     verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
     lead:p.lead,other:p.other,otherTeams:p.otherTeams??{},standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
-    hours:r.hours,zone:r.zone,updated:r.updated,holidays:p.holidays as Record<string,string>|undefined};
+    hours:r.hours,zone:r.zone,updated:r.updated,clears:p.clears as Record<string,string[]>|undefined,holidays:p.holidays as Record<string,string>|undefined};
 }

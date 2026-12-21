@@ -103,7 +103,8 @@ export async function checkTitan400(root,check,until) {
     await until(()=>button("Update my reply"));
     check("submit private reply by size and preserve leadership, linked status and time",writes.length===1&&mine.linked&&
       mine.hours[0]==="1"&&mine.hours[66]==="1"&&mine.hours[90]==="0"&&mine.sizes.join()==="20"&&mine.lead.join()==="20"&&
-      mine.other.join()==="40"&&mine.otherTeams[40]==="olympus"&&!(10 in mine.otherTeams)&&mine.zone==="Asia/Kathmandu");
+      mine.other.join()==="40"&&mine.otherTeams[40]==="olympus"&&!(10 in mine.otherTeams)&&mine.zone==="Asia/Kathmandu"&&
+      !("clears" in mine)&&!el(".tv-raid fieldset"));
     const savedReply=mine;
     mine={...mine,otherTeams:undefined,cls:"paladin",spec:"holy",role:"melee",flex:[]};
     await go("titan-vanguard");
@@ -209,8 +210,38 @@ export async function checkTitan400(root,check,until) {
       !!button("Save my reply")&&!!tab("Christmas week")&&!!tab("New Year’s week")&&!app.textContent.includes("Plan groups")&&
       !app.textContent.includes("Private pilot")&&writes.length===2);
     pick("Class","mage");pick("Specialization","frost");
-    pick("Join Onyxia’s Lair","no");pick("Join Hyjal Summit","yes");pick("Lead Hyjal Summit","no");
-    pick("Join Barrow Deeps","no");pick("My time zone","America/Chicago");
+    const {bosses404}=await import("/static/titan-bosses404.js");
+    const hyjalFirst=bosses404[20][0],hyjalBoth="Self-reported clears · 2 of 13 · "+hyjalFirst+" • "+bosses404[20].at(-1);
+    const bossList=size=>all(".tv-raid fieldset")[[40,20,10].indexOf(size)];
+    const encounters=size=>[...bossList(size).querySelectorAll("input")].slice(1);
+    const noneYet=size=>bossList(size).querySelector("input");
+    const clearedAll=size=>bossList(size).querySelector("button").click();
+    const marked=size=>encounters(size).filter(i=>i.checked).map(i=>i.value);
+    check("no boss checklists until the player opts into a raid",!el(".tv-raid fieldset:not([hidden])"));
+    pick("Join Onyxia’s Lair","yes");pick("Join Hyjal Summit","yes");pick("Lead Hyjal Summit","no");
+    pick("Join Barrow Deeps","yes");pick("Lead Barrow Deeps","no");pick("My time zone","America/Chicago");
+    check("each interested raid requires a separate WoW Forever boss answer",
+      encounters(40).length===1&&encounters(20).length===13&&encounters(10).length===9&&
+      [40,20,10].every(size=>!bossList(size).hidden&&!noneYet(size).validity.valid)&&!el("form").checkValidity());
+    clearedAll(40);clearedAll(10);button("Save my reply").click();
+    check("bonus boss is included in all, and missing Hyjal blocks save",writes.length===2&&
+      marked(40).join()==="Onyxia"&&marked(10).length===9&&marked(10).includes("Umbrinoth")&&
+      bossList(10).textContent.includes("Umbrinoth (bonus)")&&fits(".tv-section,.tv-cards,.tv-raid,.tv-raid fieldset"));
+    noneYet(20).click();clearedAll(20);
+    check("Cleared all replaces None yet",!noneYet(20).checked&&marked(20).length===13&&el("form").checkValidity());
+    noneYet(20).click();noneYet(10).click();
+    check("None yet explicitly resets checked bosses",!marked(20).length&&!marked(10).length&&el("form").checkValidity());
+    encounters(20)[0].click();
+    check("a specific boss replaces None yet",!noneYet(20).checked&&marked(20).join()===hyjalFirst);
+    pick("Join Onyxia’s Lair","no");
+    check("opting out clears and disables the hidden checklist",!marked(40).length&&bossList(40).disabled&&bossList(40).hidden);
+    pick("Character","manual");
+    check("changing character removes both individual bosses and explicit none",!marked(20).length&&!noneYet(10).checked);
+    noneYet(10).click();clearedAll(20);
+    const given=el(".tv-fields input");
+    given.value="Another";given.dispatchEvent(new Event("input",{bubbles:true}));
+    check("changing a manual name also clears experience",!marked(20).length&&!noneYet(10).checked);
+    pick("Character","Test Player");noneYet(10).click();encounters(20)[0].click();
     pick("Days","0");button("Add hours").click();
     tab("Christmas week").click();
     check("blank Christmas week ignores usual hours and shows exact local dates",
@@ -233,13 +264,23 @@ export async function checkTitan400(root,check,until) {
     check("public submit stores three independent weeks and displays confirmation",writes.length===3&&
       mine.holidays[newYear]===none&&mine.holidays[christmas].endsWith("1111")&&mine.hours.endsWith("0000")&&
       app.textContent.includes("Reply saved")&&!app.textContent.includes("Plan groups"));
+    check("only interested raids save, including an explicit empty clear list",!(40 in mine.clears)&&
+      mine.clears[20].join()===hyjalFirst&&mine.clears[10].length===0&&marked(20).join()===hyjalFirst&&noneYet(10).checked);
     await go(path);
+    check("individual clears and explicit none survive reopening the form",
+      marked(20).join()===hyjalFirst&&!noneYet(20).checked&&noneYet(10).checked&&bossList(40).hidden);
+    encounters(20).at(-1).click();
     tab("Christmas week").click();
     check("holiday dates and choices survive reload",hours()===8&&el(".tv-date").textContent.includes("Dec 21"));
     tab("New Year’s week").click();button("Skip this week").click();button("Update my reply").click();
     await until(()=>writes.length===4&&button("Update my reply")&&app.textContent.includes("New Year’s week Unanswered"));
     check("public reply can leave one week unanswered",Object.keys(mine.holidays).join()===christmas);
     planner=true;await go(path);button("Plan groups (1)").click();
+    const roster=el(".tva-list details");
+    roster.open=true;
+    check("organizers see edited boss names and explicit none in the reply directory",
+      roster.textContent.includes(hyjalBoth)&&
+      roster.textContent.includes("Self-reported clears · None yet")&&fits(".tva-list,.tva-list details"));
     const planWeek=name=>all(".tva-raids .tva-day").find(el=>el.textContent.startsWith(name)).click();
     planWeek("New Year’s week");
     check("unanswered New Year’s week excludes the usual Monday from organizer suggestions",
@@ -247,6 +288,9 @@ export async function checkTitan400(root,check,until) {
     planWeek("Christmas week");
     check("organizer can compare the dated holiday weeks",choice("Week of Monday").value===christmas&&!!choice("Available starts")&&
       app.textContent.includes("1 with hours")&&fits(".tva400,.tva-raids,.tva-day")&&writes.length===4);
+    check("candidate cards distinguish self-reports from actual attendance",
+      el(".tva-person").textContent.includes(hyjalBoth)&&
+      el(".tva-person").textContent.includes("Returning 20")&&fits(".tva-person"));
   } finally{
     Object.assign(S,prior);
     history.replaceState(null,"",orig);

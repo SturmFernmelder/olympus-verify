@@ -6,6 +6,7 @@ import { CANONICAL_PROFILE233, CANONICAL_RANKS233 } from '../src/canonical-ranks
 import { communityPackedExportPlan, communityScopedExportPlan } from '../src/community-data-registry';
 import { clearSettingsAttribution348 } from '../src/raid-feeds-data348';
 
+import { bosses404 } from '../public/static/titan-bosses404.js';
 import { checkLineups402 } from './titan_shared402_runtime.mjs';
 
 export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie,memberCookie,officer}) {
@@ -155,7 +156,8 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
   const packed=(kind,id=member.account)=>copy(kind,id,false);
   const all='1'.repeat(168),off='0'.repeat(168);
   const christmas='2026-12-21',newYear='2026-12-28';
-  const profile={...answer,linked:false,first:'Winter',last:'Healer',guild:'Example Guild',
+  const clears={40:[],20:['Old Gloomlurker','The Wild King']};
+  const profile={...answer,clears,linked:false,first:'Winter',last:'Healer',guild:'Example Guild',
     zone:'America/Chicago',hours:all,notes:'Holiday poll only.'};
   const save={mode:'save',viewer:member.viewer,revision:0,answer:{...profile,holidays:{}}};
   const pilot=()=>poll().then(r=>r.data);
@@ -173,7 +175,21 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
     const result=await send({...save,answer:{...profile,holidays}},memberCookie);
     check('holiday grids reject '+label,result.status===400,result.status);
   }
-  const initial=await send(save,memberCookie);
+  for(const [why,bad] of [
+    ['missing',undefined],['null',null],['list',[]],['unanswered',{}],
+    ['incomplete',{20:[]}],['extra',{...clears,10:[]}],['not an array',{40:false,20:[]}],
+    ['duplicated',{40:['Onyxia','Onyxia'],20:[]}],['wrong raid',{40:[],20:['Onyxia']}],
+    ['unknown',{40:[],20:['Other boss']}]
+  ]){
+    const rejected=await send({...save,answer:{...save.answer,clears:bad}},memberCookie);
+    check('boss clears reject '+why,rejected.status===400,rejected.status);
+  }
+  const allClears={...save.answer,other:[],otherTeams:{},sizes:[40,20,10],clears:bosses404};
+  const initial=await send({...save,answer:allClears},memberCookie);
+  check('all 23 Forever encounters can be saved together, including the optional boss',
+    initial.status===200&&[40,20,10].every((size,i)=>
+      initial.data.mine.clears[size].length===[1,13,9][i])&&initial.data.mine.clears[10].includes('Umbrinoth'));
+
   check('a site member can leave both holiday weeks unanswered and cannot reuse a stale revision',
     initial.status===200&&privateOnly(initial.data)&&initial.data.mine?.hours===all&&
     Object.keys(initial.data.mine.holidays).length===0&&(await send(save,memberCookie)).status===409);
@@ -193,6 +209,7 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
   const person=view.responses[0],matches=v=>v?.[christmas]===holidays[christmas]&&v[newYear]===holidays[newYear];
   check('both dated grids round trip to the respondent and invited planner without leaking private roster data',
     edited.status===200&&privateOnly(mine)&&matches(mine.mine.holidays)&&view.responses.length===1&&
+    JSON.stringify(person.clears)===JSON.stringify(clears)&&JSON.stringify(mine.mine.clears)===JSON.stringify(clears)&&
     matches(person.holidays)&&person.name==='Winter Healer'&&!person.verified&&!view.mine&&
     !JSON.stringify(person).includes(member.account)&&view.shared.roster!==empty.shared.roster&&
     (await send(unanswered)).status===409);
@@ -220,6 +237,7 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
       made.status);
     const exported=await packed(),scoped=await packed(communityScopedExportPlan);
     check('both privacy exports preserve only the respondent’s own holiday masks',
+      JSON.stringify(exported?.profile?.clears??exported?.clears)===JSON.stringify(clears)&&
       matches(exported?.profile?.holidays??exported?.holidays)&&JSON.stringify(scoped)===JSON.stringify(exported)&&
       !('revision' in exported)&&!('ref402' in exported)&&!await packed(undefined,first.account));
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);

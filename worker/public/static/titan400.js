@@ -3,12 +3,56 @@ import { rolesFor402, flexFor402 } from "./titan-roles402.js";
 import { raidArt357 } from "./raid-art357.js";
 import { sharedDrafts402 } from "./titan-shared402.js";
 import { mountAnalysis400 } from "./titan-analysis400.js";
+import { bosses404 } from "./titan-bosses404.js";
 
 const raids=[[40,"Onyxia’s Lair"],[20,"Hyjal Summit"],[10,"Barrow Deeps"]];
 const roles=[["tank","Tank"],["healer","Healer"],["melee","Melee DPS"],["ranged","Ranged DPS"]];
 const label=s=>s[0].toUpperCase()+s.slice(1);
 const validName=/^\p{L}[\p{L}\p{M}'’-]{0,23}$/u;
 const plain=/^[\p{L}\p{M}\p{N} .,'’!?():+&/-]*$/u;
+
+// An empty array is an explicit "None yet". An unchecked list has no answer.
+function encounterChecklist(h,size,title,saved){
+  const bosses=bosses404[size].map(name=>({name,input:h("input",{
+    type:"checkbox",checked:saved?.includes(name),value:name
+  })}));
+  const none=h("input",{type:"checkbox",checked:saved?.length===0});
+  const count=h("small",{role:"status",class:"muted"});
+  const chosen=()=>bosses.filter(b=>b.input.checked).map(b=>b.name);
+  const all=h("button",{class:"btn small",type:"button",text:"Cleared all",onclick:()=>{
+    for(const {input} of bosses)input.checked=true;
+    none.checked=false;
+    update();
+  }});
+  const panel=h("fieldset",{class:"wa-stack"},
+    h("legend",{class:"group-label",text:"WoW Forever clears · Required"}),
+    h("div",{class:"btn-row"},all,h("label",null,none," None yet")),
+    size===10&&h("small",{class:"muted",text:"Cleared all includes the bonus boss, Umbrinoth."}),
+    bosses.map(({name,input})=>h("label",null,input," ",name,name==="Umbrinoth"?" (bonus)":"")),count);
+  function update(){
+    const n=chosen().length;
+    count.textContent=none.checked?"None yet":n?n+" of "+bosses.length+" cleared":"Select bosses or choose None yet.";
+    none.setCustomValidity(panel.disabled||none.checked||n?"":"Select bosses cleared in "+title+" or choose None yet.");
+  }
+  none.addEventListener("change",()=>{
+    if(none.checked)for(const {input} of bosses)input.checked=false;
+    update();
+  });
+  for(const {input} of bosses)input.addEventListener("change",()=>{
+    if(input.checked)none.checked=false;
+    update();
+  });
+  function reset(){
+    none.checked=false;
+    for(const {input} of bosses)input.checked=false;
+    update();
+  }
+  return {panel,reset,chosen,show:visible=>{
+    panel.hidden=panel.disabled=!visible;
+    if(visible)update();
+    else reset();
+  }};
+}
 
 function survey(h,data,request,publicPoll) {
   const a=data.mine||{};
@@ -84,18 +128,31 @@ function survey(h,data,request,publicPoll) {
     const team=dropdown("Other team for "+title,[["olympus","An OLYMPUS guild"],["outside","Outside OLYMPUS"]],a.otherTeams?.[size]);
     const affiliation=field("Who runs that team?",team);
     const leadership=lead?field("Would you lead?",lead):null;
+    const clears=publicPoll?encounterChecklist(h,size,title,a.clears?.[size]):null;
     const update=()=>{
       affiliation.hidden=team.disabled=pick.value!=="other";
       if(lead)leadership.hidden=lead.disabled=pick.value!=="yes";
+      clears?.show(pick.value==="yes");
     };
     pick.addEventListener("change",update);
     update();
     const art=raidArt357(title);
-    return {size,pick,lead,team,node:h("div",{class:"tv-raid"},
+    return {size,pick,lead,team,clears,node:h("div",{class:"tv-raid"},
       h("div",{class:"tv-band"},h("img",{src:art.backdrop,alt:""}),h("img",{src:art.icon,alt:"",width:38,height:38}),
         h("div",null,h("small",{text:size+" players"}),h("strong",{text:title}))),
-      field("Would you join?",pick),affiliation,leadership)};
+      field("Would you join?",pick),affiliation,leadership,clears?.panel)};
   });
+  if(publicPoll){
+    const identity=()=>[first.value.trim(),last.value.trim()].join(" ").normalize().toLowerCase();
+    let lastCharacter=identity();
+    const resetClears=()=>{
+      if(lastCharacter===identity())return;
+      lastCharacter=identity();
+      for(const c of cards)c.clears.reset();
+    };
+    character.addEventListener("change",resetClears);
+    for(const input of [first,last])input.addEventListener("input",resetClears);
+  }
   const week=titanWeek402(h,data,publicPoll);
   const message=h("p",{role:"alert",class:"tv-alert",tabindex:"-1"});
   const submit=h("button",{class:"btn",type:"submit",text:data.mine?"Update my reply":"Save my reply"});
@@ -116,18 +173,25 @@ function survey(h,data,request,publicPoll) {
     for(const [text,input] of [[answer.guild,guild],[answer.notes,notes]]){
       if((input===guild&&!text)||!plain.test(text)||/\d{12}/.test(text))return fail("Use plain text. Omit links, handles, codes and IDs.",input);
     }
+    if(publicPoll){
+      if(!e.currentTarget.reportValidity())return;
+      answer.clears=Object.fromEntries(cards.filter(c=>c.pick.value==="yes").map(c=>[c.size,c.clears.chosen()]));
+    }
     return request("save",{answer});
   }
-  return h("form",{class:"wa-stack tv-form",onsubmit:send,oninput:()=>{message.textContent="";confirm.hidden=true;}},
-    group("1","Your raids",h("div",{class:"tv-cards"},...cards.map(c=>c.node))),
-    group("2","Your character",field("Character",character),
+  const raidSection=group(publicPoll?"2":"1","Your raids",
+    publicPoll&&h("p",{text:"For each Yes, select every boss you’ve defeated on this character in WoW Forever, or choose None yet. These are self-reported clears. Changing characters resets them."}),
+    h("div",{class:"tv-cards"},...cards.map(c=>c.node)));
+  const characterSection=group(publicPoll?"1":"2","Your character",field("Character",character),
       a.linked&&!linked.includes(existing)&&h("p",{class:"tv-alert",text:"Your saved link is no longer available. Check the manual details or choose a current character."}),
       h("div",{class:"tv-fields"},field("First name",first),field("Last name",last),field("Guild",guild)),
       h("div",{class:"tv-fields"},field(h("span",{class:"tv-class"},emblem,"Class"),cls),field("Specialization",spec),field("Main role",role)),
       review,flexGroup,
       h("label",null,standby," I can fill in from standby"),
       field("Anything else the leader should know?",notes),
-      h("p",{class:"muted small",text:"Use in-game details only. Leave out account IDs and private contact information. Manual characters stay unverified."})),
+      h("p",{class:"muted small",text:"Use in-game details only. Leave out account IDs and private contact information. Manual characters stay unverified."}));
+  return h("form",{class:"wa-stack tv-form",onsubmit:send,oninput:()=>{message.textContent="";confirm.hidden=true;}},
+    publicPoll?[characterSection,raidSection]:[raidSection,characterSection],
     group("3",publicPoll?"Usual hours & holiday weeks":"Your usual week",week.panel,
       h("p",{class:"muted",text:"Leave your usual week blank if you have no regular slot. This reply is separate from your general availability and does not reserve a seat."})),
     h("p",{class:"muted",text:"Only invited organizers can see individual replies. Your answer lasts one year. You can update or withdraw it here."}),
@@ -196,7 +260,7 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
     } catch(e) {
       if(!live())return;
       if(mode==="save"&&e.status===400&&e.data?.error==="titan_input"){
-        status.textContent="Check your character, roles and weekly hours before saving again.";
+        status.textContent=publicPoll?"Check your character, raid clears, roles and hours before saving again.":"Check your character, roles and weekly hours before saving again.";
         return;
       }
       current=null;
