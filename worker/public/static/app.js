@@ -7036,6 +7036,8 @@
       description: "Search members' rare-recipe and profession offers, and list your own crafts through My profile." },
     { key: "raid-planner", label: "Raid planner", href: "#/community/raid-planner", visible: () => feat("events") && can("armyRead"), icon: "icon-clock",
       description: "Browse Olympus Forever raid dates and open places. Verified guild members can sign up." },
+    { key: "titan-vanguard-poll", label: "Titan Vanguard poll", href: "#/community/titan-vanguard-poll", visible: () => feat("events") && can("armyRead"), icon: "pos-raider",
+      description: "Choose Division II raids, your usual hours and separate Christmas and New Year’s availability." },
     { key: "raid-availability", label: "Weekly availability", href: "#/community/raid-availability", visible: () => feat("events") && can("armyRead"), icon: "pos-raider",
       description: "Tell raid organizers which hours work for you each week for 40, 20 and 10 players." },
     { key: "raid-teams", label: "Raid teams", href: "#/community/raid-teams", visible: () => feat("events") && can("confirmedGuildData"), icon: "pos-raider",
@@ -7195,21 +7197,22 @@
       add(main, frame("Community", null, noticeBox("info", "icon-clock", h("p", { text: "The community pages are not switched on yet." }))));
       return;
     }
-    const basicReader = (sub === "titan-vanguard" || sub === "raid-availability" || sub === "raid-composition" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
+    const titanPoll = sub === "titan-vanguard" || sub === "titan-vanguard-poll";
+    const basicReader = (titanPoll || sub === "raid-availability" || sub === "raid-composition" || sub === "army" || sub === "raid-planner" || (sub === "calendar" && (parts[1] === "new" || parts[2] === "edit")) || sub === "") && can("armyRead");
     const accessLabel = !communityReader() ? basicReader ? "Signed-in Olympus member" : "Membership check needed" : S.user && S.user.isAdmin ? "Site administrator" : can("confirmedGuildData") ? "confirmed guild member" : "Guild Member role";
     add(main, frame("Community", h("span", { class: "badge " + (communityReader() || basicReader ? "green" : "muted"), text: accessLabel }), communityTabs(sub)));
     const body = h("div", { class: "stack mt" });
     main.appendChild(body);
     if (sub === "") return communityOverview(body);
     if (!can("applicantWrite")) { add(body, standingNotice()); return; }
-    if ((sub === "raid-availability" || sub === "titan-vanguard") && feat("events") && can("armyRead")) {
+    if ((sub === "raid-availability" || titanPoll) && feat("events") && can("armyRead")) {
       const user = S.user, context = COM(), route = currentRoute(), revision = decisionActorRevision;
       const live = () => S.signedIn && !S.denied && S.user === user && COM() === context &&
         revision === decisionActorRevision && currentRoute() === route && body.isConnected && can("armyRead") && feat("events");
       try {
-        if (sub === "titan-vanguard") {
+        if (titanPoll) {
           const {mountTitan400} = await import("/static/titan400.js");
-          if (live()) await mountTitan400(body,{h,api,live,account:user.id});
+          if (live()) await mountTitan400(body,{h,api,live,account:user.id,publicPoll:sub==="titan-vanguard-poll"});
           return;
         }
         const {mountWeekly394} = await import("/static/weekly-availability394.js");

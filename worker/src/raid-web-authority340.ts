@@ -36,6 +36,11 @@ export function weeklyViewer394(ctx:CommunityContext){
  const {subject}=captureCommunitySubject(ctx.subject!);
  return plannerScope(OLYMPUS_FOREVER_ID,subject.discordId,subject.accountIncarnation,subject.privacyGeneration);
 }
+// A public poll form cannot submit or restore a private pilot draft.
+export function titanViewer404(ctx:CommunityContext){
+ const {subject}=captureCommunitySubject(ctx.subject!);
+ return plannerScope('titan404/'+OLYMPUS_FOREVER_ID,subject.discordId,subject.accountIncarnation,subject.privacyGeneration);
+}
 async function plannerScope(guild:string,id:string,birth:string,generation:string|null){
  const identity=new TextEncoder().encode(JSON.stringify(['web-raid-draft-scope',guild,id,birth,generation]));
  return b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',identity))).slice(0,22);

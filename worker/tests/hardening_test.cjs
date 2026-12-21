@@ -73,7 +73,7 @@ const cache = {};
 function loadSource(name) {
   if (cache[name]) return cache[name].exports;
   // Shared, dependency-free website modules are also imported by the Worker.
-  const js = transpile(["../public/static/raid-art357.js", "../public/static/titan-roles402.js"].includes(name)
+  const js = transpile(["../public/static/raid-art357.js", "../public/static/titan-roles402.js", "../public/static/titan-bosses404.js"].includes(name)
     ? path.join(root, "public", "static", path.basename(name))
     : path.join(root, "src", name.replace("./", "") + ".ts"));
   const mod = { exports: {} };

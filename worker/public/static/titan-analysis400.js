@@ -2,6 +2,8 @@
 // availability and same-size attendance are supplied by the organizer read.
 import { openDrafts401 } from "./titan-drafts401.js";
 import { weekMonday, weekShift, weeklyMap, weeklyRanges } from "./weekly-time394.js";
+import { holidays404, hours404 } from "./titan-week402.js";
+import { bosses404 } from "./titan-bosses404.js";
 import { createDraft394, rateDraft394 } from "./raid-composition394.js";
 import { raidArt357 } from "./raid-art357.js";
 import { raidClasses357, raidSpecIcons357 } from "./raid-ui357.js";
@@ -131,11 +133,11 @@ function summarize(slots, size, targets) {
 
 // Cache identical pools. Time overlap is for the entire real window, down
 // to the quarter hour, even if local clock changes or the week rolls over.
-export function analyze400(people, size, monday, duration, goals) {
+export function analyze400(people, size, monday, duration, goals, requireHoliday = false) {
   const targets = targets402(size, goals);
   if (!Number.isInteger(duration) || duration < 1 || duration > 5) throw new RangeError("invalid_duration");
   if (new Set(people.map(p => p.id)).size !== people.length) throw new RangeError("duplicate_person");
-  const { slots, skipped } = weeklyMap(people, server, monday, size, duration);
+  const { slots, skipped } = weeklyMap(people, server, monday, size, duration, requireHoliday);
   const pools = new Map();
   const days = Array.from({length:7}, () => []);
   const dayAt = new Intl.DateTimeFormat("en-US", { weekday:"short", timeZone:server });
@@ -299,10 +301,10 @@ export function guidance402(slots, fit, pool) {
   return { missing, suggestions:[...byClass.values()] };
 }
 
-function weeklyHours(h, person, monday) {
+function weeklyHours(h, person, monday, publicPoll) {
   let ranges;
   try {
-    ranges = weeklyRanges(person, server, monday);
+    ranges = weeklyRanges(person, server, monday, publicPoll);
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return h("p", { text:"Could not convert this time zone." });
@@ -313,7 +315,7 @@ function weeklyHours(h, person, monday) {
     person.zone !== server && h("small", { text:labelTime(start, (end - start) / 3600, person.zone) + " local" }))));
 }
 
-export function mountAnalysis400(host, { h, people:answers, viewer, live = () => true, store = openDrafts401(viewer) }) {
+export function mountAnalysis400(host, { h, people:answers, viewer, live = () => true, store = openDrafts401(viewer), publicPoll = false }) {
   // Keep earlier replies intact in the directory. Only compatible offers
   // can contribute to a suggestion or return to a saved seat.
   const people = answers.filter(validMain).map(p => ({ ...p, flex:validFlex(p) }));
@@ -349,7 +351,8 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     if(receiptNode)receiptNode.textContent=stateLabel(displayed);
   });
   const counts = s => people.filter(p => where(p, s)).length;
-  let monday = weekShift(week, 1), duration = 4;
+  const holidays = publicPoll ? holidays404 : [];
+  let monday = holidays.some(w => w.monday === week) ? week : weekShift(week, 1), duration = 4;
   let size = sizes.find(counts) ?? 40;
   let analysis;
   const name = responseLabel(answers);
@@ -361,6 +364,14 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     placeholder:"Character, Discord, guild, class or role" });
   const list = h("div", { class:"tva-list" });
   const fold = s => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  // Player answers describe boss experience only. Returning status continues
+  // to come exclusively from recorded attendance of the same raid size.
+  function experience(p,s){
+    const cleared=p.clears?.[s];
+    if(!Array.isArray(cleared))return "Self-reported clears · Unanswered";
+    if(!cleared.length)return "Self-reported clears · None yet";
+    return "Self-reported clears · "+cleared.length+" of "+bosses404[s].length+" · "+cleared.join(" • ");
+  }
   function replyList() {
     if (!live()) return;
     const query = fold(search.value || "");
@@ -373,14 +384,16 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     for (const p of matches) {
       const availability = h("div");
       const entry = h("details", { ontoggle:() => {
-        if (live() && entry.open && !availability.firstChild) availability.append(weeklyHours(h, p, monday));
+        if (live() && entry.open && !availability.firstChild) availability.append(weeklyHours(h, p, monday, publicPoll));
       } }, h("summary", null, icon(p), " ", name(p), " · ", build(p)),
         hint([p.accountLabel, p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
-        h("ul", null, sizes.map(s => txt("li", raids[s] + " · " +
+        h("ul", null, sizes.map(s => h("li", null, raids[s] + " · " +
           (where(p, s) ? "Interested" : p.other.includes(s) ? "Already in another raid · " + otherTeam(p,s) : "No") +
-          (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : "")))),
+          (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : ""),
+          publicPoll && where(p,s) && hint(experience(p,s))))),
         hint((p.flex.length ? "Flex · " + p.flex.map(r => labels[r]).join(", ") : "Main role only") +
           (p.standby ? " · Standby OK" : " · No standby")),
+        publicPoll && hint(holidays.map(w => w.label + " · " + hours404(p.holidays?.[w.monday])).join(" / ")),
         p.notes && txt("p", p.notes), txt("h4", "Chicago week of " + monday + " · " + p.zone), availability);
       list.append(entry);
     }
@@ -398,7 +411,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
 
   function redraw(start) {
     if (!live()) return;
-    analysis = analyze400(people, size, monday, duration, preferences.get(size));
+    analysis = analyze400(people, size, monday, duration, preferences.get(size), publicPoll);
     draw(start ? analysis.days.flat().find(w => w.start === start) : analysis.top, start);
   }
 
@@ -558,14 +571,25 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     // the exact start open when its recomputed best time moves elsewhere.
     const goals = targets402(size, drafts.get(key)?.targets ?? (key ? store.targets?.(key) : undefined) ?? preferences.get(size));
     if (roles.some(r => goals[r] !== analysis.targets[r])) {
-      analysis = analyze400(people, size, monday, duration, goals);
+      analysis = analyze400(people, size, monday, duration, goals, publicPoll);
       if (window) window = analysis.days.flat().find(w => w.start === activeStart);
     }
-    const weeks = Array.from({length:9}, (_, i) => {
-      const day = weekShift(week, i);
-      return [day, day + (i === 0 ? " · This week" : i === 1 ? " · Next week" : "")];
+    const weeks = Array.from({length:9}, (_, i) => weekShift(week, i));
+    if (!weeks.includes(monday)) weeks.unshift(monday);
+    const weekChoices = weeks.map(day => {
+      const holiday = holidays.find(w => w.monday === day);
+      const when = day === week ? " · This week" : day === weekShift(week,1) ? " · Next week" : "";
+      return [day, day + (holiday ? " · " + holiday.label : publicPoll ? " · Usual week" : "") + when];
     });
-    if (!weeks.some(([day]) => day === monday)) weeks.unshift([monday, monday + " · Saved week"]);
+    const relevant = people.filter(p => where(p,size));
+    const holidaySummary = holidays.map(w => {
+      const masks = relevant.map(p => p.holidays?.[w.monday]).filter(Boolean);
+      const available = masks.filter(mask => mask.includes("1")).length;
+      return button([txt("strong",w.label), txt("small",w.dates),
+        txt("span",available+" with hours · "+(masks.length-available)+" unavailable"),
+        txt("small",(relevant.length-masks.length)+" unanswered")],
+        () => { monday=w.monday; redraw(); }, {class:"tva-day","aria-pressed":String(w.monday===monday)});
+    });
     const raidTabs = h("div", { class:"tva-raids" }, sizes.map(s => {
       const choice = button([h("img", { src:raidArt357(raids[s]).icon, alt:"", width:34, height:34 }),
         h("span", null, txt("strong", raids[s]), txt("small", s + " players · " + counts(s) + " interested"))],
@@ -582,8 +606,10 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
       saved,
       txt("h3", "Find a raid time"),
       raidTabs,
+      publicPoll && h("div", {class:"tva-raids"}, holidaySummary),
+      publicPoll && hint("Counts cover people interested in this raid. Holiday hours follow each player’s local dates. An unanswered holiday contributes no hours. Times below show the full run in Chicago, including any hours that cross a local week boundary."),
       h("div", { class:"tva-row" },
-        control("Week of Monday", weeks, monday, v => { monday = v; redraw(); }),
+        control("Week of Monday", weekChoices, monday, v => { monday = v; redraw(); }),
         control("Duration", [1,2,3,4,5].map(n => [n,n === 1 ? "1 hour" : n + " hours"]), duration, v => { duration = Number(v); redraw(); }),
         txt("span", "Server time · Chicago", "muted")),
       goalEditor(key, window),
@@ -664,6 +690,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
       candidates.append(h("label", { class:"tva-person" }, input, icon(p), h("span", null,
         txt("strong", name(p)), txt("small", [p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
         txt("small", build(p)),
+        publicPoll && txt("small", experience(p,size)),
         p.flex.length ? txt("small", "Flex · " + p.flex.map(r => labels[r]).join(", ")) : null,
         txt("small", labelTime(start, duration, p.zone) + " · " + p.zone),
         p.notes && txt("small", p.notes),

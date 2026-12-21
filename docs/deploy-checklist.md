@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .404 · Titan Vanguard availability · 21 December 2026
+
+- Open Community → Titan Vanguard poll as a signed-in site member. Check the return link after sign-in, each local week, Chicago conversions, and separate skipped and unavailable responses. For each Yes, require explicit self-reported Forever clears or None yet. Check a full report, edits, and no answers for declined sizes on mobile and desktop. The pilot and its organizer drafts remain separate. Only the existing three Titan planners can view the response list or collaborate on this poll's drafts.
+- Run bounded qualification, the genuine D1 raidPlanner group, the weekly and Titan tests and the browser scenarios. Check restricted reads, draft conflicts, holiday coverage across local midnight, withdrawals, personal copies and the existing settings erasure path. No schema or command change. Compare replies and attendance before and after deploying, allowing for independent activity. Publication and calendar controls are separate owner operations.
+- Keep the new attribution scrub and export even on rollback. If a defect affects the poll, disable its route and submission action with a qualified forward fix. Do not erase answers, reset other events or restore an older database over new replies.
+
 ## Build .403 · Raid tools and imports · 20 December 2026
 
 - Check the [51 command workflows](raid-commands403.md) in the current role's Raid operations. Staff shortcuts require current access. Use the private lookup and response times for read-only production checks.

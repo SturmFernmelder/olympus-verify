@@ -3,6 +3,7 @@
 // belong in the JSON, which is scanned for ambiguous references at erasure.
 export const weeklyPrefix394='raid-tools343:weekly394:';
 export const titanPrefix400='raid-tools343:titan400:';
+export const titanPrefix404='raid-tools343:titan404:';
 const source=(prefix:string)=>`FROM site_settings w
   JOIN site_users u ON u.discord_id=w.updated_by
   LEFT JOIN privacy_subjects ps394 ON ps394.subject_id=u.discord_id
@@ -11,6 +12,14 @@ const source=(prefix:string)=>`FROM site_settings w
     AND w.value->>'retain'>unixepoch() AND w.value->>'hours' IS NOT NULL`;
 export const weeklySource394=source(weeklyPrefix394);
 export const titanSource400=source(titanPrefix400);
+export const titanSource404=source(titanPrefix404);
+// Respondent-only export. Restore the compact wire masks while keeping
+// omitted weeks absent, distinct from an explicit week of unavailability.
+export const titanCopy404=`SELECT 'titanVanguardPoll',json_set(json_remove(w.value,'$.revision','$.ref402'),
+    '$.hours',replace(w.value->>'hours',' ',''),
+    '$.profile.holidays',json(replace(w.value->>'$.profile.holidays',' ','')),
+    '$.updated',w.updated_at)
+  ${titanSource404} AND w.updated_by=?1`;
 export const titanCopy400=`SELECT 'titanVanguard',json_set(json_remove(w.value,'$.revision','$.ref402'),
     '$.hours',replace(w.value->>'hours',' ',''),'$.updated',w.updated_at)
   ${titanSource400} AND w.updated_by=?1`;

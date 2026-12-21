@@ -6,6 +6,7 @@ import { CANONICAL_PROFILE233, CANONICAL_RANKS233 } from '../src/canonical-ranks
 import { communityPackedExportPlan, communityScopedExportPlan } from '../src/community-data-registry';
 import { clearSettingsAttribution348 } from '../src/raid-feeds-data348';
 
+import { bosses404 } from '../public/static/titan-bosses404.js';
 import { checkLineups402 } from './titan_shared402_runtime.mjs';
 
 export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie,memberCookie,officer}) {
@@ -24,10 +25,11 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     if(res.status!==200 || !res.data?.ok)throw Error('titan400 read '+res.status+' '+res.data?.error);
     return res.data;
   };
-  const copy=async (build=communityPackedExportPlan,id=owner)=>{
+  const copy=async (build=communityPackedExportPlan,id=owner,pilot=true)=>{
     const plan=build(env,id,['raid_teams']);
     const {records}=plan.shape(await db.batch(plan.statements)).raid_teams;
-    return records.find(record=>record.entry==='titanVanguard')?.value;
+    return records.find(({entry,value})=>pilot?entry==='titanVanguard':
+      entry!=='titanVanguard'&&value?.profile?.notes==='Holiday poll only.')?.value;
   };
   const answer={first:'Fern',last:'Melder',guild:'OLYMPUS PRIME',linked:true,cls:'paladin',spec:'holy',role:'healer',
     flex:['tank','melee'],sizes:[40,20],other:[10],otherTeams:{10:'olympus'},lead:[20],standby:true,notes:'Test availability only.',
@@ -90,6 +92,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       row.history.join()==='20' && row.id.length===24 && !JSON.stringify(row).includes(owner) &&
       !('revision' in row) && !('key' in row),submitted.status);
     await checkLineups402({poll,check,sql,current,memberCookie,officerCookie,verify,owner});
+    await checkTitan404({poll,check,sql,current,memberCookie,officerCookie,answer,copy});
     const noHistory=await read({...env,COMMUNITY_FEATURES:'events'});
     check('lineup identity survives an ordinary read without attendance access',noHistory.responses[0].id===row.id);
     const separate=await weekly(ownerCookie);
@@ -136,5 +139,114 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       sql('DELETE FROM community_events WHERE id=?',event),
       sql('DELETE FROM characters WHERE name_key=?',identity),
     ]);
+  }
+}
+
+// Keep a real pilot answer in place while testing the public poll. A role or
+// a signed-in website account alone must not unlock either planning roster.
+async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,answer,copy}) {
+  const send=(body={mode:'read'},cookie)=>poll({action:'titan404',...body},cookie);
+  const read=async cookie=>{
+    const res=await send(undefined,cookie);
+    if(res.status!==200||!res.data?.ok)throw Error('titan404 read '+res.status+' '+res.data?.error);
+    return res.data;
+  };
+  const first=await read(),member=await read(memberCookie),officer=await read(officerCookie);
+  const privateOnly=data=>data.organizer===false&&!data.responses&&!data.shared;
+  const packed=(kind,id=member.account)=>copy(kind,id,false);
+  const all='1'.repeat(168),off='0'.repeat(168);
+  const christmas='2026-12-21',newYear='2026-12-28';
+  const clears={40:[],20:['Old Gloomlurker','The Wild King']};
+  const profile={...answer,clears,linked:false,first:'Winter',last:'Healer',guild:'Example Guild',
+    zone:'America/Chicago',hours:all,notes:'Holiday poll only.'};
+  const save={mode:'save',viewer:member.viewer,revision:0,answer:{...profile,holidays:{}}};
+  const pilot=()=>poll().then(r=>r.data);
+  check('the member poll starts empty, separate from the invited pilot and its viewer',
+    first.organizer&&first.viewer!==current.viewer&&!first.mine&&first.revision===0&&first.responses.length===0&&
+    first.shared.lineups.length===0&&privateOnly(member)&&privateOnly(officer)&&
+    [401,403].includes((await send(undefined,'')).status)&&
+    (await send({...save,viewer:current.viewer})).status===403&&
+    (await send(save,officerCookie)).status===403);
+  for(const [label,holidays] of [
+    ['missing',undefined],['null',null],['array',[]],['unknown week',{'2027-01-04':all}],
+    ['short',{[christmas]:all.slice(1)}],['long',{[newYear]:all+'0'}],
+    ['nonbinary',{[christmas]:all,[newYear]:'2'+all.slice(1)}],['nontext',{[newYear]:false}],
+  ]){
+    const result=await send({...save,answer:{...profile,holidays}},memberCookie);
+    check('holiday grids reject '+label,result.status===400,result.status);
+  }
+  for(const [why,bad] of [
+    ['missing',undefined],['null',null],['list',[]],['unanswered',{}],
+    ['incomplete',{20:[]}],['extra',{...clears,10:[]}],['not an array',{40:false,20:[]}],
+    ['duplicated',{40:['Onyxia','Onyxia'],20:[]}],['wrong raid',{40:[],20:['Onyxia']}],
+    ['unknown',{40:[],20:['Other boss']}]
+  ]){
+    const rejected=await send({...save,answer:{...save.answer,clears:bad}},memberCookie);
+    check('boss clears reject '+why,rejected.status===400,rejected.status);
+  }
+  const allClears={...save.answer,other:[],otherTeams:{},sizes:[40,20,10],clears:bosses404};
+  const initial=await send({...save,answer:allClears},memberCookie);
+  check('all 23 Forever encounters can be saved together, including the optional boss',
+    initial.status===200&&[40,20,10].every((size,i)=>
+      initial.data.mine.clears[size].length===[1,13,9][i])&&initial.data.mine.clears[10].includes('Umbrinoth'));
+
+  check('a site member can leave both holiday weeks unanswered and cannot reuse a stale revision',
+    initial.status===200&&privateOnly(initial.data)&&initial.data.mine?.hours===all&&
+    Object.keys(initial.data.mine.holidays).length===0&&(await send(save,memberCookie)).status===409);
+  const slots=pid=>({targets:{tank:2,healer:4,melee:7,ranged:7},
+    slots:Array.from({length:20},(_,i)=>i===0?[pid,'healer']:null),replacements:[]});
+  const draft=(view,person,at)=>({mode:'saveLineup',viewer:view.viewer,key:'20/'+at+'/1',
+    revision:null,roster:view.shared.roster,draft:slots(person.sharedId)});
+  // 05:00 UTC is still Sunday night in Chicago. The second half of a
+  // 05:30 UTC run falls in the next local holiday week.
+  const sunday=Date.UTC(2026,11,28,5)/1000,empty=await read();
+  const unanswered=draft(empty,empty.responses[0],sunday);
+  check('a regular weekly Yes cannot stand in for an unanswered holiday hour',
+    (await send(unanswered)).status===400);
+  const holidays={[christmas]:off.slice(1)+'1',[newYear]:'0'+all.slice(1)};
+  const edit={...save,revision:initial.data.revision,answer:{...profile,holidays}};
+  const edited=await send(edit,memberCookie),mine=await read(memberCookie),view=await read();
+  const person=view.responses[0],matches=v=>v?.[christmas]===holidays[christmas]&&v[newYear]===holidays[newYear];
+  check('both dated grids round trip to the respondent and invited planner without leaking private roster data',
+    edited.status===200&&privateOnly(mine)&&matches(mine.mine.holidays)&&view.responses.length===1&&
+    JSON.stringify(person.clears)===JSON.stringify(clears)&&JSON.stringify(mine.mine.clears)===JSON.stringify(clears)&&
+    matches(person.holidays)&&person.name==='Winter Healer'&&!person.verified&&!view.mine&&
+    !JSON.stringify(person).includes(member.account)&&view.shared.roster!==empty.shared.roster&&
+    (await send(unanswered)).status===409);
+  const proposed=draft(view,person,sunday);
+  for(const [cookie,viewer] of [[memberCookie,member.viewer],[officerCookie,officer.viewer]]){
+    check('non-invited members and administrators cannot load or update shared holiday seats',
+      (await send({mode:'listLineups',viewer},cookie)).status===403&&
+      (await send({...proposed,viewer},cookie)).status===403);
+  }
+  check('the full raid must fit both local weeks and no private pilot seat may be reused',
+    (await send(draft(view,person,sunday+1800))).status===400&&
+    (await send(draft(view,current.responses[0],sunday))).status===400);
+  // After this holiday passes, keep exercising a real creation in the
+  // rolling D1 write window. The negative holiday validations above always run.
+  const now=Math.floor(Date.now()/1000);
+  const start=sunday>=now-6*86400&&sunday<=now+69*86400?sunday:Math.ceil(now/3600)*3600+3*86400;
+  const plan=draft(view,person,start);
+  try{
+    const made=await send(plan),shared=await send({mode:'listLineups',viewer:view.viewer}),prior=await pilot();
+    check('a collaborative draft is readable by the organizer only and independent of pilot revisions and seats',
+      made.status===200&&shared.data.lineups[0]?.draft.slots[0][0]===person.sharedId&&
+      privateOnly(await read(memberCookie))&&privateOnly(await read(officerCookie))&&
+      prior.revision===current.revision&&prior.shared.roster===current.shared.roster&&
+      prior.responses.length===1&&prior.shared.lineups.length===0&&prior.mine.notes===answer.notes,
+      made.status);
+    const exported=await packed(),scoped=await packed(communityScopedExportPlan);
+    check('both privacy exports preserve only the respondent’s own holiday masks',
+      JSON.stringify(exported?.profile?.clears??exported?.clears)===JSON.stringify(clears)&&
+      matches(exported?.profile?.holidays??exported?.holidays)&&JSON.stringify(scoped)===JSON.stringify(exported)&&
+      !('revision' in exported)&&!('ref402' in exported)&&!await packed(undefined,first.account));
+    const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
+    check('withdrawal revokes planning and export access while leaving the pilot response untouched',
+      (await remove(initial.data.revision)).status===409&&(await remove(mine.revision)).status===200&&
+      (await read(memberCookie)).mine===null&&!(await read()).responses.length&&
+      (await send({...plan,revision:made.data.revision})).status===409&&!(await packed())&&
+      !(await packed(communityScopedExportPlan))&&(await pilot()).revision===current.revision);
+  }finally{
+    await sql('DELETE FROM site_settings WHERE key=?','raid-tools343:titanDraft404:'+plan.key).run();
   }
 }

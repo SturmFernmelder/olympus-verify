@@ -6,12 +6,12 @@ import {apiJson} from './site-core';
 import {cleanTimeZone} from './site-data';
 import {FOREVER_RAID_CHANNEL,validForeverInstall} from './forever-discord';
 import {portalAuthority370} from './portal-authority370';
-import {captureWebRaidPlanner340,weeklyViewer394} from './raid-web-authority340';
+import {captureWebRaidPlanner340,weeklyViewer394,titanViewer404} from './raid-web-authority340';
 import {guildActorFence219,guildCalendarRolesNow219} from './guild-command-authority219';
 import {eventParticipantNameSql226} from './guild-event-owner226';
 import {zoneList380} from './raid-zones380';
-import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400} from './raid-weekly-data394';
-import {invited400,titanAnswer400,character400,person400} from './raid-titan400';
+import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400,titanPrefix404,titanSource404} from './raid-weekly-data394';
+import {invited400,titanAnswer400,titanAnswer404,titanProfile404,character400,person400} from './raid-titan400';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {sharedLineups402,lineupRead402,lineupView402,verified402,standing402 as standing} from './raid-titan-lineups402';
 import {weeklyHistorySql394} from './raid-weekly-history394';
@@ -64,30 +64,32 @@ const vote=(r:Row)=>({zone:r.zone,hours:r.hours,sizes:JSON.parse(r.sizes) as num
 
 export async function weeklyAvailability394(request:Request,env:Env,ctx:CommunityContext,b:Record<string,unknown>) {
   if(!ctx.subject||!ctx.capabilities.applicantWrite||ctx.facts.banned)return denied();
-  const pilot=b.action==='titan400',mode=b.mode,write=mode!=='read';
+  const publicPoll=b.action==='titan404',pilot=b.action==='titan400'||publicPoll,mode=b.mode,write=mode!=='read';
   const {subject:s,check}=captureCommunitySubject(ctx.subject);
   const id=s.discordId,titanPilot=await invited400(id);
   check();
-  if(pilot&&!titanPilot)return denied();
+  if(pilot&&!publicPoll&&!titanPilot)return denied();
   if(pilot&&!new URL(request.url).search&&(mode==='listLineups'||mode==='saveLineup')){
+    if(!titanPilot)return denied();
     try{return await sharedLineups402(env,ctx,b);}catch{return apiJson({error:'lineup_unavailable'},503);}
   }
   const keys=mode==='read'?'action,mode':mode==='withdraw'?'action,mode,revision,viewer':
     mode==='save'?(pilot?'action,answer,mode,revision,viewer':'action,hours,mode,revision,sizes,viewer,zone'):null;
   if(new URL(request.url).search||!keys||Object.keys(b).sort().join(',')!==keys)return invalid();
-  const titan=pilot&&mode==='save'?titanAnswer400(b.answer):null;
+  const parseTitan=publicPoll?titanAnswer404:titanAnswer400;
+  const titan=pilot&&mode==='save'?parseTitan(b.answer):null;
   const choice=pilot?titan:mode==='save'?selection(b):null;
-  if(mode==='save'&&!choice)return pilot?apiJson({error:'titan_input',message:'Check your character, build, hours and leadership choices.'},400):invalid();
+  if(mode==='save'&&!choice)return pilot?apiJson({error:'titan_input',message:publicPoll?'For each Yes, select cleared bosses or None yet. Check your character, build, hours and leadership choices.':'Check your character, build, hours and leadership choices.'},400):invalid();
   const rev=b.revision;
   if(write&&(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0))return invalid();
-  const key=(pilot?titanPrefix400:weeklyPrefix394)+s.accountIncarnation+':'+(s.privacyGeneration??'-');
-  const viewer=await weeklyViewer394(ctx);
+  const key=(publicPoll?titanPrefix404:pilot?titanPrefix400:weeklyPrefix394)+s.accountIncarnation+':'+(s.privacyGeneration??'-');
+  const viewer=publicPoll?await titanViewer404(ctx):await weeklyViewer394(ctx);
   if(write&&viewer!==b.viewer)return apiJson({error:'raid_account_changed',message:'Your signed-in account changed. Reopen the poll.'},403);
   try{
     // All three invited accounts plan together. Wider calendar access and
     // attendance history still require their own current authority.
-    const authority=await organizer(env,ctx);
-    const access=pilot?{actor:null,history:{sql:"'[]'",values:[]}}:authority;
+    const authority=pilot&&!titanPilot?null:await organizer(env,ctx);
+    const access=pilot?(titanPilot?{actor:null,history:{sql:"'[]'",values:[]}}:null):authority;
     const history=pilot&&authority?.actor?{sql:`CASE WHEN ${guildActorFence219(env,authority.actor,1)} THEN ${authority.history.sql} ELSE '[]' END`,values:authority.history.values}:access?.history;
     check();
     const gate=access?.actor?guildActorFence219(env,access.actor,1):access?'1':'0';
@@ -101,12 +103,12 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
       // privacy generation and website eligibility for every respondent.
       const extra=pilot?`w.key,w.value->>'ref402' AS ref402,w.value->>'profile' AS profile,${verified402} AS verified,`:'';
       reads.push(env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,
-        ${extra}${columns},${history!.sql} AS history ${pilot?titanSource400:weeklySource394}
+        ${extra}${columns},${history!.sql} AS history ${publicPoll?titanSource404:pilot?titanSource400:weeklySource394}
         AND (${gate}) AND ${standing('?1')}
         AND u.in_server=1 AND u.denied=0 AND (ps394.subject_id IS NULL OR ps394.state='active')
         AND ${standing('u.discord_id')} ORDER BY w.key`).bind(id,...history!.values));
     }
-    if(pilot)reads.push(lineupRead402(env,id));
+    if(pilot&&titanPilot)reads.push(lineupRead402(env,id,publicPoll));
     if(pilot)reads.push(env.DB.prepare(`SELECT DISTINCT c.name FROM characters c
       WHERE ${character400('?1')} AND ${standing('?1')} ORDER BY c.name`).bind(id));
     let result;
@@ -146,11 +148,11 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     const mine=result[1]!.results[0] as (Row&{revision:number;profile:string})|undefined;
     if(pilot){
       const responses=allowed.organizer===1?await Promise.all((result[2]!.results as Parameters<typeof person400>[0][]).map(row=>person400(row,viewer))):undefined;
-      const shared=await lineupView402(result[result.length-2]!.results[0] as Parameters<typeof lineupView402>[0]);
+      const shared=allowed.organizer===1?await lineupView402(result[result.length-2]!.results[0] as Parameters<typeof lineupView402>[0]):undefined;
       check();
       return apiJson({ok:true,account:id,viewer,shared,zones:zoneList380(),specs:APPLICATION_SPECS_219,revision:mine?.revision??0,
         characters:(result[result.length-1]!.results as {name:string}[]).map(r=>r.name),
-        mine:mine?.hours?{...vote(mine),...JSON.parse(mine.profile)}:null,organizer:allowed.organizer===1,responses});
+        mine:mine?.hours?{...vote(mine),...titanProfile404(mine.profile)}:null,organizer:allowed.organizer===1,responses});
     }
     const responses=allowed.organizer===1?(result[2]!.results as (Row&{name:string;history:string})[])
       .map(r=>({name:r.name,...vote(r),history:JSON.parse(r.history) as number[]})):undefined;
