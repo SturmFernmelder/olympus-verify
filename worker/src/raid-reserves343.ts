@@ -226,11 +226,11 @@ export async function reserve343(env:Env,a:GuildActor219,e:CalendarEvent219,valu
 
 export const softResForm355:OpsForm343={title:'Import or compare SoftRes',fields:[
   ['action','MINE, COMPARE or LINK',7,true],
-  ['data','SoftRes CSV, public raid URL or CLEAR',4000,true],
+  ['data','CSV, Gargul text, public raid URL or CLEAR',4000,true],
   ['character','My character for a multi-row import',40,false]
 ]};
 const bridgeHome={label:'Back to SoftRes',value:'view'};
-const bridgeError=()=>new OpsInput343('Use MINE with your CSV, COMPARE with a roster CSV or LINK with a public SoftRes raid URL. Remove notes, keys and private links.');
+const bridgeError=()=>new OpsInput343('Use MINE with your CSV or Gargul reserve, COMPARE with a CSV or Gargul roster or LINK with a public SoftRes raid URL. Remove notes, keys and private links.');
 
 // A file never conveys organizer access or control of any character. Resolve
 // one matching row, then use the existing actor-bound reserve confirmation.
@@ -243,10 +243,10 @@ export async function softRes355(env:Env,a:GuildActor219,e:CalendarEvent219,valu
     const reserve=await reserve343(env,a,e,'view',{});
     const actions=(reserve.actions??[]).filter(x=>x.value!=='export');
     const lines=[reserve.lines[1]&&!reserve.form?reserve.lines[1]:'MINE imports one of your items after you review it.',
-      'CSV header · '+softHeader354+'. Remove notes and plus-ones. For multiple rows enter your full verified character name.',
+      'CSV header · '+softHeader354+'. Remove notes and plus-ones. For Gargul text or multiple CSV rows enter your full verified character name.',
       'No API credentials. No external requests. No automatic signup or loot award.'];
     if(linked.form){
-      lines.push('Organizers can COMPARE an existing CSV or LINK a public SoftRes raid. Use CLEAR to detach. Only accepted, verified reserves export.');
+      lines.push('Organizers can COMPARE a CSV or Gargul export or LINK a public SoftRes raid. Use CLEAR to detach. Only accepted, verified reserves export.');
       actions.push({label:'Export accepted SoftRes CSV',value:'csv'},{label:'Export to Gargul',value:'export'});
     }
     return {title:'SoftRes bridge',form:true,lines,actions,links:linked.links?.filter(l=>l.label==='Open SoftRes')};
@@ -256,7 +256,7 @@ export async function softRes355(env:Env,a:GuildActor219,e:CalendarEvent219,valu
   if(/^c[0-9]{10}/.test(value))return connections343(env,a,e,value,{});
   const op=fields.action?.toUpperCase(),text=fields.data?.replace(/^\uFEFF/,'');
   if(value==='csv'||value.startsWith('csv:')||value==='form'&&op==='COMPARE'){
-    if(value==='form'&&(!text||fields.character||softResRow349(text.split(/\r?\n/,1)[0]!).join(',')!==softHeader354))throw bridgeError();
+    if(value==='form'&&(!text||fields.character||!(/^[A-Za-z0-9+/]+={0,2}$/.test(text))&&softResRow349(text.split(/\r?\n/,1)[0]!).join(',')!==softHeader354))throw bridgeError();
     const {clients350}=await import('./raid-clients350');
     return clients350(env,a,e,value,{file:text??''});
   }
@@ -266,7 +266,8 @@ export async function softRes355(env:Env,a:GuildActor219,e:CalendarEvent219,valu
     return connections343(env,a,e,'form',{soft:text,logs:''});
   }
   if(op!=='MINE')throw bridgeError();
-  const [header,...rows]=text.split(/\r?\n/);
+  const source=text.includes(',')?text:await (await import('./raid-clients350')).personalGargul403(e,text,fields.character??'');
+  const [header,...rows]=source.split(/\r?\n/);
   if(!header||!rows.length||rows.length>100||softResRow349(header).join(',')!==softHeader354)throw bridgeError();
   const name=fields.character?.normalize('NFC').toLowerCase();
   const choices=rows.filter(line=>{

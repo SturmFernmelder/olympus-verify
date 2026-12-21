@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .403 · Raid tools and imports · 20 December 2026
+
+- Check the [51 command workflows](raid-commands403.md) in the current role's Raid operations. Staff shortcuts require current access. Use the private lookup and response times for read-only production checks.
+- Run the bounded release checks plus genuine D1 raid planning and the desktop and phone planner scenarios. Verify the Forever item index, current privacy content and retained signup data. Compare identities and timestamps of replies, assignments, attendance and publication receipts across deployment. Account for independent activity.
+- No schema change or Discord registration. Keep existing dates, announcement references and clients. Do not issue keys, edit boards, clear roles, post reminders, reset points or cancel dates during deployment. Confirm a new client key explicitly for new output. A previous Worker does not understand new preferences and template options. If rolling back, pause affected edits and invalidate newly issued client links before reissuing from restored controls. Never restore the entire database over newer signups.
+
 ## Build .402 · Shared Titan Vanguard planning · 20 December 2026
 
 - Limit collaborative planning to the same three invited site accounts. Keep attendance and raid management permissions separate. Check split team affiliations, compatible main and off-spec roles, individual days and Chicago conversions, including daylight changes. Review previous conflicting selections without rewriting a vote.

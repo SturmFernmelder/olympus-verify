@@ -71,7 +71,7 @@ function expiredTimeout(value:unknown){
   const seconds=value.slice(0,19),ms=Date.parse(seconds+'Z');
   return Number.isFinite(ms)&&ms<now()*1000&&new Date(ms).toISOString().slice(0,19)===seconds;
 }
-function member(m:unknown,id:string,isBot=false){
+export function member(m:unknown,id:string,isBot=false){
   if(!obj(m)||!obj(m.user)||m.user.id!==id||(m.user.bot??false)!==isBot||
       !Array.isArray(m.roles)||m.roles.length>250||!m.roles.every(snow343)||!unique(m.roles))throw hold();
   const expired=!isBot&&expiredTimeout(m.communication_disabled_until);

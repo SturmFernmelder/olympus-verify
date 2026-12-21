@@ -19,7 +19,7 @@ import {reserve343,reserveForm343} from './raid-reserves343';
 import {timers345,timersForm345} from './raid-timers345';
 import {history345} from './raid-history345';
 import {draw345,drawForm345} from './raid-draw345';
-import {readiness344} from './raid-readiness344';
+import {readiness344,ping403} from './raid-readiness344';
 import {unsigned344,unsignedForm344} from './raid-unsigned344';
 
 import {webhooks348} from './raid-webhooks348';
@@ -55,6 +55,7 @@ import {inbox356,notes356,notesForm356} from './raid-inbox356';
 import {transition356,transitionMode356} from './raid-transition356';
 import {access356,desks356,rooms356,roomsForm356} from './raid-desks356';
 
+import {findTool403} from './raid-finder403';
 type Tool={owner?:boolean;key:string;label:string;staff?:boolean;form?:OpsForm343;run:typeof board343};
 // Append-only indices. Discord returns the tool index on actor-bound private controls.
 export const tools343:Tool[]=[
@@ -112,7 +113,10 @@ export const tools343:Tool[]=[
  {key:'desksadmin',label:'Forever workspace rooms',run:rooms356,form:roomsForm356,staff:true,owner:true},
  {key:'transition',label:'Raid-Helper transition',run:transition356,staff:true,owner:true},
  {key:'bosses',label:'Boss progression',run:bosses357,form:bossesForm357},
- {key:'fill394',label:'Find raid fill-ins',run:async(env,a,e,value)=>(await import('./raid-fill394')).fill394(env,a,e,value),staff:true}
+ {key:'fill394',label:'Find raid fill-ins',run:async(env,a,e,value)=>(await import('./raid-fill394')).fill394(env,a,e,value),staff:true},
+ {key:'ping403',label:'Raid service response times',run:ping403},
+ {key:'find403',label:'Find a raid command',form:{title:'Find a raid command',fields:[['query','Command or task (e.g. /item)',80,true]]},
+  run:async(env,a,e,v,f)=>findTool403(await available356(env,a,!!await retainedRaidOrganizer331(env,a,e,6),e),v,f.query)}
 ];
 export const visible348=(env:Env,a:GuildActor219,t:Tool,staff:boolean)=>
   (!t.staff||staff)&&(!t.owner||discordCommandOwner225(env,a.id,env.GUILD_ID));
@@ -142,8 +146,8 @@ export async function operations343(env:Env,a:GuildActor219,e:CalendarEvent219,k
  if(!await currentGuildActor219(env,a))invalid();
  // A jump only opens another authorized tool. Resolve its index here rather
  // than accepting a client-selected URL or an action from a stored setting.
- const shortcuts=v.jump?.length?(await available356(env,a,t.staff===true||!!await retainedRaidOrganizer331(env,a,e,6)))
-   .filter(target=>v.jump!.includes(target.key)).slice(0,5)
+ const shortcuts=v.jump?.length?(await available356(env,a,t.staff===true||!!await retainedRaidOrganizer331(env,a,e,6),e))
+   .filter(target=>v.jump!.includes(target.key)).sort((x,y)=>v.jump!.indexOf(x.key)-v.jump!.indexOf(y.key)).slice(0,5)
    .map(target=>({key:target.key,label:target.label,page:tools343.indexOf(target)+1})):undefined;
  return {...v,shortcuts,definition:v.form?t.form:undefined};
 }

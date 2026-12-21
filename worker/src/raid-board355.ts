@@ -28,9 +28,10 @@ const snow=(v:unknown):v is string=>typeof v==='string'&&/^[1-9]\d{16,19}$/.test
 const inert='This raid card is inactive. Use /raid hub for current dates.';
 const held=()=>new OpsInput343('Reopen this date as its original organizer. Check the signup post, permissions and original announcement before continuing.');
 const home={label:'Refresh card status',value:'view'};
+import {seatMeter403} from './raid-templates403';
 const title='Live raid card',standard='DCSRBK-D9A84C-role';
 export const mirrorForm355:OpsForm343={title:'Preview or check a live card',fields:[
- ['order','Line order · D C S R B K without spaces',6,false],
+ ['order','Line order · D C S R B K T O P W',10,false],
  ['color','Color · 6 hex digits',7,false],
  ['sort','Role order · role, name, most, least',5,false],
  ['message','Recovery only · original message ID',20,false]
@@ -61,8 +62,8 @@ const read=(env:Env,id:string)=>env.DB.prepare(`SELECT e.id,e.title,e.starts_at,
 
 function layout(design:string){
  const [order,hex,sort]=design.split('-');
- if(!/^[DCSRBK]{1,6}-[A-F0-9]{6}-(role|name|most|least)$/.test(design)||new Set(order).size!==order!.length)
-   throw new OpsInput343('Choose D, C, S, R, B or K once each. Use a hex color and role, name, most or least for sorting.');
+ if(!/^[DCSRBKTOPW]{1,10}-[A-F0-9]{6}-(role|name|most|least)$/.test(design)||new Set(order).size!==order!.length)
+   throw new OpsInput343('Choose D, C, S, R, B, K, T, O, P or W once each. Use a hex color and role, name, most or least for sorting.');
  return {order:order!,color:parseInt(hex!,16),sort:sort!};
 }
 const signup=(s:Source)=>s.status==='scheduled'&&!s.closed&&!s.paired&&s.starts_at>now();
@@ -105,6 +106,12 @@ function body(s:Source,r:Receipt,stop:boolean){
  };
  const label=s.title.replace(/[^\p{L}\p{M}\p{N} '\-:’]/gu,' ').replace(/\s+/g,' ').trim()||'Guild raid';
  const closed=s.cutoff<=now();
+ Object.assign(rows,{
+   T:'Starts <t:'+s.starts_at+':R>',
+   O:s.capacity?'**Still to confirm**  '+Math.max(0,s.capacity-accepted.length)+' (includes holds)':'No fixed capacity',
+   P:seatMeter403(s.capacity,accepted.length),
+   W:'[View the original roster on Olympus](https://olympus.roachcouncil.com/#/community/calendar/'+encodeURIComponent(s.id)+'/roster)'
+ });
  const lines=[...order].map(k=>rows[k]);
  if(closed&&!order.includes('K'))lines.push(rows.K);
  const description=(stop?inert:lines.join('\n'))+'\nOlympus Forever · Card '+r.mark;
@@ -334,11 +341,13 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
    await save(env,s,{...old,state:'held',message:f.message,digest:got,target:'',nonce:randomToken()},a);
    return notice('Original card identified. Refresh to review the next edit or replace its contents with a pause notice.');
  }
- const request=/^(apply|stop):([DCSRBK]{1,6}-[A-F0-9]{6}-(?:role|name|most|least)):(\d{10}):([\w-]{43})$/.exec(value);
- if(!request&&value!=='view'&&value!=='form'||f.message)throw held();
+ const request=/^(apply|stop):([DCSRBKTOPW]{1,10}-[A-F0-9]{6}-(?:role|name|most|least)):(\d{10}):([\w-]{43})$/.exec(value);
+ const presets={compact:'DTCRW-D9A84C-role',progress:'DTPORBW-24A38A-most',recruiting:'DKRPW-7389E6-least'};
+ const preset=Object.entries(presets).find(([k])=>value==='design:'+k)?.[1];
+ if(!preset&&!request&&value!=='view'&&value!=='form'||f.message)throw held();
  const current=old?.design??standard;
  const order=layout(current);
- const design=request?.[2]??[f.order?.toUpperCase()||order.order,f.color?.replace(/^#/,'').toUpperCase()||current.split('-')[1],
+ const design=request?.[2]??preset??[f.order?.toUpperCase()||order.order,f.color?.replace(/^#/,'').toUpperCase()||current.split('-')[1],
    f.sort?.toLowerCase()||order.sort].join('-');
  const style=layout(design);
  const draft=await proposal(env,s,old,design);
@@ -368,11 +377,12 @@ export async function mirror355(env:Env,a:GuildActor219,e:CalendarEvent219,value
  }
  if(!draft)return {title,lines:[...lines,'This card needs the current signup in the original thread. After an edit, wait for the signup to refresh. Paired dates stay separate.'],actions:[...actions,home]};
  const preview=body(s,draft,false).embeds[0]!;
- lines.push('Edit the line order · D date, C replies, S seats, R roles, B bench, K deadline. Include any once. Sort accepted roles by role, name, most or least.',
+ lines.push('Edit the line order · D date, C replies, S seats, R roles, B bench, K deadline, T countdown, O still to confirm, P seat bar, W website roster. Include each once. Sort accepted roles by role, name, most or least.',
   'Preview · '+style.order+' · #'+design.split('-')[1]+' · '+style.sort,
   s.cutoff<=now()?'Signups closed. Buttons return when signups reopen.':'Sign up · Tentative · Can’t make it · Remind me · Original signup',
    'The card follows the original signup as raid details and counts change. At the start or on cancellation, Olympus removes the buttons and marks the card inactive.');
  actions.unshift({label:old?.message?'Apply preview to this card':'Publish card and enable updates',value:await issue(draft,false)});
+ for(const k of Object.keys(presets))actions.push({label:'Preview · '+k,value:'design:'+k});
  return {title,lines,actions:[...actions,home],form:true,card:{title:preview.title,color:preview.color,lines:preview.description.split('\n'),
    author:preview.author,thumbnail:preview.thumbnail}};
 }

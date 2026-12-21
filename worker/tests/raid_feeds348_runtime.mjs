@@ -43,7 +43,14 @@ export async function checkFeeds348(env,check,o,r,feedFetch){
       !data355.raids.some(d=>Date.parse(d.startUtc)===start(2)*1000)&&
       ![o.id,r.id,'Private',privileged].some(v=>JSON.stringify(data355).includes(v))&&
       !JSON.stringify(await server('view')).includes(privileged)&&await held(()=>server(first)));
+    const planning=(await confirm('client')).copy;
+    const brief=await (await read(planning)).json();
+    check('organizer client grants are opt-in and aggregate only, with distinct keys',
+      !data355.format&&brief.format==='olympus-planning-v1'&&brief.scope==='server'&&
+      brief.raids.some(d=>Date.parse(d.startUtc)===start(4)*1000&&d.yes===1&&d.acceptedByRole.tank===0)&&
+      ![o.id,r.id,'Private',planning].some(v=>JSON.stringify(brief).includes(v)));
     const fresh=(await confirm('refresh')).copy;
+    check('rotating back to standard invalidates the extended key',(await read(planning)).status===404);
     const ownProjection=JSON.stringify(await db.prepare(raidFeedRows348).bind(o.id).first());
     check('server refresh revokes previous bearer, rejects query keys and coexists with personal keys',
       (await read(privileged)).status===404&&(await read(fresh)).status===200&&(await access(api+'?key='+fresh)).status===404&&
@@ -68,6 +75,25 @@ export async function checkFeeds348(env,check,o,r,feedFetch){
     const alarm=(await commit('alarm:ics')).copy,alertText=await (await access(alarm)).text();
     check('private calendar contains three opt-in alarms per response and no Discord alerts',(alertText.match(/BEGIN:VALARM/g)||[]).length===6&&alertText.includes('TRIGGER:-PT1440M')&&await held(()=>run('alarm:api')));
     check('different scope invalidates an earlier empty-slot preview',await held(()=>run(create)));
+    const client=(await commit('client:api')).copy, proposals=await (await read(client)).json();
+    const unsigned=proposals.raids.find(d=>Date.parse(d.startUtc)===start(4)*1000);
+    check('a personal client can only prepare unsigned first replies and never sees another member or a team date',
+      unsigned?.proposal?.choice===null&&unsigned.response===null&&proposals.choices.includes('tank')&&
+      proposals.raids.some(d=>Date.parse(d.startUtc)===start(5)*1000&&d.response==='no'&&!d.needsReconfirmation)&&
+      proposals.raids.some(d=>Date.parse(d.startUtc)===start(6)*1000&&d.needsReconfirmation)&&
+      !proposals.raids.some(d=>[start(2),start(3)].includes(Date.parse(d.startUtc)/1000))&&
+      !proposals.raids.some(d=>[start(0),start(1),start(5),start(6)].includes(Date.parse(d.startUtc)/1000)&&d.proposal)&&
+      ![o.id,r.id,'Private',client].some(v=>JSON.stringify(proposals).includes(v)));
+    const [offer]=await readCalendar219(env,r,id(4));
+    const proposal=JSON.stringify({...unsigned.proposal,choice:'tank'});
+    check('client file round-trips through signed-in review without writing a reply',
+      (await operations343(env,r,offer,'exchange','form',{file:proposal})).actions[0].label.includes('tank')&&
+      await held(()=>operations343(env,r,e,'exchange','form',{file:proposal}))&&
+      !await db.prepare('SELECT 1 FROM community_event_signups WHERE discord_id=? AND event_id=?').bind(r.id,id(4)).first());
+    const itinerary=(await commit('client:ics')).copy;
+    const cal403=await (await access(itinerary)).text();
+    check('itinerary is a separate private calendar, without actor strings or unconfirmed dates',
+      cal403.includes('SUMMARY:Olympus raid (Yes)')&&!cal403.includes('Scheduled')&&!cal403.includes('Private title'));
     const url=(await commit('issue:ics')).copy,calendarKey=new URL(url).searchParams.get('key');
     const apiKey=(await commit('issue:api')).copy;
     check('personal key rotation revokes both previous scopes',(await read(all)).status===404&&(await access(alarm)).status===404);

@@ -51,7 +51,7 @@ export async function checkTimers345(env,check,o,r){
     const saved=await raw(),visible=await run(r);
     check('one shared timer is visible in both clients and stores only the event clock, slots and version',
       changed.embeds[0].description.includes('Pull · <t:'+start+':F>')&&visible.copy.includes('Pull · <t:'+start+':F>')&&
-      visible.actions.length===1&&visible.actions[0].value==='alarms'&&JSON.parse(saved).retain===start+3600&&![o.id,r.id,save,'private note','America'].some(s=>saved.includes(s))&&
+      visible.actions.length===2&&visible.actions[0].value==='alarms'&&visible.actions[1].value==='agenda:0'&&JSON.parse(saved).retain===start+3600&&![o.id,r.id,save,'private note','America'].some(s=>saved.includes(s))&&
       await held(()=>run(o,save)));
     const early=await preview(o,date(start-600));
     const changedList=await run(o,choose(early,'Save · Invites'));
@@ -65,6 +65,15 @@ export async function checkTimers345(env,check,o,r){
     const remaining=await run(o,remove);
     check('confirmed timer retirement preserves other milestones and cannot replay',
       remaining.copy.includes('Invites ·')&&!remaining.copy.includes('Pull ·')&&await held(()=>run(o,remove)));
+    const apply=(await run(o,'template')).actions[0].value;
+    check('countdown setup requires a reviewed organizer action',await held(()=>run(r,apply))&&await held(()=>run(r,'template')));
+    const expanded=await run(o,apply),today=(await run(r,'agenda:0')).lines.join('\n');
+    check('setup fills only open countdowns and upcoming calendar keeps the existing invite clock',
+      expanded.copy.includes('Ready check ·')&&expanded.copy.includes('Invites · <t:'+(start-600)+':F>')&&
+      today.includes('Pull · Timer fixture')&&!today.includes('private note')&&await held(()=>run(o,apply)));
+    const clear=(await run(o,'clearall')).actions[0].value;
+    check('complete removal has one-use approval',await held(()=>run(r,clear))&&!(await run(o,clear)).copy.includes('Pull ·')&&await held(()=>run(o,clear)));
+    await run(o,(await run(o,'template')).actions[0].value);
     await db.prepare('UPDATE community_events SET revision=revision+1 WHERE id=?').bind(id).run();
     const [updated]=await readCalendar219(env,o,id);
     check('a revision fences old controls and clears stale countdowns on the next view',

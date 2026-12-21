@@ -97,9 +97,15 @@ export async function checkDraw345(env,check,o,r){
       view.filter(line=>line.includes('pool position')).length===2&&view.includes('Receipt '+row.receipt)&&
       !raw.includes(o.id)&&!raw.includes(r.id)&&!JSON.stringify(await tool(r)).includes(row.receipt)&&
       await refused(()=>tool(o,confirm))&&await read()===raw);
+    const second=(await tool(o,'r2:pick:1')).actions[0].value;
+    check('additional draws are organizer-only and bound to the reviewed slot',
+      await refused(()=>tool(r,'r2:view'))&&await refused(()=>tool(o,second.replace('r2:','r3:'))));
+    const extra=await tool(o,second);
+    check('independent draw with an immutable second receipt keeps the first result unchanged',
+      extra.lines.some(s=>s.startsWith('Receipt ')&&s!=='Receipt '+row.receipt)&&await read()===raw&&await refused(()=>tool(o,second)));
     await decision('bench');
     check('a changed eligible roster withholds results without enabling a redraw',
-      (await tool(o)).lines.some(l=>l.includes('withheld'))&&await refused(()=>tool(o,'pick:1'))&&await read()===raw);
+      (await tool(o)).lines.some(l=>l.includes('withheld'))&&await refused(()=>tool(o,'r3:view'))&&await refused(()=>tool(o,'pick:1'))&&await read()===raw);
     await decision('accepted');
     await db.prepare("UPDATE site_settings SET value=json_set(value,'$.receipt','other') WHERE key=?").bind(key).run();
     check('a damaged receipt is never a fresh draw', (await tool(o)).lines.some(l=>l.includes('withheld'))&&
@@ -108,7 +114,7 @@ export async function checkDraw345(env,check,o,r){
     check('private team raids cannot use the guild tool',await refused(()=>tool(o))&&await refused(()=>dice('d20')));
   }finally{
     await db.batch([
-      db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
+      db.prepare('DELETE FROM site_settings WHERE key=? OR key=?').bind(key,key+':r2'),
       db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_events WHERE id=?').bind(id)
     ]);

@@ -8,6 +8,7 @@ import {plainDiscordLabel280,safeDiscordText219,guideLookup219} from './guild-ut
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 import {outcomes339} from './raid-attendance-label-data339';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
+import {findLoot403} from './raid-loot403';
 import {searchLoot354} from './raid-items354';
 import {acceptedReserves350} from './raid-reserves343';
 import {invitationForm354,invites354} from './raid-invites354';
@@ -78,7 +79,7 @@ async function item(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fiel
   if(!proof?.results.length)throw bad();
   const title='Item & reserve lookup';
   const manager=await retainedRaidOrganizer331(env,a,e,6);
-  if(value==='view')return {title,form:true,lines:['Paste an item ID or WoW item link to open its Forever reference. Search by name for preparation guide entries.',
+  if(value==='view')return {title,form:true,lines:['Paste an item ID or WoW item link to open its Forever reference. Search Forever by name, slot, item level, type or quality. Try Epic Bow.',
     'To search your own items by name paste one WoW link per line, ItemId,ItemName CSV or ItemId,ItemName,Name,Class,Note,Plus CSV. Omit private notes. Only this request reads the file.',
     ...(manager?['Organizers can check accepted reserves on an item or find overlapping claims. No external lookup is sent automatically.']:[])],
     actions:manager?[{label:'Review contested items',value:'overlap'}]:[]};
@@ -87,11 +88,14 @@ async function item(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,fiel
     /^(?:\|c[0-9a-fA-F]{8})?\|Hitem:([1-9]\d{0,6})(?::[\d:-]*)?\|h\[[^|\r\n]*\]\|h(?:\|r)?$/.exec(input)?.[1];
   if(value==='form'&&!query){
     if(input.length<2||input.length>60||/[|:]/.test(input)||/^\d+$/.test(input))throw bad();
+    const catalogue=await findLoot403(env,input).catch(()=>null);
+    if(catalogue)return catalogue;
     const guide=await guideLookup219(env,a,'preparation-item',{query:input});
     return {title,form:true,lines:[guide.description??'Preparation search',...(guide.fields??[]).map(f=>f.name+' · '+f.value.slice(0,400))]};
   }
   if(!query&&(!manager||value!=='overlap'))throw bad();
-  const lines=[query?'Item '+query+' · Check the recipient and exact item in game.':'Items with multiple current accepted reserves'];
+  const exact=query?await findLoot403(env,query).catch(()=>null):null;
+  const lines=[query?(exact?.lines[1]??'Item '+query+' · Check the recipient and exact item in game.'):'Items with multiple current accepted reserves'];
   if(manager){
     const {softreserves,held}=await acceptedReserves350(env,a,e);
     const groups=new Map<number,string[]>();

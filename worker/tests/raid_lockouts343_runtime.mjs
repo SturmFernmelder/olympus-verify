@@ -30,6 +30,15 @@ export async function checkLockouts343(env,check,o,r){
       await denied(()=>one.approve('MC',utc(one.e.starts_at)))&&await denied(()=>one.read(r,consent)));
     await one.read(o,consent);
     const saved=await raw(one.id);
+    const savedCheck=await one.read(r,'form',{instance:'MY MC',reset:'2h 15m'});
+    check('private lockout comparison reads remaining time without changing the date',
+      savedCheck.lines.some(s=>s.includes('Possible conflict'))&&(await raw(one.id))===saved&&
+      await denied(()=>one.read(r,'form',{instance:'MY ONY',reset:'2h'})));
+    check('weekly reset chooses the next UTC boundary and recognizes Forever names',
+      await one.approve('Hyjal Summit')===await one.approve('HYJAL')&&
+      await one.approve('Barrow Deeps')===await one.approve('BD')&&
+      (await one.approve('MC',new Date((at+14400)*1000).toUTCString().slice(0,3)+' '+utc(at+14400).slice(-5)))===
+        await one.approve('MC',utc(at+14400)));
     check('reset records expire with the raid and carry no account, character or consent details',
       JSON.parse(saved).retain===one.e.retain_until&&!saved.includes(o.id)&&!saved.includes(r.id)&&
       !saved.includes('calendar')&&!saved.includes(consent)&&await denied(()=>one.read(o,consent)));
@@ -39,7 +48,8 @@ export async function checkLockouts343(env,check,o,r){
     await two.read(o,await two.approve('Molten Core'));
     const personal=await one.read(r),organizer=await one.read(o);
     check('member sees the verified character conflict on their own signups, organizer sees only their roster label',
-      personal.lines.some(line=>line.includes('Two title')&&line.includes('same verified character'))&&!personal.form&&
+      personal.lines.some(line=>line.includes('Two title')&&line.includes('same verified character'))&&personal.form&&
+      await denied(()=>one.read(r,'form',{instance:'MC',reset:'Tue 15:00'}))&&
       organizer.lines.some(line=>line.includes('same verified character'))&&!JSON.stringify(organizer).includes('Two title')&&organizer.form);
     await db.prepare('UPDATE community_event_signups SET character_name=NULL,character_key=NULL WHERE event_id=?').bind(two.id).run();
     check('missing character proof warns only of an account overlap',await shows('possible overlap')&&!await shows('same verified character'));

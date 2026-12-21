@@ -284,8 +284,9 @@ async function profilePrefix(a:GuildActor219){
   return 'raid-tools343:profile349:'+b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',account)))+':';
 }
 
-export const quickForm354:OpsForm343={title:'Preview a one-line raid',fields:[
-  ['line','Date, time, zone and options | Title | Notes',850,true]
+import {quickLines403,quickStarter403} from './raid-templates403';
+export const quickForm354:OpsForm343={title:'Preview a raid setup',fields:[
+  ['line','Raid command or OLY2 form',850,true]
 ]};
 const publicRaidNotice='For public raids, everyone in Olympus Forever can see your Discord display name and full raid notes in Discord Events. Olympus alerts everyone once in #raid-announcements.';
 const quickTitle='Quick raid creator';
@@ -294,10 +295,12 @@ const instructions354=[
   'Enter date, local time and zone followed by optional flags. Separate the title and public notes with |.',
   'Example · 2027-01-08 20:00 America/Chicago min=120 cap=10 roles=2/2/6 lead=30 | Temple | Bring elixirs',
   'Add slot=1 through 10 for a private profile or slot=farm, pickup or progression for a shared template. No slot starts blank. Roles are tank/healer/damage. Lead is minutes before the raid.',
+  'For a separate field on each line, select an OLY2 starter. Set goals by class or specialization, for example goals=warrior=2, priest/holy=1. Optional slot and notes are supported.',
   'Open a starter below for an editable example. Use Advanced templates to change shared starters. No event or post is created by a preview.'
 ];
 const quickInvalid=()=>new OpsInput343('Check the date and use each supported option once. Add | then a public title. Check the current slot and capacity.');
-function readQuick(line:string){
+function readQuick(text:string){
+  const {line,goals}=quickLines403(text);
   const [command,title,details,...extra]=line.split('|').map(v=>v.trim());
   if(extra.length||!title||title.length>80||(details?.length??0)>500||/[\r\n]/.test(line))throw quickInvalid();
   const [date,time,zone,...flags]=command!.split(/\s+/);
@@ -312,7 +315,7 @@ function readQuick(line:string){
   const slot=options.get('slot')??'blank';
   const index=choices.findIndex(k=>k===slot),number=index===-1?Number(slot):11+index;
   if(!zone)throw quickInvalid();
-  return {number,title,details:details??'',options,start:[date,time,zone].join(' ')};
+  return {number,title,goals,details:details??'',options,start:[date,time,zone].join(' ')};
 }
 
 // The roster menu exposes the current three shared slots plus the organizer's
@@ -352,7 +355,15 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   const choice=(n:number)=>choices[n-11]??String(n);
   if(value==='view'){
     const actions=Array.from(options,([n,s])=>({label:choice(n)+' · '+s.name,value:'start:'+n}));
+    actions.push(...[40,20,10].map(n=>({label:'OLY2 form · '+n+' players',value:'v2:'+n})));
     return {title:quickTitle,lines:instructions354,form:true,actions};
+  }
+  if(/^v2:(10|20|40)$/.test(value)){
+    const zone=(await effective348(env,a)).zone;
+    return {title:'Edit an OLY2 starter',form:true,actions:[back],
+      lines:['Paste the form into the raid setup field. Enter local time in the named zone. Edit or delete optional lines before previewing.',
+       'Roles are tanks/healers/damage. Lead sets the signup deadline in minutes before the raid. Add slot=farm, progression, pickup or 1–10 to start from a template.'],
+      copy:quickStarter403(localLabel380(Math.max(e.starts_at,now())+7*86400,zone),zone,Number(value.slice(3)))};
   }
   const [verb,index,proof,...extra]=value.split(':');
   const request=value==='form'?readQuick(fields.line!):null;
@@ -368,7 +379,7 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
   if(request){
     const f=request.options,roles=f.get('roles')?.split('/').map(Number);
     const data=checkSetup({...setup,title:request.title,details:request.details,minutes:Number(f.get('min')??setup.minutes),
-      capacity:f.has('cap')?Number(f.get('cap'))||null:setup.capacity,lead:Number(f.get('lead')??setup.lead),
+      composition:request.goals??setup.composition,capacity:f.has('cap')?Number(f.get('cap'))||null:setup.capacity,lead:Number(f.get('lead')??setup.lead),
       roleTargets:roles?{tank:roles[0]!,healer:roles[1]!,damage:roles[2]!}:setup.roleTargets});
     const starts=clock(request.start,data.lead),retain=Math.min(now()+180,a.deadline);
     await available(env,data);

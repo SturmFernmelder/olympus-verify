@@ -29,6 +29,17 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
      (await request('send',{...send,revision:revision+1})).status===409&&
      (await request('send',send,regularCookie)).status===409&&!await replies());
    const before=(await posts()).length;
+   if(!held){
+     const quiet={...base,privateOnly:true},preview=await good('preview',quiet);
+     check('private invitation review cannot be switched to a public mention or vice versa',
+       preview.channel===null&&(await request('send',{...base,token:preview.token})).status===409&&
+       (await request('send',{...quiet,token})).status===409);
+     const ack=await good('send',{...quiet,token:preview.token});
+     check('inbox-only invitation reaches the chosen player without messages or a seat',
+       ack.delivery==='private'&&(await posts()).length===before&&!await replies()&&
+       (await good('inbox',{},regularCookie)).invitations.some(x=>x.id===event));
+     await db.prepare("DELETE FROM site_settings WHERE key GLOB ?1").bind('raid-tools343:invite354:'+event+':*').run();
+   }
    const result=await good('send',send,officerCookie,held);
    const pending=await good('list',arg);
    check('only one invitation, no auto-RSVP or retry after ambiguous provider result',result.delivery===(held?'held':'sent')&&

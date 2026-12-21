@@ -70,6 +70,13 @@ export async function checkPrefs348(env,check,o,r){
    await notify(apply);
    const firstPolicy=(await policy354(cfg)).policy;
    check('policy confirmation stores role, alarm and delay, no replay',firstPolicy.roles[0]===o.id&&firstPolicy.alarms.join()==='90,30'&&firstPolicy.archive===43&&await held(()=>notify(apply)));
+   const audience=(await notify('audience:roles')).actions[0].value;
+   await notify(audience);
+   const roleRemoval=(await notify('omit:'+o.id)).actions[0].value;
+   check('a role audience can be configured without replacing other defaults',
+     (await policy354(cfg)).policy.trigger==='roles'&&(await policy354(cfg)).policy.alarms.join()==='90,30'&&await held(()=>notify(audience)));
+   await notify((await notify('audience:reply')).actions[0].value);
+   check('fresh policy supersedes a pending individual role removal',await held(()=>notify(roleRemoval)));
    const advanced=(v,fields={},actor=o)=>operations343(env,actor,e,'advanced',v,fields);
    const overrides={lang:'fr',roles:o.id,alarms:'90,20',trigger:'roles',specs:'2'};
    check('raid overrides require organizer access and owner-approved role IDs',
@@ -89,6 +96,14 @@ export async function checkPrefs348(env,check,o,r){
    check('date-specific localized RSVP descriptions retain the original reply choices',
      privateMenu.components.some(row=>row.components.some(c=>c.placeholder==='Votre inscription'&&
        c.options.some(opt=>opt.label==='Soigneur'&&opt.value==='healer'&&opt.description.startsWith('La direction')))));
+   const onlyTanks=await advanced('audience:tank');
+   check('the one-field date edit retains settings and requires explicit confirmation',
+     (await state355()).trigger==='roles'&&onlyTanks.lines.some(l=>l.includes('Alert trigger · tank')));
+   await advanced(onlyTanks.actions[0].value);
+   const narrowed=await state355();
+   check('date audience edits preserve custom alerts, roles and spec limits',
+      narrowed.trigger==='tank'&&narrowed.roles.join()===d.roles.join()&&narrowed.alarms.join()==='90,20'&&narrowed.specs===2);
+   await advanced((await advanced('audience:roles')).actions[0].value);
    await advanced((await advanced('reset:lang')).actions[0].value);
    check('resetting language preserves the remaining overrides',!(await state355()).lang&&(await state355()).specs===2);
    const pending355=(await advanced('reset:all')).actions[0].value;
@@ -119,6 +134,12 @@ export async function checkPrefs348(env,check,o,r){
    await transfer(commit);
    const loaded=JSON.parse((await transfer('view')).copy);
    check('both defaults applied in one action, replay refused',loaded.archive==='90'&&loaded.alarms==='45,10'&&loaded.lang==='de'&&await held(()=>transfer(commit)));
+   await transfer((await loadFile({...loaded,version:2,trigger:'tank'})).actions[0].value);
+   const adaptive403=JSON.parse((await transfer('view')).copy);
+   await transfer((await transfer('reset:trigger')).actions[0].value);
+   const after403=JSON.parse((await transfer('view')).copy);
+   check('adaptive audience round-trips via version 2 and an individual reset keeps the original nine settings',
+     adaptive403.version===2&&adaptive403.trigger==='tank'&&JSON.stringify(after403)===JSON.stringify(loaded));
    const staleReset=(await transfer('reset')).actions[0].value;
    await notify((await notify('reset')).actions[0].value);
    check('any intervening notification update prevents resetting either group',await held(()=>transfer(staleReset))&&JSON.parse((await transfer('view')).copy).lang==='de');

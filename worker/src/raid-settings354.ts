@@ -12,7 +12,7 @@ import {preferenceDefaults354,parsePreferences354,local348} from './raid-prefere
 import {notificationDefaults354,parseNotifications354} from './raid-notify354';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 export const settingsForm354:OpsForm343={title:'Review saved defaults',fields:[
- ['file','Forever defaults JSON · version 1',850,true]
+ ['file','Forever defaults JSON · version 1 or 2',850,true]
 ]};
 const keys=['zone','lang','date','clock','mentions','idle','roles','alarms','archive'] as const;
 const core='raid-defaults348:forever',alerts='raid-notification354:forever',draft='raid-tools343:shared-review354';
@@ -20,16 +20,17 @@ const stale=()=>new OpsInput343('Reopen Forever defaults and review the current 
 function parse(raw:string){
  let v:Record<string,unknown>;
  try{v=JSON.parse(raw);}catch{throw new OpsInput343('Paste a complete Forever defaults JSON file.');}
- if(!v||v.version!==1||Object.keys(v).length!==keys.length+1||
+ const adaptive=v?.version===2;
+ if(!v||!adaptive&&v.version!==1||adaptive&&typeof v.trigger!=='string'||Object.keys(v).length!==keys.length+(adaptive?2:1)||
    keys.some(k=>typeof v[k]!=='string'||(k!=='roles'&&!(v[k] as string).trim())||(v[k] as string).length>(k==='roles'?170:64)))
-   throw new OpsInput343('Use a version 1 file containing only '+keys.join(', ')+'.');
+   throw new OpsInput343('Use a version 1 file containing only '+keys.join(', ')+', or version 2 with an alert trigger.');
  const fields=Object.fromEntries(keys.map(k=>[k,String(v[k])]));
- return {general:{...preferenceDefaults354,...parsePreferences354(fields,true)},policy:parseNotifications354(fields)};
+ return {general:{...preferenceDefaults354,...parsePreferences354(fields,true)},policy:parseNotifications354(adaptive?{...fields,trigger:String(v.trigger)}:fields)};
 }
 const original={general:preferenceDefaults354,policy:notificationDefaults354};
 type Pair=typeof original;
 function document({general:g,policy:p}:Pair){
- return JSON.stringify({version:1,zone:g.zone,lang:g.lang,date:g.date,clock:g.clock,mentions:g.mentions,
+ return JSON.stringify({...(p.trigger&&p.trigger!=='reply'?{version:2,trigger:p.trigger}:{version:1}),zone:g.zone,lang:g.lang,date:g.date,clock:g.clock,mentions:g.mentions,
    idle:g.idle,roles:p.roles.join(','),alarms:p.alarms.join(','),archive:String(p.archive)});
 }
 export async function settingsFile354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,f:Record<string,string>):Promise<OpsView343>{
@@ -46,16 +47,24 @@ export async function settingsFile354(env:Env,a:GuildActor219,e:CalendarEvent219
     'Mentions · '+g.mentions+' · Forum inactivity · '+(g.idle==='channel'?'channel default':g.idle+' minutes'),
     'Absence follow-up role IDs · '+(p.roles.join(', ')||'off'),
     'New alert calendars · '+p.alarms.join(', ')+' minutes before each raid',
+    'Adaptive alert audience · '+(p.trigger??'reply'),
     'Suggested thread archive · '+p.archive+' minutes after raid end'];
+ const options=[...keys,'trigger'] as const;
+ const labels=['time zone','language','date format','clock format','mentions','forum inactivity','follow-up roles','calendar alarms','archive delay','adaptive audience'];
  const unchanged='Event seating, templates, personal preferences and existing threads stay unchanged.';
  if(value==='view')return {title,form:true,lines:[...info(current),
     'Signups · #raid-signups · Notices · #raid-announcements',
-    'Review a saved file or reset all nine shared settings. Archive timing is a suggestion. Selected roles can receive private absence prompts and opt-in adaptive calendar alerts.',unchanged],
-    copy:document(current),actions:[{label:'Review reset of shared settings',value:'reset'}]};
+    'Review a saved file or reset shared settings. Version 1 restores the adaptive audience to Yes and Tentative. Archive timing is a suggestion. Selected roles can receive private absence prompts and opt-in adaptive calendar alerts.',unchanged],
+    copy:document(current),actions:[{label:'Review reset of shared settings',value:'reset'},
+      ...options.map((key,i)=>({label:'Review resetting '+labels[i],value:'reset:'+key}))]};
  const auth=(candidate:string,nonce:string,retain:number)=>sign(env.COOKIE_SECRET,'raid-shared-review354',
     JSON.stringify([a.id,a.version,a.birth,a.generation,e.id,e.revision,base,notice,candidate,nonce,retain]));
- if(value==='form'||value==='reset'){
-   const next=value==='reset'?original:parse(f.file??''),candidate=document(next),nonce=randomToken(),retain=Math.min(now()+180,a.deadline);
+ const single=options.find(k=>'reset:'+k===value);
+ if(value==='form'||value==='reset'||single){
+   const defaults=JSON.parse(document(original)),one=JSON.parse(document(current));
+   if(single==='trigger'){delete one.trigger;one.version=1;}
+   else if(single)one[single]=defaults[single];
+   const next=value==='reset'?original:parse(single?JSON.stringify(one):f.file??''),candidate=document(next),nonce=randomToken(),retain=Math.min(now()+180,a.deadline);
    const stored=JSON.stringify({candidate,nonce,retain,proof:await auth(candidate,nonce,retain)});
    await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())
       ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by IS NULL`).bind(draft,stored)]);
@@ -76,5 +85,5 @@ export async function settingsFile354(env:Env,a:GuildActor219,e:CalendarEvent219
    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch()`)
    .bind(updates,core,base,alerts,notice,draft,stage,e.id,e.revision)]);
  if(saved?.meta.changes!==2)throw stale();
- return {title,lines:['Saved all nine shared defaults.',...info(next)],actions:[{label:'Inspect saved defaults',value:'view'}]};
+ return {title,lines:['Saved shared defaults.',...info(next)],actions:[{label:'Inspect saved defaults',value:'view'}]};
 }

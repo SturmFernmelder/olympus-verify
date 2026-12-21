@@ -3,7 +3,7 @@
 import type {Env} from './env';
 import {effective348} from './raid-preferences348';
 import {raidWords355} from './raid-language355';
-import {override355} from './raid-options355';
+import {override355,roles355} from './raid-options355';
 import {now} from './db';
 import {retainedRaidOrganizer331} from './guild-roster-decisions307';
 import {randomToken,qualifiesSql} from './community-context';
@@ -17,8 +17,12 @@ import type {CalendarEvent219} from './guild-calendar219';
 import {eventParticipantSql226} from './guild-event-owner226';
 const policyKey='raid-notification354:forever',preview='raid-tools343:notify-preview354';
 const missing=()=>new OpsInput343('Reopen raid notifications and review the current settings.');
-type Policy={roles:string[];alarms:number[];archive:number;revision?:string};
+type Policy={roles:string[];alarms:number[];archive:number;trigger?:string;revision?:string};
 const base:Policy={roles:[],alarms:[1440,60,15],archive:60};
+// .403. This is an opt-in, adaptive calendar filter, not a channel broadcast.
+// The nine older transferable settings keep their v1 meaning.
+const triggerLabels=['Yes and tentative','Yes only','Accepted seats','Tanks','Healers','Damage dealers','Listed roles only','No adaptive alarms'];
+const triggerLabel=(p:Policy)=>triggerLabels[roles355.indexOf(p.trigger??'reply')];
 export const policyForm354:OpsForm343={title:'Review notification defaults',fields:[
  ['roles','Absence follow-up role IDs · up to 8',170,false],
  ['alarms','Calendar alerts in minutes · 1440,60,15',24,false],
@@ -32,34 +36,50 @@ function parse(f:Record<string,string>):Policy{
  if(alerts.length>4||alerts.some(v=>!/^[1-9]\d{0,4}$/.test(v)||Number(v)>10080)||new Set(alerts).size!==alerts.length||
    !/^(0|[1-9]\d{0,4})$/.test(delay)||Number(delay)>10080)
    throw new OpsInput343('Use up to four distinct alerts 1–10080 minutes before start and an archive suggestion 0–10080 minutes after the end.');
- return {roles,alarms:alerts.length?alerts.map(Number).sort((a,b)=>b-a):base.alarms,archive:Number(delay)};
+ if(f.trigger!==undefined&&!roles355.includes(f.trigger))throw missing();
+ return {...(f.trigger&&f.trigger!=='reply'?{trigger:f.trigger}:{}),roles,alarms:alerts.length?alerts.map(Number).sort((a,b)=>b-a):base.alarms,archive:Number(delay)};
 }
 export {base as notificationDefaults354,parse as parseNotifications354};
 export async function policy354(env:Env){
  const raw=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?1 AND updated_by IS NULL').bind(policyKey).first<string>('value');
  if(!raw)return {policy:base,raw};
  const p=JSON.parse(raw);
- return {policy:parse({roles:p.roles.join(','),alarms:p.alarms.join(','),archive:String(p.archive)}),raw};
+ return {policy:parse({roles:p.roles.join(','),alarms:p.alarms.join(','),archive:String(p.archive),trigger:p.trigger}),raw};
 }
 export async function notifications354(env:Env,a:GuildActor219,e:CalendarEvent219,value:string,f:Record<string,string>):Promise<OpsView343>{
  if(a.guild!==guild||!discordCommandOwner225(env,a.id,env.GUILD_ID)||!await guildStaffNow219(env,a))throw missing();
  const {policy,raw}=await policy354(env),title='Raid notification defaults';
  const lines=(p:Policy)=>['Absence follow-up roles · '+(p.roles.join(', ')||'off'),
    'New alert calendars · '+p.alarms.join(', ')+' minutes before each raid',
+   'Adaptive calendars · '+triggerLabel(p)+(p.trigger==='roles'&&!p.roles.length?' (no roles selected)':''),
    'Suggested thread archive · '+p.archive+' minutes after raid end',
    'Members can always withdraw. Selected roles can be prompted for a private category. Adaptive calendars can follow a per-raid subset. Calendar alerts require personal opt-in. Archiving requires an organizer confirmation.'];
  const proof=(candidate:Policy,nonce:string,retain:number)=>sign(env.COOKIE_SECRET,'notify354',
    JSON.stringify([a.id,a.birth,a.generation,a.version,e.id,e.revision,raw,candidate,nonce,retain]));
- if(value==='view')return {title,lines:[...lines(policy),'Enter the whole policy. Blanks restore defaults. Use Forever raid defaults for mentions, language and forum inactivity.'],
+ if(value==='view')return {title,lines:[...lines(policy),'Edit roles, alarms and archive timing together. Blanks restore these three defaults. Change the default adaptive audience separately. Individual raids can override it.'],
    copy:JSON.stringify({roles:policy.roles.join(','),alarms:policy.alarms.join(','),archive:String(policy.archive)}),
-   form:true,actions:[{label:'Review clearing role list',value:'roles'},{label:'Review original alert times',value:'alerts'},{label:'Review full reset',value:'reset'}]};
- if(['form','roles','alerts','reset'].includes(value)){
-   const candidate=value==='form'?parse(f):value==='roles'?{...policy,roles:[]}:value==='alerts'?{...policy,alarms:base.alarms}:base;
+   form:true,actions:[{label:'Review clearing role list',value:'roles'},{label:'Review original alert times',value:'alerts'},{label:'Review full reset',value:'reset'},
+     ...policy.roles.map(role=>({label:'Review removing role · '+role,value:'omit:'+role})),
+     ...roles355.flatMap((role,i)=>role===(policy.trigger??'reply')||role==='roles'&&!policy.roles.length?[]:
+       [{label:'Review audience · '+triggerLabels[i],value:'audience:'+role}]),
+     {label:'Review short alerts · 30 and 10 minutes',value:'short'},
+     {label:'Review early alerts · 2 days, 1 day, 2 hours',value:'early'},
+     {label:'Review resetting alert times and audience',value:'alarmreset'}
+   ]};
+ const audience=value.startsWith('audience:')?value.slice(9):null;
+ const remove=value.startsWith('omit:')?value.slice(5):null;
+ if(audience!==null&&(!roles355.includes(audience)||audience==='roles'&&!policy.roles.length)||
+    remove!==null&&!policy.roles.includes(remove))throw missing();
+ if(audience!==null||remove!==null||['form','roles','alerts','reset','short','early','alarmreset'].includes(value)){
+   const candidate:Policy=audience!==null?{...policy,trigger:audience}:remove!==null?{...policy,roles:policy.roles.filter(id=>id!==remove)}:
+     value==='short'?{...policy,alarms:[30,10]}:value==='early'?{...policy,alarms:[2880,1440,120]}:
+     value==='alarmreset'?{...policy,trigger:'reply',alarms:base.alarms}:
+     value==='form'?parse({...f,trigger:policy.trigger??'reply'}):value==='roles'?{...policy,roles:[]}:value==='alerts'?{...policy,alarms:base.alarms}:base;
    const nonce=randomToken(),retain=now()+180;
    const data=JSON.stringify({candidate,nonce,retain,mac:await proof(candidate,nonce,retain)});
    await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at) VALUES(?1,?2,unixepoch())
       ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=unixepoch() WHERE site_settings.updated_by IS NULL`).bind(preview,data)]);
-   return {title,lines:['Proposed settings',...lines(candidate)],actions:[{label:'Confirm notification settings',value:'apply:'+nonce},{label:'Cancel',value:'view'}]};
+   return {title,lines:['Current settings',...lines(policy),'Proposed settings',...lines(candidate),'Adaptive subscribers see the change at their next calendar refresh. No messages will be sent.'],actions:[{label:'Confirm notification settings',value:'apply:'+nonce},{label:'Cancel',value:'view'}]};
  }
  const v=await env.DB.prepare('SELECT value FROM site_settings WHERE key=?1 AND updated_by IS NULL').bind(preview).first<string>('value');
  const p=JSON.parse(v??'null');

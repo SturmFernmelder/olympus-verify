@@ -52,6 +52,9 @@ export async function checkMirror355(env,check,o,r){
    await db.batch([signup(o,'tank'),signup(r,'healer')]);
    check('an updated seat invalidates a signed public preview and arbitrary colors and section keys are refused',
       await denied(()=>view(stale))&&await denied(()=>form('violet'))&&await denied(()=>form('#123456','most','LC'))&&!(await provider()).posts);
+   const progress=(await view('design:progress')).card.lines.join(' ');
+   check('a preset previews seat progress, holds included among unconfirmed places and only the linked Olympus roster without publishing',
+     progress.includes('/20 confirmed')&&progress.includes('Still to confirm')&&progress.includes('includes holds')&&progress.includes('/calendar/'+id+'/roster')&&!(await provider()).posts);
    const card=await form(),publish=first(card);
    await provider('starter-mismatch');
    check('a drifted signup post cannot authorize a new mirror',await denied(()=>view(publish))&&!await state()&&!(await provider()).posts);
@@ -231,8 +234,21 @@ async function reminderTests(env,check,o,r){
        check('the existing delivery switch controls additional notice plans',!(await plan()).form&&await denied(()=>preview('120,15')));
        env.EVENT_DISCORD_REMINDERS='on';
      }
+     if(n===1){
+       const countdown=(await plan('countdown')).actions[0].value;
+       const timerKey='raid-tools343:timers:'+id;
+       await db.prepare('INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,unixepoch())').bind(timerKey,JSON.stringify({
+         starts:e.starts_at,revision:e.revision,retain:Math.min(e.starts_at+60*e.duration_min,e.retain_until),
+         times:[starts-900,starts-300,starts,null,null,null]})).run();
+       try{
+         check('channel countdown and eligible timer import both need explicit confirmation',
+           countdown.includes('30,15:')&&(await plan('timerleads')).actions[0].value.startsWith('confirm:15:')&&!await read());
+       }finally{await db.prepare('DELETE FROM site_settings WHERE key=?').bind(timerKey).run();}
+     }
      const proof=await preview(mode==='legacy'?'30,15':'120,30,15');
      await plan(proof);
+     if(n===1)check('dropping one time does not change anything until confirmed',
+       (await plan('omit:30')).actions[0].value.startsWith('confirm:120,15:')&&await denied(()=>plan('omit:20')));
      if(n===1)check('three approved silent lead times are queued with one consent and no immediate post',
        (await read()).p.slots.length===3&&!(await provider()).posts&&await denied(()=>plan(proof)));
      await provider(mode==='erase'?'lost':mode);

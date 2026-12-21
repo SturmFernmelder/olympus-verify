@@ -22,6 +22,9 @@ import {webEventPoints340,webWallet340,writeWebPoints340} from './raid-web-point
 import {now} from './db';
 import {forumOperation342,forumEnabled342,ForumInput342} from './raid-forum342';
 
+import {hints403,equivalents403} from './raid-finder403';
+import {localized403} from './raid-locale403';
+import {effective348} from './raid-preferences348';
 import {operations343,available356} from './raid-ops343';
 import {OpsInput343} from './raid-ops-types343';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
@@ -63,7 +66,10 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
    const manager=await retainedRaidOrganizer331(env,a,e,6,true),staff=!!manager,form=eventForm338(e);
    const [mine,details,targets,assigned]=await Promise.all([ownAnswers338(env,a,e),own333(env,a,e),targets333(env,a,e),assignedClasses333(env,a,e)]);
    const copy=await guildStaffNow219(env,a)?{title:e.title,minutes:e.duration_min,capacity:e.capacity}:null;
-   const tools=(await available356(env,a,staff,manager?.delegated?undefined:e)).map(({key,label})=>({key,label}));
+   const {lang}=await effective348(env,a,e).catch(()=>({lang:'en'}));
+   const tools=(await available356(env,a,staff,manager?.delegated?undefined:e)).map(({key,label})=>({
+     key,label:localized403(key,lang,label),commands:hints403(key),primary:equivalents403[key]?.length??0
+   }));
    const reviewHolds=staff&&!manager?.delegated;
    const handoff=(e.signup_cutoff>now()||reviewHolds)&&tools.some(t=>t.key==='transfer')&&
       (reviewHolds&&e.status==='scheduled'?await pairedDate391(env,e.id,e.starts_at,true).catch(()=>false):!!await activeHandoff391(env,e).catch(()=>null));

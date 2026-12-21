@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".403", date: "2026-12-20", lines: [
+    "Search Raid operations by familiar command names on the website and in Discord. Look up Forever items, compare reserves and plan with role totals.",
+    "Organizers can review reusable templates, roster exports, private invitations and timers. Players still confirm their own raid replies."
+  ]},
   {build: ".402", date: "2026-12-20", lines: [
     "Titan Vanguard’s three pilot organizers can edit a shared lineup from any device. The planner checks the saved version before applying edits and shows conflicts.",
     "Plan each day in your own time zone alongside Chicago time, identify other teams and review compatible roles. Set composition targets and see which classes and specializations might help."

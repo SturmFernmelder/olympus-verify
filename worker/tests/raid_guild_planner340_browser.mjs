@@ -272,7 +272,7 @@ export async function checkGuildPlanner340(root,check){
    {key:'desks',label:'Raid workspaces'},{key:'desksadmin',label:'Forever workspace rooms'},{key:'transition',label:'Raid-Helper transition'},
    {key:'groups',label:'My raid permissions & prep'},{key:'grouproles',label:'Forever permission groups'},
    {key:'inbox',label:'My raid inbox'},{key:'notes',label:'Welcome & RSVP notes'},{key:'access',label:'My raid access'},{key:'reference',label:'Raid links & my lists'},
-   {key:'bosses',label:'Boss progression'},{key:'timers',label:'Raid timers'},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
+   {key:'bosses',label:'Boss progression'},{key:'timers',label:'Raid timers',commands:['timer overview']},{key:'history',label:'Raid history & CSV'},{key:'draw',label:'Dice & seat draw'}];
  await mount(id);
  const beforeOperations=postCount;
  read('Raid operations').click();
@@ -288,6 +288,9 @@ export async function checkGuildPlanner340(root,check){
  const toolKey=key=>finder.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}));
  check('the local finder is labelled, keyboard ready and starts with all authorized tools',
    finder===document.activeElement&&matches.hidden&&finder.getAttribute('role')==='combobox'&&category.value==='');
+ searchTools('/timer overview');
+ check('a server-provided command name finds the matching authorized action without fetching a roster',!!read('Raid timers')&&!read(transfer)&&getCount===beforeReads);
+ searchTools('');
  const oldOrganizerLink=read('Raid workspaces');
  searchTools('/raid waitlist');
  check('waitlist finds roster and review tools, including keyboard choices that fit this viewport',
@@ -355,7 +358,7 @@ export async function checkGuildPlanner340(root,check){
  read('Hide now').click();
  check('organizer feed shares the private key controls and cannot export',organizerFeed.disabled&&!organizerFeed.value&&!read('Select export'));
  read('All raid operations').click();read('SoftRes bridge').click();await until(()=>read('Download reserves (.csv)'));
- check('the SoftRes bridge exposes a CSV picker and reviewed export',root.querySelector('input[type=file]')?.accept==='.csv'&&input('Enter CSV').maxLength===4000);
+ check('the SoftRes bridge accepts CSV and Gargul text with the existing review limit',['.csv','.txt'].every(ext=>input('Load SoftRes or Gargul (.csv or .txt)').accept.split(',').includes(ext))&&input('Enter CSV').maxLength===4000);
  read('All raid operations').click();read('Live raid card').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));
  check('an editable mirror has a safe preview',root.querySelector('[aria-label="Raid card preview"]').textContent.includes('Roster <test>')&&!root.querySelector('test'));
  read('All raid operations').click();read('Raid card designer').click();await until(()=>root.querySelector('[aria-label="Raid card preview"]'));

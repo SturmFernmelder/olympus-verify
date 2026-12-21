@@ -121,14 +121,23 @@ async function unpack(text:string){
     return object(parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(bytes.subarray(0,used))));
   }catch{throw wrong();}
 }
-async function gargul(e:CalendarEvent219,text:string){
+export async function personalGargul403(e:CalendarEvent219,text:string,character:string){
+  const name=key(character);
+  const mine=(await gargul(e,text,true)).filter(x=>x.name===name);
+  if(mine.length!==1)throw new OpsInput343('Choose exactly one reserve for your verified character.');
+  const {item,cls}=mine[0]!;
+  return 'ItemId,Name,Class,Note,Plus\n'+item+','+name+','+cls+',,0';
+}
+async function gargul(e:CalendarEvent219,text:string,personal=false){
   const data=await unpack(text);
   const meta=object(data.metadata);
   if(typeof meta.id==='string'&&meta.id.startsWith('olympus-')&&(meta.id!=='olympus-'+e.id||meta.raidStartsAt!==e.starts_at))throw wrongRaid();
   if(!Array.isArray(data.softreserves)||!data.softreserves.length||data.softreserves.length>100||!Array.isArray(data.hardreserves))throw wrong();
+  if(personal&&data.hardreserves.length)throw wrong();
   const choices:Choice[]=[];
   for(const player of data.softreserves){
     const row=object(player);
+    if(personal&&(row.plusOnes!==undefined&&row.plusOnes!==0||row.note!==undefined&&row.note!==''))throw wrong();
     if(!Array.isArray(row.items)||!row.items.length||row.items.length>6)throw wrong();
     for(const item of row.items)choices.push(choice(row.name,object(item).id,row.class));
   }

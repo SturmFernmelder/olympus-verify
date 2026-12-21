@@ -119,6 +119,7 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       h("option", {value:"silent", text:"Website only"}),
       h("option", {value:"mention", text:"Website + one Discord mention"})) :
       h("input", {type:"text", autocomplete:"off", maxlength:24, placeholder:"Discord ID or <@mention>"});
+    const quiet = h("input", { type:"checkbox" });
     const picked = h("span", {class:"muted small", role:"status"});
     const role = rolePicker("Suggested role", "", "Let them choose");
     const search = test ? null : picker({ allowTyped:false, placeholder:"Search Discord by name…", label:"Find a Discord member",
@@ -137,6 +138,7 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
           h("div", null, h("span", {text:"Find a Discord member"}), search),
           h("label", null, "Or paste their ID or mention", recipient)],
         h("label", null, "Suggested role", role)),
+      test ? null : h("label", null, quiet, " Website only · Skip the Discord mention"),
       picked, h("div", {class:"btn-row"}, button("Preview invitation", preview)));
     body.replaceChildren(editor, pendingList);
     async function preview() {
@@ -148,7 +150,8 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       }
       const fields = {viewer, event:event.id, revision, user, role:role.value};
       if (test) fields.selfTest = recipient.value;
-      const silent = fields.selfTest === "silent";
+      else if (quiet.checked) fields.privateOnly = true;
+      const silent = fields.selfTest === "silent" || fields.privateOnly === true;
       body.replaceChildren();
       status.textContent = "Checking the player and raid…";
       try {
@@ -168,7 +171,8 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
           h("h3", {text:answer.title}), when(answer.startsAt),
           h("strong", {text:answer.name + " · " + user}),
           h("p", {text:fields.role ? "Suggested role · " + roles[fields.role] : test ? "Choose your role when you reply." : "They choose their role."}),
-          h("p", {text:silent ? "Website only. Your invitation will appear on your Olympus home page. No Discord message will be sent." :
+          h("p", {text:fields.privateOnly ? "Website only. The player will see the invitation on their Olympus home page. No Discord message will be sent." :
+            silent ? "Website only. Your invitation will appear on your Olympus home page. No Discord message will be sent." :
             test ? "This posts one public TEST ONLY message in #raid-announcements, mentions only you and adds an invitation to your Olympus home page." :
             "This mentions only this player in " + answer.channel + " and adds a request on their Olympus home page. Others in the channel can see the invitation."}),
           h("div", {class:"btn-row"}, button("Send invitation", () => send(fields, answer.token)), cancel)));
@@ -186,9 +190,10 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       try {
         const result = await request("send", {...fields, token});
         if (!live()) return;
-        const silent = fields.selfTest === "silent";
+        const silent = fields.selfTest === "silent" || fields.privateOnly === true;
         if (!valid(result) || !(silent ? result.delivery === "private" : ["sent","held"].includes(result.delivery))) throw Error();
-        await load(silent ? "Test invitation saved on your Olympus home page. No Discord message sent." :
+        await load(fields.privateOnly ? "Invitation saved on the player’s Olympus home page. No Discord message sent." :
+          silent ? "Test invitation saved on your Olympus home page. No Discord message sent." :
           result.delivery === "sent" ? "Invitation saved. Discord mention sent." :
           "The website invitation is active. Discord delivery is unconfirmed. Don’t send it again.");
       } catch (error) {

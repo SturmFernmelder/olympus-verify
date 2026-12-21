@@ -1,3 +1,4 @@
+import {dictionary354,matches354} from '../src/raid-categories354';
 import {operations343,tools343} from '../src/raid-ops343';
 import {captureGuildActor219} from '../src/guild-command-authority219';
 import {readCalendar219} from '../src/guild-calendar219';
@@ -45,6 +46,14 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
       check(key+' private Discord menu and input fit',modal.data.components[0].components[0].label.length<=45);
     }
     const vocab=(v,f)=>run('vocabulary',v,f);
+    const squad=dictionary354('Melee = Champion > role/melee').groups[0];
+    check('split damage aliases never assume a preference from class alone',
+      matches354(squad,{role:'damage',preference:'melee'})&&!matches354(squad,{role:'damage',cls:'warrior'})&&
+      !matches354(squad,{role:'damage',preference:'ranged'}));
+    const starter=await vocab('starter:specs');
+    check('individual aliases expose the exact class, spec and role and reject mentions and ambiguous choices',
+      starter.copy.includes('Torch > mage/fire+damage')&&await held(()=>vocab('form',{text:'Team = @everyone > role/healer'}))&&
+      await held(()=>vocab('form',{text:'Team = Bear > warrior, bear > druid'})));
     const example=(await vocab('view')).copy;
     const review=await vocab('form',{text:example});
     const save=review.actions[0].value;
@@ -56,6 +65,9 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     const one=await run('explorer',clerics);
     check('roster filter matches a current accepted declaration, keeps the original role and offers custom order',
       one.title==='Progression crew'&&one.lines.some(l=>l.includes('priest/holy')&&l.includes('healer')&&l.includes('Clerics'))&&one.actions.length<=25);
+    const progress=await run('layout','form',{code:'',order:'POB',color:'',style:''});
+    check('a private layout includes seat progress, open spots and waitlist without adding names',
+      progress.card.lines.length===3&&progress.card.lines[1].includes('No fixed capacity')&&progress.actions.length<=25);
     const card=await run('layout','form',{code:'',order:'GS',color:'',style:''});
     const keep=option(card,'Add to my cards');
     await run('layout',keep);
@@ -195,6 +207,10 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
     check('one incompatible shared template is excluded without blocking blank or another valid starter',
       !starters.actions.some(x=>x.value==='start:12')&&starters.actions.some(x=>x.value==='start:13')&&
       blank.actions[0].value.startsWith('create:14:')&&await held(()=>quick(line.replace('slot=pickup','slot=farm'))));
+    const v2=(await run('quick','v2:20')).copy,goals=await quick(v2);
+    check('the multi-line raid creator previews class goals and rejects duplicates, destinations and overfilled goals',
+      goals.lines.some(l=>l.includes('priest/holy=1'))&&await held(()=>quick(v2+'\ncap=30'))&&
+      await held(()=>quick(v2+'\nchannel=other'))&&await held(()=>quick(v2.replace('warrior=1','warrior=20'))));
     const proposed=await website('quick','form',{line});
     const create=proposed.data.actions[0].value;
     const result=await run('quick',create),again=await run('quick',create);

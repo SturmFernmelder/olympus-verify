@@ -37,6 +37,11 @@ export async function checkTemplates343(env,check,o,r){
       saved.settings.seatPolicy.slot==='pickup'&&saved.settings.seatPolicy.version===saved.revision&&
       copy.copy===custom+'\n'+tail&&!copy.copy.includes(o.id)&&!copy.copy.includes(e.id)&&
       (await form(copy.copy)).actions.every(a=>!a.value.startsWith('save')));
+    const structured=JSON.parse((await run('json::pickup')).copy);
+    check('JSON round trips the setup through the same reviewed import and rejects delivery fields or injected directives',
+      structured.limits.includes('priest/holy=1')&&(await form(JSON.stringify(structured))).actions.every(a=>!a.value.startsWith('save'))&&
+      await denied(()=>form(JSON.stringify({...structured,channel:'public'})))&&
+      await denied(()=>form(JSON.stringify({...structured,questions:['One\nask Two']}))));
     const expired=(await form(sample.copy)).actions[0].value;
     await db.prepare("UPDATE site_settings SET value=json_set(value,'$.retain',unixepoch()-1) WHERE "+drafts).run();
     check('expired template cannot be applied',await denied(()=>run(expired)));

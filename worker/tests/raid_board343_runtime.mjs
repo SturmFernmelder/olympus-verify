@@ -96,6 +96,12 @@ export async function checkBoard343(env,check,o,r){
     await db.prepare("UPDATE community_event_signups SET decision='bench' WHERE event_id=?").bind(e.id).run();
     check('scheduled capacity refresh preserves the approved design and excludes bench seats',
       await advanceBoard343(env)==='live'&&(await fixture()).message.embeds[0].description.includes('0/20 seated'));
+    await run(opt(await run('preview:g72')));
+    const live=(await fixture()).message,launch=live.components[0].components[1].custom_id;
+    const activate={...click(o),message:live,data:{component_type:2,custom_id:launch}};
+    check('a configured Farm launcher opens only the private slot and rejects a forged Pickup shortcut',
+      launch.endsWith(':farm')&&(await raidHub222(env,o,activate)).content.includes('Farm signup template')&&
+      await denied(()=>raidHub222(env,o,{...activate,data:{...activate.data,custom_id:launch.replace(':farm',':pickup')}}))&&(await fixture()).posts===1);
     await run(opt(await run('preview:p0')));
     check('removing the launcher edits the original message and invalidates an old click',
       !(await fixture()).message.components.length&&!(await fixture()).message.embeds.length&&await denied(()=>raidHub222(env,o,click(o))));

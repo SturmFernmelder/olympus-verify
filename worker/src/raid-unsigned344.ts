@@ -9,6 +9,8 @@ import {guildActorBatch219,guildStaffNow219,type GuildActor219} from './guild-co
 import {eventParticipantNameSql226,eventParticipantSql226} from './guild-event-owner226';
 import {plainDiscordLabel280,safeDiscordText219} from './guild-utilities219';
 import {sign,verify} from './site-core';
+import {approvedLabels403,roleMembers403} from './raid-signups403';
+import {notificationTargets355} from './raid-notify354';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
 export const unsignedForm344:OpsForm343={title:'Compare another raid',fields:[
@@ -32,6 +34,10 @@ export async function unsigned344(env:Env,a:GuildActor219,e:CalendarEvent219,val
      !communityFeatures(env).has('events')||!await guildStaffNow219(env,a))throw held();
   const args=[a.id,e.id,e.revision,e.starts_at] as const;
   const actions:NonNullable<OpsView343['actions']>=[];
+  const roleMac=(role:string,i:number,p:number,expires:number,version:string)=>sign(env.COOKIE_SECRET,'raid-unsigned403',
+    JSON.stringify([...args,a.birth,a.generation,a.version,role,i,p,expires,version]));
+  const roleValue=async(role:string,i:number,p:number,expires:number,version='')=>
+    ['role',i,p,expires,(await roleMac(role,i,p,expires,'access')).slice(0,22),await roleMac(role,i,p,expires,version)].join(':');
   if(value==='view'){
     const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT f.id,f.title,f.starts_at,f.revision
       FROM community_events e LEFT JOIN community_events f ON f.id<>e.id AND ${owned('f')}
@@ -47,7 +53,51 @@ export async function unsigned344(env:Env,a:GuildActor219,e:CalendarEvent219,val
     }
     if(!actions.length)lines.push('There are no other retained guild raids you created.');
     else actions.push({label:'Compare all raids in the past 30 days',value:'recent:0'});
+    const allowed=await notificationTargets355(env,e).catch(()=>[] as string[]);
+    if(allowed.length){
+      const roles=await approvedLabels403(env,allowed).catch(()=>null);
+      if(roles?.size){
+        lines.push('Or check an approved follow-up role. Only eligible members without a reply appear.');
+        for(const [i,role] of allowed.entries()){
+          const name=roles.get(role);
+          if(name)actions.push({label:'Role '+(i+1)+' · '+plainDiscordLabel280(name,54),value:await roleValue(role,i,0,now()+180)});
+        }
+      }else lines.push('Follow-up roles unavailable. Check the approved roles in notification settings.');
+    }else lines.push('For a role comparison, the server owner can add follow-up roles in notification settings.');
     return {title,lines,actions,form:true};
+  }
+  const scope=/^role:([0-7]):(0|[1-9]\d{0,2}):(\d{10}):([\w-]{22}):([\w-]{43})$/.exec(value);
+  if(scope){
+    const i=Number(scope[1]),page=Number(scope[2]),expires=Number(scope[3]);
+    const allowed=await notificationTargets355(env,e),role=allowed[i];
+    if(!role||expires<=now()||expires>now()+180)throw held();
+    if(scope[4]!== (await roleMac(role,i,page,expires,'access')).slice(0,22)||!page&&value!==await roleValue(role,i,0,expires))throw held();
+    const [gate]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 FROM community_events e WHERE ${current}`).bind(...args)]);
+    if(!gate?.results.length)throw held();
+    const name=(await approvedLabels403(env,allowed)).get(role);
+    if(!name)throw held();
+    const candidates=await roleMembers403(env,role);
+    if(!await guildStaffNow219(env,a)||(await notificationTargets355(env,e))[i]!==role||expires<=now())throw held();
+    const [result]=await guildActorBatch219(env,a,[env.DB.prepare(`WITH eligible AS (
+      SELECT u.discord_id,${eventParticipantNameSql226(env,'u')} member
+      FROM json_each(?5) j JOIN site_users u ON u.discord_id=j.value
+      WHERE ${eventParticipantSql226(env,'u.discord_id')}
+        AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=u.discord_id AND c.status='member' AND c.verified_at IS NOT NULL)
+        AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs p WHERE p.subject_id=u.discord_id AND p.state<>'complete')
+        AND NOT EXISTS(SELECT 1 FROM community_event_signups x WHERE x.event_id=?2 AND x.discord_id=u.discord_id)
+    ) SELECT e.signup_generation generation,p.discord_id,p.member FROM community_events e LEFT JOIN eligible p ON 1
+       WHERE ${current} ORDER BY p.member COLLATE NOCASE,p.discord_id`).bind(...args,JSON.stringify(candidates))]);
+    const rows=result?.results as {member:string|null;discord_id:string|null;generation:number}[]|undefined;
+    if(!rows?.length)throw held();
+    const members=rows.filter(x=>x.discord_id!==null),version=await sign(env.COOKIE_SECRET,'raid-unsigned403-page',JSON.stringify(rows));
+    if(page&&(page*size>=members.length||value!==await roleValue(role,i,page,expires,version)))throw held();
+    const lines=[label(name)+' · '+members.length+' missing replies · page '+(page+1),
+      'Only currently verified role members. Any reply here removes a name from this list. Nobody was contacted or signed up.',
+      ...members.slice(page*size,page*size+size).map(v=>'• '+(label(v.member??'').trim()||'Member'))];
+    if(page)actions.push({label:'Previous page',value:await roleValue(role,i,page-1,expires,page===1?'':version)});
+    if((page+1)*size<members.length)actions.push({label:'Next page',value:await roleValue(role,i,page+1,expires,version)});
+    actions.push({label:'Choose a raid or role',value:'view'});
+    return {title,lines,actions};
   }
   const recent=/^recent:(0|[1-9]\d{0,3})$/.exec(value);
   if(recent){

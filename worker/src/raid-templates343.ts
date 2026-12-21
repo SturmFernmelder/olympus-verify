@@ -11,6 +11,7 @@ import {currentEmoji338,parseForm338} from './raid-signup-form-data338';
 import {presetSlots340} from './raid-web-presets340';
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 
+import {fromJSON403,jsonTemplate403} from './raid-templates403';
 type Slot=RaidTemplateSlot340;
 type Saved=Awaited<ReturnType<typeof readRaidTemplate340>>;
 type Settings=NonNullable<Saved['settings']>;
@@ -25,7 +26,7 @@ const sample=(size:number)=>[
 export const templatesForm343:OpsForm343={
   title:'Preview a guild template',
   fields:[['slot','Slot (progression, farm or pickup)',11,true],
-    ['template','OLY1 template · first 500 characters',500,true],
+    ['template','OLY1 or JSON · first 500 characters',500,true],
     ['more','More complete lines (optional)',500,false],
     ['extra','More complete lines (optional)',500,false],
     ['last','Final lines (optional)',500,false]]
@@ -46,7 +47,7 @@ function exportTemplate(s:Settings):string {
 }
 
 function parseDocument(text:string,slot:Slot,version:number):Settings{
-  const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const lines=fromJSON403(text).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   const header=/^OLY1 (\d{1,3}) (\d{1,3}) (\d{1,3}) (\d{1,3}) (\d{1,3})$/.exec(lines.shift()??'');
   const policy=lines.shift();
   if(!header||!['manual','auto'].includes(policy??''))throw new OpsInput343(help);
@@ -106,12 +107,13 @@ export async function templates343(env:Env,a:GuildActor219,e:CalendarEvent219,va
   const back={label:'Back to guild templates',value:'view'};
   const enter='Paste or edit the text in the preview form. Split long templates between complete lines. Use public questions only. Omit names and credentials.';
   if(value==='view'){
-    const lines=[help,enter,'Automatic seats enforce the cap and any role, class or specialization limits. These settings affect new guild raids only.'];
+    const lines=[help,enter,'Or paste an Olympus template JSON export, using complete lines. You can edit it before the preview.','Automatic seats enforce the cap and any role, class or specialization limits. These settings affect new guild raids only.'];
     const actions:NonNullable<OpsView343['actions']>=[];
     for(const slot of presetSlots340){
       const {settings,revision}=await readRaidTemplate340(env,a,slot);
       lines.push(slot+' · '+(settings?'revision '+revision+' · '+settings.minutes+' min · '+(settings.capacity??'no cap'):'empty'));
-      if(settings)actions.push({label:'Export '+slot+' · revision '+revision,value:'export'+slot});
+      if(settings)actions.push({label:'Export '+slot+' · revision '+revision,value:'export'+slot},
+        {label:'Export JSON · '+slot,value:'json::'+slot});
     }
     for(const n of [40,20,10])actions.push({label:'Preview '+n+'-player example',value:'sample'+n});
     return {title,lines,actions,form:true};
@@ -121,11 +123,12 @@ export async function templates343(env:Env,a:GuildActor219,e:CalendarEvent219,va
       copy:sample(Number(value.slice(6))),actions:[back],form:true};
   }
   const slotName=value.slice(6);
-  if(value.startsWith('export')&&isSlot(slotName)){
+  const json=value.startsWith('json::');
+  if((value.startsWith('export')||json)&&isSlot(slotName)){
     const {settings,revision}=await readRaidTemplate340(env,a,slotName);
     if(!settings)throw stale();
     return {title:'Export · '+slotName+' v'+revision,lines:[help,enter,'No signups, answers or publishing settings are included.'],
-      copy:exportTemplate(settings),actions:[back],form:true};
+      copy:json?jsonTemplate403(exportTemplate(settings)):exportTemplate(settings),actions:[back],form:true};
   }
   const scope=await sign(env.COOKIE_SECRET,'raid-template-preview343',JSON.stringify([a.guild,a.id,a.birth,a.generation,a.version]));
   const key='raid-tools343:preset:'+scope;

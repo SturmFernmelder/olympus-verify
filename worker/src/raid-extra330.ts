@@ -30,7 +30,7 @@ function id(a:GuildActor219,action:string,ref='-',rev=0){
 const button=(label:string,custom_id:string,style=2):Button=>({type:2,label,style,custom_id});
 const row=(...components:Button[]):HubRow222=>({type:1,components});
 const home=(a:GuildActor219)=>row(button('Organizer tools',id(a,'home')),button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')));
-export const extraRaidButton330=(a:GuildActor219)=>button('Organizer tools',id(a,'home'),1);
+export const extraRaidButton330=(a:GuildActor219,slot?:Slot)=>button('Organizer tools',slot?id(a,'slot',slot):id(a,'home'),1);
 export const copyRaidButton341=(a:GuildActor219,source:string,revision:number)=>button('Copy raid setup',id(a,'previewevent',source,revision));
 export const isExtraRaid330=(i:Interaction)=>i.data?.custom_id?.split(':')[3]==='x330';
 function parse(i:Interaction,a:GuildActor219){
