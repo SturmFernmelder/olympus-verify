@@ -18,6 +18,7 @@ function load(name) {
     if (q === '../public/static/raid-utilities341.js') return require('../../public/static/raid-utilities341.js');
     if (q === '../public/static/raid-art357.js') return require('../../public/static/raid-art357.js');
     if (q === '../public/static/titan-bosses404.js') return require('../../public/static/titan-bosses404.js');
+    if (q === '../public/static/weekly-time394.js') return require('../../public/static/weekly-time394.js');
     if (q === '../public/static/titan-roles402.js') return require('../../public/static/titan-roles402.js');
     if (!q.startsWith('./')) throw Error('external module refused');
     return load(q.slice(2));
