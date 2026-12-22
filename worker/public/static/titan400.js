@@ -4,6 +4,7 @@ import { raidArt357 } from "./raid-art357.js";
 import { sharedDrafts402 } from "./titan-shared402.js";
 import { mountAnalysis400 } from "./titan-analysis400.js";
 import { applicants406 } from "./titan-applicants406.js";
+import { insights409 } from "./titan-insights409.js";
 import { bosses404 } from "./titan-bosses404.js";
 
 const raids=[[40,"Onyxia’s Lair"],[20,"Hyjal Summit"],[10,"Barrow Deeps"]];
@@ -217,13 +218,23 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
     const plan=h("div");
     const active=()=>live()&&current===info;
     const directory=publicPoll&&info.organizer ? applicants406(h,info.responses,active) : null;
+    let closeReport;
     let mounted=false;
     function show(next){
       if(!live()||info!==current)return;
-      page=info.organizer && (next==="plan" || (next==="applicants" && directory)) ? next : "mine";
+      closeReport?.();
+      closeReport=null;
+      page=info.organizer && (next==="plan" || (["applicants","analysis"].includes(next) && directory)) ? next : "mine";
       edit.setAttribute("aria-pressed",String(page==="mine"));
       results.setAttribute("aria-pressed",String(page==="plan"));
       applicants.setAttribute("aria-pressed",String(page==="applicants"));
+      analysis.setAttribute("aria-pressed",String(page==="analysis"));
+      if(page==="analysis"){
+        const report=h("section",{class:"tv409","aria-label":"Titan Vanguard raid analysis"});
+        view.replaceChildren(report);
+        closeReport=insights409(report,{h,account,viewer:info.viewer,active,api});
+        return;
+      }
       view.replaceChildren(page==="applicants"?directory.view():page==="plan"?plan:editor);
       if(page==="plan"&&!mounted){
         const store=sharedDrafts402({viewer:info.viewer,shared:info.shared,
@@ -239,8 +250,9 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
     const edit=button("My reply",()=>show("mine"));
     const count=" ("+(info.responses?.length||0)+")";
     const applicants=button("All applicants"+count,()=>show("applicants"));
+    const analysis=button("Raid analysis",()=>show("analysis"));
     const results=button("Plan groups"+count,()=>show("plan"));
-    actions.replaceChildren(edit,...(directory?[applicants]:[]),...(info.organizer?[results]:[]),button("Reload saved replies",()=>request("read")));
+    actions.replaceChildren(edit,...(directory?[applicants,analysis]:[]),...(info.organizer?[results]:[]),button("Reload saved replies",()=>request("read")));
     show(page);
   }
   async function request(mode,extra={}){

@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".409", date: "2026-12-22", lines: [
+    "Titan Vanguard planners can compare raid times and group suggestions across holiday and regular weeks. The analysis refreshes while open and leaves shared drafts alone."
+  ]},
   {build: ".408", date: "2026-12-21", lines: [
     "When you save a Titan Vanguard poll reply, choose your usual hours and answer each remaining holiday week. You can say you have no regular slot or are away all week. The form takes you to the first week that needs an answer. Existing replies and shared lineups stay in place."
   ]},

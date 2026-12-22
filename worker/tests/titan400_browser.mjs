@@ -26,6 +26,9 @@ export async function checkTitan400(root,check,until) {
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
   let sharedId="b".repeat(24),serverRevision=0;
+  let analysisReads=0;
+  const responses=()=>mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
+    verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[];
   try{
     app.id="app";root.replaceChildren(app);
     Object.assign(S,{user,signedIn:true,community:context,denied:false});
@@ -36,6 +39,12 @@ export async function checkTitan400(root,check,until) {
       const b=JSON.parse(init.body);
       if(b.action==="titan400"&&!allowed)return Response.json({error:"weekly_access"},{status:403});
       if(publicPoll&&b.action!=="titan404")throw Error("Public poll used the pilot action");
+      if(b.mode==="analysis"){
+        if(!publicPoll||b.viewer!==viewer||Object.keys(b).sort().join()!=="action,mode,viewer")throw Error("invalid analysis request");
+        analysisReads++;
+        if(!planner)return Response.json({error:"weekly_access"},{status:403});
+        return Response.json({ok:true,account:user.id,viewer,organizer:true,responses:responses(),blocked:[],now:Math.floor(Date.now()/1000)});
+      }
       if(b.mode==="listLineups")return Response.json({ok:true,viewer,...shared});
       if(b.mode==="saveLineup"){
         lineupWrites++;
@@ -59,8 +68,7 @@ export async function checkTitan400(root,check,until) {
         zones:["UTC","America/Chicago","America/New_York","Asia/Kathmandu","Australia/Eucla"],characters:["Test Player"],
         specs:{mage:[{key:"frost",label:"Frost"}],paladin:[{key:"holy",label:"Holy"}],
           druid:[{key:"balance",label:"Balance"},{key:"feral-combat",label:"Feral Combat"}]},organizer,
-        responses:!organizer?undefined:mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
-          verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[]});
+        responses:organizer?responses():undefined});
     };
     await go("raid-availability");
     check("invited weekly viewer can find pilot",!!el('a[href="#/community/titan-vanguard"]'));
@@ -119,7 +127,8 @@ export async function checkTitan400(root,check,until) {
       app.textContent.includes("previous roles")&&!el("form").checkValidity()&&writes.length===1);
     mine=savedReply;
     await go("titan-vanguard");
-    check("public applicant directory stays separate from the original private pilot",!app.textContent.includes("All applicants"));
+    check("public applicant directory and analysis stay separate from the original private pilot",
+      !app.textContent.includes("All applicants")&&!button("Raid analysis")&&!analysisReads);
     button("Plan groups (1)").click();
     check("planner has editable private analysis",app.textContent.includes("Find a raid time")&&all(".tva-tab").length===3);
     all(".tva-tab")[1].click();
@@ -218,7 +227,7 @@ export async function checkTitan400(root,check,until) {
     check("public poll admits ordinary voters without showing private planning or pilot controls",
       !!button("Save my reply")&&!!tab("Christmas week")&&!!tab("New Year’s week")&&!app.textContent.includes("Plan groups")&&
       !app.textContent.includes("Private pilot")&&!app.textContent.includes("All applicants")&&
-      !el(".tva-directory406,.tva-open406,.tva-detail406")&&writes.length===2);
+      !button("Raid analysis")&&!analysisReads&&!el(".tva-directory406,.tva-open406,.tva-detail406,.tv409")&&writes.length===2);
     pick("Class","mage");pick("Specialization","frost");
     const {bosses404}=await import("/static/titan-bosses404.js");
     const hyjalFirst=bosses404[20][0],hyjalBoth="Self-reported clears · 2 of 13 · "+hyjalFirst+" • "+bosses404[20].at(-1);
@@ -376,6 +385,27 @@ export async function checkTitan400(root,check,until) {
       cls:"druid",spec:"balance",role:"ranged",flex:["healer"],sizes:[10],lead:[10],other:[40],
       otherTeams:{40:"olympus"},clears:{10:[]},notes:"Prefer weekends",holidays:{[newYear]:none}};
     others.push(manual);
+    // .409 reads live replies separately from the draft's original one-person roster.
+    const report=()=>el(".tv409")?.textContent??"";
+    const counted=n=>report().includes(n+" replies")&&!button("Refresh analysis")?.disabled;
+    button("Raid analysis").click();
+    await until(()=>counted(2));
+    check("read-only raid analysis fetches the new reply and compares all three raids at this width",
+      analysisReads===1&&!!button("Refresh analysis")&&["Raid analysis","Onyxia","Hyjal Summit","Barrow Deeps"].every(t=>report().includes(t))&&
+      fits(".tv409")&&snapshot()===saved&&all(".tv409-body,.tv409-detail").every(node=>
+        [...node.childNodes].every(child=>child.nodeType!==Node.TEXT_NODE||!child.textContent.trim())));
+    others.push({...manual,id:"7".repeat(24),sharedId:"8".repeat(24),first:"New",last:"Arrival",name:"New Arrival",
+      accountLabel:"arrival",sizes:[40],other:[],otherTeams:{},lead:[],clears:{40:[]},holidays:mine.holidays});
+    document.dispatchEvent(new Event("visibilitychange"));
+    await until(()=>counted(3));
+    check("returning to a visible page refreshes new submissions without saving a lineup",analysisReads===2&&snapshot()===saved);
+    others.pop();
+    button("Refresh analysis").click();
+    await until(()=>counted(2));
+    check("the manual refresh also removes a withdrawn reply",analysisReads===3&&!report().includes("New Arrival"));
+    button("Plan groups (1)").click();
+    check("analysis leaves the original selected seat, draft window and revision intact",
+      !el(".tv409")&&selected()&&choice("Available starts").value===currentStart&&snapshot()===saved);
     await go(path);
     button("All applicants (2)").click();
     const names=()=>all(directory+" .tva-open406").map(b=>b.textContent.trim()).join("|");
@@ -446,7 +476,15 @@ export async function checkTitan400(root,check,until) {
     check("duplicate characters resolve to the selected account's answers",el(dialog)?.textContent.includes("Sunday only")&&
       el(dialog).textContent.includes("moonstone")&&!el(dialog).textContent.includes("Linked character"));
     close();
-    planner=false;button("Reload saved replies").click();
+    button("Raid analysis").click();
+    await until(()=>counted(3));
+    planner=false;
+    const priorReads=analysisReads;
+    button("Refresh analysis").click();
+    await until(()=>analysisReads>priorReads&&!report().includes("3 replies")&&!report().includes("Hyjal Summit"));
+    check("revoked organizer access clears the last report without changing the saved draft",
+      !report().includes(manual.name)&&!report().includes("Test Player")&&snapshot()===saved);
+    button("Reload saved replies").click();
     await until(()=>button("Update my reply"));
     check("ordinary voter sees no applicant details after planning access is removed",
       !app.textContent.includes("All applicants")&&!app.textContent.includes(manual.name)&&

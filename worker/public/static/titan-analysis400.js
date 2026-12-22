@@ -48,7 +48,7 @@ const needed = (role,n) => n + " " + (broad(role) === "damage" ? labels[role] : 
 // Minimum-cost assignment with rectangular rows <= columns. A free player
 // can be rearranged along a whole chain of flex choices to cover a shortage.
 // Dummy columns represent empty seats, never additional people.
-function assignment(cost) {
+export function assignment(cost) {
   const n = cost.length, m = cost[0].length;
   const u = Array(n + 1).fill(0), v = Array(m + 1).fill(0);
   const taken = Array(m + 1).fill(0), prev = Array(m + 1).fill(0);
@@ -179,10 +179,15 @@ export function group400(selected, size, goals) {
   const targets = targets402(size, goals);
   if (selected.length > size || new Set(selected.map(p => p.id)).size !== selected.length ||
       selected.some(p => !where(p, size) || !roles.includes(p.role))) throw new RangeError("invalid_selection");
-  const groups = Array.from({length:size / 5}, () => []);
   const picks = recommend(selected, size, targets);
   const report = summarize(picks, size, targets).report;
   const coverage = report.utility.filter(u => report.tasks.some(t => t.title === u.title)).map(u => new Set(u.candidates));
+  return arrangeParties400(picks, size, coverage);
+}
+
+// Group already assigned duties without another pass over the flex choices.
+export function arrangeParties400(picks, size, coverage) {
+  const groups = Array.from({length:size / 5}, () => []);
   const cost = group => partyCost(group, coverage);
   for (const s of picks) {
     const score = g => g.length >= 5 ? Infinity : cost([...g, s]) - cost(g);

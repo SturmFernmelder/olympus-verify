@@ -95,7 +95,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       row.history.join()==='20' && row.id.length===24 && !JSON.stringify(row).includes(owner) &&
       !('revision' in row) && !('key' in row),submitted.status);
     await checkLineups402({poll,check,sql,current,memberCookie,officerCookie,verify,owner});
-    await checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy});
+    await checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy,env});
     const noHistory=await read({...env,COMMUNITY_FEATURES:'events'});
     check('withheld history is distinct from zero and leaves lineup identity intact',
       noHistory.responses[0].attendance===null && noHistory.responses[0].id===row.id &&
@@ -136,7 +136,12 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       !await copy(communityScopedExportPlan) && (await poll(save)).status===409 && (await attendance()).state==='present');
     const restored=await poll({...save,revision:empty.revision});
     if(restored.status!==200 || !await copy())throw Error('titan400 restore test fixture failed');
+    const logKey='raid-tools343:titanEvidence409:fixture-birth:-',logSeat='abcdefghijklmnopabcdefgh';
+    await sql("INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,json_object('seat',?,'20',1,'retain',unixepoch()+60),unixepoch(),?)",
+      logKey,logSeat,owner).run();
     await clearSettingsAttribution348(env,owner).run();
+    check('erasure removes the summary key and participation data even from de-attributed settings',
+      !await sql("SELECT 1 FROM site_settings WHERE key=? OR instr(value,?)>0",logKey,logSeat).first());
     check('erasure removes the private Titan document and all public and private copies',
       !(await read()).responses.length && !await copy() && !await copy(communityScopedExportPlan) &&
       !await sql("SELECT 1 FROM site_settings WHERE value LIKE '%'||?||'%'",answer.notes).first());
@@ -171,8 +176,8 @@ function checkWeekBoundaries408(check,profile,christmas,newYear,off) {
 
 // Keep a real pilot answer in place while testing the public poll. A role or
 // a signed-in website account alone must not unlock either planning roster.
-async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy}) {
-  const send=(body={mode:'read'},cookie)=>poll({action:'titan404',...body},cookie);
+async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy,env}) {
+  const send=(body={mode:'read'},cookie,cfg)=>poll({action:'titan404',...body},cookie,cfg);
   const read=async cookie=>{
     const res=await send(undefined,cookie);
     if(res.status!==200||!res.data?.ok)throw Error('titan404 read '+res.status+' '+res.data?.error);
@@ -299,12 +304,44 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
       JSON.stringify(exported?.profile?.clears??exported?.clears)===JSON.stringify(clears)&&
       matches(exported?.profile?.holidays??exported?.holidays)&&JSON.stringify(scoped)===JSON.stringify(exported)&&
       !('revision' in exported)&&!('ref402' in exported)&&!await packed(undefined,first.account));
+    const analysis={mode:'analysis',viewer:view.viewer},inspect=async cfg=>(await send(analysis,undefined,cfg)).data;
+    const seed={mode:'importLogSummary',viewer:view.viewer,rows:[[person.sharedId,1,2,1,10]]};
+    const proof=()=>sql("SELECT value FROM site_settings WHERE key GLOB 'raid-tools343:titanEvidence409:*' AND updated_by=?",member.account).first();
+    const snapshot=async()=>JSON.stringify((await db.prepare(`SELECT * FROM site_settings
+      WHERE key GLOB 'raid-tools343:titan404:*' OR key GLOB 'raid-tools343:titanDraft404:*' ORDER BY key`).all()).results);
+    const before=await snapshot();
+    for(const [cookie,viewer] of [[memberCookie,member.viewer],[officerCookie,officer.viewer]]){
+      const result=await send({...analysis,viewer},cookie);
+      check('analysis and log import reject non-invited accounts including another site administrator',
+        result.status===403&&!result.data.responses&&!result.data.blocked&&(await send({...seed,viewer},cookie)).status===403);
+    }
+    check('analysis binds to the public poll viewer and accepts no draft, clock or write fields',
+      (await send({...analysis,viewer:current.viewer})).status===403&&
+      (await send({...analysis,draft:plan.draft})).status===400&&(await send({...analysis,now})).status===400&&
+      (await send({...analysis,action:'titan400'})).status===400);
+    check('only the owner can import current participant references and bounded log counts',
+      (await send({...seed,viewer:member.viewer})).status===403&&
+      (await send({...seed,rows:[[person.sharedId,1,2,1,11]]})).status===400&&
+      (await send({...seed,rows:[...seed.rows,...seed.rows]})).status===400&&
+      (await send({...seed,rows:[...seed.rows,[current.responses[0].sharedId,0,1,1,5]]})).status===409&&
+      !await proof());
+    const seeded=await send(seed),summary=(await packed())?.logParticipation;
+    check('the historical supplement is insert-only, with no seat token in either respondent privacy copy',
+      seeded.status===200&&seeded.data.imported===1&&(await send(seed)).status===409&&
+      summary?.[10]===1&&summary[20]===2&&summary[40]===1&&summary.pulls===10&&summary.retain>now&&!('seat' in summary)&&
+      JSON.stringify((await packed(communityScopedExportPlan))?.logParticipation)===JSON.stringify(summary),seeded.status);
+    const noHistory=await inspect({...env,COMMUNITY_FEATURES:'events'});
+    check('withheld history hides imported participation without denying authorized availability analysis',
+      noHistory.ok&&noHistory.responses.length===1&&noHistory.responses[0].attendance===null&&noHistory.responses[0].evidence===null);
     await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
-      person,prior:shared.data,packed});
+      person,prior:shared.data,packed,inspect});
+    check('import and analysis refreshes preserve every submission and lineup byte for byte',before===await snapshot());
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
     await legacy(off);
+    check('analysis follows changed answers and a rejected withdrawal cannot remove log participation',
+      (await inspect()).responses[0].hours===off&&(await remove(initial.data.revision)).status===409&&!!await proof());
     check('an unanswered legacy reply can be withdrawn, revoking planning and export access without changing the pilot',
-      (await remove(initial.data.revision)).status===409&&(await remove(mine.revision)).status===200&&
+      (await remove(mine.revision)).status===200&&!await proof()&&!(await inspect()).responses.length&&
       (await read(memberCookie)).mine===null&&!(await read()).responses.length&&
       (await send({...plan,revision:made.data.revision})).status===409&&!(await packed())&&
       !(await packed(communityScopedExportPlan))&&(await pilot()).revision===current.revision);
@@ -315,7 +352,7 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
 
 // Exercise the applicant read while a genuine shared draft references the
 // applicant. Only the synthetic calendar fixtures below are ever changed.
-async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent,person,prior,packed}) {
+async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent,person,prior,packed,inspect}) {
   const now=Math.floor(Date.now()/1000),at=n=>now-3600*n;
   const key=n=>'titan406'+String(n).padStart(14,'0');
   const date=(n,size,{op=key(n),status='scheduled',start=at(n),retain=now+86400}={})=>
@@ -345,8 +382,25 @@ async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerC
       date(12,20,{retain:now-1}),reply(12),mark(12),
       date(13,20,{start:now-60}),reply(13,'yes',now-60),mark(13),
       date(14,20,{op:'team316:'+key(14)}),reply(14),mark(14),
+      date(15,20,{op:'community370:'+key(15),start:at(-3)}),
+      date(16,20,{op:'team316:'+key(16),start:at(-4)}),
+      date(17,20,{status:'cancelled',start:at(-5)}),
+      date(18,10,{start:at(-6)}),
+      date(19,20,{start:at(-7)}),
+      sql("UPDATE community_events SET title='Practice test only' WHERE id=?",key(19)),
     ]);
     const summary=await read(),app=summary.responses[0],stats=app.attendance;
+    const analysis=await inspect(),visible=analysis.responses?.[0],occupied=analysis.blocked;
+    check('analysis returns public occupied intervals without private teams, tests, cancellations or names',
+      analysis.ok&&analysis.account===owner&&analysis.canImport&&analysis.organizer&&analysis.viewer===summary.viewer&&
+      Math.abs(analysis.now-now)<120&&occupied.every(v=>Object.keys(v).sort().join()==='end,start')&&
+      [3,6].every(n=>occupied.some(v=>v.start===at(-n)&&v.end===at(-n)+900))&&
+      ![4,5,7].some(n=>occupied.some(v=>v.start===at(-n)))&&!('shared' in analysis)&&!('mine' in analysis));
+    check('the restricted analysis binds imported evidence to the applicant and keeps live history independent',
+      visible?.sharedId===person.sharedId&&visible.organizer===false&&visible.evidence?.[10]===1&&
+      visible.evidence[20]===2&&visible.evidence[40]===1&&visible.evidence.pulls===10&&!('seat' in visible.evidence)&&
+      JSON.stringify(visible.attendance)===JSON.stringify(stats)&&!JSON.stringify(analysis).includes(respondent)&&
+      !JSON.stringify(analysis).includes('Private 406 fixture')&&!('evidence' in app));
     check('visible completed raids count responses and officer attendance independently, once per date',
       stats?.[40].attended===2&&stats[40].responses===1&&stats[40].lastAttended===at(2)&&
       stats[10].attended===1&&stats[10].responses===0&&app.history.join()==='40'&&
@@ -367,6 +421,9 @@ async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerC
       sql("UPDATE community_event_attendance SET state='excused' WHERE event_id=?",key(2)),
     ]);
     const after=await read(),updated=after.responses[0];
+    const refreshed=(await inspect()).responses[0];
+    check('the next analysis reflects attendance corrections without altering separate log evidence',
+      refreshed.attendance[40].attended===1&&refreshed.attendance[20].noShows===0&&refreshed.evidence[40]===1);
     check('corrected attendance, superseded receipts and changed seat decisions apply on the next read',
       updated.attendance[40].attended===1&&updated.attendance[40].lastAttended===at(3)&&
       updated.attendance[20].noShows===0&&updated.attendance[20].lastNoShow===null);
