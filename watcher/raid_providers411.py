@@ -18,7 +18,9 @@ from urllib import request
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from raid_logs410 import _RAIDS
+# The v2 API reports Normal as 3 for all three Forever raids.
+# The 9, 242 and 243 values in raid_logs410 belong only to local combat logs.
+_WCL_RAIDS = {(249, 3): 40, (2981, 3): 20, (3052, 3): 10}
 
 _Rows = list[tuple[int, int, list[str]]]
 _WCL = 'https://www.warcraftlogs.com'
@@ -127,11 +129,13 @@ def sheet411(sheet_id: str, gid: int) -> _Rows:
 
 # https://www.warcraftlogs.com/api/docs and /v2-api-docs/warcraft/reportfight.doc.html
 # Actor IDs are scoped to one report. Never carry them over to another.
+_GUILD_PAGES = 5
+_PAGE_SIZE = 20
 _RECENT = """
-query Recent($guild: Int!, $start: Float!) {
+query Recent($guild: Int!, $start: Float!, $end: Float!, $page: Int!, $limit: Int!) {
   reportData {
-    reports(guildID: $guild, startTime: $start, limit: 20) {
-      has_more_pages data { code visibility }
+    reports(guildID: $guild, startTime: $start, endTime: $end, page: $page, limit: $limit) {
+      current_page has_more_pages data { code visibility startTime }
     }
   }
 }"""
@@ -139,7 +143,7 @@ _FIGHTS = """
 query Attendance($code: String!) {
   reportData {
     report(code: $code, allowUnlisted: false) {
-      code visibility region { slug } startTime endTime
+      code visibility guild { id } region { slug } startTime endTime
       masterData(translate: false) { actors(type: "Player") { id type name server } }
       fights(translate: false) {
         encounterID gameZone { id } difficulty size startTime endTime
@@ -205,7 +209,8 @@ def _consume(report: dict, code: str, now: int, pulls: dict):
         size = fight['size']
         zone = fight['gameZone']
         if (type(size) is not int or not zone
-                or _RAIDS.get((zone['id'], fight['difficulty'])) != size):
+                or type(zone['id']) is not int or type(fight['difficulty']) is not int
+                or _WCL_RAIDS.get((zone['id'], fight['difficulty'])) != size):
             continue
         opened = start + _millis(fight['startTime'])
         closed = start + _millis(fight['endTime'])
@@ -220,11 +225,46 @@ def _consume(report: dict, code: str, now: int, pulls: dict):
             pulls.setdefault((opened // 1000, size), set()).update(names)
 
 
-def warcraft411(client_id: str, client_secret: str, reports: list[str], guild_id: int | None) -> _Rows:
-    """Read pinned reports and the last seven days of a guild's public reports."""
+def _guild_reports(token: str, guild: int, now: int, pinned: list[str], *, since: int = 0) -> dict[str, int]:
+    # .412: keep one seven-day window across all pages. Finish discovery
+    # before loading fights so a broken cursor cannot yield a partial snapshot.
+    start, end = max(since, now - 7 * 86400) * 1000, now * 1000
+    public = {}
+    hidden = set()
+    for number in range(1, _GUILD_PAGES + 1):
+        page = _graphql(token, _RECENT, guild=guild, start=start, end=end,
+                        page=number, limit=_PAGE_SIZE)['reports']
+        items, more = page['data'], page['has_more_pages']
+        if (type(page['current_page']) is not int or page['current_page'] != number
+                or type(more) is not bool or type(items) is not list or len(items) > _PAGE_SIZE):
+            raise ProviderError()
+        before = len(public) + len(hidden)
+        for item in items:
+            code, visibility = item['code'], item['visibility']
+            if not _CODE.fullmatch(code) or visibility not in ('public', 'private', 'unlisted'):
+                raise ProviderError()
+            if visibility != 'public':
+                if code in public or code in pinned:
+                    raise ProviderError()
+                hidden.add(code)
+                continue
+            opened = _millis(item['startTime'])
+            if (not start <= opened <= end or code in hidden
+                    or public.setdefault(code, opened) != opened):
+                raise ProviderError()
+        if (number > 1 or more) and len(public) + len(hidden) == before:
+            raise ProviderError()
+        if not more:
+            return public
+    raise ProviderError()
+
+
+def warcraft411(client_id: str, client_secret: str, reports: list[str], guild_id: int | None,
+                *, window: tuple[int, int] | None = None, pins_only: bool = False) -> _Rows:
+    """Read pinned reports and one bounded window of a guild's public reports."""
     try:
         if (type(reports) is not list or len(reports) > 10 or any(not _CODE.fullmatch(v) for v in reports)
-                or (not reports and guild_id is None)
+                or (not reports and (guild_id is None or pins_only))
                 or (guild_id is not None and (type(guild_id) is not int or not 0 < guild_id < 2**31))
                 or not re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', client_id)
                 or not re.fullmatch(r'[!-~]{1,512}', client_secret)):
@@ -235,17 +275,19 @@ def warcraft411(client_id: str, client_secret: str, reports: list[str], guild_id
         if not re.fullmatch(r'[A-Za-z0-9._~+/=-]{1,8192}', token):
             raise ProviderError()
         now = int(time.time())
-        codes = set(reports)
-        if guild_id is not None:
-            page = _graphql(token, _RECENT, guild=guild_id, start=(now - 7 * 86400) * 1000)['reports']
-            if not isinstance(page['data'], list) or len(page['data']) > 20 or page['has_more_pages'] is not False:
-                raise ProviderError()
-            for report in page['data']:
-                if report['visibility'] == 'public' and _CODE.fullmatch(report['code']):
-                    codes.add(report['code'])
+        since, until = window or (now - 7 * 86400, now)
+        if not (type(since) is int and type(until) is int and now - 365 * 86400 <= since < until <= now
+                and until - since <= 7 * 86400):
+            raise ProviderError()
+        recent = _guild_reports(token, guild_id, until, reports, since=since) if guild_id is not None and not pins_only else {}
+        codes = sorted(recent, key=recent.get, reverse=True) + sorted(set(reports) - recent.keys())
         pulls = {}
-        for code in sorted(codes):
+        for code in codes:
             report = _graphql(token, _FIGHTS, code=code)['report']
+            if guild_id is not None and (report.get('guild') or {}).get('id') != guild_id:
+                raise ProviderError()
+            if code in recent and _millis(report['startTime']) != recent[code]:
+                raise ProviderError()
             _consume(report, code, now, pulls)
             if len(pulls) > 1000 or any(len(names) > size for (_, size), names in pulls.items()):
                 raise ProviderError()

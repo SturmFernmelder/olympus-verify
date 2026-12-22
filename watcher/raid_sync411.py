@@ -6,6 +6,7 @@ import json
 import re
 import os
 import stat
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -30,7 +31,7 @@ def signed_sources411(rows, mode, secret, at):
             continue
         tags = sorted({_sign(mac, f'{mode}|{at}|' + unicodedata.normalize('NFC', name)) for name in names})
         days.append([start, size, tags])
-    if len(days) > 100 or sum(len(day[2]) for day in days) > 3000:
+    if not _fits(days):
         raise ValueError('provider bounds')
     signature = _sign(('olympus-site/titan-source411|' + secret).encode(),
                       json.dumps([at, mode, days], separators=(',', ':')))
@@ -85,6 +86,48 @@ def reviewed411(digest):
     return [(start, size, sorted(names)) for (start, size), names in sorted(groups.items())]
 
 
+def _fits(rows):
+    return (len(rows) <= 100 and all(len(d[2]) <= 100 for d in rows)
+            and sum(len(d[2]) for d in rows) <= 3000)
+
+
+def _history(config, options, now):
+    """Round-robin one older guild week or the original pins alongside live discovery.
+
+    Use fixed windows so missed refreshes cannot leave gaps between adjacent weeks.
+    A cursor contains just the next index. Missing or damaged cursors restart safely.
+    """
+    first, week = options['guild_since'], 7 * 86400
+    if type(first) is not int or not 0 < first <= now:
+        raise ValueError('history start')
+    pins = options.get('reports', [])
+    slices = [None] if pins else []
+    until = now - week
+    start = max(first, now - WINDOW + 1)
+    while start < until:
+        end = min(until, first + ((start - first) // week + 1) * week)
+        slices.append((start, end))
+        start = end
+    if not slices:
+        return None
+    path = config.with_suffix('.cursor')
+    index = 0
+    try:
+        if path.stat(follow_symlinks=False).st_size in (1, 2) and not path.is_symlink():
+            index = int(path.read_text(encoding='ascii')) % len(slices)
+    except (OSError, ValueError):
+        pass
+    return slices[index], (path, (index + 1) % len(slices)) if len(slices) > 1 else None
+
+
+def _advance(path, index):
+    # Only rotate after a validated receipt for the live packet. A bad archive
+    # slice is retried next round and cannot starve other weeks or live raids.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp.write(str(index).encode('ascii'))
+    os.replace(temp.name, path)
+
+
 class Sync411:
     def __init__(self, reporter, config=CONFIG):
         self.reporter = reporter
@@ -115,14 +158,41 @@ class Sync411:
                         continue
                     rows = reviewed411(options['reviewed'])
                 else:
-                    client = os.environ.get('OLYMPUS_WCL_CLIENT_ID')
-                    credential = os.environ.get('OLYMPUS_WCL_CLIENT_SECRET')
+                    if options.get('use_windows_client') is True:
+                        from raid_credentials412 import read_client
+                        client, credential = read_client() or (None, None)
+                    else:
+                        client = os.environ.get('OLYMPUS_WCL_CLIENT_ID')
+                        credential = os.environ.get('OLYMPUS_WCL_CLIENT_SECRET')
                     if not client or not credential:
                         if not self.missing:
                             self.reporter.log('Raid sources WCL API inactive, missing credentials')
                             self.missing = True
                         continue
-                    rows = warcraft411(client, credential, options.get('reports', []), options.get('guild'))
+                    advance = None
+                    guild, pins = options.get('guild'), options.get('reports', [])
+                    if guild is None or 'guild_since' not in options:
+                        rows = warcraft411(client, credential, pins, guild)
+                    else:
+                        # A historical report can disappear. It must never prevent
+                        # a current complete guild window from reaching Olympus.
+                        rows = warcraft411(client, credential, [], guild)
+                        if not self.reporter.ready() or _configuration(self.config) != options:
+                            return
+                        try:
+                            history = _history(self.config, options, int(time.time()))
+                            if history:
+                                window, advance = history
+                                if window is None:
+                                    older = warcraft411(client, credential, pins, guild, pins_only=True)
+                                else:
+                                    older = warcraft411(client, credential, [], guild, window=window)
+                                combined = _compact(rows + older)
+                                if not _fits(combined):
+                                    raise ValueError('full packet')
+                                rows = combined
+                        except Exception:
+                            self.reporter.log('Raid sources wcl historical slice deferred')
                 if not self.reporter.ready() or _configuration(self.config) != options:
                     return
                 if mode == 'wcl':
@@ -141,6 +211,11 @@ class Sync411:
                     raise ValueError('unconfirmed receipt')
                 self.reporter.log(f"Raid sources {mode} acknowledged, matched={receipt['matched']}")
                 self.next[mode] = clock + (43200 if mode == 'reviewed' else 900)
+                if mode == 'wcl' and advance and _configuration(self.config) == options:
+                    try:
+                        _advance(*advance)
+                    except OSError:
+                        self.reporter.log('Raid sources wcl history cursor deferred')
             except Exception:
                 # A malformed export, denied access or a provider outage never clears prior history.
                 self.reporter.log('Raid sources ' + mode + ' deferred')
