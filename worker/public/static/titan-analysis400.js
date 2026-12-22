@@ -315,7 +315,7 @@ function weeklyHours(h, person, monday, publicPoll) {
     person.zone !== server && h("small", { text:labelTime(start, (end - start) / 3600, person.zone) + " local" }))));
 }
 
-export function mountAnalysis400(host, { h, people:answers, viewer, live = () => true, store = openDrafts401(viewer), publicPoll = false }) {
+export function mountAnalysis400(host, { h, people:answers, viewer, live = () => true, store = openDrafts401(viewer), publicPoll = false, directory406 = null }) {
   // Keep earlier replies intact in the directory. Only compatible offers
   // can contribute to a suggestion or return to a saved seat.
   const people = answers.filter(validMain).map(p => ({ ...p, flex:validFlex(p) }));
@@ -356,6 +356,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
   let size = sizes.find(counts) ?? 40;
   let analysis;
   const name = responseLabel(answers);
+  const playerName = p => directory406 ? directory406.link(p) : name(p);
   const icon = p => raidClasses357.includes(p.cls) &&
     h("img", { src:"/static/wow/class-" + p.cls + ".png", width:24, height:24, alt:p.cls, class:"rp-emblem" });
   const build = p => [formatBuild(p.cls), formatBuild(p.spec), labels[p.role], reviewRole(p)].filter(Boolean).join(" · ");
@@ -386,7 +387,8 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
       const entry = h("details", { ontoggle:() => {
         if (live() && entry.open && !availability.firstChild) availability.append(weeklyHours(h, p, monday, publicPoll));
       } }, h("summary", null, icon(p), " ", name(p), " · ", build(p)),
-        hint([p.accountLabel, p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
+        directory406?.link(p, "View full submission"),
+        hint([p.accountLabel, p.guild, p.verified ? "Verified" : p.linked ? "Link needs review" : "Entered manually"].filter(Boolean).join(" · ")),
         h("ul", null, sizes.map(s => h("li", null, raids[s] + " · " +
           (where(p, s) ? "Interested" : p.other.includes(s) ? "Already in another raid · " + otherTeam(p,s) : "No") +
           (volunteer(p, s) ? " · Can lead" : "") + (isPrior(p, s) ? " · ★ Returning" : ""),
@@ -536,14 +538,18 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
     note.textContent=stateLabel(key)||(state?"Edits save to Olympus for all three planners. Suggestions leave the lineup unchanged until you select them.":"Drafts save automatically on this browser. Opening a suggestion leaves your lineup unchanged.");
     saved.replaceChildren(row,note);
     if(state?.raced){
-      const seat=s=>s?(people.find(p=>p.sharedId===s[0])?.name||"Unavailable")+" · "+labels[s[1]]:"Open";
+      const seat=s=>{
+        if(!s)return "Open";
+        const player=people.find(p=>p.sharedId===s[0]);
+        return [player ? playerName(player) : "Unavailable"," · ",labels[s[1]]];
+      };
       const details=h("details",{class:"tva-note",open:true},txt("summary","Compare your changes with Olympus"));
       if(!state.current||!state.pending)details.append(hint(state.current?"Your request to clear the lineup did not apply.":"The shared lineup was cleared."));
       else{
         const differences=[];
         state.current.slots.forEach((s,i)=>{
           if(JSON.stringify(s)!==JSON.stringify(state.pending.slots[i]))
-            differences.push(txt("li",indexInParty(i)+" · Yours — "+seat(state.pending.slots[i])+" · Shared — "+seat(s)));
+            differences.push(h("li",null,indexInParty(i)+" · Yours — ",seat(state.pending.slots[i])," · Shared — ",seat(s)));
         });
         for(const r of roles)if(state.current.targets[r]!==state.pending.targets[r])
           differences.push(txt("li",labels[r]+" target · Yours "+state.pending.targets[r]+" · Shared "+state.current.targets[r]));
@@ -687,8 +693,8 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
       } });
       checked.set(p.id, input);
       const badge = (text, cls) => txt("span", text, "tva-badge " + cls);
-      candidates.append(h("label", { class:"tva-person" }, input, icon(p), h("span", null,
-        txt("strong", name(p)), txt("small", [p.guild, p.verified ? "Verified" : "Entered manually"].filter(Boolean).join(" · ")),
+      candidates.append(h(directory406 ? "div" : "label", { class:"tva-person" }, input, icon(p), h("span", null,
+        h("strong", null, playerName(p)), txt("small", [p.guild, p.verified ? "Verified" : p.linked ? "Link needs review" : "Entered manually"].filter(Boolean).join(" · ")),
         txt("small", build(p)),
         publicPoll && txt("small", experience(p,size)),
         p.flex.length ? txt("small", "Flex · " + p.flex.map(r => labels[r]).join(", ")) : null,
@@ -746,7 +752,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
           [["",s ? "Replace…" : "Add…"], ...reserve.map(p => [p.id, name(p) + " · " + labels[p.role]])], "",
           id => { if (id) edit({ kind:"replace", index:i, id }, s ? "Draft replacement recorded. Attendance untouched." : "Seat filled."); }) : null;
         return h("div", { class:"tva-seat" },
-          h("div", { class:"tva-row" }, s && icon(s.person), txt("strong", title)),
+          h("div", { class:"tva-row" }, s && icon(s.person), h("strong", null, s ? playerName(s.person) : title)),
           h("div", { class:"tva-row" }, roleChoice, replacement,
             (s || canMove) && button(moving === i ? "Cancel" : canMove ? (s ? "Swap" : "Move here") : "Move",
               () => move(i), { "aria-label":(canMove ? moving === i ? "Cancel move" : "Choose destination" : "Move") +
@@ -776,8 +782,8 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
           h("div", { class:"tva-row" }, txt("strong", report.rating + "/100 fit · " + score.prior +
             " returning · " + report.spread + " classes"), copy), output,
           roleTiles(score),
-          size !== 40 ? txt("p", score.leads.length ?
-            "Willing to lead · " + score.leads.map(s => name(s.person)).join(", ") : "No lead volunteer selected.") : null,
+          size !== 40 ? h("p", null, score.leads.length ?
+            ["Willing to lead · ", ...score.leads.flatMap((s,i) => [i ? ", " : "", playerName(s.person)])] : "No lead volunteer selected.") : null,
           hint(report.needs.length ? "Still needed · " + report.needs.join(", ") : "All basic role targets met."),
           suggestions(draft.slots,score,pool,true),
           gaps.length ? h("details", { class:"tva-note", open:true }, txt("summary", "Check encounter coverage"),
@@ -788,7 +794,7 @@ export function mountAnalysis400(host, { h, people:answers, viewer, live = () =>
               party.advice.map(note => txt("small", note, "muted")))))));
       }
       if (draft.replacements.length) board.append(txt("h4", "Draft replacements"),
-        h("ul", null, draft.replacements.map(r => txt("li", "Group " + r.group + " · " + name(r.from) + " → " + name(r.to)))));
+        h("ul", null, draft.replacements.map(r => h("li", null, "Group " + r.group + " · ", playerName(r.from), " → ", playerName(r.to)))));
       board.append(hint("A replacement doesn’t imply a no-show. Record attendance on the actual raid after checking who joined."),
         h("a", { href:"#/community/raid-attendance", text:"Attendance & no-shows" }));
     }

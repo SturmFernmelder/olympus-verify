@@ -87,14 +87,18 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     check('all 168 hours, build, flex, attendance by size and a verified character survive the pilot round trip',
       submitted.status===200 && current.revision>0 && current.revision===submitted.data.revision &&
       Object.keys(answer).every(k=>JSON.stringify(current.mine?.[k])===JSON.stringify(answer[k])) &&
-      current.responses.length===1 && row.verified && row.name==='Fern Melder' && row.hours===answer.hours &&
+      current.responses.length===1 && row.linked && row.verified && row.name==='Fern Melder' && row.hours===answer.hours &&
+      row.attendance?.[20]?.attended===1 && row.attendance[20].responses===0 && row.attendance[20].noShows===0 &&
+      row.attendance[20].lastAttended>0 && row.attendance[20].lastNoShow===null && row.attendance[10].attended===0 &&
       row.otherTeams[10]==='olympus' && row.sharedId?.length===24 && row.sharedId!==row.id &&
       row.history.join()==='20' && row.id.length===24 && !JSON.stringify(row).includes(owner) &&
       !('revision' in row) && !('key' in row),submitted.status);
     await checkLineups402({poll,check,sql,current,memberCookie,officerCookie,verify,owner});
-    await checkTitan404({poll,check,sql,current,memberCookie,officerCookie,answer,copy});
+    await checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy});
     const noHistory=await read({...env,COMMUNITY_FEATURES:'events'});
-    check('lineup identity survives an ordinary read without attendance access',noHistory.responses[0].id===row.id);
+    check('withheld history is distinct from zero and leaves lineup identity intact',
+      noHistory.responses[0].attendance===null && noHistory.responses[0].id===row.id &&
+      noHistory.responses[0].sharedId===row.sharedId && noHistory.shared.roster===current.shared.roster);
     const separate=await weekly(ownerCookie);
     check('the general weekly poll contains no Titan answers and the attendance switch hides returning badges',
       !separate.mine && !JSON.stringify(separate).includes(answer.notes) && !noHistory.responses[0].history.length);
@@ -105,13 +109,15 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     await verify(false);
     const stale=await read(), edit={...save,revision:current.revision};
     check('loss of the exact verified link removes its badge, selection and save authority immediately',
-      !stale.characters.length && stale.responses[0].id!==row.id && stale.responses[0].verified===false && (await poll(edit)).status===409);
+      !stale.characters.length && stale.responses[0].id!==row.id && stale.responses[0].linked===true &&
+      stale.responses[0].verified===false && (await poll(edit)).status===409);
     await verify(true);
     const manual=await poll({...edit,answer:{...answer,linked:false,guild:'Another Guild',first:'Ñò',last:'Life',sizes:[],other:[40,20,10],
       otherTeams:{40:'outside',20:'olympus',10:'outside'},lead:[],cls:'druid',spec:'feral-combat',role:'tank',flex:['healer','melee','ranged']}});
     const after=await read();
     check('a manually entered character may decline all three sizes and never inherits the linked badge',
       manual.status===200 && after.responses[0].id!==row.id && after.mine?.first==='Ñò' && !after.mine.sizes.length && after.responses[0].verified===false &&
+      after.responses[0].linked===false && !after.responses[0].history.length && after.responses[0].attendance[20].attended===1 &&
       after.mine.otherTeams[40]==='outside' && after.responses[0].otherTeams[20]==='olympus' && after.responses[0].otherTeams[10]==='outside' &&
       after.revision!==current.revision && (await poll(edit)).status===409);
     // A pre-.402 reply has no affiliation or enforced role mapping. Do not
@@ -144,7 +150,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
 
 // Keep a real pilot answer in place while testing the public poll. A role or
 // a signed-in website account alone must not unlock either planning roster.
-async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,answer,copy}) {
+async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy}) {
   const send=(body={mode:'read'},cookie)=>poll({action:'titan404',...body},cookie);
   const read=async cookie=>{
     const res=await send(undefined,cookie);
@@ -210,7 +216,9 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
   check('both dated grids round trip to the respondent and invited planner without leaking private roster data',
     edited.status===200&&privateOnly(mine)&&matches(mine.mine.holidays)&&view.responses.length===1&&
     JSON.stringify(person.clears)===JSON.stringify(clears)&&JSON.stringify(mine.mine.clears)===JSON.stringify(clears)&&
-    matches(person.holidays)&&person.name==='Winter Healer'&&!person.verified&&!view.mine&&
+    matches(person.holidays)&&person.name==='Winter Healer'&&!person.verified&&person.linked===false&&!view.mine&&
+    [10,20,40].every(n=>person.attendance?.[n]?.attended===0&&person.attendance[n].noShows===0&&
+      person.attendance[n].responses===0&&person.attendance[n].lastAttended===null&&person.attendance[n].lastNoShow===null)&&
     !JSON.stringify(person).includes(member.account)&&view.shared.roster!==empty.shared.roster&&
     (await send(unanswered)).status===409);
   const proposed=draft(view,person,sunday);
@@ -240,6 +248,8 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
       JSON.stringify(exported?.profile?.clears??exported?.clears)===JSON.stringify(clears)&&
       matches(exported?.profile?.holidays??exported?.holidays)&&JSON.stringify(scoped)===JSON.stringify(exported)&&
       !('revision' in exported)&&!('ref402' in exported)&&!await packed(undefined,first.account));
+    await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
+      person,prior:shared.data,packed});
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
     check('withdrawal revokes planning and export access while leaving the pilot response untouched',
       (await remove(initial.data.revision)).status===409&&(await remove(mine.revision)).status===200&&
@@ -248,5 +258,76 @@ async function checkTitan404({poll,check,sql,current,memberCookie,officerCookie,
       !(await packed(communityScopedExportPlan))&&(await pilot()).revision===current.revision);
   }finally{
     await sql('DELETE FROM site_settings WHERE key=?','raid-tools343:titanDraft404:'+plan.key).run();
+  }
+}
+
+// Exercise the applicant read while a genuine shared draft references the
+// applicant. Only the synthetic calendar fixtures below are ever changed.
+async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent,person,prior,packed}) {
+  const now=Math.floor(Date.now()/1000),at=n=>now-3600*n;
+  const key=n=>'titan406'+String(n).padStart(14,'0');
+  const date=(n,size,{op=key(n),status='scheduled',start=at(n),retain=now+86400}={})=>
+    sql(`INSERT INTO community_events(id,op_id,title,capacity,starts_at,duration_min,ends_at,status,created_by,created_at,updated_at,retain_until)
+      VALUES(?1,?2,'Private 406 fixture',?3,?4,15,?4+900,?5,?6,?4-60,?4-60,?7)`,key(n),op,size,start,status,owner,retain);
+  const reply=(n,status='yes',start=at(n))=>
+    sql(`INSERT INTO community_event_signups(event_id,discord_id,status,decision,rsvp_starts_at,updated_at)
+      VALUES(?1,?2,?3,CASE WHEN ?3='yes' THEN 'accepted' END,?4,?4-5)`,key(n),respondent,status,start);
+  const mark=(n,state='present',source='officer')=>
+    sql(`INSERT INTO community_event_attendance(event_id,discord_id,state,recorded_at,source,recorded_by,write_nonce)
+      VALUES(?1,?2,?3,?4,?5,?6,'mark406')`,key(n),respondent,state,at(n)+1000,source,owner);
+  const receipt=n=>sql(`INSERT INTO community_event_changes(event_id,actor,action,at,fields)
+    SELECT e.id,a.discord_id,'updated',a.recorded_at,json_array('raidNoShow398',a.revision,e.starts_at,a.write_nonce)
+    FROM community_events e JOIN community_event_attendance a ON a.event_id=e.id
+    WHERE e.id=? AND a.discord_id=?`,key(n),respondent);
+  try{
+    await db.batch([
+      date(1,10),mark(1), // Walk-in, even though this size is not requested.
+      date(2,40),reply(2),mark(2),date(3,40,{op:'series336:'+key(3)}),mark(3),
+      date(4,20),reply(4),mark(4,'absent'),receipt(4),
+      date(5,20),reply(5),mark(5,'absent'),receipt(5),
+      date(6,20),reply(6),mark(6,'absent'), // No receipt.
+      date(7,20),reply(7,'tentative'),mark(7,'present','observed'),
+      date(8,20),reply(8,'no'),date(9,20),reply(9,'yes',at(9)-60),mark(9,'absent'),receipt(9),
+      date(10,20,{status:'cancelled'}),reply(10),mark(10),
+      date(11,20,{op:'community370:'+key(11)}),reply(11),mark(11),
+      date(12,20,{retain:now-1}),reply(12),mark(12),
+      date(13,20,{start:now-60}),reply(13,'yes',now-60),mark(13),
+      date(14,20,{op:'team316:'+key(14)}),reply(14),mark(14),
+    ]);
+    const summary=await read(),app=summary.responses[0],stats=app.attendance;
+    check('visible completed raids count responses and officer attendance independently, once per date',
+      stats?.[40].attended===2&&stats[40].responses===1&&stats[40].lastAttended===at(2)&&
+      stats[10].attended===1&&stats[10].responses===0&&app.history.join()==='40'&&
+      stats[20].responses===5&&stats[20].attended===0&&stats[20].lastAttended===null);
+    check('only current explicit no-show receipts for accepted seats count, with the latest raid start in seconds',
+      stats[20].noShows===2&&stats[20].lastNoShow===at(4)&&stats[40].noShows===0&&stats[10].noShows===0);
+    const serialized=JSON.stringify(app);
+    check('the applicant aggregate discloses no event identifiers, names, player IDs, or receipt details',
+      ![key(4),respondent,owner,'Private 406 fixture','mark406','raidNoShow398'].some(x=>serialized.includes(x)));
+    for(const cookie of [memberCookie,officerCookie]){
+      const other=await read(cookie);
+      check('a respondent or unrelated admin cannot see applicant history on the member poll',
+        !other.organizer&&!other.responses&&!other.shared&&!JSON.stringify(other).includes('lastNoShow'));
+    }
+    await db.batch([
+      sql('UPDATE community_event_attendance SET revision=revision+1 WHERE event_id=?',key(4)),
+      sql("UPDATE community_event_signups SET decision='bench' WHERE event_id=?",key(5)),
+      sql("UPDATE community_event_attendance SET state='excused' WHERE event_id=?",key(2)),
+    ]);
+    const after=await read(),updated=after.responses[0];
+    check('corrected attendance, superseded receipts and changed seat decisions apply on the next read',
+      updated.attendance[40].attended===1&&updated.attendance[40].lastAttended===at(3)&&
+      updated.attendance[20].noShows===0&&updated.attendance[20].lastNoShow===null);
+    check('history changes never rewrite the submission, shared seats, roster stamp, or account export',
+      app.id===person.id&&updated.sharedId===person.sharedId&&updated.updated===person.updated&&
+      after.shared.roster===prior.roster&&JSON.stringify(after.shared.lineups)===JSON.stringify(prior.lineups)&&
+      !JSON.stringify(await packed()).includes('lastNoShow'));
+  }finally{
+    await db.batch([
+      db.prepare("DELETE FROM community_event_changes WHERE event_id GLOB 'titan406*'"),
+      db.prepare("DELETE FROM community_event_attendance WHERE event_id GLOB 'titan406*'"),
+      db.prepare("DELETE FROM community_event_signups WHERE event_id GLOB 'titan406*'"),
+      db.prepare("DELETE FROM community_events WHERE id GLOB 'titan406*'"),
+    ]);
   }
 }

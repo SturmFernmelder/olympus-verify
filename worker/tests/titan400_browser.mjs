@@ -18,7 +18,10 @@ export async function checkTitan400(root,check,until) {
   };
   const fits=q=>all(q).every(n=>n.scrollWidth<=n.clientWidth+2);
   let allowed=true,mine=null,revision=0;
-  let publicPoll=false,planner=false;
+  let publicPoll=false,planner=false,lineupWrites=0;
+  const others=[];
+  const noHistory={responses:0,attended:0,noShows:0,lastAttended:null,lastNoShow:null};
+  const attendance={10:noHistory,20:{responses:6,attended:3,noShows:2,lastAttended:1797184800,lastNoShow:1797789600},40:noHistory};
   const owner="A".repeat(22);
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
@@ -35,6 +38,7 @@ export async function checkTitan400(root,check,until) {
       if(publicPoll&&b.action!=="titan404")throw Error("Public poll used the pilot action");
       if(b.mode==="listLineups")return Response.json({ok:true,viewer,...shared});
       if(b.mode==="saveLineup"){
+        lineupWrites++;
         const {key,draft}=b;
         const existing=shared.lineups.find(d=>d.key===key);
         if(b.revision!==(existing?.revision??null))return Response.json({error:"lineup_stale"},{status:409});
@@ -54,7 +58,8 @@ export async function checkTitan400(root,check,until) {
         zones:["UTC","America/Chicago","America/New_York","Asia/Kathmandu","Australia/Eucla"],characters:["Test Player"],
         specs:{mage:[{key:"frost",label:"Frost"}],paladin:[{key:"holy",label:"Holy"}],
           druid:[{key:"balance",label:"Balance"},{key:"feral-combat",label:"Feral Combat"}]},organizer,
-        responses:!organizer?undefined:mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",verified:true,history:[20]}]:[]});
+        responses:!organizer?undefined:mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
+          verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[]});
     };
     await go("raid-availability");
     check("invited weekly viewer can find pilot",!!el('a[href="#/community/titan-vanguard"]'));
@@ -113,6 +118,7 @@ export async function checkTitan400(root,check,until) {
       app.textContent.includes("previous roles")&&!el("form").checkValidity()&&writes.length===1);
     mine=savedReply;
     await go("titan-vanguard");
+    check("public applicant directory stays separate from the original private pilot",!app.textContent.includes("All applicants"));
     button("Plan groups (1)").click();
     check("planner has editable private analysis",app.textContent.includes("Find a raid time")&&all(".tva-tab").length===3);
     all(".tva-tab")[1].click();
@@ -208,7 +214,8 @@ export async function checkTitan400(root,check,until) {
     await go(path);
     check("public poll admits ordinary voters without showing private planning or pilot controls",
       !!button("Save my reply")&&!!tab("Christmas week")&&!!tab("New Year’s week")&&!app.textContent.includes("Plan groups")&&
-      !app.textContent.includes("Private pilot")&&writes.length===2);
+      !app.textContent.includes("Private pilot")&&!app.textContent.includes("All applicants")&&
+      !el(".tva-directory406,.tva-open406,.tva-detail406")&&writes.length===2);
     pick("Class","mage");pick("Specialization","frost");
     const {bosses404}=await import("/static/titan-bosses404.js");
     const hyjalFirst=bosses404[20][0],hyjalBoth="Self-reported clears · 2 of 13 · "+hyjalFirst+" • "+bosses404[20].at(-1);
@@ -291,6 +298,136 @@ export async function checkTitan400(root,check,until) {
     check("candidate cards distinguish self-reports from actual attendance",
       el(".tva-person").textContent.includes(hyjalBoth)&&
       el(".tva-person").textContent.includes("Returning 20")&&fits(".tva-person"));
+
+    const dialog=".tva-detail406[open]";
+    const submission=(container,name="Test Player")=>{
+      const trigger=el(container+' .tva-open406[aria-label="View full submission for '+name+'"]');
+      check("submission link available from "+container,!!trigger&&trigger.getClientRects().length>0);
+      trigger.click();
+      const detail=el(dialog);
+      check("opens a read-only submission for "+name,!!detail&&detail.getClientRects().length>0&&
+        detail.textContent.includes(name)&&!detail.querySelector("input,select,textarea,[contenteditable=true]"));
+      return detail;
+    };
+    const close=()=>{
+      all(dialog+" button").find(b=>b.textContent==="Close submission").click();
+      check("closing the submission removes it from view",!el(dialog));
+    };
+    const beforeInspect=lineupWrites;
+    const currentStart=choice("Available starts").value;
+    submission(".tva-person");close();
+    check("opening a candidate does not select them",selected()===false&&lineupWrites===beforeInspect);
+    el('input[aria-label="Select Test Player"]').click();
+    await until(()=>lineupWrites>beforeInspect&&app.textContent.includes("Saved to Olympus"));
+    const snapshot=()=>JSON.stringify({shared,mine,writes,lineupWrites});
+    const saved=snapshot();
+    submission(".tva-seat");close();
+    el(".tva-list").closest("details").open=true;
+    el(".tva-list details").open=true;
+    submission(".tva-list");close();
+    button("All applicants (1)").click();
+    const directory=".tva-directory406";
+    const details=submission(directory);
+    const weeks=all(dialog+" .tva-schedules > .tva-week");
+    check("one submission covers the full schedule, converted server hours and distinct holiday answers",
+      weeks.map(w=>w.querySelector("h4").textContent).join("|")==="Usual week|Christmas week|New Year’s week"&&
+      weeks.map(w=>w.querySelector("header strong").textContent).join("|")==="4 h|8 h|Unanswered"&&
+      weeks[0].querySelectorAll("dt").length===7&&weeks[1].querySelectorAll("dt").length===7&&
+      weeks[1].querySelector(".tva-slot small").textContent.includes("CST")&&!weeks[2].querySelector(".tva-slot"));
+    check("submission includes edited boss answers and verified history and fits this viewport",
+      details.textContent.includes(hyjalFirst)&&details.textContent.includes(bosses404[20].at(-1))&&
+      details.textContent.includes("Linked character")&&details.querySelector(".tv406-warn")?.textContent.includes("3 attended · 2 no-shows")&&
+      [...details.querySelectorAll(".tv406-raid")][1].querySelectorAll("dd small").length===2&&
+      fits(".tva-detail406[open],.tva-detail406[open] .tva-schedules,.tva-detail406[open] .tva-week"));
+    close();
+    button("Plan groups (1)").click();
+    check("closing and switching views keeps selected player, window and saved lineup unchanged",
+      selected()&&choice("Week of Monday").value===christmas&&choice("Available starts").value===currentStart&&
+      !!el(".tva-seat .tva-open406")&&snapshot()===saved);
+
+    // Add a second response only after testing the single-candidate draft.
+    // It has no verified attendance, one flex duty and no hours over New Year.
+    const manual={...mine,id:"e".repeat(24),sharedId:"f".repeat(24),name:"River Moon",first:"River",last:"Moon",
+      guild:"Lunar Guard",accountLabel:"starlight",linked:false,verified:false,history:[],attendance:null,
+      cls:"druid",spec:"balance",role:"ranged",flex:["healer"],sizes:[10],lead:[10],other:[40],
+      otherTeams:{40:"olympus"},clears:{10:[]},notes:"Prefer weekends",holidays:{[newYear]:none}};
+    others.push(manual);
+    await go(path);
+    button("All applicants (2)").click();
+    const names=()=>all(directory+" .tva-open406").map(b=>b.textContent.trim()).join("|");
+    const both="River Moon|Test Player";
+    const search=text=>{
+      const input=el(directory+' [aria-label="Search applicants"]');
+      input.value=text;input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    const reset=()=>button("Clear filters").click();
+    check("planners can open all replies independent of the current raid or draft",names()===both&&fits(directory));
+    pick("Applicant sort","attendance");
+    check("verified attendance ranks before unavailable history",names()==="Test Player|River Moon");
+    reset();
+    search("STARLIGHT");
+    check("case-insensitive Discord search finds the manually entered character",names()===manual.name);
+    search("Lunar Guard");
+    check("search also matches the submitted guild",names()===manual.name);
+    reset();
+    pick("Applicant role","healer");
+    check("a flex healer matches the role selector even with a ranged main duty",names()===manual.name);
+    reset();
+    pick("Applicant class","druid");pick("Applicant specialization","balance");pick("Applicant role","healer");
+    pick("Applicant leadership","10");pick("Applicant raid","10");
+    check("class, specialization, flex duty, lead and raid filters combine",names()===manual.name&&fits(directory)&&
+      ["class","specialization","role","leadership","raid"].map(k=>choice("Applicant "+k).value).join()==="druid,balance,healer,10,10");
+    pick("Applicant raid","40");
+    check("another team's raid is not counted as joining this one",names()==="");
+    reset();
+    check("reset restores both applicants",names()===both);
+    pick("Applicant week",christmas);pick("Applicant day","0");
+    pick("Applicant hour",String(mine.hours.indexOf("1")));
+    check("Chicago Monday start includes a full available hour for that holiday",names()==="Test Player");
+    pick("Applicant day","1");
+    check("same hour on a different day excludes both applicants",names()==="");
+    reset();
+    pick("Applicant week",newYear);pick("Applicant availability","unanswered");
+    check("holiday without an answer does not inherit usual hours",names()==="Test Player");
+    pick("Applicant availability","unavailable");
+    check("explicitly unavailable is distinct from skipped",names()===manual.name&&choice("Applicant day").disabled&&choice("Applicant hour").disabled);
+    const manualDetail=submission(directory,manual.name);
+    check("manually entered character keeps notes and unknown history separate from zero attendance",
+      manualDetail.textContent.includes(manual.notes)&&manualDetail.textContent.includes("Attendance unavailable")&&
+      manualDetail.textContent.includes("Manual entry")&&manualDetail.textContent.includes("OLYMPUS guild")&&
+      manualDetail.textContent.includes("Not marked as cleared (9)")&&
+      all(dialog+" .tva-week header strong").at(-1).textContent==="Unavailable");
+    close();
+    check("closing keeps active filters",names()===manual.name&&choice("Applicant week").value===newYear);
+    reset();
+    pick("Applicant attendance","repeat");
+    check("verified repeated no-shows can be located without counting missing history",names()==="Test Player");
+    reset();
+    // A legacy build can be excluded from automatic grouping. Its owner
+    // must still be reachable, even with the same name as a verified player.
+    others.push({...manual,id:"1".repeat(24),sharedId:"2".repeat(24),first:"Test",last:"Player",name:"Test Player",
+      zone:"Europe/London",holidays:{[newYear]:"1"+none.slice(1)},
+      accountLabel:"moonstone",cls:"paladin",spec:"holy",role:"melee",flex:[],notes:"Sunday only"});
+    button("Reload saved replies").click();
+    await until(()=>button("All applicants (3)"));
+    search("moonstone");
+    check("legacy role mismatch remains reviewable by account label",all(directory+" .tva-open406").length===1);
+    pick("Applicant week",christmas);pick("Applicant day","6");pick("Applicant hour","18");
+    check("Chicago Sunday includes London Monday across an unanswered holiday boundary",
+      !!names()&&el(directory).textContent.includes("Available · Chicago")&&el(directory).textContent.includes("Local week · Unanswered"));
+    pick("Applicant hour","19");
+    check("Chicago hour immediately after a London midnight slot is excluded",!names());
+    reset();search("moonstone");
+    el(directory+" .tva-open406").click();
+    check("duplicate characters resolve to the selected account's answers",el(dialog)?.textContent.includes("Sunday only")&&
+      el(dialog).textContent.includes("moonstone")&&!el(dialog).textContent.includes("Linked character"));
+    close();
+    planner=false;button("Reload saved replies").click();
+    await until(()=>button("Update my reply"));
+    check("ordinary voter sees no applicant details after planning access is removed",
+      !app.textContent.includes("All applicants")&&!app.textContent.includes(manual.name)&&
+      !el(".tva-directory406,.tva-open406,.tva-detail406")&&!!button("Update my reply"));
+    check("directory and detail interactions send no reply or lineup changes",snapshot()===saved);
   } finally{
     Object.assign(S,prior);
     history.replaceState(null,"",orig);

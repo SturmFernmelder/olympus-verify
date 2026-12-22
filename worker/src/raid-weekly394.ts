@@ -24,7 +24,7 @@ const changed=()=>apiJson({error:'weekly_changed',message:'Your vote or account 
 // Use the current scheduling roles. A Forever-only organizer can plan from
 // the poll but gains no access to attendance. A failed role check does not
 // stop a website member from seeing or changing their own response.
-async function organizer(env:Env,ctx:CommunityContext) {
+async function organizer(env:Env,ctx:CommunityContext,titan:boolean) {
   if(!validForeverInstall(env)||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL)return null;
   const none={sql:"'[]'",values:[]};
   if(!ctx.capabilities.confirmedGuildData){
@@ -35,7 +35,7 @@ async function organizer(env:Env,ctx:CommunityContext) {
     const actor=await captureWebRaidPlanner340(env,ctx);
     const roles=await guildCalendarRolesNow219(env,actor.id,actor.guild);
     if(!roles.scheduleRaid&&!ctx.facts.organizerListed)return null;
-    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles):none;
+    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles,titan):none;
     return {actor,history};
   }catch{return null;}
 }
@@ -88,7 +88,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   try{
     // All three invited accounts plan together. Wider calendar access and
     // attendance history still require their own current authority.
-    const authority=pilot&&!titanPilot?null:await organizer(env,ctx);
+    const authority=pilot&&!titanPilot?null:await organizer(env,ctx,pilot);
     const access=pilot?(titanPilot?{actor:null,history:{sql:"'[]'",values:[]}}:null):authority;
     const history=pilot&&authority?.actor?{sql:`CASE WHEN ${guildActorFence219(env,authority.actor,1)} THEN ${authority.history.sql} ELSE '[]' END`,values:authority.history.values}:access?.history;
     check();

@@ -3,6 +3,7 @@ import { rolesFor402, flexFor402 } from "./titan-roles402.js";
 import { raidArt357 } from "./raid-art357.js";
 import { sharedDrafts402 } from "./titan-shared402.js";
 import { mountAnalysis400 } from "./titan-analysis400.js";
+import { applicants406 } from "./titan-applicants406.js";
 import { bosses404 } from "./titan-bosses404.js";
 
 const raids=[[40,"Onyxia’s Lair"],[20,"Hyjal Summit"],[10,"Barrow Deeps"]];
@@ -205,34 +206,38 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
   const actions=h("div",{class:"btn-row"}),view=h("div",{class:"wa-stack"});
   shell.append(status,actions,view);
   body.append(shell);
-  let current,busy=false,analysis=false;
+  let current,busy=false,page="mine";
   const button=(text,onclick)=>h("button",{class:"btn small",type:"button",text,onclick});
   function render(info) {
     const editor=survey(h,info,request,publicPoll);
     const plan=h("div");
+    const active=()=>live()&&current===info;
+    const directory=publicPoll&&info.organizer ? applicants406(h,info.responses,active) : null;
     let mounted=false;
     function show(next){
       if(!live()||info!==current)return;
-      analysis=next&&info.organizer;
-      edit.setAttribute("aria-pressed",String(!analysis));
-      results.setAttribute("aria-pressed",String(analysis));
-      view.replaceChildren(analysis?plan:editor);
-      if(analysis&&!mounted){
-        const active=()=>live()&&current===info;
+      page=info.organizer && (next==="plan" || (next==="applicants" && directory)) ? next : "mine";
+      edit.setAttribute("aria-pressed",String(page==="mine"));
+      results.setAttribute("aria-pressed",String(page==="plan"));
+      applicants.setAttribute("aria-pressed",String(page==="applicants"));
+      view.replaceChildren(page==="applicants"?directory.view():page==="plan"?plan:editor);
+      if(page==="plan"&&!mounted){
         const store=sharedDrafts402({viewer:info.viewer,shared:info.shared,
           request:payload=>api("POST","/api/community/raid-planning",{action,...payload},{live:active,keepalive:payload.mode==="saveLineup"})});
-        mountAnalysis400(plan,{h,viewer:info.viewer,people:info.responses,live:active,store,publicPoll});
+        mountAnalysis400(plan,{h,viewer:info.viewer,people:info.responses,live:active,store,publicPoll,directory406:directory});
         const timer=setInterval(()=>{
           if(!active()||!shell.isConnected){clearInterval(timer);return;}
-          if(analysis&&!document.hidden)void store.refresh();
+          if(page==="plan"&&!document.hidden)void store.refresh();
         },45000);
         mounted=true;
       }
     }
-    const edit=button("My reply",()=>show(false));
-    const results=button("Plan groups ("+(info.responses?.length||0)+")",()=>show(true));
-    actions.replaceChildren(edit,...(info.organizer?[results]:[]),button("Reload saved replies",()=>request("read")));
-    show(analysis);
+    const edit=button("My reply",()=>show("mine"));
+    const count=" ("+(info.responses?.length||0)+")";
+    const applicants=button("All applicants"+count,()=>show("applicants"));
+    const results=button("Plan groups"+count,()=>show("plan"));
+    actions.replaceChildren(edit,...(directory?[applicants]:[]),...(info.organizer?[results]:[]),button("Reload saved replies",()=>request("read")));
+    show(page);
   }
   async function request(mode,extra={}){
     if(busy||!live())return;
