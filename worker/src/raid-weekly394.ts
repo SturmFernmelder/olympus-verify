@@ -10,7 +10,7 @@ import {captureWebRaidPlanner340,weeklyViewer394,titanViewer404} from './raid-we
 import {guildActorFence219,guildCalendarRolesNow219} from './guild-command-authority219';
 import {eventParticipantNameSql226} from './guild-event-owner226';
 import {zoneList380} from './raid-zones380';
-import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400,titanPrefix404,titanSource404,titanEvidencePrefix409} from './raid-weekly-data394';
+import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400,titanPrefix404,titanSource404,titanEvidencePrefix409,titanLogPrefix410,titanArchivePrefix410} from './raid-weekly-data394';
 import {invited400,titanAnswer400,titanAnswer404,titanProfile404,character400,person400} from './raid-titan400';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {sharedLineups402,lineupRead402,lineupView402,verified402,standing402 as standing} from './raid-titan-lineups402';
@@ -72,7 +72,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   const id=s.discordId,titanPilot=await invited400(id);
   check();
   if(((pilot&&!publicPoll)||analysis)&&!titanPilot)return denied();
-  if(publicPoll&&mode==='importLogSummary'&&!new URL(request.url).search){
+  if(publicPoll&&(mode==='importLogSummary'||mode==='extendLogSummary')&&!new URL(request.url).search){
     if(!titanPilot)return denied();
     return seedTitan409(env,ctx,b);
   }
@@ -102,12 +102,17 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     const history=pilot&&authority?.actor?{sql:`CASE WHEN ${guildActorFence219(env,authority.actor,1)} THEN ${authority.history.sql} ELSE '[]' END`,values:authority.history.values}:access?.history;
     check();
     const gate=access?.actor?guildActorFence219(env,access.actor,1):access?'1':'0';
+    // A missing respondent membership withholds private attendance. It does
+    // not erase independent participation already reviewed for this poll.
+    const logAccess=analysis&&authority?.actor&&'logs' in authority.history&&authority.history.logs
+      ?guildActorFence219(env,authority.actor,1):'0';
+    const archiveAccess=authority&&'archive' in authority.history&&authority.history.archive;
     let people:D1PreparedStatement|undefined;
     if(access){
       // One snapshot for the entire poll. Recheck account incarnation, active
       // privacy generation and website eligibility for every respondent.
       const extra=pilot?`w.key,w.value->>'ref402' AS ref402,w.value->>'profile' AS profile,${verified402} AS verified,`:'';
-      people=env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,${analysis?evidenceSql409:''}
+      people=env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} AS name,${analysis?evidenceSql409(logAccess,!!archiveAccess):''}
         ${extra}${columns},${history!.sql} AS history ${publicPoll?titanSource404:pilot?titanSource400:weeklySource394}
         AND (${gate}) AND ${standing('?1')}
         AND u.in_server=1 AND u.denied=0 AND (ps394.subject_id IS NULL OR ps394.state='active')
@@ -117,7 +122,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
     // saved lineups or enters the form's write path, even on refresh.
     if(analysis){
       if(!titanPilot||!people)return denied();
-      const result=await readAnalysis409(env,ctx,id,viewer,people);
+      const result=await readAnalysis409(env,ctx,id,viewer,people,logAccess);
       check();
       return result===FENCE_REFUSED?denied():apiJson(result);
     }
@@ -144,8 +149,13 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
       const data=titan?`json_set(?5,'$.ref402',coalesce((SELECT coalesce(value->>'ref402','')
         FROM site_settings WHERE key=?4 AND updated_by=?1 AND value->>'retain'>unixepoch()
         AND value->>'hours' IS NOT NULL),lower(hex(randomblob(16)))))`:'?5';
+      // A replayed log must never follow an account across a withdrawal.
+      // An ordinary edit retains the first known continuous answer boundary.
+      const withSince=publicPoll&&choice?`json_set(${data},'$.since410',coalesce((
+        SELECT coalesce(value->>'since410',0) FROM site_settings WHERE key=?4
+          AND updated_by=?1 AND value->>'retain'>unixepoch() AND value->>'hours' IS NOT NULL),unixepoch()))`:data;
       const save=env.DB.prepare(`INSERT INTO site_settings(key,value,updated_by,updated_at)
-        SELECT ?4,json_set(${data},'$.retain',unixepoch()+31536000),?1,unixepoch()
+        SELECT ?4,json_set(${withSince},'$.retain',unixepoch()+31536000),?1,unixepoch()
         WHERE ${fence} AND ${standing('?1')} ${match} AND coalesce((
           SELECT value->>'revision' FROM site_settings WHERE key=?4 AND updated_by=?1
           AND value->>'retain'>unixepoch()),0)=?6
@@ -158,10 +168,12 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
       // A successful withdrawal retires its log supplement too. Require
       // the preceding compare-and-set and this exact withdrawal marker.
       if(publicPoll&&mode==='withdraw')writes.push(env.DB.prepare(`DELETE FROM site_settings
-        WHERE changes()=1 AND key=?1 AND updated_by=?2 AND EXISTS(
+        WHERE changes()=1 AND (key=?1 OR (key>=?5 AND key<?5||'~') OR (key>=?6 AND key<?6||'~'))
+          AND updated_by=?2 AND EXISTS(
           SELECT 1 FROM site_settings t WHERE t.key=?3 AND t.updated_by=?2
           AND t.value->>'revision'=?4 AND t.value->>'hours' IS NULL)`)
-        .bind(titanEvidencePrefix409+key.slice(titanPrefix404.length),id,key,revision));
+        .bind(titanEvidencePrefix409+key.slice(titanPrefix404.length),id,key,revision,
+          titanLogPrefix410+key.slice(titanPrefix404.length)+':',titanArchivePrefix410+key.slice(titanPrefix404.length)+':'));
       const written=await admitted(env,ctx,[...writes,...reads]);
       if(written===FENCE_REFUSED)return changed();
       result=written.slice(writes.length);

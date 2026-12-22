@@ -330,18 +330,51 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
       seeded.status===200&&seeded.data.imported===1&&(await send(seed)).status===409&&
       summary?.[10]===1&&summary[20]===2&&summary[40]===1&&summary.pulls===10&&summary.retain>now&&!('seat' in summary)&&
       JSON.stringify((await packed(communityScopedExportPlan))?.logParticipation)===JSON.stringify(summary),seeded.status);
+    const extend={mode:'extendLogSummary',viewer:view.viewer};
+    await sql(`UPDATE site_settings SET value=json_set(value,'$.retain',updated_at+35*86400)
+      WHERE key GLOB 'raid-tools343:titanEvidence409:*' AND updated_by=?`,member.account).run();
+    const deniedExtension=await send({...extend,viewer:officer.viewer},officerCookie);
+    const extension=await send(extend);
+    const extended=(await packed()).logParticipation;
+    check('only the owner can extend a live .409 supplement once, capped at the lifetime of this reply',
+      deniedExtension.status===403&&extension.status===200&&extension.data.extended===1&&
+      extended.retain===summary.retain&&(await send(extend)).status===409,JSON.stringify(extension.data));
+    const currentLinks=(await sql("SELECT name_key FROM characters WHERE discord_id=? AND status='member'",member.account).all()).results;
+    try{
+      await sql("UPDATE characters SET status='queued' WHERE discord_id=? AND status='member'",member.account).run();
+      const unlinked=await inspect(),app=unlinked.responses?.[0];
+      check('the invited officer sees reviewed logs for an unlinked applicant without assuming event history',
+        currentLinks.length>0&&unlinked.canReadHistory===true&&app?.attendance===null&&app.evidence?.[20]===2&&
+        app.history.length===0&&!JSON.stringify(unlinked).includes(member.account));
+    }finally{
+      for(const link of currentLinks)await sql("UPDATE characters SET status='member' WHERE name_key=?",link.name_key).run();
+    }
     const noHistory=await inspect({...env,COMMUNITY_FEATURES:'events'});
     check('withheld history hides imported participation without denying authorized availability analysis',
-      noHistory.ok&&noHistory.responses.length===1&&noHistory.responses[0].attendance===null&&noHistory.responses[0].evidence===null);
+      noHistory.ok&&noHistory.canReadHistory===false&&noHistory.responses.length===1&&noHistory.responses[0].attendance===null&&noHistory.responses[0].evidence===null);
     await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
       person,prior:shared.data,packed,inspect});
     check('import and analysis refreshes preserve every submission and lineup byte for byte',before===await snapshot());
+    const source=await sql("SELECT key FROM site_settings WHERE key GLOB 'raid-tools343:titan404:*' AND updated_by=?",member.account).first();
+    const suffix=source.key.slice('raid-tools343:titan404:'.length);
+    const seat=JSON.parse((await proof()).value).seat;
+    const dayKey='raid-tools343:titanLog410:'+suffix+':20:2026-12-22';
+    const previousKey='raid-tools343:titanArchive410:'+suffix+':40:'+now;
+    for(const [key,value] of [[dayKey,{seat,at:now-10,size:20}],[previousKey,{at:now-86400,size:40}]]){
+      await sql("INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,?,?,?)",
+        key,JSON.stringify({...value,retain:now+10000}),now,member.account).run();
+    }
+    const days=(await inspect()).responses[0].evidence,copy410=await packed();
+    check('separate automatic raid days and archived public positives have human-readable respondent exports',
+      days?.[20]===3&&days.recent===now-10&&days.archived?.[40]===1&&
+      copy410.logDays?.length===1&&copy410.previousRaids?.length===1&&!JSON.stringify(copy410).includes(seat));
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
     await legacy(off);
     check('analysis follows changed answers and a rejected withdrawal cannot remove log participation',
       (await inspect()).responses[0].hours===off&&(await remove(initial.data.revision)).status===409&&!!await proof());
     check('an unanswered legacy reply can be withdrawn, revoking planning and export access without changing the pilot',
-      (await remove(mine.revision)).status===200&&!await proof()&&!(await inspect()).responses.length&&
+      (await remove(mine.revision)).status===200&&!await proof()&&
+      !await sql("SELECT 1 FROM site_settings WHERE key IN (?,?)",dayKey,previousKey).first()&&!(await inspect()).responses.length&&
       (await read(memberCookie)).mine===null&&!(await read()).responses.length&&
       (await send({...plan,revision:made.data.revision})).status===409&&!(await packed())&&
       !(await packed(communityScopedExportPlan))&&(await pilot()).revision===current.revision);

@@ -780,6 +780,11 @@ async function route(request: Request, env: Env, path: string, schemaReady = tru
     if (query.has("cacheOnly242") || query.has("keyVersion") || (body !== null && typeof body === "object" && "keyVersion" in body)) {
       const versions=query.getAll('keyVersion');
       const standingBindings = versions[0]==='promotion-observations-v2' && query.get('standingBindings')==='1' && query.size===2;
+      if(request.method==='POST' && path==='/ingest/raid-participation' && query.size===1 &&
+        versions.length===1 && versions[0]==='raid-log-v1' && body!==null && !('keyVersion' in body)){
+        const {receiveRaidLogs410}=await import('./raid-logs410');
+        return receiveRaidLogs410(env,body);
+      }
       if(request.method==='POST' && path==='/queue/desktop-standing' && query.size===1 && versions[0]==='desktop-standing-v1'){
         const {desktopStanding}=await import('./promotion-observations');
         return desktopStanding(env,body);
@@ -897,7 +902,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-22.409 insights";
+const BUILD = "2026-12-22.410 participation";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

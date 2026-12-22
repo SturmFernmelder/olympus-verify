@@ -217,10 +217,10 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
     const editor=survey(h,info,request,publicPoll);
     const plan=h("div");
     const active=()=>live()&&current===info;
-    const directory=publicPoll&&info.organizer ? applicants406(h,info.responses,active) : null;
+    const directory=publicPoll&&info.organizer ? applicants406(h,info.responses,active,id=>show("analysis",id)) : null;
     let closeReport;
     let mounted=false;
-    function show(next){
+    function show(next,reviewId){
       if(!live()||info!==current)return;
       closeReport?.();
       closeReport=null;
@@ -232,7 +232,7 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
       if(page==="analysis"){
         const report=h("section",{class:"tv409","aria-label":"Titan Vanguard raid analysis"});
         view.replaceChildren(report);
-        closeReport=insights409(report,{h,account,viewer:info.viewer,active,api});
+        closeReport=insights409(report,{h,account,viewer:info.viewer,active,api,reviewId});
         return;
       }
       view.replaceChildren(page==="applicants"?directory.view():page==="plan"?plan:editor);

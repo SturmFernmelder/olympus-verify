@@ -15,14 +15,14 @@ export const goals409 = {
 const roles = Object.keys(goals409[10]);
 const minimumRanged = {10:2,20:5,40:0};
 const volunteer = (p, size) => p.lead?.includes(size) ?? false;
-const previous = (p, size) => p.history?.includes(size) || p.evidence?.[size] > 0 ||
+const previous = (p, size) => p.history?.includes(size) || p.evidence?.[size] > 0 || p.evidence?.archived?.[size] > 0 ||
   p.attendance?.[size]?.attended > 0;
 const count = (a, test) => a.filter(test).length;
 
 // Two sources can describe the same kill. A prior is one person, and the
 // larger sample (never their sum) is only a tie-break between returners.
 function experience(p, size) {
-  const visits = Math.max(p.attendance?.[size]?.attended || 0, p.evidence?.[size] || 0);
+  const visits = Math.max((p.attendance?.[size]?.attended || 0) + (p.evidence?.archived?.[size] || 0), p.evidence?.[size] || 0);
   return previous(p,size) ? 1000 + Math.min(visits,5) * 10 : 0;
 }
 

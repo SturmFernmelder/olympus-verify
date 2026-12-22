@@ -69,6 +69,7 @@ jobs:
           (
             set -e
             node scripts/qualification-workerd.cjs --group raidPlanner
+            node tests/raid_log410_workerd_test.cjs
             node tests/raid_delete_cancelled398_workerd.cjs
             node tests/event_notice384_workerd_test.cjs
             node tests/raid_roster_view382.cjs

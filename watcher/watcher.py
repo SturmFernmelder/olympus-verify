@@ -10,6 +10,8 @@ What it does, forever, politely:
      (the addon reads it at the next login or /reload and fires the invites on the officer's key press)
   4. tells the Worker, on that same poll, whether this officer's game client is in the world, so /verify names an
      officer who can actually receive the whisper
+  5. with an explicit local marker and the pinned observing GM, reports completed raid participation
+     using short-lived player references in a separate background reader
 
 It never touches the game client, never sends input, never keeps the client awake. It reads files WoW writes and
 writes one data file WoW reads at load time — the same contract every addon-companion app uses.
@@ -35,6 +37,7 @@ import stat
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -62,6 +65,7 @@ import promotion_resume322
 import veteran_staging
 import desktop_standing
 import promotion_observations322
+import raid_log_upload410
 import initiate_view
 import native_rank_attestation  # noqa: E402
 import officer_invites233  # noqa: E402
@@ -121,7 +125,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.60"
+WATCHER_VERSION = "0.6.61"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -298,6 +302,7 @@ class Worker:
         self.opener = urllib.request.build_opener(NoRedirect())
         self.pause_state: State | None = None  # set by Watcher, so the pause lives in the state file
         self._pause: dict[str, Any] = {"worker_retry_at": 0, "worker_retry_status": None}
+        self.pause_peer410: Worker | None = None
 
     def _pause_data(self) -> dict[str, Any]:
         return self.pause_state.d if self.pause_state is not None else self._pause
@@ -343,6 +348,13 @@ class Worker:
     def paused(self) -> dict[str, Any] | None:
         """The pause in force as the failure value call() returns, or None when requests may go out."""
         pause = self._pause_data()
+        peer = getattr(self, 'pause_peer410', None)
+        if peer is not None:
+            # A separate opener cannot bypass either transport's pause. Only
+            # the main loop persists a new deadline in the custody journal.
+            other = peer._pause_data()
+            if float(other.get('worker_retry_at') or 0) > float(pause.get('worker_retry_at') or 0):
+                pause = other
         until = float(pause.get("worker_retry_at") or 0)
         if until <= time.time():
             return None
@@ -421,6 +433,8 @@ class Worker:
                 with self.opener.open(req, timeout=45 if isolated else 20) as res:
                     try:
                         limit = STRICT_DISPLAY_MAX_BYTES if path == STRICT_DISPLAY_PATH else launch_operations229.MAX_BYTES if log_path == "/queue/launch-operations" else None
+                        if path == raid_log_upload410.PATH:
+                            limit = 4096
                         payload = res.read(limit + 1) if limit is not None else res.read()
                         if limit is not None and len(payload) > limit:
                             return False, "invalid_response"
@@ -3923,6 +3937,7 @@ class Watcher:
 
     def require_launch_worker(self) -> None:
         self._role_wake_startup264 = None
+        self._raid_log_startup410 = None
         if not self.membership_only:
             return
         for attempt in range(3):
@@ -3941,10 +3956,56 @@ class Watcher:
         build = re.fullmatch(r"\d{4}-\d{2}-\d{2}\.(\d{1,6})(?: .*)?", response.get("build", "")) if isinstance(response.get("build"), str) else None
         if build is not None and int(build[1]) >= 264:
             self._role_wake_startup264 = self._delivery_binding()
+            if int(build[1]) >= 410:
+                self._raid_log_startup410 = self._role_wake_startup264
+
+    def _start_raid_logs410(self, stop: threading.Event) -> None:
+        binding = getattr(self, '_raid_log_startup410', None)
+        if not (self.membership_only and binding and raid_log_upload410.enabled()):
+            return
+        worker = Worker(self.worker.base, self.worker.token)
+        worker.membership_only = True
+
+        def active():
+            return (not stop.is_set() and not self._custody_halted and self.membership_only is True
+                    and self.worker.membership_only is True and self._delivery_binding() == binding
+                    and worker.base == self.worker.base and worker.token == self.worker.token)
+
+        def pinned(guid):
+            return hashlib.sha256(('prime-guild-master|1|' + guid).encode()).hexdigest() == PRIME_GUILD_MASTER_PIN
+
+        if not active() or not isinstance(self.secret, str) or not self.secret:
+            return
+        worker.pause_peer410 = self.worker
+        self.worker.pause_peer410 = worker
+        self._raid_worker410 = worker
+        reader = raid_log_upload410.Reporter(self.logs_dir, pinned, worker, self.secret, active, log)
+        threading.Thread(target=reader.run, args=(stop,), name='raid-participation', daemon=True).start()
+
+    def _persist_raid_pause410(self) -> None:
+        secondary = getattr(self, '_raid_worker410', None)
+        if secondary is None or self._ack_settlement_pending is not None:
+            return
+        deadline = secondary._pause_data()['worker_retry_at']
+        if deadline > max(time.time(), float(self.state.d.get('worker_retry_at') or 0)):
+            self.state.d['worker_retry_at'] = deadline
+            self.state.d['worker_retry_status'] = secondary._pause_data()['worker_retry_status']
+            self._save_state280()
 
     def run(self) -> None:
         self.require_launch_worker()
         log(f"watcher {WATCHER_VERSION}: watching {self.chat_log} and {self.sv_file}")
+        stop = threading.Event()
+        try:
+            try:
+                self._start_raid_logs410(stop)
+            except Exception:
+                log("Optional raid participation reader could not start")
+            self._run_loop()
+        finally:
+            stop.set()
+
+    def _run_loop(self) -> None:
         def savedvars_lane():
             try:
                 self.check_savedvars()
@@ -3962,6 +4023,7 @@ class Watcher:
                 prefix_started = time.monotonic()
                 self.recover_local_settlement()
                 self._require_custody_continuation()
+                self._persist_raid_pause410()
                 if self.membership_only:
                     savedvars_lane()
                     selected = getattr(self, 'launch_selected', None)
