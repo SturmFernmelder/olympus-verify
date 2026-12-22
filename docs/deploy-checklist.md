@@ -2,6 +2,12 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .406 · Titan Vanguard applicant review · 21 December 2026
+
+- Compare all public and pilot Titan submission and shared lineup records before and after rollout. No migration, new bindings, Discord actions or changed permissions. Roll back to .405 without changing any records if needed.
+- Verify all three planners in Workerd and deny a different administrator. With attendance access withheld, show unavailable history. With access, count only recorded attendance and explicit no-shows from eligible completed raids.
+- In the live poll, open All applicants, filter by name, inspect a complete submission with all three schedules, then return to Plan groups and check that a name opens independently of the selection box. Keep drafts and responses untouched.
+
 ## Build .405 · Discord cancellation confirmation · 21 December 2026
 
 - Compare retained events, signups, assignments, attendance and original listing receipts before and after deployment. Do not reopen or republish a date for verification. Inspect the three January 8–10 receipts and the scheduled callback. Existing closed receipts require no changes.

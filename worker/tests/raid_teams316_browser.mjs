@@ -558,7 +558,7 @@ const server=http.createServer(async(req,res)=>{
   if(['/static/titan400.css','/static/titan-analysis400.css'].includes(req.url)){
     res.setHeader('Content-Type','text/css');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
   }
-  if(['/static/titan400.js','/static/titan-bosses404.js','/static/titan-analysis400.js','/static/titan-drafts401.js','/static/titan-roles402.js','/static/titan-week402.js','/static/titan-shared402.js','/static/weekly-time394.js','/static/weekly-availability394.js','/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js','/static/attendance-import397.js','/static/raid-log397.js','/static/attendance-overview399.js'].includes(req.url)){
+  if(['/static/titan400.js','/static/titan-applicants406.js','/static/titan-schedules406.js','/static/titan-bosses404.js','/static/titan-analysis400.js','/static/titan-drafts401.js','/static/titan-roles402.js','/static/titan-week402.js','/static/titan-shared402.js','/static/weekly-time394.js','/static/weekly-availability394.js','/static/raid-art357.js','/static/raid-ui357.js','/static/raid-groups376.js','/static/raid-composition394.js','/static/attendance-import397.js','/static/raid-log397.js','/static/attendance-overview399.js'].includes(req.url)){
     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(await fs.readFile(new URL(req.url.slice(8),assets)));return;
   }
   if(/^\/static\/wow\/(?:talents\/)?[a-z0-9_-]+\.(?:jpg|png|woff2)$/.test(req.url)){

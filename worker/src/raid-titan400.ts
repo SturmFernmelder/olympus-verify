@@ -75,14 +75,23 @@ export function titanProfile404(profile:string){
   return p;
 }
 type PilotRow={ref402?:string;name:string;profile:string;verified:number;key:string;hours:string;sizes:string;zone:string;history:string;updated:number};
+type Attendance406={responses:number;attended:number;noShows:number;lastAttended:number|null;lastNoShow:number|null};
 export async function person400(r:PilotRow,viewer:string) {
   const p=titanProfile404(r.profile);
+  // An empty array is the existing no-history-authority marker, also used
+  // internally by draft validation. Only a successful planner read can
+  // produce an object, including an empty one for no matching dates.
+  const counts=JSON.parse(r.history) as Record<number,Attendance406>|[];
+  const sizes=JSON.parse(r.sizes) as number[],all=[10,20,40];
+  const attendance=Array.isArray(counts)?null:Object.fromEntries(all.map(n=>[n,
+    counts[n]??{responses:0,attended:0,noShows:0,lastAttended:null,lastNoShow:null}]));
+  const history=all.filter(n=>sizes.includes(n)&&(attendance?.[n]?.attended??0)>0);
   // Persisted seats belong to the chosen character on this account. A new
   // character or loss of a verified link requires a fresh organizer choice.
   const id=(await digest(JSON.stringify(['draft401',viewer,r.key,p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
   const sharedId=(await digest(JSON.stringify(['titan402',r.key,r.ref402??'',p.first,p.last,p.guild,p.cls,p.linked,r.verified]))).slice(0,24);
   return {id,sharedId,accountLabel:r.name,name:p.first+' '+p.last,
-    verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
-    lead:p.lead,other:p.other,otherTeams:p.otherTeams??{},standby:p.standby,notes:p.notes,sizes:JSON.parse(r.sizes),history:JSON.parse(r.history),
+    linked:p.linked===true,verified:r.verified===1,first:p.first,last:p.last,guild:p.guild,cls:p.cls,spec:p.spec,role:p.role,flex:p.flex,
+    lead:p.lead,other:p.other,otherTeams:p.otherTeams??{},standby:p.standby,notes:p.notes,sizes,history,attendance,
     hours:r.hours,zone:r.zone,updated:r.updated,clears:p.clears as Record<string,string[]>|undefined,holidays:p.holidays as Record<string,string>|undefined};
 }

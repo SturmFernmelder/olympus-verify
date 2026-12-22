@@ -113,3 +113,87 @@
   .tva400 button { min-height:44px }
   .tva400 .tva-row > .btn { flex:auto }
 }
+
+/* Titan Vanguard • applicant review. Keep the name action distinct from the lineup checkbox. */
+.tv400 .tva-directory406,.tv400 .tva-detail406 {
+  min-width:0; overflow-wrap:anywhere; color:#f4ead6; line-height:1.4;
+  font-variant-numeric:tabular-nums;
+}
+.tv400 .tva-directory406,.tv400 .tv406-body {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:.85rem;
+}
+.tv400 :is(.tva-directory406,.tva-detail406) :is(h3,h4,p,dl,dd,ul) { margin:0 }
+.tv400 :is(.tva-directory406,.tva-detail406) h3 { font:1.45rem/1.25 var(--title); color:var(--gold) }
+.tv400 .tv406-body > h4 { margin-top:.55rem; color:var(--gold); font:1.22rem/1.25 var(--title) }
+.tv400 :is(.tva-directory406,.tva-detail406) small { display:block; color:var(--muted); font-size:.9rem }
+.tv400 .tv406-bar,.tv400 .tva-week header { display:flex; gap:.5rem; flex-wrap:wrap; justify-content:space-between; align-items:center }
+.tv400 .tv406-bar strong { color:#93e7d0 }
+.tv400 :is(.tv406-bar strong,.tv406-row small).tv406-warn { color:#ffb083; font-weight:bold }
+.tv400 .tv406-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.75rem; align-items:end }
+.tv400 .tva-directory406 label { display:grid; gap:.24rem; min-width:0; color:var(--gold-soft) }
+.tv400 .tva-directory406 :is(select,input,.btn) { min-width:0; width:100%; min-height:2.5rem; box-sizing:border-box }
+.tv400 .tva-directory406 select:disabled { opacity:.52 }
+.tv400 .tv406-results { border:1px solid var(--line); border-radius:5px; background:#0d0d11c9 }
+.tv400 .tv406-results > p { padding:1rem }
+.tv400 .tv406-row {
+  display:grid; align-items:center; gap:.85rem; padding:.75rem;
+  grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));
+}
+.tv400 .tv406-row + .tv406-row { border-top:1px solid #473d2f }
+.tv400 .tv406-row:nth-child(even) { background:#201d1c7d }
+.tv400 .tv406-row:is(:hover,:focus-within) { background:#624a272e }
+.tv400 .tv406-person,.tv400 .tv406-heading { display:flex; align-items:center; gap:.75rem }
+.tv400 :is(.tv406-person,.tv406-heading) img { flex:none }
+.tv400 .tva-open406 {
+  display:inline; padding:.15rem 0; margin:0; background:none; border:0; color:var(--gold);
+  font:inherit; font-weight:bold; text-align:left; text-decoration:underline; text-underline-offset:.2em;
+  text-decoration-color:#ba9b58a8; cursor:pointer; white-space:normal; overflow-wrap:anywhere;
+}
+.tv400 .tva-open406:hover { color:#fff5c9; text-decoration-color:currentColor }
+.tv400 .tva-open406:focus-visible,.tv400 :is(.tva-directory406,.tva-detail406) :focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+.tv400 dialog.tva-detail406 {
+  padding:0; width:min(72rem,95vw); max-width:95vw; max-height:90vh; max-height:90dvh; margin:auto;
+  background:linear-gradient(135deg,#211c18,#121217 55%); border:1px solid #a98a4b; border-radius:7px;
+  box-shadow:0 1.1rem 4rem #000c; overscroll-behavior:contain; overflow:auto;
+}
+.tv400 .tva-detail406::backdrop { background:#030508cb }
+.tv400 .tv406-heading {
+  position:sticky; top:0; z-index:1; background:linear-gradient(100deg,#302619,#141419);
+  border-bottom:1px solid #836c43; padding:.8rem 1rem;
+}
+.tv400 .tv406-heading .btn { margin-left:auto; flex:none }
+.tv400 .tv406-body { padding:clamp(.7rem,2vw,1.25rem) }
+.tv400 .tv406-facts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.8rem }
+.tv400 .tva-detail406 dt { color:var(--gold-soft); font-size:.92rem }
+.tv400 .tv406-notes,.tv400 .tva-week { background:#101116; padding:.85rem; border:1px solid #514333; border-radius:5px }
+.tv400 .tv406-notes p { white-space:pre-wrap; margin-top:.25rem }
+.tv400 .tv406-cards,.tv400 .tva-schedules { display:grid; gap:.7rem; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.tv400 .tv406-raid ul { padding-left:1.25rem }
+.tv400 .tv406-raid summary { margin-top:.35rem; cursor:pointer; color:var(--gold-soft) }
+.tv400 .tv406-history > div,.tv400 .tva-week dl > div {
+  display:grid; gap:.6rem; padding:.45rem 0; border-top:1px solid #40372b; grid-template-columns:5rem minmax(0,1fr);
+}
+.tv400 .tv406-history dd { text-align:right }
+.tv400 .tva-week header { color:var(--gold-soft) }
+.tv400 .tva-week header h4 { font-size:1.03rem }
+.tv400 .tva-week dl { margin-top:.65rem }
+.tv400 .tva-week dl > div { grid-template-columns:2.4rem minmax(0,1fr) }
+.tv400 .tva-slot + .tva-slot { margin-top:.45rem }
+@media (max-width:70rem) {
+  .tv400 .tv406-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+}
+@media (max-width:54rem) {
+  .tv400 :is(.tv406-grid,.tv406-row,.tv406-facts) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .tv400 :is(.tv406-cards,.tva-schedules) { grid-template-columns:minmax(0,1fr) }
+  .tv400 .tv406-heading { flex-wrap:wrap; gap:.45rem }
+  .tv400 .tv406-heading > div { flex:1 1 9rem }
+  .tv400 .tva-open406 { min-height:2.6rem }
+}
+@media (max-width:34rem) {
+  .tv400 .tv406-row { grid-template-columns:minmax(0,1fr); gap:.5rem }
+  .tv400 .tv406-heading img { display:none }
+  .tv400 .tv406-heading { padding:.6rem }
+}
+@media (max-width:23rem) {
+  .tv400 .tv406-grid { grid-template-columns:minmax(0,1fr) }
+}

@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".406", date: "2026-12-21", lines: [
+    "The three Titan Vanguard planners can now open a complete submission by name, compare weekly and holiday hours, and filter applicants by raid, class, role and attendance. Viewing a submission leaves the lineup unchanged."
+  ]},
   {build: ".405", date: "2026-12-21", lines: [
     "When Discord accepts a cancellation, Olympus now checks the original event on the minute calendar schedule. Temporary read failures get another check without resending the cancellation or changing signups."
   ]},
