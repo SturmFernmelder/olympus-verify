@@ -1,6 +1,6 @@
 export async function checkTitan400(root,check,until) {
   const {default:{S,community}}=await import("/fixture-event-ui.js");
-  const orig=location.href,before=window.fetch,user={id:"pilot"},app=document.createElement("div");
+  const orig=location.href,before=window.fetch,realNow=Date.now,user={id:"pilot"},app=document.createElement("div");
   const prior={user:S.user,signedIn:S.signedIn,community:S.community,denied:S.denied};
   const context={subject:{discordId:user.id},features:{events:true},
     capabilities:{applicantWrite:true,armyRead:true,confirmedGuildData:true}};
@@ -52,6 +52,7 @@ export async function checkTitan400(root,check,until) {
         if(b.viewer!==viewer||b.revision!==revision||b.action!==(publicPoll?"titan404":"titan400"))throw Error("unsafe write");
         revision++;
         mine=b.mode==="save"?{...b.answer,updated:1700000000}:null;
+        if(mine)delete mine.noRegularHours;
       }
       const organizer=!publicPoll||planner;
       return Response.json({ok:true,account:user.id,viewer,mine,revision,shared:organizer?shared:undefined,titanPilot:allowed,
@@ -109,7 +110,7 @@ export async function checkTitan400(root,check,until) {
     check("submit private reply by size and preserve leadership, linked status and time",writes.length===1&&mine.linked&&
       mine.hours[0]==="1"&&mine.hours[66]==="1"&&mine.hours[90]==="0"&&mine.sizes.join()==="20"&&mine.lead.join()==="20"&&
       mine.other.join()==="40"&&mine.otherTeams[40]==="olympus"&&!(10 in mine.otherTeams)&&mine.zone==="Asia/Kathmandu"&&
-      !("clears" in mine)&&!el(".tv-raid fieldset"));
+      !("clears" in mine)&&!("noRegularHours" in writes[0].answer)&&!("holidays" in writes[0].answer)&&!el(".tv-raid fieldset"));
     const savedReply=mine;
     mine={...mine,otherTeams:undefined,cls:"paladin",spec:"holy",role:"melee",flex:[]};
     await go("titan-vanguard");
@@ -208,6 +209,8 @@ export async function checkTitan400(root,check,until) {
     await go("titan-vanguard");
     check("uninvited direct access displays no form or data",app.textContent.includes("invitation only")&&!el(".tv-form,.tva400")&&writes.length===2);
     publicPoll=true;viewer="C".repeat(22);revision=0;
+    // Exercise both required weeks even when this test runs after the holidays.
+    Date.now=()=>Date.parse("2026-12-23T16:00:00Z");
     const path="titan-vanguard-poll",christmas="2026-12-21",newYear="2026-12-28",none="0".repeat(168);
     const tab=name=>el('[aria-label="Edit '+name+'"]');
     const hours=()=>all('.tv-hours button[aria-pressed="true"]').length;
@@ -249,6 +252,18 @@ export async function checkTitan400(root,check,until) {
     given.value="Another";given.dispatchEvent(new Event("input",{bubbles:true}));
     check("changing a manual name also clears experience",!marked(20).length&&!noneYet(10).checked);
     pick("Character","Test Player");noneYet(10).click();encounters(20)[0].click();
+    const blocked=(name,expectedWrites)=>writes.length===expectedWrites&&document.activeElement===tab(name)&&
+      tab(name).textContent.includes("Required · Unanswered")&&app.innerText.includes(name+" needs an answer");
+    tab("New Year’s week").click();button("Save my reply").click();
+    check("blank public schedules focus the first missing week without submitting",
+      blocked("Usual week",2)&&!button("Skip this week")&&all(".tv-required").length===6);
+    button("No regular hours").click();button("Save my reply").click();
+    check("no regular hours still needs a separate Christmas answer and cannot be copied as a negative",
+      blocked("Christmas week",2)&&button("Copy usual hours").disabled&&tab("Usual week").textContent.includes("Answered · No regular hours"));
+    tab("Usual week").click();
+    el(".tv-hours button").click();el(".tv-hours button").click();
+    button("Save my reply").click();
+    check("clearing the last usual hour requires a new explicit choice",blocked("Usual week",2));
     pick("Days","0");button("Add hours").click();
     tab("Christmas week").click();
     check("blank Christmas week ignores usual hours and shows exact local dates",
@@ -258,9 +273,10 @@ export async function checkTitan400(root,check,until) {
     check("Christmas Sunday overnight range stops before next Monday without wrapping",
       hours()===8&&all(".tv-day")[0].querySelectorAll('[aria-pressed="true"]').length===4&&
       all(".tv-server")[6].textContent.includes("Dec 28"));
-    tab("New Year’s week").click();
-    button("Unavailable all week").click();button("Skip this week").click();
-    check("skipped differs from unavailable and holiday controls fit",tab("New Year’s week").textContent.includes("Unanswered")&&
+    button("Save my reply").click();
+    check("unanswered New Year’s week blocks submission independently",blocked("New Year’s week",2));
+    button("Unavailable all week").click();button("Clear week").click();
+    check("clearing a negative returns to unanswered and holiday controls fit",tab("New Year’s week").textContent.includes("Unanswered")&&
       fits(".tv-form,.tv-section,.tva-raids,.tv-hours,.tva-day,.wa-key"));
     button("Undo").click();
     check("undo restores explicit holiday unavailability without changing the usual week",
@@ -270,6 +286,7 @@ export async function checkTitan400(root,check,until) {
     await until(()=>button("Update my reply"));
     check("public submit stores three independent weeks and displays confirmation",writes.length===3&&
       mine.holidays[newYear]===none&&mine.holidays[christmas].endsWith("1111")&&mine.hours.endsWith("0000")&&
+      writes[2].answer.noRegularHours===false&&all(".tv-complete").length===6&&
       app.textContent.includes("Reply saved")&&!app.textContent.includes("Plan groups"));
     check("only interested raids save, including an explicit empty clear list",!(40 in mine.clears)&&
       mine.clears[20].join()===hyjalFirst&&mine.clears[10].length===0&&marked(20).join()===hyjalFirst&&noneYet(10).checked);
@@ -279,9 +296,16 @@ export async function checkTitan400(root,check,until) {
     encounters(20).at(-1).click();
     tab("Christmas week").click();
     check("holiday dates and choices survive reload",hours()===8&&el(".tv-date").textContent.includes("Dec 21"));
-    tab("New Year’s week").click();button("Skip this week").click();button("Update my reply").click();
-    await until(()=>writes.length===4&&button("Update my reply")&&app.textContent.includes("New Year’s week Unanswered"));
-    check("public reply can leave one week unanswered",Object.keys(mine.holidays).join()===christmas);
+    tab("New Year’s week").click();button("Clear week").click();button("Update my reply").click();
+    check("an incomplete update leaves the prior reply intact and keeps unsaved boss edits",
+      blocked("New Year’s week",3)&&mine.holidays[newYear]===none&&mine.clears[20].length===1&&marked(20).length===2);
+    button("Undo").click();button("Update my reply").click();
+    await until(()=>writes.length===4&&app.textContent.includes("Reply saved"));
+    check("explicit holiday unavailability survives an edit",mine.holidays[newYear]===none&&mine.clears[20].length===2);
+    // A pre-.408 reply can have an omitted holiday. Retain its actual state in planner views.
+    mine={...mine,holidays:{[christmas]:mine.holidays[christmas]}};
+    await go(path);button("Update my reply").click();
+    check("a legacy missing week prompts only on update",blocked("New Year’s week",4)&&!(newYear in mine.holidays));
     planner=true;await go(path);button("Plan groups (1)").click();
     const roster=el(".tva-list details");
     roster.open=true;
@@ -479,7 +503,39 @@ export async function checkTitan400(root,check,until) {
     check("returning to the original zone with new hours still warns about the unchanged local clock",
       app.innerText.includes("Review all three weeks before saving")&&hours()===1&&
       all(".tv-hours button")[1].getAttribute("aria-pressed")==="true"&&writes.length===5);
+
+    Date.now=()=>Date.parse("2026-12-28T05:30:00Z");
+    const christmasMask=mine.holidays[christmas];
+    mine={...mine,hours:none,holidays:{[christmas]:christmasMask}};
+    await go(path);
+    tab("Christmas week").click();
+    check("Christmas has ended in New York and the saved hours are read-only",
+      tab("Christmas week").textContent.includes("Ended · 8 h")&&hours()===8&&all(".tv-hours button:disabled").length===168);
+    pick("My time zone","America/Chicago");
+    check("the same instant is still Christmas week in Chicago",!el(".tv-hours button").disabled&&
+      tab("Christmas week").textContent.includes("Answered · 8 h"));
+    button("Clear week").click();pick("My time zone",ny);
+    button("Update my reply").click();
+    check("a saved zero usual mask needs confirmation on update",blocked("Usual week",5)&&mine.hours===none);
+    button("No regular hours").click();button("Update my reply").click();
+    check("only the remaining holiday is required",blocked("New Year’s week",5));
+    button("Unavailable all week").click();button("Update my reply").click();
+    await until(()=>writes.length===6&&app.textContent.includes("Reply saved"));
+    check("explicit negatives save without changing the elapsed holiday",writes[5].answer.noRegularHours===true&&
+      mine.hours===none&&mine.holidays[newYear]===none&&mine.holidays[christmas]===christmasMask);
+    button("Update my reply").click();
+    check("the empty usual choice requires confirmation again after save",blocked("Usual week",6));
+
+    mine={...mine,hours:"1"+none.slice(1),holidays:{}};
+    await go(path);
+    Date.now=()=>Date.parse("2027-01-04T05:00:00Z");
+    button("Update my reply").click();
+    await until(()=>writes.length===7&&app.textContent.includes("Reply saved"));
+    check("a form open across local midnight stops requiring ended weeks and never fills missing history",
+      !Object.keys(mine.holidays).length&&writes[6].answer.noRegularHours===false&&
+      tab("New Year’s week").textContent.includes("Ended · Unanswered"));
   } finally{
+    Date.now=realNow;
     Object.assign(S,prior);
     history.replaceState(null,"",orig);
     window.fetch=before;

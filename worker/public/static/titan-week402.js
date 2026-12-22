@@ -100,10 +100,14 @@ export function titanWeek402(h,data,publicPoll=false) {
   const saved=data.mine?.zone;
   let zone=saved&&supported(saved)?saved:device;
   const blank="0".repeat(168);
-  const usual={label:"Usual week",dates:"Repeats in local time",mask:data.mine?.hours||blank};
+  // .408: only a deliberate negative can set an empty public grid to zero.
+  // Previously saved usual zeros carried no confirmation, so ask on every edit.
+  const savedHours=data.mine?.hours||blank;
+  const usual={label:"Usual week",dates:"Repeats in local time",mask:publicPoll&&savedHours===blank?undefined:savedHours};
   const holidays=publicPoll?holidays404.map(w=>({...w,mask:data.mine?.holidays?.[w.monday]})):[];
   const schedules=[usual,...holidays];
-  let current=usual,intervals,local,weekIndex=0;
+  let current=usual,intervals,local,thisMonday,weekIndex=0;
+  const maskFor=w=>w.ended?data.mine?.holidays?.[w.monday]:w.mask;
   const button=(text,onclick)=>h("button",{type:"button",class:"btn small",text,onclick});
   const field=(label,control)=>h("label",{class:"wa-control"},label,control);
   const options=(list,value)=>list.map(([v,text])=>h("option",{text,value:v,selected:v===value}));
@@ -124,10 +128,11 @@ export function titanWeek402(h,data,publicPoll=false) {
     delete current.previous;
     paint();
   });
-  const special=h("div",{class:"wa-key"},
-    button("Copy usual hours",()=>replace(usual.mask)),
-    button("Unavailable all week",()=>replace(blank)),
-    button("Skip this week",()=>replace(undefined)));
+  const copy=button("Copy usual hours",()=>replace(usual.mask));
+  const negative=button("",()=>replace(blank));
+  const special=h("div",{class:"wa-key"},copy,negative);
+  const instructions=h("p");
+  const missing=h("p",{class:"tv-alert",role:"alert"});
   const rangeHelp=h("small",{class:"muted"});
   const heading=h("strong");
   function switchTo(w){
@@ -136,9 +141,10 @@ export function titanWeek402(h,data,publicPoll=false) {
   }
   function weekNav(below){
     return h("div",{class:"tva400"},h("div",{class:"tva-raids",role:"group","aria-label":"Choose a week to edit"},
-      schedules.map(w=>{
-        const count=h("small");
+      schedules.map((w,i)=>{
+        const count=h("small",{id:"tv-week-"+(below?"review-":"edit-")+i});
         const tab=h("button",{type:"button",class:"tva-day","aria-label":(below?"Review ":"Edit ")+w.label,
+          "aria-describedby":count.id,
           onclick:()=>{
             switchTo(w);
             if(below)w.top.focus();
@@ -157,16 +163,16 @@ export function titanWeek402(h,data,publicPoll=false) {
     zoneSelect.replaceChildren(...options(zones.map(z=>[z,nameOf(z)+(z===device?" · My device":"")]),zone));
   }
   function replace(mask) {
-    if(mask===current.mask)return;
+    if(current.ended||mask===current.mask)return;
     current.previous=current.mask;
     current.mask=mask;
     paint();
   }
   function apply(indexes,on) {
-    if(!current.mask&&!on)return;
+    if(!on&&!current.mask?.includes("1"))return;
     const mask=(current.mask||blank).split("");
     for(const i of indexes)mask[i]=on?"1":"0";
-    replace(mask.join(""));
+    replace(publicPoll&&!mask.includes("1")?undefined:mask.join(""));
   }
   const rows=days.map((day,d)=>{
     const buttons=hours.map(t=>{
@@ -190,7 +196,8 @@ export function titanWeek402(h,data,publicPoll=false) {
     }
   });
   function updateTimes(){
-    const thisMonday=weekMonday(zone);
+    thisMonday=weekMonday(zone);
+    for(const w of holidays)w.ended=w.monday<thisMonday;
     const weeks=Array.from({length:9},(_,i)=>weekShift(thisMonday,i))
       .filter(date=>!holidays.some(w=>w.monday===date))
       .map((date,i)=>[i,date+(date===thisMonday?" · This week":date===weekShift(thisMonday,1)?" · Next week":"")]);
@@ -198,7 +205,14 @@ export function titanWeek402(h,data,publicPoll=false) {
     preview.replaceChildren(...options(weeks,weekIndex));
     const monday=current.monday||weeks[weekIndex][1].slice(0,10);
     previewField.hidden=current!==usual;
-    special.hidden=current===usual;
+    special.hidden=!!current.ended;
+    copy.hidden=current===usual;
+    copy.disabled=!usual.mask?.includes("1");
+    negative.textContent=current===usual?"No regular hours":"Unavailable all week";
+    instructions.textContent=current.ended?"This week has ended. Its saved answer will stay unchanged.":
+      current===usual?"Choose your usual hours or select No regular hours. Use the same time zone for every week.":
+      "Choose hours, copy your usual hours or select Unavailable all week. Leave individual days blank when you can’t raid.";
+    rangeCue.hidden=rangeControls.hidden=edits.hidden=!!current.ended;
     heading.textContent=current.label+" · "+current.dates;
     rangeHelp.textContent="An earlier end continues into the next day. Matching times select 24 hours."+
       (current.monday?" Sunday stops at midnight. Set Monday hours separately.":"");
@@ -237,15 +251,22 @@ export function titanWeek402(h,data,publicPoll=false) {
     paint();
   }
   function paint(){
+    missing.textContent="";
+    const mask=maskFor(current);
+    negative.setAttribute("aria-pressed",String(mask===blank));
     for(const w of schedules)for(const {tab,count} of w.tabs||[]){
+      const answer=maskFor(w);
       tab.setAttribute("aria-pressed",String(w===current));
-      count.textContent=hours404(w.mask)+(w===current?" · Editing":"");
+      count.className=w.ended?"":answer?"tv-complete":"tv-required";
+      count.textContent=(w.ended?"Ended · ":answer?"Answered · ":"Required · ")+
+        (w===usual&&answer===blank?"No regular hours":hours404(answer))+(w===current&&!w.ended?" · Editing":"");
     }
     rows.forEach(({buttons,summary,clear},d)=>{
       const ranges=[];
       let count=0,skipped=false;
       buttons.forEach((cell,t)=>{
-        const i=d*24+t,marked=current.mask?.[i]==="1";
+        const i=d*24+t,marked=mask?.[i]==="1";
+        cell.disabled=!!current.ended;
         cell.setAttribute("aria-pressed",String(marked));
         if(!marked)return;
         count++;
@@ -257,18 +278,18 @@ export function titanWeek402(h,data,publicPoll=false) {
           else ranges.push({start,end});
         }
       });
-      clear.disabled=!count;
+      clear.disabled=!!current.ended||!count;
       summary.replaceChildren(...ranges.map(r=>h("div",{class:"tv-pair"},
         h("div",null,h("strong",{text:"Local time · "}),local.range(r)),
         h("div",null,h("strong",{text:"Server time · Chicago · "}),chicago.range(r)))));
       if(skipped)summary.append(h("small",{text:"A selected hour is skipped this week. The choice still applies in other weeks."}));
       if(!count)summary.append("No hours selected");
     });
-    totals.textContent=current===usual?(current.mask.split("1").length-1)+" h / week":hours404(current.mask);
+    totals.textContent=!publicPoll?(mask.split("1").length-1)+" h / week":
+      current===usual&&mask===blank?"No regular hours":hours404(mask);
     undo.disabled=!Object.hasOwn(current,"previous");
   }
   listZones();
-  updateTimes();
   if(saved&&!supported(saved)){
     zoneSelect.prepend(h("option",{text:"Choose a supported time zone",value:"",selected:true}));
     zoneSelect.required=true;
@@ -308,21 +329,34 @@ export function titanWeek402(h,data,publicPoll=false) {
     });
     apply(indexes,on);
   }
+  const rangeControls=h("div",{class:"wa-controls wa-range"},field("Days",dayChoice),field("From",from),field("Until",until),
+    button("Add hours",()=>range(true)),button("Remove hours",()=>range(false)),rangeHelp);
+  const edits=h("div",{class:"wa-key"},totals,undo,button("Clear week",()=>replace(publicPoll?undefined:blank)));
+  updateTimes();
   const panel=h("div",{class:"wa-stack"},
     h("div",{class:"wa-controls"},field("My time zone",zoneSelect),previewField),
     h("label",null,all," Show all time zones"),zoneNotice,
     h("div",{class:"tv-local-cue"},localCue,zoneHint),
     tabs,
     publicPoll&&heading,
+    publicPoll&&missing,
+    publicPoll?instructions:h("p",{text:"Pick your usual hours for each day. Your schedule repeats in local time. Change the preview week to check daylight saving."}),
     publicPoll&&special,
-    h("p",{text:publicPoll?"One time zone applies to all three weeks. Each holiday week starts blank. Copy your usual hours, choose different ones or skip the week to leave it unanswered.":"Pick your usual hours for each day. Your schedule repeats in local time. Change the preview week to check daylight saving."}),
-    rangeCue,
-    h("div",{class:"wa-controls wa-range"},field("Days",dayChoice),field("From",from),field("Until",until),
-      button("Add hours",()=>range(true)),button("Remove hours",()=>range(false)),
-      rangeHelp),
-    h("div",{class:"wa-key"},totals,undo,button("Clear week",()=>{if(current.mask)replace(blank);})),
+    rangeCue,rangeControls,edits,
     h("label",{class:"tv-compare"},showServer,compareLabel),
     ...rows.map(({row})=>row),publicPoll&&h("strong",{text:"Review your weeks before saving"}),recap);
-  return {panel,read:()=>({zone,hours:usual.mask,...(publicPoll?{holidays:Object.fromEntries(
-    holidays.filter(w=>w.mask).map(w=>[w.monday,w.mask]))}:{})})};
+  function read(){
+    if(!publicPoll)return {zone,hours:usual.mask};
+    if(weekMonday(zone)!==thisMonday)updateTimes();
+    const unanswered=schedules.find(w=>!w.ended&&!w.mask);
+    if(unanswered){
+      switchTo(unanswered);
+      missing.textContent=current.label+" needs an answer. Choose hours or select "+negative.textContent+".";
+      current.top.focus();
+      return null;
+    }
+    return {zone,hours:usual.mask,noRegularHours:usual.mask===blank,
+      holidays:Object.fromEntries(holidays.filter(maskFor).map(w=>[w.monday,maskFor(w)]))};
+  }
+  return {panel,read};
 }

@@ -15,6 +15,8 @@
 .tv400 .tv-form :is(button,select,input):focus-visible{outline:2px solid #ffda84;outline-offset:2px}
 .tv400 .tv-alert{color:#ffcc8d}
 .tv400 .tv-alert:empty{display:none}
+.tv400 .tv-form .tva-day small.tv-required{color:#ffcc8d}
+.tv400 .tv-form .tva-day small.tv-complete{color:#a6efd3}
 .tv400 .tv-form [hidden]{display:none}
 .tv400 .tv-form .wa-sizes{align-items:center;flex-wrap:wrap}
 .tv400 .tv-form .wa-sizes legend{white-space:normal}
