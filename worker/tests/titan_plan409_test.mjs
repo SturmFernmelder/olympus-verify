@@ -178,3 +178,31 @@ test("unchecked calendar, invalid legacy main, volunteer requiring a swap, and n
   assert.equal(expanded.choices[0].pool.length,12);
   assert.equal(first.pool.length,11);
 });
+
+test("a full Onyxia takes priority over an organizer on a short roster", () => {
+  const people = sample(40);
+  for (const p of people) p.hours = mask(18,42);
+  people[0].hours = people[1].hours = mask(18);
+  people.push(player("organizer","tank",{sizes:[40],hours:mask(42),organizer:true}));
+  const item = regular(people).choices[0];
+  assert.equal(item.start,utc("2027-01-12T00:00"));
+  assert.equal(picks(item).length,40);
+});
+
+test("one four-hour block can fit a complete Onyxia and Hyjal, including shared players", () => {
+  const people = sample(40);
+  for (const p of people) {
+    p.hours = mask(18,19,20,21);
+    p.sizes = [20,40];
+  }
+  people[0].lead = [20];
+  const rows = regular(people).choices;
+  assert.deepEqual(rows.map(x => [x.size,x.duration,picks(x).length]),[[40,1,40],[20,3,20]]);
+  assert.equal(rows[0].start,utc("2027-01-12T00:00"));
+  assert.equal(rows[1].start,rows[0].start + 3600);
+  // With the last tank available only at 9 pm, the order must reverse.
+  people[3].hours = mask(21);
+  const reversed = regular(people).choices;
+  assert.deepEqual(reversed.map(x => [x.size,x.duration]),[[20,3],[40,1]]);
+  assert.equal(reversed[1].start,reversed[0].start + 3 * 3600);
+});

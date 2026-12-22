@@ -392,7 +392,8 @@ export async function checkTitan400(root,check,until) {
     await until(()=>counted(2));
     check("read-only raid analysis fetches the new reply and compares all three raids at this width",
       analysisReads===1&&!!button("Refresh analysis")&&["Raid analysis","Onyxia","Hyjal Summit","Barrow Deeps"].every(t=>report().includes(t))&&
-      fits(".tv409")&&snapshot()===saved);
+      fits(".tv409")&&snapshot()===saved&&all(".tv409-body,.tv409-detail").every(node=>
+        [...node.childNodes].every(child=>child.nodeType!==Node.TEXT_NODE||!child.textContent.trim())));
     others.push({...manual,id:"7".repeat(24),sharedId:"8".repeat(24),first:"New",last:"Arrival",name:"New Arrival",
       accountLabel:"arrival",sizes:[40],other:[],otherTeams:{},lead:[],clears:{40:[]},holidays:mine.holidays});
     document.dispatchEvent(new Event("visibilitychange"));

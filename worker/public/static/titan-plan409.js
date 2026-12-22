@@ -142,7 +142,7 @@ function fitPool(pool, size) {
   // Prefer the planners together, main-role ranged cover, and past raiders.
   const value = Number(ready) * 100000 + picks.length * 10000 + planners * 500 + 1000 -
     lack * 160 - flex * 26 + prior * 10 + Math.min(pool.length, seats + 10) * 6;
-  return {pool,picks,paired,value,planners,prior};
+  return {pool,picks,paired,value,planners,prior,ready};
 }
 
 function details(slot) {
@@ -166,32 +166,46 @@ function peak(a,b) {
 function schedule(candidates) {
   // Hyjal and Barrow cannot share a date under the four-hour cap. Compare
   // dates jointly rather than always awarding their best shared day to one.
-  const best = size => {
+  const fits = (other,ony) => !ony || other.day !== ony.day ||
+    (other.duration + ony.duration <= 4 && (ony.end <= other.start || ony.start >= other.end));
+  const best = (size,ony) => {
     const byDay = new Map();
     for (const slot of candidates.get(size)) {
+      if (!fits(slot,ony)) continue;
       const prior = byDay.get(slot.day);
       if (!prior || prior.score < slot.score) byDay.set(slot.day,slot);
     }
     return [null,...byDay.values()];
   };
-  const small = best(10);
-  let choice = [], maximum = 0;
-  for (const a of best(20)) for (const b of small) {
-    if (a && b && a.day === b.day) continue;
-    const value = (a?.score || 0) + (b?.score || 0);
-    if (value > maximum) {
-      maximum = value;
-      choice = [a,b].filter(Boolean);
+  // Give a full Onyxia a chance to share a four-hour block in either
+  // order. Picking the best standalone three/four-hour raid first can
+  // accidentally use all four hours. Among viable combinations maximize
+  // independent full runs first, then their seats, then lineup quality.
+  const large = candidates.get(40);
+  const rank = s => s.picks.length * 100 + s.planners * 115 + s.prior * 2 + s.duration * 10;
+  const order = (a,b) => rank(b) - rank(a) || peak(a,b);
+  const runs = s => s?.ready ? (s.paired ? 2 : 1) : 0;
+  let choice = [], maximum;
+  for (const ony of [null,...large.filter(s => s.ready).sort(order)]) {
+    const small = best(10,ony);
+    for (const a of best(20,ony)) for (const b of small) {
+      if (a && b && a.day === b.day) continue;
+      const completed = runs(ony) + runs(a) + runs(b);
+      const seats = runs(ony) * 40 + runs(a) * 20 + runs(b) * 10;
+      const score = (a?.score || 0) + (b?.score || 0);
+      if (!maximum || completed > maximum.completed ||
+          (completed === maximum.completed && (seats > maximum.seats ||
+            (seats === maximum.seats && score > maximum.score)))) {
+        maximum = {completed,seats,score};
+        choice = [a,b,ony].filter(Boolean);
+      }
     }
   }
-  // Onyxia can use another day or a spare hour beside a three-hour run.
-  // Give extra progression time only when recruitment depth is comparable.
-  const large = candidates.get(40).filter(slot => choice.every(other =>
-    slot.day !== other.day || (slot.duration + other.duration <= 4 &&
-      (slot.end <= other.start || slot.start >= other.end))));
-  const rank = s => s.picks.length * 100 + s.planners * 115 + s.prior * 2 + s.duration * 10;
-  large.sort((a,b) => rank(b) - rank(a) || peak(a,b));
-  if (large[0]) choice.push(large[0]);
+  // A recruiting-only option never displaces or shortens a viable run.
+  if (!choice.some(s => s.size === 40)) {
+    const recruit = large.filter(s => choice.every(other => fits(other,s))).sort(order)[0];
+    if (recruit) choice.push(recruit);
+  }
   return choice.sort((a,b) => a.start - b.start).map(details);
 }
 

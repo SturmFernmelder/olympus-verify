@@ -169,7 +169,7 @@ export function insights409(root,{h,account,viewer,active,api}){
       const start=run.start*1000,end=start+run.duration*3600000;
       groups.append(h("h3",{text:titles[run.size]+(peak?" · Alternative peak":" · Proposed groups")}),
         text(h,"Your time · "+local.formatRange(start,end)),
-        peak&&selected&&button(h,"Back to proposed groups",()=>pick(selected,false)),
+        ...(peak&&selected?[button(h,"Back to proposed groups",()=>pick(selected,false))]:[]),
         lineup(h,run));
     }
     const peaks=compare(h,week,r=>pick(r,true));
@@ -179,8 +179,8 @@ export function insights409(root,{h,account,viewer,active,api}){
       h("div",{class:"tv409-head"},h("strong",{text:(week.regular?"Regular pattern · ":"")+date.format(weekStart)+" – "+date.format(weekStart+6*86400000)}),
         span(h,available.length+" with hours · "+(answered.length-available.length)+" with no hours · "+(people.length-answered.length)+" unanswered")),
       text(h,"Chicago server time · Four hours per day maximum. Each player must be available for the full run. Two Barrow teams require two volunteer leads."),
-      snapshot.blocked===null&&text(h,"Calendar unavailable. Check for clashes before scheduling.","tv409-warn"),
-      known<people.length&&text(h,"Attendance unavailable for "+(people.length-known)+" replies. Their experience is unknown.","tv409-warn"),
+      ...(snapshot.blocked===null?[text(h,"Calendar unavailable. Check for clashes before scheduling.","tv409-warn")]:[]),
+      ...(known<people.length?[text(h,"Attendance unavailable for "+(people.length-known)+" replies. Their experience is unknown.","tv409-warn")]:[]),
       cards,peaks,groups,
       h("details",null,h("summary",{text:"How these groups are chosen"}),
         text(h,"The planner tests starts every 15 minutes. It balances full groups, lead coverage, organizers playing together and main roles. It only uses offered flex roles. The best raw turnout may leave a critical role open."),
