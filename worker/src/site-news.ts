@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".408", date: "2026-12-21", lines: [
+    "When you save a Titan Vanguard poll reply, choose your usual hours and answer each remaining holiday week. You can say you have no regular slot or are away all week. The form takes you to the first week that needs an answer. Existing replies and shared lineups stay in place."
+  ]},
   {build: ".407", date: "2026-12-21", lines: [
     "Choose Titan Vanguard hours in your local time. Each day shows the selected city and time zone. Turn on the Chicago comparison to see server time under each hour. Both clocks follow daylight saving for the dates you are viewing. Your saved hours stay the same."
   ]},

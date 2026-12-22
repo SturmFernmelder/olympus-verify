@@ -163,7 +163,7 @@ function survey(h,data,request,publicPoll) {
     h("button",{class:"btn small",type:"button",text:"Keep reply",onclick:()=>{confirm.hidden=true;}}));
   function send(e){
     e.preventDefault();
-    const answer={...week.read(),first:first.value.trim(),last:last.value.trim(),guild:guild.value.trim(),
+    const answer={first:first.value.trim(),last:last.value.trim(),guild:guild.value.trim(),
       linked:character.value!=="manual",cls:cls.value,spec:spec.value,role:role.value,
       flex:flex.filter(f=>f.input.checked).map(f=>f.value),notes:notes.value.trim(),standby:standby.checked,
       sizes:cards.filter(c=>c.pick.value==="yes").map(c=>c.size),other:cards.filter(c=>c.pick.value==="other").map(c=>c.size),
@@ -178,7 +178,8 @@ function survey(h,data,request,publicPoll) {
       if(!e.currentTarget.reportValidity())return;
       answer.clears=Object.fromEntries(cards.filter(c=>c.pick.value==="yes").map(c=>[c.size,c.clears.chosen()]));
     }
-    return request("save",{answer});
+    const schedule=week.read();
+    if(schedule)return request("save",{answer:{...answer,...schedule}});
   }
   const raidSection=group(publicPoll?"2":"1","Your raids",
     publicPoll&&h("p",{text:"For each Yes, select every boss you’ve defeated on this character in WoW Forever, or choose None yet. These are self-reported clears. Changing characters resets them."}),
@@ -193,8 +194,11 @@ function survey(h,data,request,publicPoll) {
       h("p",{class:"muted small",text:"Use in-game details only. Leave out account IDs and private contact information. Manual characters stay unverified."}));
   return h("form",{class:"wa-stack tv-form",onsubmit:send,oninput:()=>{message.textContent="";confirm.hidden=true;}},
     publicPoll?[characterSection,raidSection]:[raidSection,characterSection],
-    group("3",publicPoll?"Usual hours & holiday weeks":"Your usual week",week.panel,
-      h("p",{class:"muted",text:"Leave your usual week blank if you have no regular slot. This reply is separate from your general availability and does not reserve a seat."})),
+    group("3",publicPoll?"Usual hours & holiday weeks":"Your usual week",
+      publicPoll&&h("p",{text:"Answer your usual week and each holiday week that hasn’t ended in your time zone. You can leave individual days blank."}),
+      week.panel,
+      h("p",{class:"muted",text:(publicPoll?"":"Leave your usual week blank if you have no regular slot. ")+
+        "This reply is separate from your general availability and does not reserve a seat."})),
     h("p",{class:"muted",text:"Only invited organizers can see individual replies. Your answer lasts one year. You can update or withdraw it here."}),
     message,h("div",{class:"btn-row"},submit,data.mine&&remove),confirm);
 }
@@ -254,18 +258,18 @@ export async function mountTitan400(body,{h,api,live,account,publicPoll=false}){
       if(!shell.querySelector(".plaque"))shell.prepend(
         h("div",{class:"plaque"},h("h2",{text:"Division II · Titan Vanguard"}),h("a",{class:"btn small",href:"#/community/raid-availability",text:"Weekly availability"})),
         publicPoll?h("div",{class:"tv-intro"},h("strong",{text:"Raid availability poll"}),
-          " Choose your raids, your usual hours and separate hours for Christmas and New Year’s weeks. Only Fernmelder, Heuto and Torqky can review your answers. Saving a reply does not sign you up for a raid."):
+          " Choose your raids and answer each required week. Only Fernmelder, Heuto and Torqky can review your answers. Saving a reply does not sign you up for a raid."):
           h("div",{class:"tv-intro"},h("strong",{text:"Private pilot"})," Choose your raids and usual hours. Organizers can compare times and draft groups. Fernmelder, Heuto and Torqky can see the replies and edit shared lineups from any device. Open Plan groups to resume. Drafts expire 35 days after the last edit."));
       current=info;
       render(info);
       status.textContent=info.mine?(mode==="save"?"Reply saved":"Last reply")+" · "+new Date(info.mine.updated*1000).toLocaleString():
         mode==="withdraw"?"Your reply has been withdrawn.":"No reply saved yet.";
-      if(publicPoll&&info.mine)status.textContent+=" · Usual week "+hours404(info.mine.hours)+
+      if(publicPoll&&info.mine)status.textContent+=" · Usual week "+(info.mine.hours.includes("1")?hours404(info.mine.hours):"0 h (confirm when updating)")+
         holidays404.map(w=>" · "+w.label+" "+hours404(info.mine.holidays?.[w.monday])).join("");
     } catch(e) {
       if(!live())return;
       if(mode==="save"&&e.status===400&&e.data?.error==="titan_input"){
-        status.textContent=publicPoll?"Check your character, raid clears, roles and hours before saving again.":"Check your character, roles and weekly hours before saving again.";
+        status.textContent=publicPoll?(e.data.message||"Check your character, raid clears, roles and each required week before saving again."):"Check your character, roles and weekly hours before saving again.";
         return;
       }
       current=null;

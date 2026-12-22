@@ -1,4 +1,5 @@
 import {bosses404} from '../public/static/titan-bosses404.js';
+import {weekMonday} from '../public/static/weekly-time394.js';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {cleanTimeZone} from './site-data';
 import {DISCORD_BOT_OWNER_225} from './discord-command-owner225';
@@ -44,19 +45,26 @@ export function titanAnswer400(input:unknown) {
   return {zone,hours:hours.match(/.{12}/g)!.join(' '),sizes,profile:{first,last,guild,linked,cls,spec,role,flex,lead,other,otherTeams,standby,notes}};
 }
 const holidayWeeks404=new Set(['2026-12-21','2026-12-28']);
-export function titanAnswer404(input:unknown) {
+export function titanAnswer404(input:unknown,at?:number) {
   if(!input||typeof input!=='object'||Array.isArray(input))return null;
-  const {holidays,clears,...usual}=input as Record<string,unknown>;
+  const {holidays,clears,noRegularHours=false,...usual}=input as Record<string,unknown>;
+  const answer=titanAnswer400(usual);
+  // .408: a blank usual grid also represents an untouched form. Require
+  // explicit confirmation on save, without changing any stored reply.
+  if(!answer||noRegularHours!==(usual.hours==='0'.repeat(168)))return null;
   if(!holidays||typeof holidays!=='object'||Array.isArray(holidays))return null;
   const masks:Record<string,string>={};
   for(const [date,mask] of Object.entries(holidays)){
     if(!holidayWeeks404.has(date)||typeof mask!=='string'||!/^[01]{168}$/.test(mask))return null;
     masks[date]=mask.match(/.{12}/g)!.join(' ');
   }
-  const answer=titanAnswer400(usual);
+  // A supplied zero grid means unavailable. A missing grid is permitted
+  // only after the whole week has passed in the respondent's own zone.
+  const monday=weekMonday(answer.zone,at);
+  for(const date of holidayWeeks404)if(date>=monday&&!Object.hasOwn(masks,date))return null;
   // Require a deliberate answer for each interested raid. An own key
   // containing [] records "None yet". An omitted size is never a zero.
-  if(!answer||!clears||typeof clears!=='object'||Array.isArray(clears)||
+  if(!clears||typeof clears!=='object'||Array.isArray(clears)||
      Object.keys(clears).length!==answer.sizes.length)return null;
   const reports:Record<string,string[]>={};
   for(const size of answer.sizes){

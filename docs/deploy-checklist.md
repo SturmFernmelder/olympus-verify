@@ -2,6 +2,11 @@
 
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
+## Build .408 · Titan Vanguard required availability · 21 December 2026
+
+- Exercise the public poll at both browser widths and in Workerd. Check explicit unavailability, incomplete and edited replies, past weeks in the respondent's local time, withdrawal and the private pilot. Confirm the first unanswered week receives focus.
+- Verify the live form without submitting. Compare public and pilot responses and shared draft records before and after release, accounting for any participant edits. No migration, Discord notification or permission changes. Rollback to .407 needs no data changes.
+
 ## Build .407 · Titan Vanguard local hours · 21 December 2026
 
 - Check the seven day headers, local-only grid and optional Chicago clock at mobile and desktop widths. In the browser fixture, New York Monday midnight maps to Chicago Sunday 11 pm in December and retains its local day and hour on save and reopen. Test daylight transitions, fractional offsets and distinct weekly masks.

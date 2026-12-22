@@ -5,6 +5,7 @@ import { ASMONGOLD_ID, FOREVER_RAID_CHANNEL, VERIFY_APP_ID } from '../src/foreve
 import { CANONICAL_PROFILE233, CANONICAL_RANKS233 } from '../src/canonical-ranks233';
 import { communityPackedExportPlan, communityScopedExportPlan } from '../src/community-data-registry';
 import { clearSettingsAttribution348 } from '../src/raid-feeds-data348';
+import { titanAnswer404 } from '../src/raid-titan400';
 
 import { bosses404 } from '../public/static/titan-bosses404.js';
 import { checkLineups402 } from './titan_shared402_runtime.mjs';
@@ -148,6 +149,26 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
   }
 }
 
+// Keep these boundaries covered even when the real Worker clock has passed
+// both holidays. The request handler never accepts a clock from the client.
+function checkWeekBoundaries408(check,profile,christmas,newYear,off) {
+  for(const [zone,midnight] of [
+    ['America/Chicago','2026-12-28T06:00:00Z'],['Pacific/Kiritimati','2026-12-27T10:00:00Z'],
+    ['Asia/Kathmandu','2026-12-27T18:15:00Z'],['Pacific/Honolulu','2026-12-28T10:00:00Z']
+  ]){
+    const second=Date.parse(midnight)/1000,after=second+7*86400;
+    const parse=(at,holidays)=>titanAnswer404({...profile,zone,holidays},at);
+    const both={[christmas]:off,[newYear]:off},last={[newYear]:off};
+    check(zone+' requires both upcoming weeks and keeps Christmas through local Sunday',
+      !parse(second-8*86400,last)&&!parse(second-8*86400,{[christmas]:off})&&
+      !parse(second-1,last)&&!parse(second-1,{})&&!!parse(second-1,both));
+    check(zone+' accepts only New Year’s week from local Monday and requires it through Sunday',
+      !!parse(second,last)&&!parse(second,{[christmas]:off})&&!parse(after-1,{}));
+    check(zone+' allows both elapsed weeks to be omitted and still validates any supplied grids',
+      !!parse(after,{})&&!!parse(after,both)&&!parse(after,{[christmas]:'1'}));
+  }
+}
+
 // Keep a real pilot answer in place while testing the public poll. A role or
 // a signed-in website account alone must not unlock either planning roster.
 async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCookie,answer,copy}) {
@@ -165,8 +186,10 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
   const clears={40:[],20:['Old Gloomlurker','The Wild King']};
   const profile={...answer,clears,linked:false,first:'Winter',last:'Healer',guild:'Example Guild',
     zone:'America/Chicago',hours:all,notes:'Holiday poll only.'};
-  const save={mode:'save',viewer:member.viewer,revision:0,answer:{...profile,holidays:{}}};
+  const unavailable={[christmas]:off,[newYear]:off};
+  const save={mode:'save',viewer:member.viewer,revision:0,answer:{...profile,holidays:unavailable}};
   const pilot=()=>poll().then(r=>r.data);
+  checkWeekBoundaries408(check,profile,christmas,newYear,off);
   check('the member poll starts empty, separate from the invited pilot and its viewer',
     first.organizer&&first.viewer!==current.viewer&&!first.mine&&first.revision===0&&first.responses.length===0&&
     first.shared.lineups.length===0&&privateOnly(member)&&privateOnly(officer)&&
@@ -174,13 +197,31 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
     (await send({...save,viewer:current.viewer})).status===403&&
     (await send(save,officerCookie)).status===403);
   for(const [label,holidays] of [
-    ['missing',undefined],['null',null],['array',[]],['unknown week',{'2027-01-04':all}],
-    ['short',{[christmas]:all.slice(1)}],['long',{[newYear]:all+'0'}],
-    ['nonbinary',{[christmas]:all,[newYear]:'2'+all.slice(1)}],['nontext',{[newYear]:false}],
+    ['missing',undefined],['null',null],['array',[]],['unknown week',{...unavailable,'2027-01-04':all}],
+    ['short',{...unavailable,[christmas]:all.slice(1)}],['long',{...unavailable,[newYear]:all+'0'}],
+    ['nonbinary',{[christmas]:all,[newYear]:'2'+all.slice(1)}],['nontext',{...unavailable,[newYear]:false}],
   ]){
     const result=await send({...save,answer:{...profile,holidays}},memberCookie);
     check('holiday grids reject '+label,result.status===400,result.status);
   }
+  const rejectIncomplete=async revision=>{
+    const reject=async (label,fields)=>{
+      const res=await send({...save,revision,answer:{...save.answer,...fields}},memberCookie);
+      check((revision?'update':'new reply')+' rejects '+label,
+        res.status===400&&res.data.error==='titan_input'&&/usual hours/.test(res.data.message)&&/holiday week/.test(res.data.message),res.status);
+    };
+    await reject('an unconfirmed blank usual week',{hours:off});
+    await reject('a blank grid with confirmation declined',{hours:off,noRegularHours:false});
+    await reject('a confirmation contradicting selected hours',{noRegularHours:true});
+    await reject('a nonboolean confirmation',{hours:off,noRegularHours:'true'});
+    await reject('a null confirmation',{noRegularHours:null});
+    await reject('a client clock',{at:Date.UTC(2027,0,4,6)/1000});
+    // Test real submissions during the poll, leaving a small margin for a
+    // request crossing midnight. Fixed-clock cases above cover the exact edge.
+    if(Date.now()+60000<Date.UTC(2026,11,28,6))await reject('missing Christmas week',{holidays:{[newYear]:off}});
+    if(Date.now()+60000<Date.UTC(2027,0,4,6))await reject('missing New Year’s week',{holidays:{[christmas]:off}});
+  };
+  await rejectIncomplete(0);
   for(const [why,bad] of [
     ['missing',undefined],['null',null],['list',[]],['unanswered',{}],
     ['incomplete',{20:[]}],['extra',{...clears,10:[]}],['not an array',{40:false,20:[]}],
@@ -190,15 +231,25 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
     const rejected=await send({...save,answer:{...save.answer,clears:bad}},memberCookie);
     check('boss clears reject '+why,rejected.status===400,rejected.status);
   }
-  const allClears={...save.answer,other:[],otherTeams:{},sizes:[40,20,10],clears:bosses404};
+  const allClears={...save.answer,hours:off,noRegularHours:true,other:[],otherTeams:{},sizes:[40,20,10],clears:bosses404};
   const initial=await send({...save,answer:allClears},memberCookie);
   check('all 23 Forever encounters can be saved together, including the optional boss',
     initial.status===200&&[40,20,10].every((size,i)=>
       initial.data.mine.clears[size].length===[1,13,9][i])&&initial.data.mine.clears[10].includes('Umbrinoth'));
 
-  check('a site member can leave both holiday weeks unanswered and cannot reuse a stale revision',
-    initial.status===200&&privateOnly(initial.data)&&initial.data.mine?.hours===all&&
-    Object.keys(initial.data.mine.holidays).length===0&&(await send(save,memberCookie)).status===409);
+  check('explicit unavailability survives all three grids without persisting the confirmation or allowing a stale revision',
+    privateOnly(initial.data)&&initial.data.mine?.hours===off&&initial.data.mine.holidays[christmas]===off&&
+    initial.data.mine.holidays[newYear]===off&&!('noRegularHours' in initial.data.mine)&&
+    !JSON.stringify(await packed()).includes('noRegularHours')&&(await send(save,memberCookie)).status===409);
+  // Recreate the saved shape from before .408. Only this synthetic D1
+  // fixture may omit active weeks. Neither reads nor rejected edits fill them.
+  const legacy=hours=>sql(`UPDATE site_settings SET value=json_set(value,'$.profile.holidays',json('{}'),'$.hours',?)
+    WHERE key GLOB 'raid-tools343:titan404:*' AND updated_by=?`,hours.match(/.{12}/g).join(' '),member.account).run();
+  await legacy(all);
+  await rejectIncomplete(initial.data.revision);
+  const saved=await read(memberCookie);
+  check('an incomplete legacy reply survives reads and refused edits with the same revision',
+    saved.revision===initial.data.revision&&saved.mine.hours===all&&!Object.keys(saved.mine.holidays).length);
   const slots=pid=>({targets:{tank:2,healer:4,melee:7,ranged:7},
     slots:Array.from({length:20},(_,i)=>i===0?[pid,'healer']:null),replacements:[]});
   const draft=(view,person,at)=>({mode:'saveLineup',viewer:view.viewer,key:'20/'+at+'/1',
@@ -210,7 +261,7 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
   check('a regular weekly Yes cannot stand in for an unanswered holiday hour',
     (await send(unanswered)).status===400);
   const holidays={[christmas]:off.slice(1)+'1',[newYear]:'0'+all.slice(1)};
-  const edit={...save,revision:initial.data.revision,answer:{...profile,holidays}};
+  const edit={...save,revision:initial.data.revision,answer:{...profile,holidays,noRegularHours:false}};
   const edited=await send(edit,memberCookie),mine=await read(memberCookie),view=await read();
   const person=view.responses[0],matches=v=>v?.[christmas]===holidays[christmas]&&v[newYear]===holidays[newYear];
   check('both dated grids round trip to the respondent and invited planner without leaking private roster data',
@@ -251,7 +302,8 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
     await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
       person,prior:shared.data,packed});
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
-    check('withdrawal revokes planning and export access while leaving the pilot response untouched',
+    await legacy(off);
+    check('an unanswered legacy reply can be withdrawn, revoking planning and export access without changing the pilot',
       (await remove(initial.data.revision)).status===409&&(await remove(mine.revision)).status===200&&
       (await read(memberCookie)).mine===null&&!(await read()).responses.length&&
       (await send({...plan,revision:made.data.revision})).status===409&&!(await packed())&&
