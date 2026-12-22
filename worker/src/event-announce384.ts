@@ -1,4 +1,5 @@
 import {serverSlot397} from './raid-server-time394';
+import {isTargeted414} from './raid-targeted-marker414';
 /** The owner's 17 Dec 2026 decision applies one public mention per new
  * guild date in Forever. A date is the unit of delivery, not a revision.
  * No free text, signup records or creator IDs are copied to settings. */
@@ -177,24 +178,29 @@ const custody=`EXISTS(SELECT 1 FROM privacy_provider_messages p384 WHERE p384.op
  AND p384.purpose='event_publication' AND p384.channel_id=?13 AND p384.subjects=?14 AND p384.state='known'
  AND p384.message_id=?15 AND p384.cleanup_requested=0 AND p384.retain_until>unixepoch())`;
 
-async function send(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt){
+async function send(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt,targeted:boolean){
  const db=env.DB,key=prefix+e.id,value=JSON.stringify(q);
  const result=await db.batch([
   db.prepare(`INSERT INTO site_settings(key,value,updated_at) SELECT ?12,?13,unixepoch()
-   WHERE ${current(q)} AND ${eventNoticeFree384('?1')} ON CONFLICT(key) DO NOTHING`).bind(...await params(env,e),key,value),
+   WHERE ${current(q)} AND ${eventNoticeFree384('?1')}
+   ${payload.allowed_mentions.parse.length?'AND NOT EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND '+isTargeted414('e')+')':''}
+   ON CONFLICT(key) DO NOTHING`).bind(...await params(env,e),key,value),
   db.prepare(`INSERT INTO privacy_provider_messages(operation_id,purpose,subjects,channel_id,state,created_at,updated_at,retain_until)
    SELECT ?1,'event_publication',?2,?3,'claimed',unixepoch(),unixepoch(),unixepoch()+${PRIVACY_REPLAY} WHERE changes()=1`).bind(key,refs(e),channel)
  ]);
  if(result[0]?.meta.changes!==1||result[1]?.meta.changes!==1)return 'held';
  let state:'unknown'|'refused'|'pinged'|'posted'='unknown',message:string|null=null;
  try{
-  const reply=await discord(env,'POST','/channels/'+channel+'/messages',{...payload,nonce:'ev'+e.id,enforce_nonce:true});
+  const reply=await discord(env,'POST','/channels/'+channel+'/messages',{
+    ...payload,...(targeted?{flags:4096}:{}),nonce:'ev'+e.id,enforce_nonce:true});
   if(knownRefusal(reply.status))state='refused';
   if(reply.status===200){
    const m=original(reply.value,channel);
    if(m&&await observed(env,e,channel,m)===q.digest){
     message=m.id;
-    state=m.mention_everyone===true?'pinged':'posted';
+    // An unexpected notification is not a successful targeted publication.
+    // Keep the proven message ID for erasure, and never repeat the POST.
+    state=targeted&&m.mention_everyone!==false?'unknown':m.mention_everyone===true?'pinged':'posted';
    }
   }
  }catch{/* The claim remains spent. No automatic second POST. */}
@@ -257,10 +263,10 @@ export async function announceEvent384(env:Env,e:Event384,native:string|null,aut
  if(!forumEnabled342(env)||!env.DISCORD_BOT_TOKEN||!/^[\w-]{22}$/.test(e.id)||!snow(e.actor)||
     native!==null&&!snow(native))return 'skipped';
  const key=prefix+e.id,channel=announcementChannel384(e.community);
- const source=await env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?1) previous,
+ const source=await env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?1) previous,${isTargeted414('e')} targeted,
    CASE WHEN e.status='scheduled' THEN ${creatorVisible386('e')} ELSE 0 END visible
    FROM community_events e WHERE e.id=?2 AND e.created_by=?3 AND e.revision=?4`)
-  .bind(key,e.id,e.actor,e.revision).first<{previous:string|null;visible:number}>();
+  .bind(key,e.id,e.actor,e.revision).first<{previous:string|null;visible:number;targeted:number}>();
  // A dispatched edit cannot become an initial POST if custody disappears
  // while checking the native listing or organizer.
  if(!source||expected!==undefined&&source.previous!==expected)return 'held';
@@ -269,14 +275,17 @@ export async function announceEvent384(env:Env,e:Event384,native:string|null,aut
  const first=previous===null;
  if(first&&(cancelled||e.starts<=now()))return 'skipped';
  if(cancelled)native=null;
- if(!await permission(env,channel,first)||!await authorize())return 'held';
+ // A targeted date keeps the calendar link and the silent edit/cancellation
+ // path. Only an ordinary first notice may request @everyone permission.
+ const mention=first&&source.targeted===0;
+ if(!await permission(env,channel,mention)||!await authorize())return 'held';
  const name=!cancelled&&source.visible?await creator(env,e.actor):'';
  if(name===null)return 'held';
- const payload=body(e,native,first,name);
+ const payload=body(e,native,mention,name);
  const q:Receipt={state:'sending',revision:e.revision,message:null,native,cancelled,format:388,byline:!!name,
   digest:await digest(env,e.id,channel,payload)};
  if(!first)return edit(env,e,channel,payload,q,previous,authorize);
- return send(env,e,channel,payload,q);
+ return send(env,e,channel,payload,q,source.targeted===1);
 }
 
 // Once the source event expires, ask the normal privacy lane to clean up

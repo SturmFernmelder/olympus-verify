@@ -1,5 +1,12 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .414 — Titan Vanguard invitations
+
+- Check the owner-only plan against current poll identities, answer times, role choices, date conflicts and live membership. Use the same operation IDs on resumption. Never put a plan in a release artifact.
+- Verify one silent forum job per date, public calendar times in Chicago, weekly anchors, and the permanent notification exclusion on children. Compare existing signups, poll answers and saved drafts with the preflight snapshot.
+- Allow pre-release scheduled invocations to drain before first publication. Once marked dates exist, roll forward with compatible code. Older Workers could send server-wide mentions or drop the marker on repeats.
+- Only after the dates are scheduled, confirm grouped invitations once. Match one retained receipt per external recipient to all their private requests. An uncertain receipt needs review. Never retry a mention or convert an invitation into a signup. Check the organizer’s private inbox separately.
+
 > Current qualification policy: the owner permanently retired full-suite marathons, historical static-source projection pins and throwaway operator control loops on 10 November 2026. [Release qualification](release-qualification.md) supersedes all older testing instructions below. Dated evidence remains history; runtime/privacy/identity and deployment authority are preserved.
 
 ## Build .410 · Titan Vanguard participation history · 22 December 2026

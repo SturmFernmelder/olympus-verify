@@ -148,6 +148,16 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
        !await forumButton342(env,id,1,stats.thread?.id??o.id,stats.thread?.id??o.id));
      await clear(id);
    }
+   const quiet=await queue('targeted414');
+   await db.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?1,'updated',NULL,unixepoch(),?2)")
+     .bind(quiet,JSON.stringify(['raidTargeted414'])).run();
+   await makeDue(quiet);
+   const postedQuiet=await advanceForum342(env),quietMsg=(await fixture()).message;
+   check('a targeted signup thread suppresses push notifications and mentions, with working RSVP controls',
+     postedQuiet==='posted'&&quietMsg.flags===4096&&!quietMsg.allowed_mentions.parse.length&&quietMsg.components.length===3&&
+     await forumButton342(env,quiet,1,quietMsg.id,quietMsg.id));
+   await clear(quiet);
+   await db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(quiet).run();
    const published=await queue('posted',{title:'Test | Sun · Hyjal Summit return (20) · PRIME B',minutes:180,details:'Private instructions'});
    const expected=await dispatch(published,{action:'forumPreview'});
    await makeDue(published);
@@ -164,7 +174,7 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
      result.state==='posted'&&result.threadId===t&&result.messageId===t&&live.state==='posted'&&
      live.url==='https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+t+'/'+t&&
      stats.posts===before.posts+1&&stats.reads===before.reads+2&&stats.unexpected===0&&
-     stats.thread.name===expected.name&&msg.content===expected.content&&JSON.stringify(msg.allowed_mentions)==='{"parse":[]}'&&
+     stats.thread.name===expected.name&&msg.content===expected.content&&msg.flags===undefined&&JSON.stringify(msg.allowed_mentions)==='{"parse":[]}'&&
      await denied(published,'forumSchedule',{due,token:live.token})&&await denied(published,'forumCancel',{token:live.token}));
    check('only the recorded forum starter, raid and revision authorize an RSVP',
      await forumButton342(env,published,1,t,t)&&!await forumButton342(env,published,2,t,t)&&

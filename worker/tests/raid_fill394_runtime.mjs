@@ -7,6 +7,9 @@ import {tools343} from '../src/raid-ops343';
 import {eventNoticeExpiry384} from '../src/event-announce384';
 import {serverTime394} from '../src/raid-server-time394';
 import {countingD1} from './d1_statement_budget.mjs';
+import {advanceForum342,forumOperation342,forumButton342} from '../src/raid-forum342';
+import {sign} from '../src/site-core';
+import {noticeChannel358} from '../src/raid-approval358';
 
 export async function checkFill394(raw,setup,provider,officer){
  const checks=[],check=(ok,label)=>{if(!ok)throw Error(label);checks.push(label);};
@@ -49,7 +52,10 @@ export async function checkFill394(raw,setup,provider,officer){
  ]);
  await sql("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',unixepoch(),?)",
    staff,officer,JSON.stringify(['raidCard381','Web planner','','organizer','1581033163721805924'])).run();
- for(const id of [staff,privateDate,await make('event',{kind:'community370:'}),await make('oldEvent',{kind:'legacy:'}),
+ const targeted=await make('targeted414');
+ await sql("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,NULL,'updated',unixepoch(),?)",
+   targeted,JSON.stringify(['raidTargeted414'])).run();
+ for(const id of [staff,privateDate,targeted,await make('event',{kind:'community370:'}),await make('oldEvent',{kind:'legacy:'}),
    await make('cancel',{status:'cancelled'}),await make('closed',{closed:1}),await make('far',{offset:86460}),
    await make('ended',{offset:-6000}),await make('pilot',{title:'BWL PILOT'}),await make('test',{title:'Test run'})]){
    check(!await shown(id)&&!await preview(id),'Fill-in control hidden and direct preview held for '+id.replace(/z+$/,''));
@@ -98,5 +104,28 @@ export async function checkFill394(raw,setup,provider,officer){
  await eventNoticeExpiry384(env);
  check(!!await sql("SELECT 1 FROM privacy_provider_messages WHERE operation_id=? AND state='known' AND cleanup_requested=1 AND message_id=?",
    key(raid),writes[0].id).first(),'The known fill-in pointer enters the existing expiry and erasure path.');
+ // Check the actual nested starter payload and both publication paths against
+ // the same dates and actor used for the manual fill-in exclusions above.
+ const forum=async mode=>(await fetch('https://discord.com/__fixture/raid-forum342',{
+   method:'POST',body:JSON.stringify({mode})})).json();
+ Object.assign(env,{DISCORD_BOT_TOKEN:'synthetic-signup-deadline',CHANNEL_NOTICES:noticeChannel358,PRIVACY_ERASURE_ENABLED:'true'});
+ await forum('theme');
+ for(const id of [targeted,await make('ordinary414')]){
+   const due=at+900,quiet=id===targeted;
+   const {token}=await forumOperation342(env,a,id,1,{action:'forumPreview',due},quiet);
+   await forumOperation342(env,a,id,1,{action:'forumSchedule',due,token},quiet);
+   const k='raid-forum342:'+id;
+   const entry=JSON.parse(await sql('SELECT value FROM site_settings WHERE key=?',k).first('value'));
+   entry.due=Math.floor(Date.now()/1000)-1;
+   entry.proof=await sign(env.COOKIE_SECRET,'raid-forum342',
+     JSON.stringify([id,a.id,a.birth,a.generation,a.version,entry.revision,entry.starts,entry.due,entry.nonce,entry.token]));
+   await sql('UPDATE site_settings SET value=? WHERE key=?',JSON.stringify(entry),k).run();
+   const posted=await advanceForum342(env),msg=(await forum()).message;
+   const alert=await sql('SELECT 1 FROM site_settings WHERE key=?','raid-alert370:'+id).first();
+   check(posted==='posted'&&msg.flags===(quiet?4096:undefined)&&!msg.allowed_mentions.parse.length&&
+     msg.components.length===3&&await forumButton342(env,id,1,msg.id,msg.id)&&!!alert===!quiet,
+     quiet?'Targeted forum card keeps signup controls, suppresses push notifications and skips the alert queue.':
+       'Ordinary forum card keeps its signup controls and opt-in alert queue.');
+ }
  return checks;
 }

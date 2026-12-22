@@ -18,6 +18,7 @@ import {forumIdle348,forumDefaultsSql348} from './raid-preferences348';
 import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,forumDisplay388,copySeal388,matchesCopy397,sendForum342,type ForumEvent342} from './raid-forum-provider342';
 import {autoKind384,noTransfer384} from './event-scope384';
 import {creatorVisible386} from './event-creator386';
+import {isTargeted414} from './raid-targeted-marker414';
 
 const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{16,19}$/;
 type Source=ForumEvent342&{status:string;cutoff:number;retain:number;closed:number;actor:string;birth:string;version:number;generation:string|null};
@@ -93,7 +94,23 @@ const whereEvent=(ownerIndex:number)=>`EXISTS(SELECT 1 FROM community_events e W
   AND e.revision=?2 AND e.op_id NOT LIKE 'team316:%' AND e.retain_until>unixepoch()`;
 const future=` AND ${noPair349} AND e.status='scheduled' AND e.publication_closed=0 AND e.starts_at>=?3+300 AND ${cutoffSql332()}>MAX(unixepoch(),?3))`;
 
-export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation):Promise<View>{
+// .414 can schedule many dates in quick succession. One thread is delivered
+// per five-minute tick, with a 30-minute late limit. Reserve separate slots
+// for this batch, without delaying any existing thread or changing its proof.
+const queuedDue414=`SELECT json_extract(value,'$.due') due FROM site_settings
+ WHERE key GLOB 'raid-forum342:*' AND CASE WHEN json_valid(value) THEN json_extract(value,'$.state')='queued' END`;
+export async function targetedForumSlot414(env:Env){
+ const at=now(),gap=360;
+ const rows=await env.DB.prepare(`SELECT due FROM (${queuedDue414}) WHERE due BETWEEN ?1 AND ?2 ORDER BY due LIMIT 64`)
+   .bind(at,at+6*3600).all<{due:number}>();
+ let due=at+gap;
+ for(const r of rows.results){
+   if(r.due>=due+gap)break;
+   due=Math.max(due,r.due+gap);
+ }
+ return due;
+}
+export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation,targeted414=false):Promise<View>{
  if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id)||!await guildStaffNow219(env,a))throw closed();
  const key=prefix+id,db=env.DB;
  const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql()).bind(id),db.prepare(
@@ -106,6 +123,9 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  const raw=record.value;
  const prior=raw===null?null:parse(raw);
  const state:State=prior?.state==='queued'&&(paired||!await stillValid(env,e,prior))?'stale':prior?.state??'none';
+ // A replay may observe a cancellation. It must never spend the old owner's
+ // authorization on a second timer, even if its status now reads "none".
+ if(targeted414&&prior)return {name:'',content:'',state,token:'',due:prior.due};
  let preview;
  try{preview=forumDisplay388(e);}catch(err){
    if(state==='none')throw new ForumInput342('Use a plain raid title without mentions for a forum post.');
@@ -138,7 +158,9 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
    entry.proof=await consent(env,id,e,entry);
  }else throw Error('Choose an open raid. Leave at least five minutes before publication and before the raid. Post before signup closes.');
  const schedule=entry.state==='queued';
- const test=schedule?future+' AND ?3>=unixepoch()+300':') AND ?3>=0';
+ const paced=targeted414?` AND ${isTargeted414('e')}`:'';
+ const slot=targeted414?` AND NOT EXISTS(SELECT 1 FROM (${queuedDue414}) WHERE abs(due-?3)<360)`:'';
+ const test=schedule?paced+future+' AND ?3>=unixepoch()+300'+slot:') AND ?3>=0';
  const [changed]=await guildActorBatch219(env,a,[db.prepare(`INSERT INTO site_settings(key,value,updated_at)
    SELECT ?5,?6,unixepoch() WHERE ${guard} AND ${whereEvent(4)}${test}
    AND (SELECT value FROM site_settings WHERE key=?5) IS ?7
@@ -228,8 +250,10 @@ export async function advanceForum342(env:Env){
  const recheck=async()=>{
    if(!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID))return null;
    // Read the current archive interval in the final authorization snapshot.
-   const row=await db.prepare(`SELECT ${forumDefaultsSql348} AS settings FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first<{settings:string|null}>();
-   return row?{idle:forumIdle348(row.settings)}:null;
+   const row=await db.prepare(`SELECT ${forumDefaultsSql348} AS settings,
+     (SELECT ${isTargeted414('e')} FROM community_events e WHERE e.id=?1) targeted
+     FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first<{settings:string|null;targeted:number}>();
+   return row?{idle:forumIdle348(row.settings),targeted:row.targeted===1}:null;
  };
  // No catch-and-retry. A lost settlement leaves the claim blocking further attempts.
  const result=await sendForum342(env,e,recheck).catch(()=>({state:'unknown' as const}));

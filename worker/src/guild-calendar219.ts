@@ -1,4 +1,5 @@
 import {availableEventId398} from './event-tombstone398';
+import {markTargeted414,isTargeted414} from './raid-targeted-marker414';
 import {labelFence354,type LabelProof354} from './raid-category-authority354';
 import {labelSql339,outcomes339} from './raid-attendance-label-data339';
 import {OLYMPUS_FOREVER_ID} from './forever-discord';
@@ -92,7 +93,7 @@ export function calendarStartUtc219(value:string):string {
  }
 }
 type EventSource219={slot:string;value:string}|{event:string;revision:number}|{poll:string;ref:string;raw:string;until:number};
-type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true}|{slot:string;value:string}|{event:string;revision:number}}|{source:ProfileSource349};
+type EventRequest219={interaction:string;source:EventSource219}|{webOperation:string;source:{basic:true;targeted414?:'single'|'weekly'}|{slot:string;value:string}|{event:string;revision:number}}|{source:ProfileSource349};
 export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,unknown>,request?:EventRequest219,
  preview?:{id:string;until:number}):Promise<CalendarEvent219> {
  // A signed private draft uses the basic scheduling permission, never a
@@ -132,7 +133,9 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  // Preserve the existing template and copy inputs for retries across deployments.
  const nonce=randomToken(),endsAt=startsAt+durationMin*60;
  const meta=await prepareRaidMeta381(env,a.id,v,request?('webOperation' in request?'Web planner':'Discord planner'):v.source381??'Discord planner',id);
- const baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})},meta.key);
+ const targeted=request&&'basic' in request.source&&request.source.targeted414;
+ const baseHash=await opHash({title,details,startsAt,durationMin,capacity,roleTargets,...(seatPolicy?{seatPolicy}:{}),...(signupForm?{signupForm}:{})},
+   targeted?[...meta.key,'raidTargeted414',targeted]:meta.key);
  const hash=profile?await profile.hash(baseHash,seatPolicy,signupForm):baseHash;
  let sourceSql=preview?' AND ?14>'+DB_NOW:'',sourceArgs:(number|string)[]=preview?[preview.until]:[];
  if(request){
@@ -143,6 +146,10 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
    sourceArgs=profile.args;
   }else if('basic' in source){
    if(!('webOperation' in request)||v.seatPolicy||v.signupForm)throw Error('Open the basic website raid form.');
+    // In the same transaction as the marker. A second operation cannot
+    // create or adopt a same-time raid, even across concurrent submissions.
+    if(targeted)sourceSql=` AND NOT EXISTS(SELECT 1 FROM community_events
+      WHERE starts_at=?5 AND title=?3 COLLATE NOCASE AND status='scheduled')`;
   }else if('slot' in source){
    if(!['progression','farm','pickup'].includes(source.slot))throw Error('Choose a current signup template.');
    sourceSql=' AND EXISTS(SELECT 1 FROM site_settings WHERE key=?14 AND value=?15)';
@@ -160,17 +167,18 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ${availableEventId398('?1')} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
    ...raidMetaHistory381(env,id,a.id,at,nonce,meta),
+   ...(targeted?[markTargeted414(env,id,nonce)]:[]),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),
    ...(profile?profile.rows(nonce):[]),
   ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
    EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(pollKey,poll.raw,id,nonce)]:[]),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);
  if(out[0]?.meta.changes!==1){
-  const replay=(request||preview)&&await guildActorBatch219(env,a,[env.DB.prepare('SELECT 1 FROM community_events WHERE id=?1 AND op_id=?1 AND created_by=?2 AND op_hash=?3').bind(id,a.id,hash)]);
+   const replay=(request||preview)&&await guildActorBatch219(env,a,[env.DB.prepare(`SELECT 1 FROM community_events e WHERE id=?1 AND op_id=?1 AND created_by=?2 AND op_hash=?3${targeted?' AND '+isTargeted414('e'):''}`).bind(id,a.id,hash)]);
   if(!replay||!replay[0]?.results.length)throw Error('The event creation could not be confirmed. Check /raid list before scheduling again.');
  }
  const event=(await readCalendar219(env,a,id))[0];
- if(!event||(profile||preview)&&(event.revision!==1||event.status!=='scheduled'||event.starts_at!==startsAt||!event.own))throw Error('The created event readback is held. Check /raid list.');
+ if(!event||(profile||preview||targeted)&&(event.revision!==1||event.status!=='scheduled'||event.starts_at!==startsAt||!event.own))throw Error('The created event readback is held. Check /raid list.');
  return event;
 }
 export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number;invitation?:string;labels?:LabelProof354}):Promise<boolean> {

@@ -10,6 +10,7 @@ import {now} from './db';
 import {sign} from './site-core';
 import {siteMemberLink} from './site-return';
 import {autoKind384} from './event-scope384';
+import {isTargeted414} from './raid-targeted-marker414';
 import {eventTitle388} from './event-description387';
 import {firstNoticeDue394,fillPermission394,originalNotice384} from './event-announce384';
 import {eventNoticeKey384,raidFillKey394 as prefix} from './event-notice-key384';
@@ -24,7 +25,7 @@ const title='Last-minute raid fill-ins';
 const roles=['Tank','Healer','Melee DPS','Ranged DPS','Any DPS','Tank and healer','Tank and DPS','Healer and DPS','Any role'];
 const held=()=>new OpsInput343('Reopen the raid and preview the call again. Check the date, your access and the bot’s permission to mention everyone in #raid-announcements.');
 const active=(env:Env)=>forumEnabled342(env)&&!!env.DISCORD_BOT_TOKEN&&env.FOREVER_RAID_CHANNEL_ID===channel;
-const scope=`(e.op_id=e.id OR e.op_id GLOB 'series336:*') AND ${autoKind384}
+const scope=`(e.op_id=e.id OR e.op_id GLOB 'series336:*') AND ${autoKind384} AND NOT ${isTargeted414('e')}
  AND e.status='scheduled' AND e.publication_closed=0 AND e.retain_until>unixepoch()
  AND e.starts_at<=unixepoch()+86400 AND e.ends_at>unixepoch()
  AND e.ends_at=e.starts_at+60*e.duration_min AND e.created_by IS NOT NULL`;

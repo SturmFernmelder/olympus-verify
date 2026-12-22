@@ -194,7 +194,7 @@ function starter(m:unknown,id:string,content:string,buttons:ActionRow[],rich:str
 /** One claimed operation, one POST, no automatic retry. A forum thread and
  * its first message have the same snowflake. Discord doesn't guarantee nonce
  * deduplication on this endpoint. Never turn an ambiguous send into a refusal. */
-export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Promise<{idle:number|undefined}|null>):Promise<Result> {
+export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Promise<{idle:number|undefined;targeted:boolean}|null>):Promise<Result> {
   const refused:Result={state:'refused'};
   let outcome:Result=refused;
   try {
@@ -218,7 +218,9 @@ export async function sendForum342(env:Env,event:ForumEvent342,beforeSend:()=>Pr
     const {idle}=admission;
     const matchesIdle=(t:Record<string,unknown>)=>idle===undefined||isObject(t.thread_metadata)&&t.thread_metadata.auto_archive_duration===idle;
     outcome={state:'unknown'};
-    const sent=await discord(env,'POST',channel+'/threads',{name,...(idle===undefined?{}:{auto_archive_duration:idle}),applied_tags:[],message:messageBody});
+    // Discord reads notification flags from the nested forum starter.
+    const starterBody=admission.targeted?{...messageBody,flags:4096}:messageBody;
+    const sent=await discord(env,'POST',channel+'/threads',{name,...(idle===undefined?{}:{auto_archive_duration:idle}),applied_tags:[],message:starterBody});
     // The common transport intentionally discards error bodies, so a status
     // alone cannot release this claim for another send, even on a 429.
     const thread=sent.value;

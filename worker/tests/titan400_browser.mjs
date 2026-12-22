@@ -26,7 +26,7 @@ export async function checkTitan400(root,check,until) {
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
   let sharedId="b".repeat(24),serverRevision=0;
-  let analysisReads=0,canReadHistory=true,canImport=false,extensions=0;
+  let analysisReads=0,canReadHistory=true,canImport=false,extensions=0,publish;
   const logEvidence=new Map();
   const responses=()=>mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
     verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[];
@@ -38,6 +38,7 @@ export async function checkTitan400(root,check,until) {
       if(url==="/api/community/context")return Response.json(context);
       if(url!=="/api/community/raid-planning"||init?.method!=="POST")return Response.json({error:"denied"},{status:403});
       const b=JSON.parse(init.body);
+      if(b.action==="titan414"&&publish&&canImport&&planner&&publicPoll&&init.headers["X-Olympus"])return publish(b);
       if(b.action==="titan400"&&!allowed)return Response.json({error:"weekly_access"},{status:403});
       if(publicPoll&&b.action!=="titan404")throw Error("Public poll used the pilot action");
       if(b.mode==="analysis"){
@@ -410,7 +411,7 @@ export async function checkTitan400(root,check,until) {
     check("an unlinked applicant keeps separate reviewed log evidence without gaining officer records",
       entries().length===1&&["River Moon","No member link","Unavailable","20p × 1","10p × 1","Last ·"]
         .every(t=>entries()[0].textContent.includes(t))&&panel().textContent.includes("Sister guild verification is pending")&&
-      !button("Extend active December summaries")&&fits(".tv410-history,.tv410-list,.tv410-list li"));
+      !button("Extend active December summaries")&&!el(".tv414")&&fits(".tv410-history,.tv410-list,.tv410-list li"));
     pick("Raid history filter","all");
     check("earlier officer participation is separate and has no implied log records",
       entries().length===2&&entries()[1].textContent.includes("Earlier · 40p × 2")&&
@@ -494,7 +495,74 @@ export async function checkTitan400(root,check,until) {
     await refreshReport();
     check("only the explicit owner click requests an extension and ordinary refresh preserves its receipt",
       extensions===1&&report().includes("Extended 1 summaries.")&&snapshot()===saved&&fits(".tv409-import"));
+    {
+      const plan={dates:[false,true].map((weekly,i)=>({title:i?"Hyjal Summit":"Barrow Deeps",starts:1798164000+i*86400,
+        minutes:120,size:i?20:10,weekly,operation:crypto.randomUUID()})),
+        players:["Test Player","Private Owner","Held Player","Prior Player","Check Player","Changed Player"].map((name,i)=>({
+          name,sharedId:String(i).repeat(24),updated:1798150000,picks:[[0,"tank",1],[1,"ranged",2]]}))};
+      const source=el(".tv414 textarea"),preview=button("Preview plan"),events=["conflict","new"];
+      const people=["ready","self","held","sent","check","ready"],calls=[];
+      let token=0,release;
+      publish=async b=>{
+        if(JSON.stringify(b.plan)!==JSON.stringify(plan))throw Error("changed plan");
+        if(b.op==="preview")return Response.json({ok:true,viewer:"web-only",token:String(++token),
+          dates:events.map(state=>({state,details:"Public details"})),players:people.map(state=>({state,reason:"Private reason"}))});
+        if(b.viewer!=="web-only"||b.token!==String(token))throw Error("wrong viewer");
+        calls.push(b.op+b.index);
+        if(b.op==="schedule"){
+          events[b.index]="scheduled";
+          if(!b.index)throw Error("reply lost");
+          return Response.json({ok:true,state:"scheduled",message:"Scheduled"});
+        }
+        if(!b.index)await new Promise(resolve=>{release=resolve;});
+        const state=people[b.index]=b.index===5?"held":"sent";
+        return Response.json({ok:true,state,message:"Checked recipient"});
+      };
+      el(".tv414").open=true;
+      const file=el('.tv414 input[type="file"]'),transfer=new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(plan)],"private.json",{type:"application/json"}));
+      file.files=transfer.files;
+      file.dispatchEvent(new Event("change"));
+      await until(()=>source.value===JSON.stringify(plan));
+      check("file selection is local until preview",!token&&!calls.length&&!file.files.length);
+      preview.click();
+      await until(()=>report().includes("Resolve all calendar conflicts"));
+      check("conflict blocks both owner approvals",!button("Schedule raids")&&!button("Send grouped invitations")&&!calls.length);
+      events[0]="new";
+      preview.click();
+      await until(()=>button("Schedule raids"));
+      check("private preview shows weekly dates, proposed groups, exceptions and grouped totals",
+        ["Weekly","One time","Group 2 · Ranged","Held Player","6 website invitations","2 Discord mentions","Website only"]
+          .every(t=>report().includes(t))&&
+        !calls.length&&!button("Send grouped invitations")&&fits(".tv414,.tv414-stack,.tv414-list"));
+      source.value+=" ";source.dispatchEvent(new Event("input"));
+      check("editing a plan removes both approvals",!button("Schedule raids")&&!button("Send grouped invitations"));
+      preview.click();
+      await until(()=>button("Schedule raids"));
+      button("Schedule raids").click();
+      await until(()=>!preview.disabled&&report().includes("Result unconfirmed"));
+      check("a lost schedule receipt stops and checks the same plan",calls.join()==="schedule0"&&
+        !!button("Schedule raids")&&!button("Send grouped invitations"));
+      button("Schedule raids").click();
+      await until(()=>button("Send grouped invitations"));
+      check("fresh schedule approval skips earlier dates and never auto-invites",calls.join()==="schedule0,schedule1");
+      button("Send grouped invitations").click();
+      await until(()=>!!release);
+      button("Pause after current request").click();
+      release();
+      await until(()=>!preview.disabled&&report().includes("Paused."));
+      check("pausing finishes the current player and requests a new preview without sending another invitation",
+        calls.join()==="schedule0,schedule1,invite0"&&report().includes("4 website invitations")&&fits(".tv414,.tv414-stack"));
+      button("Send grouped invitations").click();
+      await until(()=>!preview.disabled&&report().includes("No more eligible recipients"));
+      check("one request per eligible player including the owner, with receipts and separate holds",
+        calls.join()==="schedule0,schedule1,invite0,invite1,invite5"&&report().includes("1 sent · 1 exception")&&
+        !button("Send grouped invitations")&&snapshot()===saved&&fits(".tv414,.tv414-stack,.tv414-list"));
+      publish=null;
+    }
     canImport=false;
+    await refreshReport();
+    check("a lost owner grant clears the private publication view",!el(".tv414")&&!report().includes("Held Player"));
     button("Plan groups (1)").click();
     check("analysis leaves the original selected seat, draft window and revision intact",
       !el(".tv409")&&selected()&&choice("Available starts").value===currentStart&&snapshot()===saved);

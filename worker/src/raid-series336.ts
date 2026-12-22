@@ -1,4 +1,5 @@
 import {availableEventId398} from './event-tombstone398';
+import {isTargeted414,markTargeted414} from './raid-targeted-marker414';
 import {publicDestination384} from './event-scope384';
 import {dueOffers374,expireOffers374} from './raid-offers374';
 import {inheritAssistants373} from './raid-assistants373';
@@ -22,7 +23,7 @@ import {alertDue370,advanceAlerts370} from './raid-alerts370';
 import {advanceRaidAnnouncement375,announcementDue375} from './raid-announcement-refresh375';
 import {forumDue342,advanceForum342,advanceForumRefresh375,forumRefreshDue375} from './raid-forum342';
 import {opsDue343,advanceOps343} from './raid-background343';
-import {cancelQueued343,prepareSeriesPost343,type Publication343} from './raid-recurring343';
+import {cancelQueued343,prepareSeriesPost343,seriesSeal349,type Publication343} from './raid-recurring343';
 import {errorRef} from './log';
 
 import {cadenceDays354} from './raid-cadence354';
@@ -30,7 +31,7 @@ import {cadenceDays354} from './raid-cadence354';
 const prefix='raid-series336:', tag='seriesTemplate336', alias='seriesMember336';
 const uid=/^[A-Za-z0-9_-]{22}$/,day=86400, ahead=21*day;
 const shape=(h:string,mode:string)=>`CASE WHEN json_valid(${h}.fields) THEN json_extract(${h}.fields,'$[0]') END='${mode}'`;
-type Source={title:string;details:string;duration:number;capacity:number|null;targets:string|null;cutoff:number;seat:string|null;composition:string|null;form?:string|null};
+type Source={title:string;details:string;duration:number;capacity:number|null;targets:string|null;cutoff:number;seat:string|null;composition:string|null;form?:string|null;targeted414?:boolean};
 type State={anchor:string;zone:string;wall:string;weeks:number;revision:number;due:number;check:number;status:'active'|'held';publication?:Publication343};
 type Raw={key:string;value:string;at:number};
 type Origin={actor:string;signature:string;profile:string;birth:string;version:number;generation:string|null};
@@ -108,7 +109,8 @@ export async function listSeries336(env:Env,a:GuildActor219,page:number){
    AND (e.created_by=?1 OR ?2=1) ORDER BY e.starts_at,e.id LIMIT 21 OFFSET ?3`).bind(a.id,admin?1:0,(page-1)*20)]);
  return result[0]!.results as unknown as {id:string;title:string;revision:number;zone:string}[];
 }
-export async function configureSeries336(env:Env,a:GuildActor219,event:string,eventRevision:number,seriesRevision:number,op:{zone:string;wall:string;weeks:number}|null){
+export async function configureSeries336(env:Env,a:GuildActor219,event:string,eventRevision:number,seriesRevision:number,op:{zone:string;wall:string;weeks:number}|null,
+  targetedSignup414=false){
  const {e,raw,s}=await seriesView336(env,a,event);
  if(e.revision!==eventRevision||(s?.revision??0)!==seriesRevision)throw Error('The event or series changed. Open the current series controls.');
  const gate=guildActorFence219(env,a,2);
@@ -128,12 +130,12 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  if(!raw&&(e.status!=='scheduled'||e.starts<=now()))throw Error('Choose an upcoming scheduled raid to start a series.');
  const r=seriesRule336(op.zone,op.wall,op.weeks),at=now();
  const key=raw?.key??(prefix+randomToken()),id=key.slice(prefix.length),anchor=s?.anchor??event;
- const source=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title,e.details,e.duration_min duration,e.capacity,e.role_targets targets,
+ const source=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT e.title,e.details,e.duration_min duration,e.capacity,e.role_targets targets,${isTargeted414('e')} targeted,
     ${formSql338('e.id')} form,CAST((e.starts_at-${scheduledCutoff341()})/60 AS INTEGER) cutoff,e.starts_at starts,e.retain_until retainUntil,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','seatPolicy335')}) seat,
     (SELECT CASE COUNT(*) WHEN 0 THEN NULL WHEN 1 THEN json_extract(h.fields,'$[1]') ELSE 'invalid' END FROM community_event_changes h WHERE h.event_id=e.id AND ${shape('h','compositionTargets333')}) composition
     FROM community_events e WHERE e.id=?1 AND e.created_by=?2 AND e.op_id NOT LIKE 'team316:%' AND ${publicDestination384} AND e.retain_until>unixepoch()`).bind(anchor,a.id)]);
- const seed=source[0]?.results[0] as (Source&{starts:number;retainUntil:number})|undefined;
+ const seed=source[0]?.results[0] as (Source&{starts:number;retainUntil:number;targeted:number})|undefined;
  if(!seed||!Number.isSafeInteger(seed.cutoff)||seed.cutoff<0||seed.cutoff>43200)throw Error('Open an event with a current signup policy.');
  if(!raw){
    if(seed.form)readForm338(JSON.parse(seed.form));
@@ -143,9 +145,17 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  if(r.first<=Math.max(at,seed.starts)||r.first>at+365*day)throw Error('Choose a future local time after the latest scheduled occurrence and within one year.');
  if(r.first-ahead+day>=seed.retainUntil)throw Error('Choose an earlier start, or create a new seed raid nearer the first occurrence.');
  const v:State={anchor,zone:r.zone,wall:r.wall,weeks:r.weeks,revision:seriesRevision+1,due:r.first-ahead,check:at,status:'active'};
- const {starts:_,retainUntil:__,...profile}=seed;
+ const {starts:_,retainUntil:__,targeted,...profile}=seed;
+ if(targeted)profile.targeted414=true;
  const serialized=JSON.stringify(profile);
  const signature=await proof(env,id,a.id,a.birth,a.generation,serialized);
+ // Only the owner's explicitly approved .414 weekly plan enables threads in
+ // the same transaction as the new series. Other series stay opt-in.
+ if(targetedSignup414){
+   if(!targeted||raw||r.weeks!==1||r.zone!=='America/Chicago'||seriesRevision!==0)throw Error('Review the current weekly raid.');
+   const p={days:7,time:'12:00',nonce:randomToken()};
+   v.publication={...p,seal:await seriesSeal349(env,id,v,{actor:a.id,birth:a.birth,generation:a.generation,version:a.version,signature},p)};
+ }
  const rawNew=JSON.stringify(v);
  const still=`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.created_by=?2 AND e.revision=?5 AND e.retain_until>unixepoch() AND e.op_id NOT LIKE 'team316:%')
    AND EXISTS(SELECT 1 FROM community_events anchor WHERE anchor.id=json_extract(?3,'$.anchor') AND anchor.created_by=?2
@@ -155,7 +165,8 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
  const first=raw?env.DB.prepare(`UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?6 AND ${gate} AND ${still}`)
    .bind(key,a.id,rawNew,event,eventRevision,raw.value):
    env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at) SELECT ?1,?3,unixepoch() WHERE ${gate} AND ${still} AND
-     EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.status='scheduled' AND e.starts_at>unixepoch()) AND
+     EXISTS(SELECT 1 FROM community_events e WHERE e.id=?4 AND e.status='scheduled' AND e.starts_at>unixepoch()
+       ${targetedSignup414?' AND '+isTargeted414('e')+' AND NOT EXISTS(SELECT 1 FROM community_event_changes h WHERE h.event_id=e.id AND '+shape('h',alias)+')':''}) AND
      (SELECT COUNT(*) FROM site_settings WHERE key GLOB 'raid-series336:*')<48 AND NOT EXISTS(SELECT 1 FROM community_event_changes h
        JOIN site_settings active ON active.key='raid-series336:'||json_extract(h.fields,'$[1]') WHERE h.event_id=?4 AND ${shape('h',alias)}) ON CONFLICT DO NOTHING`)
     .bind(key,a.id,rawNew,event,eventRevision);
@@ -166,6 +177,8 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
      env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,unixepoch(),json_array(?2,?3) WHERE changes()=1`).bind(anchor,alias,id));
  }
  rows.push(env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,unixepoch(),json_array('seriesEnrollment336','schedule') WHERE changes()=1`).bind(event,a.id));
+ if(targetedSignup414)rows.push(env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields)
+   SELECT ?1,'updated',?2,unixepoch(),json_array('seriesPublication343','enable') WHERE changes()=1`).bind(event,a.id));
  // Timing changes require a fresh publishing decision. Existing one-shot
  // approvals and terminal receipts retain their original occurrence identity.
  rows.push(...cancelQueued343(env,key,s?.publication));
@@ -174,7 +187,7 @@ export async function configureSeries336(env:Env,a:GuildActor219,event:string,ev
 }
 
 /** Each independently signed tick advances at most one signup post and one series.
- * Creating a series does not enroll it in publication. */
+ * Publication requires an explicit grant, including for targeted series. */
 export async function advanceSeries336(env:Env){
  if(!enabled(env))return 'disabled';
  try{await expireOffers374(env);}catch(error){console.error('raid_offers_held',errorRef(error));}
@@ -247,6 +260,7 @@ async function advanceNextDate343(env:Env){
    env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',NULL,unixepoch(),json_array(?2,?3) WHERE changes()=1`).bind(newId,alias,id),
    ...deadlineRows332(env,newId,nonce,profile.cutoff),
  ];
+ if(profile.targeted414)rows.push(markTargeted414(env,newId,nonce));
  if(profile.form)rows.push(formSnapshot338(env,newId,nonce,readForm338(JSON.parse(profile.form))));
  if(profile.seat)rows.push(saveSeatSnapshot335(env,newId,nonce,checkedSeatPolicy335(JSON.parse(profile.seat))));
  if(profile.composition){

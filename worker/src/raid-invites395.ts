@@ -1,3 +1,4 @@
+import {isTargeted414} from './raid-targeted-marker414';
 import {discordDate397} from './raid-server-time394';
 /** A leader can request an RSVP, never supply one. Private invitations and
  * personal replies share the Discord planner's existing participant records. */
@@ -54,7 +55,7 @@ async function inbox(env:Env,a:GuildActor219,viewer:string){
  const [found]=await guildActorBatch219(env,a,[env.DB.prepare(`
    SELECT e.id,e.title,e.starts_at,e.duration_min,substr(iv.key,-22)||'.'||e.revision key,
     MIN(json_extract(iv.value,'$.retain'),${cutoffSql332()}) expires,
-    json_extract(iv.value,'$.choice') role
+    json_extract(iv.value,'$.choice') role,iv.value->>'team414' team
    FROM site_settings iv JOIN site_users u ON u.discord_id=iv.updated_by
    JOIN community_events e ON e.id=substr(iv.key,${prefix.length+1},22)
    WHERE iv.updated_by=?1 AND iv.key GLOB '${prefix}*' AND length(iv.key)=${prefix.length+45}
@@ -68,7 +69,7 @@ async function inbox(env:Env,a:GuildActor219,viewer:string){
    ORDER BY e.starts_at,e.id LIMIT 24`).bind(a.id)]);
  return apiJson({ok:true,account:a.id,viewer,invitations:(found!.results as Record<string,unknown>[]).map(x=>({
     id:x.id,key:x.key,title:x.title,startsAt:iso(Number(x.starts_at)),durationMin:x.duration_min,
-    suggestedRole:x.role,expiresAt:iso(Number(x.expires))
+    suggestedRole:x.role,...(x.team?{group:x.team}:{}),expiresAt:iso(Number(x.expires))
  }))});
 }
 
@@ -99,7 +100,7 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  if(list){
    const owner=selfTestOnly&&!!e.own&&await owner396(env,a);
    const [data,isolated]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} name,
-      COALESCE(json_extract(iv.value,'$.delivery'),'private') delivery
+      ${e.own?"iv.value->>'team414' team,CASE WHEN iv.value->>'team414' IS NOT NULL THEN iv.value->>'choice' END role,":''}COALESCE(json_extract(iv.value,'$.delivery'),'private') delivery
      FROM community_events e JOIN site_settings iv ON iv.key GLOB ?4||'*'
      JOIN site_users u ON iv.updated_by=u.discord_id
      WHERE ${allowed} AND (${manager.sql}) AND ${available} AND ${eligible(env)} AND ${noReply}
@@ -116,9 +117,10 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
    if(user!==account||!e.own||(selfTest!=='mention'&&selfTest!=='silent')||!await owner396(env,a))
      return conflict('Only the server owner can invite themselves on an isolated test raid.');
  }else if(user===account||selfTest!==undefined)return conflict('Select another player for this raid.');
- const isolation=selfTestOnly?' AND '+isolated396:" AND e.title NOT GLOB 'TEST ONLY *'";
+ let isolation=selfTestOnly?' AND '+isolated396:" AND e.title NOT GLOB 'TEST ONLY *'";
  if(b.privateOnly!==undefined&&(selfTestOnly||b.privateOnly!==true))return conflict();
  const silent=selfTest==='silent'||b.privateOnly===true;
+ if(!silent)isolation+=' AND NOT '+isTargeted414('e');
  const snap=pool(env,false),params=[...args,user,role];
  const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";
  const [read]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${snap} roster,${marker} version
@@ -175,7 +177,11 @@ async function notify(env:Env,e:CalendarEvent219,user:string,operation:string,ke
  // The public notice names only its recipient. Details and role choices
  // stay in the participant's signed-in inbox.
  const content='<@'+user+'> '+(e.title.startsWith('TEST ONLY ')?'**TEST ONLY** · ':'')+'⚔️ You’re invited to raid '+discordDate397(e.starts_at)+'. Confirm or decline on the Olympus home page. This invitation does not reserve a seat.';
- const components:ActionRow[]=[{type:1,components:[{type:2,style:5,label:'Review invitation',url:'https://olympus.roachcouncil.com/'}]}];
+ return deliverInvitation414(env,user,operation,key,refs,content);
+}
+
+export async function deliverInvitation414(env:Env,user:string,operation:string,key:string,refs:string,content:string,count?:number){
+ const components:ActionRow[]=[{type:1,components:[{type:2,style:5,label:count?'Review invitations':'Review invitation',url:'https://olympus.roachcouncil.com/'}]}];
  const payload={content,components,embeds:[],allowed_mentions:{parse:[],users:[user]},nonce:key.slice(-22),enforce_nonce:true};
  let state='unknown',pointer:string|null=null,sent=false;
  try{
@@ -195,6 +201,6 @@ async function notify(env:Env,e:CalendarEvent219,user:string,operation:string,ke
    .bind(operation,channel,refs,state,pointer).run();
  if(!sent||saved.meta.changes!==1)return 'held';
  const settled=await env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.delivery','sent')
-   WHERE key=?1 AND updated_by=?2 AND json_extract(value,'$.delivery')='held'`).bind(key,user).run();
- return settled.meta.changes===1?'sent':'held';
+   WHERE ${count?"key GLOB '"+prefix+"*' AND value->>'batch414'=?1":"key=?1"} AND updated_by=?2 AND json_extract(value,'$.delivery')='held'`).bind(key,user).run();
+ return settled.meta.changes===(count??1)?'sent':'held';
 }
