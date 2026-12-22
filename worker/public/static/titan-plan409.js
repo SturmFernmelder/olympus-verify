@@ -257,6 +257,19 @@ function schedule(candidates, inspect) {
   return {choices:choice.sort((a,b) => a.start - b.start).map(inspect),pair};
 }
 
+// A custom comparison can include zero turnout and occupied calendar times.
+// Keep these windows out of the recommendation search. Materialize parties
+// for the time being inspected only, using the same role and lead rules.
+export function preview415(row, start) {
+  const time = row?.times.find(t => t.start === start);
+  if (!time) return null;
+  const {size,duration} = row;
+  const peak = row.days[time.day]?.run;
+  const run = peak?.start === start ? peak :
+    details({size,duration,start,...fitPool(time.pool,size)},new Map());
+  return {...run,conflict:time.conflict};
+}
+
 function analyzeWeek(people, week, now, blocked) {
   const {monday} = week;
   const intervals = weeklyIntervals402(zone,monday);
@@ -264,10 +277,13 @@ function analyzeWeek(people, week, now, blocked) {
   // Clip each run at the next Chicago midnight, including 23/25-hour
   // transition dates. Players elsewhere can cross local midnight or weeks.
   for (let day = 0; day < 7; day++) {
-    const hours = intervals.slice(day * 24,(day + 1) * 24).flat();
+    const hours = intervals.slice(day * 24,(day + 1) * 24)
+      .flatMap((spans,h) => spans.map(s => ({...s,h})));
     const midnight = Math.max(...hours.map(h => h.end));
-    for (const {start,end} of hours) {
-      for (let at = start; at < end; at += hour / 4) dates.set(at,{day,midnight});
+    for (const {start,end,h} of hours) {
+      for (let at = start; at < end; at += hour / 4) {
+        dates.set(at,{day,midnight,minute:h*60 + (at-start)/60});
+      }
     }
   }
 
@@ -284,22 +300,29 @@ function analyzeWeek(people, week, now, blocked) {
     const cache = new Map(), all = [];
     candidates.set(size,all);
     for (const duration of size === 40 ? [1,2] : [3,4]) {
-      const days = Array(7).fill(null);
+      const days = Array(7).fill(null), times = [];
       const {slots,skipped} = weeklyMap(eligible,zone,monday,size,duration,true);
       for (const {start,people:pool} of slots) {
-        if (!pool.length || start < now) continue;
+        if (start < now) continue;
         const end = start + duration * hour;
-        const {day,midnight} = dates.get(start);
-        if (end > midnight || blocked.some(b => start < b.end && end > b.start)) continue;
+        const {day,midnight,minute} = dates.get(start);
+        if (end > midnight) continue;
+        const conflict = blocked?.some(b => start < b.end && end > b.start) ?? null;
+        const time = {day,minute,start,conflict,pool};
+        times.push(time);
+        if (!pool.length || conflict) continue;
         const key = pool.map(p => ids.get(p)).join(",");
         if (!cache.has(key)) cache.set(key,fitPool(pool,size));
         const fit = cache.get(key);
+        time.pool = fit.pool; // Share identical pools across quarter hours.
         const slot = {size,start,end,day,duration,...fit,score:fit.value + duration * 54};
         all.push(slot);
         if (!days[day] || peak(slot,days[day]) < 0) days[day] = slot;
       }
       const best = inspect(days.filter(Boolean).sort(peak)[0]);
-      comparisons.push({size,duration,best,skipped:skipped + count(people,p => p.sizes.includes(size) && !ids.has(p)),
+      // Wall-clock order interleaves the two copies of a fall-back hour.
+      times.sort((a,b) => a.start - b.start);
+      comparisons.push({size,duration,best,times,skipped:skipped + count(people,p => p.sizes.includes(size) && !ids.has(p)),
         days:days.map(s => s && {start:s.start,count:s.pool.length,run:inspect(s)})});
     }
   }
@@ -320,5 +343,5 @@ export function plan409(people, {now = Math.floor(Date.now()/1000),blocked = []}
   weeks.push({label:"Regular week",monday,regular:true});
   // null represents a missing calendar read. The caller flags these
   // suggestions as unchecked instead of claiming the dates are clear.
-  return weeks.map(w => analyzeWeek(people,w,now,blocked ?? []));
+  return weeks.map(w => analyzeWeek(people,w,now,blocked));
 }

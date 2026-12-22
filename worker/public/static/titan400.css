@@ -100,6 +100,24 @@
 .tv411-legs .btn{white-space:normal;max-width:100%;justify-self:start}
 .tv411-window>strong,.tv411-night strong{color:#f9e9c9}
 .tv411-window ul{padding-left:1.2rem;max-height:14rem;overflow:auto;overscroll-behavior:contain}
+.tv415,.tv415-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;min-width:0}
+.tv415{padding:clamp(.65rem,1.5vw,1rem);border:1px solid #596989;border-radius:5px;background:linear-gradient(120deg,#20273a,#11141b 65%)}
+.tv415-fields{display:grid;grid-template-columns:1.4fr 1fr .72fr 1.5fr;gap:.65rem}
+.tv415 label{display:grid;min-width:0;gap:.2rem;color:var(--gold-soft)}
+.tv415 select{min-height:2.65rem;box-sizing:border-box;width:100%;min-width:0;font:inherit}
+.tv415-actions,.tv415-actions label{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.tv415-actions select{width:auto;max-width:100%;flex:1 1 auto}
+.tv415 .btn{min-height:2.65rem;white-space:normal;max-width:100%}
+.tv415 :is(select,button,.tv415-groups):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tv415-groups{scroll-margin-top:6rem;border-top:1px solid #485665;padding-top:.7rem}
+.tv415 > :empty{display:none}
+@media(max-width:62rem){
+ .tv415-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:38rem){
+ .tv415-fields{grid-template-columns:minmax(0,1fr)}
+ .tv415-actions>*{flex:auto}
+}
 .tv409-person>div{min-width:0}
 .tv409 .tv409-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.66rem;margin-top:.6rem;padding:0}
 .tv409-groups>div{background:#0b0f17;border:1px solid #363d48;border-radius:4px;padding:.2rem .65rem}

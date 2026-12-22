@@ -26,7 +26,7 @@ export async function checkTitan400(root,check,until) {
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
   let sharedId="b".repeat(24),serverRevision=0;
-  let analysisReads=0,canReadHistory=true,canImport=false,extensions=0,publish;
+  let analysisReads=0,canReadHistory=true,canImport=false,extensions=0,publish,calendar415=[];
   const logEvidence=new Map();
   const responses=()=>mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
     verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[];
@@ -47,7 +47,7 @@ export async function checkTitan400(root,check,until) {
         if(!planner)return Response.json({error:"weekly_access"},{status:403});
         return Response.json({ok:true,account:user.id,viewer,organizer:true,canReadHistory,canImport,
           sourceStatus411:"Test source status · Sheet temporarily unavailable",
-          responses:responses().map(p=>({...p,evidence:logEvidence.get(p.sharedId)})),blocked:[],now:Math.floor(Date.now()/1000)});
+          responses:responses().map(p=>({...p,evidence:logEvidence.get(p.sharedId)})),blocked:calendar415,now:Math.floor(Date.now()/1000)});
       }
       if(b.mode==="extendLogSummary"){
         if(!canImport||!planner||!publicPoll||b.viewer!==viewer||Object.keys(b).sort().join()!=="action,mode,viewer")
@@ -459,7 +459,7 @@ export async function checkTitan400(root,check,until) {
     el(".tv409-compare summary").click();
     const hyjalDates=()=>all(".tv409-row").find(r=>r.querySelector("strong").textContent==="Hyjal Summit · 3 h")
       .querySelectorAll(".tv409-days button");
-    const windows=()=>all(".tv411-window");
+    const windows=()=>all(".tv409-compare .tv411-window");
     check("Friday and Sunday each have a directly inspectable Hyjal start",hyjalDates().length===2&&
       hyjalDates()[0].textContent.includes("Fri, Dec 25")&&hyjalDates()[1].textContent.includes("Sun, Dec 27"));
     hyjalDates()[0].click();hyjalDates()[1].click();
@@ -473,19 +473,83 @@ export async function checkTitan400(root,check,until) {
       !el(".tv409-detail").textContent.includes("Test Player")&&el(".tv409-compare").open&&windows().length===2);
     button("Back to dates").click();
     check("returning from the daily groups restores focus to the same date",document.activeElement===hyjalDates()[0]);
+    const custom=()=>all(".tv415 .tv411-window"),preview=()=>el(".tv415-groups");
+    const timeField=()=>el('[aria-label="Preview start"]');
+    const friday=Date.parse("2026-12-26T02:15Z")/1000,sunday=friday+48*3600;
+    const readsBefore=analysisReads;
+    pick("Preview raid","20");pick("Preview duration","3");
+    pick("Preview day","4");pick("Preview start",String(friday));
+    check("non-peak Friday quarter hour compares with the full Sunday peak without touching either selected date",
+      custom().length===2&&custom()[0].textContent.includes("8:15 PM CST")&&custom()[0].textContent.includes("1 available")&&
+      custom()[1].textContent.includes("Weekly peak")&&custom()[1].textContent.includes("2 available")&&
+      custom()[1].textContent.includes("Only available here (1)")&&windows().length===2&&
+      [...timeField().options].length===85&&el('[aria-label="Preview day"]').options[0].disabled);
+    pick("Compare with","day");
+    check("a custom comparison can use the peak for that same day",custom()[1].textContent.includes("Daily peak")&&
+      custom()[1].textContent.includes("Fri, Dec 25")&&custom()[1].textContent.includes("8:00 PM CST"));
+    button("Pin this time").click();
+    pick("Preview day","6");
+    check("pinning a time compares two hand-picked days and preserves the Chicago quarter hour",
+      timeField().value===String(sunday)&&custom().length===2&&custom()[1].textContent.includes("Pinned time")&&
+      custom()[1].textContent.includes("Fri, Dec 25")&&el(".tv415").textContent.includes("1 available for both"));
+    custom()[1].querySelector(".btn").click();
+    check("custom groups show the pinned roster, roles, lead and vacancies at this viewport",
+      ["Group 4","Open place","Peak Raider","Suggested lead","Healer (flex)"].every(t=>preview().textContent.includes(t))&&
+      !preview().textContent.includes("Test Player")&&fits(".tv415,.tv415-fields,.tv415-actions,.tv415 .tv411-window,.tv415-groups"));
+    button("Close groups").click();
+    pick("Preview raid","40");pick("Preview duration","1");pick("Preview day","4");
+    pick("Preview start",String(friday-3600));
+    check("an empty one-hour Onyxia slot stays inspectable without reads, writes or stale names",
+      custom()[0].textContent.includes("0 available")&&custom()[0].textContent.includes("0/40 placed")&&
+      !preview().textContent&&analysisReads===readsBefore&&snapshot()===saved);
+    pick("Preview start",String(friday));
+    calendar415=[{start:friday+30,end:friday+60}];
+    timeField().focus();
+    await refreshReport();
+    check("a new calendar conflict is shown on both previews without dropping the time, keyboard focus or pin",
+      document.activeElement===timeField()&&timeField().value===String(friday)&&
+      custom().length===2&&custom().every(c=>c.textContent.includes("Overlaps a calendar event"))&&
+      fits(".tv415,.tv415-fields,.tv415 select")&&snapshot()===saved);
+    custom()[0].querySelector(".btn").click();
+    check("a calendar conflict permits only a read-only roster preview",
+      preview().textContent.includes("Peak Raider")&&preview().textContent.includes("Group 8")&&
+      preview().textContent.includes("Comparison only")&&snapshot()===saved);
+    calendar415=null;
+    await refreshReport();
+    check("unknown calendar status remains explicit in a pinned preview",custom().every(c=>c.textContent.includes("Calendar unavailable"))&&
+      preview().textContent.includes("Calendar unavailable"));
+    calendar415=[];
+    await refreshReport();
+    // A temporary conflict changed the Friday peak. Select it again to
+    // exercise withdrawal from both the daily and custom comparisons.
+    hyjalDates()[0].click();
+    windows().find(w=>w.textContent.includes("Fri, Dec 25")).querySelector(".btn").click();
+    check("restoring the calendar retains the pin and permits both daily peaks again",
+      windows().length===2&&custom().length===2&&custom()[1].textContent.includes("Pinned time"));
     submission(".tv409-detail .tv409-groups","Peak Raider");
     others.pop();
     await refreshReport();
     check("a withdrawal clears an open submission and removes only the unavailable comparison date",
       !el(dialog)&&!report().includes("Peak Raider")&&windows().length===1&&windows()[0].textContent.includes("Sun, Dec 27")&&
       snapshot()===saved);
+    check("both custom windows and the open lineup recompute after a withdrawal",
+      custom().length===2&&custom().every(c=>c.textContent.includes("0 available"))&&preview().textContent.includes("0/40"));
+    button("Close groups").click();button("Unpin time").click();
+    pick("Preview raid","20");pick("Preview day","6");pick("Preview start",String(sunday));
+    custom()[0].querySelector(".btn").click();
+    check("current role groups show authorized history",preview().textContent.includes("★ Returning"));
     button("Clear comparison").click();
     check("comparison can be cleared without changing the saved lineup",!windows().length&&snapshot()===saved);
     canReadHistory=false;
     await refreshReport();
     check("a lost history permission removes applicant history and gives no inferred verification reason",
       !panel()&&!report().includes("member link")&&!report().includes("★ Returning")&&report().includes("current access")&&
-      !report().includes("Test source status"));
+      !report().includes("Test source status")&&preview().textContent.includes("Test Player")&&!preview().textContent.includes("returning"));
+    button("Close groups").click();
+    button("New Year’s week").click();
+    check("changing weeks discards custom times and does not borrow regular hours for unanswered weeks",
+      !el(".tv415").textContent.includes("Dec 25")&&custom()[0].textContent.includes("0 available")&&snapshot()===saved);
+    button("Christmas week").click();
     canReadHistory=canImport=true;
     await refreshReport();
     check("owner history controls appear without any automatic changes",!!panel()&&extensions===0&&snapshot()===saved);

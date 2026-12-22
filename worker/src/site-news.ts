@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".415", date: "2026-12-22", lines: [
+    "Titan Vanguard organizers can try another day and time in Raid analysis, compare available players and preview groups. Trying a time leaves the calendar, invitations and saved lineups unchanged.",
+  ]},
   {build: ".414", date: "2026-12-22", lines: [
     "Titan Vanguard can group proposed dates into one invitation. Open Olympus to see your suggested role and group, then accept or decline each date. Raid leaders choose seats separately.",
     "These raids and their weekly repeats skip server-wide pings. Your poll answers and the planners’ saved lineups stay private.",
