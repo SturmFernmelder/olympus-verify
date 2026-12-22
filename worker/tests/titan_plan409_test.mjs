@@ -1,7 +1,7 @@
 // Run with node --test tests/titan_plan409_test.mjs from worker/.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plan409, goals409 } from "../public/static/titan-plan409.js";
+import { plan409, goals409, preview415 } from "../public/static/titan-plan409.js";
 
 const christmas = "2026-12-21", newYear = "2026-12-28";
 const utc = value => Date.parse(value + "Z") / 1000;
@@ -24,6 +24,68 @@ const compare = (week,size,duration) =>
   week.comparisons.find(c => c.size === size && c.duration === duration);
 const picks = item => item.teams.flatMap(t => t.slots.filter(Boolean));
 const selected = item => picks(item).map(s => s.person.id);
+
+test("custom times include calendar conflicts, empty windows and the last full run without changing the proposal", () => {
+  const raid = sample(20);
+  raid[0].lead = [20];
+  const start = utc("2026-12-22T00:15");
+  for (const p of raid) p.holidays = {[christmas]:mask(18,19,20,21)};
+  const original = structuredClone(raid);
+  const week = plan409(raid,{now:now+1,blocked:[{start:start+3*3600-1,end:start+3*3600}]})[0];
+  const row = compare(week,20,3);
+  const planned = structuredClone(week.choices);
+  assert.equal(row.best.start,start-900);
+  assert.equal(preview415(row,row.best.start).conflict,false);
+  const run = preview415(row,start);
+  assert.equal(run.conflict,true);
+  assert.equal(run.pool.length,20);
+  assert.equal(run.teams[0].lead,raid[0]);
+  assert.deepEqual(selected(run),selected(row.best));
+  assert.equal(preview415(row,now),null);
+  assert.equal(preview415(row,start+1),null);
+  const last = preview415(row,now+21*3600);
+  assert.deepEqual(last.pool,[]);
+  assert.equal(last.teams[0].slots.length,20);
+  assert.deepEqual(picks(last),[]);
+  assert.equal(preview415(row,now+21*3600+900),null);
+  assert.deepEqual(week.choices,planned);
+  assert.deepEqual(raid,original);
+  const unchecked = plan409(raid,{now,blocked:null})[0];
+  assert.equal(preview415(compare(unchecked,20,3),start).conflict,null);
+});
+
+test("quarter-hour previews honor full-run holiday answers, local weeks, fractional zones and raid opt-ins", () => {
+  const people = [
+    player(1,"tank",{holidays:{[christmas]:mask(164,165)}}),
+    player(2,"tank",{holidays:{[christmas]:mask(164)}}),
+    player(3,"ranged",{zone:"Asia/Kathmandu",holidays:{[newYear]:mask(8)}}),
+    player(4,"ranged",{zone:"UTC",holidays:{[christmas]:full}}),
+    player(5,"ranged",{sizes:[20],holidays:{[christmas]:full}}),
+    player(6,"ranged",{holidays:{[christmas]:full},...build.healer}),
+    player(7,"ranged",{zone:"Invalid/Zone",holidays:{[christmas]:full}})
+  ];
+  const start = utc("2026-12-28T02:15");
+  const row = compare(plan409(people,{now})[0],40,1);
+  assert.equal(row.skipped,2);
+  assert.deepEqual(selected(preview415(row,start)).sort(),["1","3"]);
+  assert.deepEqual(selected(preview415(row,start+900)),["1"]);
+  assert.deepEqual(selected(preview415(row,start-900)).sort(),["1","2"]);
+  assert.equal(preview415(row,start).teams[0].slots.length,40);
+});
+
+test("Chicago preview starts omit the spring gap and distinguish both occurrences of a fall quarter hour", () => {
+  const sunday = (date,p) => compare(plan409([p],{now:utc(date)})[0],40,1).times.filter(t=>t.day===6);
+  const spring = sunday("2027-03-03T12:00",player(1,"ranged",{hours:mask(145,147)}));
+  assert.equal(spring.length,89);
+  assert.ok(!spring.some(t=>t.minute>=120&&t.minute<180));
+  assert.equal(spring.find(t=>t.minute===105).pool.length,1);
+  const fall = sunday("2027-10-27T12:00",player(2,"ranged",{hours:mask(145)}));
+  assert.equal(fall.length,97);
+  assert.deepEqual(fall.filter(t=>t.minute===75).map(t=>[t.start,t.pool.length]),[
+    [utc("2027-11-07T06:15"),1],[utc("2027-11-07T07:15"),0]
+  ]);
+  assert.ok(fall.every((t,i)=>!i||t.start===fall[i-1].start+900));
+});
 
 test("week boundaries, missing submissions, elapsed starts and exact blocked intervals", () => {
   const people = [

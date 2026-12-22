@@ -1,5 +1,10 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .415 — Titan Vanguard time comparison
+
+- As an invited organizer, compare a proposed Chicago start with a daily peak. Check the whole run against holiday hours, calendar conflicts, repeated and skipped local times. Test both a full party and an empty time.
+- Compare calendar, signup, invitation and saved plan records before and after using the controls. Changing a comparison must never schedule a raid, save a lineup or send a message.
+
 ## Build .414 — Titan Vanguard invitations
 
 - Check the owner-only plan against current poll identities, answer times, role choices, date conflicts and live membership. Use the same operation IDs on resumption. Never put a plan in a release artifact.
