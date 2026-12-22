@@ -1,11 +1,8 @@
 import {weekMonday, weekShift, weeklyIntervals402} from "./weekly-time394.js";
-import {holidays404, hours404} from "./titan-week402.js";
+import {holidays404, hours404, chicagoRange407} from "./titan-week402.js";
 
 const server = "America/Chicago";
 const dates = new Intl.DateTimeFormat("en-US", {timeZone:"UTC", month:"short", day:"numeric", year:"numeric"});
-const central = new Intl.DateTimeFormat("en-US", {
-  timeZone:server, weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit", timeZoneName:"short"
-});
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const localHour = n => n === 24 ? "midnight" : (n % 12 || 12) + (n < 12 ? " am" : " pm");
 
@@ -15,18 +12,6 @@ export function usualMonday406(now) {
   let monday = weekShift(weekMonday(server, now), 1);
   while (holidays404.some(w => w.monday === monday)) monday = weekShift(monday, 1);
   return monday;
-}
-
-function centralTime(seconds) {
-  const p = Object.fromEntries(central.formatToParts(seconds * 1000).map(x => [x.type,x.value]));
-  return {date:p.weekday + " " + p.month + " " + p.day, zone:p.timeZoneName,
-    time:p.hour + (p.minute === "00" ? "" : ":" + p.minute) + " " + p.dayPeriod.toLowerCase()};
-}
-
-function serverRange({start,end}) {
-  const a = centralTime(start), b = centralTime(end);
-  return a.date + " · " + a.time + (a.zone === b.zone ? "" : " " + a.zone) + " – " +
-    (a.date === b.date ? "" : b.date + " · ") + b.time + " " + b.zone;
 }
 
 // Render the original local boxes, even if the Chicago date falls outside
@@ -46,7 +31,7 @@ function daySlots(h, mask, cells, day) {
       else intervals.push({start,end});
     }
     const converted = !cells ? "Chicago conversion unavailable" :
-      intervals.length ? intervals.map(serverRange).join(" · ") : "Clocks skip this hour in the preview week";
+      intervals.length ? intervals.map(chicagoRange407).join(" · ") : "Clocks skip this hour in the preview week";
     slots.push(h("div", {class:"tva-slot"}, h("span", {text:wall}), h("small", {text:converted})));
   }
   return slots.length ? slots : "Unavailable";
