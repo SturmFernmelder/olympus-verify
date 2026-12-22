@@ -213,10 +213,6 @@ jobs:
           node tests/verified_discord_names306_runtime.mjs
           node tests/strict_roster_display268_workerd_test.cjs
           node tests/late_proof285_workerd_test.cjs --out "$RUNNER_TEMP/late-proof285"
-          node tests/late_proof285_workerd_test.cjs --worker-clock-offset 1 --only future-current-steward-ticket,future-current-steward-negative,future-current-steward-early,future-current-steward-lost,future-current-steward-duplicate --out "$RUNNER_TEMP/whisper-clock-ahead305"
-          node tests/late_proof285_workerd_test.cjs --worker-clock-offset -5 --only future-current-steward-ticket,future-current-steward-expired --out "$RUNNER_TEMP/whisper-clock-behind305"
-          node tests/late_proof285_workerd_test.cjs --worker-clock-offset 5 --only future-current-steward-edge,future-current-steward-named-edge,future-current-steward-negative-edge,future-current-steward-banned-edge,future-current-steward-foreign-edge --out "$RUNNER_TEMP/whisper-clock-edge305"
-          node tests/routine_legacy_left295_workerd_test.cjs --out "$RUNNER_TEMP/beta-left295"
           node tests/watcher_late_origin285_workerd_test.cjs
           node tests/site_role_audit285_ui_test.cjs
           node tests/late_proof285_ui_test.cjs
@@ -259,6 +255,14 @@ jobs:
       - name: Attended PUT refusal and retry evidence
         working-directory: worker
         run: node tests/site_role_put_refusal_retry285_workerd_test.cjs --out "$RUNNER_TEMP/attended-put285"
+      # Independent D1 runs leave room for the addon job's end-to-end check.
+      - name: Verification clock offsets and legacy departure recovery
+        working-directory: worker
+        run: |
+          node tests/late_proof285_workerd_test.cjs --worker-clock-offset 1 --only future-current-steward-ticket,future-current-steward-negative,future-current-steward-early,future-current-steward-lost,future-current-steward-duplicate --out "$RUNNER_TEMP/whisper-clock-ahead305"
+          node tests/late_proof285_workerd_test.cjs --worker-clock-offset -5 --only future-current-steward-ticket,future-current-steward-expired --out "$RUNNER_TEMP/whisper-clock-behind305"
+          node tests/late_proof285_workerd_test.cjs --worker-clock-offset 5 --only future-current-steward-edge,future-current-steward-named-edge,future-current-steward-negative-edge,future-current-steward-banned-edge,future-current-steward-foreign-edge --out "$RUNNER_TEMP/whisper-clock-edge305"
+          node tests/routine_legacy_left295_workerd_test.cjs --out "$RUNNER_TEMP/beta-left295"
       # Keep the original real-clock assertion and deadline unchanged.
       - name: Never-sent DELETE custody survives expiry and a later fresh pass
         timeout-minutes: 3
