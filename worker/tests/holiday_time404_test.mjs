@@ -30,6 +30,22 @@ test("Chicago comparisons preserve partial hours and label daylight time",()=>{
   assert.equal(chicagoRange407(slot),"Sun Jun 6 · 1:15 pm – 2:15 pm CDT");
 });
 
+test("both clock labels follow the chosen week and region across daylight changes",()=>{
+  const chicago=titanClock407(server),ny=titanClock407("America/New_York");
+  const winter=weeklyIntervals402("America/New_York",after).flat();
+  const summer=weeklyIntervals402("America/New_York","2027-06-07").flat();
+  const change=weeklyIntervals402(server,"2027-03-08").flat();
+  assert.equal(ny.abbreviations(winter),"EST");
+  assert.equal(chicago.abbreviations(winter),"CST");
+  assert.equal(ny.abbreviations(summer),"EDT");
+  assert.equal(chicago.abbreviations(summer),"CDT");
+  assert.equal(chicago.abbreviations(change),"CST / CDT");
+  assert.equal(titanClock407("Europe/London").abbreviations(summer),"BST");
+  assert.equal(titanClock407("Europe/Paris").abbreviations(winter),"CET");
+  assert.equal(titanClock407("Australia/Sydney").abbreviations(winter),"AEDT");
+  assert.equal(titanClock407("Asia/Kathmandu").abbreviations(winter),"GMT+5:45");
+});
+
 test("clock changes retain both fall instants and skip the nonexistent spring hour",()=>{
   const central=titanClock407(server),sunday=6*24;
   const repeated=weeklyIntervals402(server,"2027-11-01")[sunday+1];

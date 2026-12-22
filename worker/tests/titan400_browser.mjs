@@ -435,24 +435,25 @@ export async function checkTitan400(root,check,until) {
     pick("My time zone",ny);
     tab("New Year’s week").click();
     const comparison=()=>all('.tv-form input[type="checkbox"]').find(i=>
-      [...i.labels].some(l=>l.textContent.includes("Show Chicago time under each hour")));
+      [...i.labels].some(l=>l.textContent.includes("Show server time")));
     const localOnly=()=>!comparison()?.checked&&all(".tv-hours small[hidden]").length===168&&
       all(".tv-hours small").every(s=>!s.getClientRects().length)&&/^12\s*am$/i.test(el(".tv-hours button").innerText.trim());
     const mondayMidnight=()=>hours()===1&&el(".tv-hours button").getAttribute("aria-pressed")==="true";
-    const bothTimes=()=>/Your time.*Mon.*Dec 28.*12(:00)?\s*am.*EST.*Chicago.*Sun.*Dec 27.*11(:00)?\s*pm.*CST/is
+    const bothTimes=()=>/Local time.*Mon.*Dec 28.*12(:00)?\s*am.*EST.*Server time.*Chicago.*Sun.*Dec 27.*11(:00)?\s*pm.*CST/is
       .test(el(".tv-server").innerText);
     check("each day labels the selected zone and only local hours are visible by default",
       comparison()?.getClientRects().length&&localOnly()&&all(".tv-date").length===7&&
-      all(".tv-date").every(n=>n.innerText.includes("Your time")&&n.innerText.includes("New York"))&&
-      el(".tv-date").innerText.includes("Dec 28")&&fits(".tv-date,.tv-hours,.tv-hours button"));
+      all(".tv-date").every(n=>n.innerText.includes("Local time · New York · EST")&&!n.innerText.includes("Server time"))&&
+      el(".tv-date").innerText.includes("Dec 28")&&el(".tv-compare").innerText.includes("Chicago · CST")&&fits(".tv-date,.tv-hours,.tv-hours button"));
     check("the midnight button names the local hour before its Chicago equivalent",
-      /Monday 12 am.*Your time.*America\/New_York.*12 am – 1 am EST.*Chicago.*Sun.*11 pm.*CST/i.test(el(".tv-hours button").getAttribute("aria-label")));
+      /Monday 12 am.*Local time.*America\/New_York.*12 am – 1 am EST.*Chicago.*Sun.*11 pm.*CST/i.test(el(".tv-hours button").getAttribute("aria-label")));
     el(".tv-hours button").click();
     check("selecting New York Monday midnight shows both times including Chicago Sunday night",
       mondayMidnight()&&bothTimes()&&fits(".tv-server"));
     comparison().click();
     check("optional Chicago labels show the previous day and zone without moving the selection",
-      comparison().checked&&mondayMidnight()&&all(".tv-hours small").length===168&&
+      comparison().checked&&mondayMidnight()&&all(".tv-date").every(n=>n.innerText.includes("Server time below · Chicago · CST"))&&
+      all(".tv-hours small").length===168&&
       all(".tv-hours small").every(s=>s.getClientRects().length&&s.innerText.includes("CST"))&&
       /Sun.*11(:00)?\s*pm.*CST/is.test(el(".tv-hours small").innerText)&&
       fits(".tv-form,.tv-day,.tv-hours,.tv-hours button,.tv-server"));

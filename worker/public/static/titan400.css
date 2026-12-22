@@ -27,6 +27,7 @@
 .tv400 .tv-date{flex-wrap:wrap;color:var(--gold-soft);margin-bottom:.55rem}
 .tv400 .tv-date .btn{margin-left:auto}
 .tv400 .tv-clock{border:1px solid #356552;border-radius:.3rem;background:#122722;color:#a6efd3;line-height:1.35;font-size:.88rem;padding:.16rem .48rem;overflow-wrap:anywhere}
+.tv400 .tv-clock.tv-remote{border-color:#45647b;background:#142332;color:#c5e3ff}
 .tv400 .tv-date strong{font-size:1.06rem}
 .tv400 .tv-hours.wa-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:.28rem}
 .tv400 .tv-form .tv-hours button{padding:.32rem .06rem;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.2;gap:.2rem;font-size:.94rem;min-height:3.8rem}

@@ -1,5 +1,5 @@
 import {weekMonday, weekShift, weeklyIntervals402} from "./weekly-time394.js";
-import {holidays404, hours404, chicagoRange407} from "./titan-week402.js";
+import {holidays404, hours404, chicagoRange407, titanClock407} from "./titan-week402.js";
 
 const server = "America/Chicago";
 const dates = new Intl.DateTimeFormat("en-US", {timeZone:"UTC", month:"short", day:"numeric", year:"numeric"});
@@ -16,7 +16,7 @@ export function usualMonday406(now) {
 
 // Render the original local boxes, even if the Chicago date falls outside
 // the selected week. A repeated local hour covers both real instants.
-function daySlots(h, mask, cells, day) {
+function daySlots(h, mask, cells, day, local) {
   const slots = [];
   for (let i = day * 24; i < (day + 1) * 24; i++) {
     if (mask[i] !== "1") continue;
@@ -31,8 +31,9 @@ function daySlots(h, mask, cells, day) {
       else intervals.push({start,end});
     }
     const converted = !cells ? "Chicago conversion unavailable" :
-      intervals.length ? intervals.map(chicagoRange407).join(" · ") : "Clocks skip this hour in the preview week";
-    slots.push(h("div", {class:"tva-slot"}, h("span", {text:wall}), h("small", {text:converted})));
+      intervals.length ? "Server time · " + intervals.map(chicagoRange407).join(" · ") : "Clocks skip this hour in the preview week";
+    const localName = spans?.length ? " " + local.abbreviations(spans) : "";
+    slots.push(h("div", {class:"tva-slot"}, h("span", {text:"Local time · " + wall + localName}), h("small", {text:converted})));
   }
   return slots.length ? slots : "Unavailable";
 }
@@ -54,8 +55,9 @@ export function applicantSchedules406(h, p, now) {
       let cells;
       try { cells = weeklyIntervals402(p.zone, w.monday); }
       catch (error) { if (!(error instanceof RangeError)) throw error; }
+      const local = cells && titanClock407(p.zone);
       content = h("dl", null, days.map((day,d) => h("div", null,
-        h("dt", {text:day}), h("dd", null, daySlots(h, mask, cells, d)))));
+        h("dt", {text:day}), h("dd", null, daySlots(h, mask, cells, d, local)))));
     }
     return h("section", {class:"tva-week"},
       h("header", null, h("h4", {text:w.label}), h("strong", {text:status})),

@@ -82,7 +82,7 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".407", date: "2026-12-21", lines: [
-    "Titan Vanguard now labels each day with your selected time zone. Pick hours in that zone and compare them with Chicago time below each day. Turn on the second clock to see server times on every button. Your saved hours stay the same."
+    "Choose Titan Vanguard hours in your local time. Each day shows the selected city and time zone. Turn on the Chicago comparison to see server time under each hour. Both clocks follow daylight saving for the dates you are viewing. Your saved hours stay the same."
   ]},
   {build: ".406", date: "2026-12-21", lines: [
     "The three Titan Vanguard planners can now open a complete submission by name, compare weekly and holiday hours, and filter applicants by raid, class, role and attendance. Viewing a submission leaves the lineup unchanged."
