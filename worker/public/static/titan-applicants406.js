@@ -16,7 +16,7 @@ const server="America/Chicago";
 const saved=new Intl.DateTimeFormat("en-US",{timeZone:server,month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const date=new Intl.DateTimeFormat("en-US",{timeZone:server,month:"short",day:"numeric",year:"numeric"});
 const total=(p,k)=>sizes.reduce((n,s)=>n+(p.attendance?.[s]?.[k]??0),0);
-const joined=(p,s)=>p.attendance?.[s]?.attended>0||p.history.includes(s);
+const joined=(p,s)=>p.attendance?.[s]?.attended>0||p.history.includes(s)||p.evidence?.[s]>0||p.evidence?.archived?.[s]>0;
 const historyText=p=>p.attendance ? total(p,"attended")+" attended · "+total(p,"noShows")+" no-shows" : "Officer attendance unavailable";
 const linkStatus=p=>p.verified?"Verified":p.linked?"Link needs review":"Entered manually";
 const weekMask=(p,week)=>week==="usual"?p.hours:p.holidays?.[week];
@@ -37,6 +37,7 @@ function raidHistory(h,p,size) {
 
 function raidCard(h,p,size){
   const art=raidArt357(raids[size]),clears=p.clears?.[size],interested=p.sizes.includes(size);
+  const logs=p.evidence?.[size],earlier=p.evidence?.archived?.[size];
   return h("section",{class:"tv-raid tv406-raid"},
     h("div",{class:"tv-band"},h("img",{src:art.backdrop,alt:""}),h("img",{src:art.icon,width:36,height:36,alt:""}),
       h("div",null,h("strong",{text:raids[size]}),h("small",{text:size+" players"+(joined(p,size)?" · ★ Returning":"")}))),
@@ -48,10 +49,14 @@ function raidCard(h,p,size){
       Array.isArray(clears)&&clears.length<bosses404[size].length&&h("details",null,
         h("summary",{text:"Not marked as cleared ("+(bosses404[size].length-clears.length)+")"}),
         h("ul",null,bosses404[size].filter(b=>!clears.includes(b)).map(b=>h("li",{text:b}))))),
-    raidHistory(h,p,size));
+    raidHistory(h,p,size),
+    logs>0&&h("p",null,h("strong",{text:"Logged raid days · "}),String(logs)),
+    earlier>0&&h("p",null,h("strong",{text:"Earlier attendance · "}),String(earlier)),
+    p.sources411?.reports?.includes(size)&&h("p",{text:"Warcraft Logs · Participation confirmed"}),
+    p.sources411?.sheet?.includes(size)&&h("p",{text:"Comms’ sheet · Planning only"}));
 }
 
-export function applicants406(h,answers,live,reviewHistory){
+export function applicants406(h,answers,live,reviewHistory,observe){
   const byId=new Map(answers.map(p=>[p.id,p]));
   const names=new Map();
   for(const p of answers)names.set(p.name,(names.get(p.name)??0)+1);
@@ -62,7 +67,7 @@ export function applicants406(h,answers,live,reviewHistory){
   const fullName=p=>titles.get(p.id);
   function open(p,trigger) {
     if(!live()||!trigger.isConnected)return;
-    const host=trigger.closest(".tv400");
+    const host=trigger.closest(".tv409")??trigger.closest(".tv400");
     if(!host||host.querySelector("dialog[open]"))return;
     const close=h("button",{type:"button",class:"btn small",text:"Close submission",autofocus:true,onclick:()=>panel.close()});
     const noShows=total(p,"noShows");
@@ -79,8 +84,9 @@ export function applicants406(h,answers,live,reviewHistory){
           cell("Standby",p.standby?"Yes":"No"),cell("Character source",p.linked?"Linked character":"Manual entry")),
         h("div",{class:"tv406-notes"},text("strong","Applicant notes"),text("p",p.notes||"No notes submitted.")),
         text("h4","Raid choices and attendance"),
-        text("p",p.attendance?"This view shows recent officer records for the account across characters. Raid analysis also checks combat logs and earlier attendance.":"No officer records are visible here for this account. Check Raid analysis for other evidence of participation. Missing history never counts as a no-show.","muted"),
-        h("div",null,h("button",{class:"btn small",type:"button",text:"Review raid history",onclick:()=>{
+        text("p",(p.attendance?"Officer records cover the account across characters.":"Officer records are unavailable. Missing history never counts as a no-show.")+
+          (reviewHistory?" Check Raid analysis for other evidence of participation.":" A raid can appear in multiple sources. Count it once."),"muted"),
+        reviewHistory&&h("div",null,h("button",{class:"btn small",type:"button",text:"Review raid history",onclick:()=>{
           if(!live())return;
           panel.close();
           reviewHistory(p.sharedId);
@@ -92,6 +98,7 @@ export function applicants406(h,answers,live,reviewHistory){
     host.append(panel);
     panel.showModal();
     panel.scrollTop=0;
+    observe?.(panel,p);
   }
   // Resolve the original reply even when the suggested roster has removed
   // an obsolete flex choice. Similar display names never determine identity.

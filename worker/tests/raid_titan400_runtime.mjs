@@ -6,6 +6,7 @@ import { CANONICAL_PROFILE233, CANONICAL_RANKS233 } from '../src/canonical-ranks
 import { communityPackedExportPlan, communityScopedExportPlan } from '../src/community-data-registry';
 import { clearSettingsAttribution348 } from '../src/raid-feeds-data348';
 import { titanAnswer404 } from '../src/raid-titan400';
+import { raidDay } from '../src/raid-logs410';
 
 import { bosses404 } from '../public/static/titan-bosses404.js';
 import { checkLineups402 } from './titan_shared402_runtime.mjs';
@@ -352,28 +353,41 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
     const noHistory=await inspect({...env,COMMUNITY_FEATURES:'events'});
     check('withheld history hides imported participation without denying authorized availability analysis',
       noHistory.ok&&noHistory.canReadHistory===false&&noHistory.responses.length===1&&noHistory.responses[0].attendance===null&&noHistory.responses[0].evidence===null);
-    await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
-      person,prior:shared.data,packed,inspect});
-    check('import and analysis refreshes preserve every submission and lineup byte for byte',before===await snapshot());
     const source=await sql("SELECT key FROM site_settings WHERE key GLOB 'raid-tools343:titan404:*' AND updated_by=?",member.account).first();
     const suffix=source.key.slice('raid-tools343:titan404:'.length);
     const seat=JSON.parse((await proof()).value).seat;
-    const dayKey='raid-tools343:titanLog410:'+suffix+':20:2026-12-22';
+    const sourcePrefix='raid-tools343:titanSource411:'+suffix+':';
+    const report=(source,size,at)=>sql('INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,?,?,?)',
+      sourcePrefix+source+':'+size+':'+raidDay(at),JSON.stringify({source,size,at,seat,retain:now+10000}),now,member.account);
+    const imported=async()=>(await sql('SELECT COUNT(*) n FROM site_settings WHERE key GLOB ?',sourcePrefix+'*').first()).n;
+    await checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent:member.account,
+      person,prior:shared.data,packed,inspect,report});
+    const hidden=await inspect({...env,COMMUNITY_FEATURES:'events'});
+    check('disabling attendance also hides provider summaries and synchronization status',
+      hidden.sourceStatus411===null&&hidden.responses[0].sources411===null&&hidden.responses[0].evidence===null);
+    const dayKey='raid-tools343:titanLog410:'+suffix+':20:'+raidDay(now-10);
     const previousKey='raid-tools343:titanArchive410:'+suffix+':40:'+now;
     for(const [key,value] of [[dayKey,{seat,at:now-10,size:20}],[previousKey,{at:now-86400,size:40}]]){
       await sql("INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,?,?,?)",
         key,JSON.stringify({...value,retain:now+10000}),now,member.account).run();
     }
-    const days=(await inspect()).responses[0].evidence,copy410=await packed();
+    await report('wcl',20,now-10).run();
+    const days=(await inspect()).responses[0].evidence,copy410=await packed(),providerCount=await imported();
+    check('the local and WCL records add just one new Hyjal night, and exports retain provenance without seat IDs',
+      days.unique[20]===3&&providerCount>=3&&copy410.sources.length===providerCount&&
+      copy410.sources.every(d=>!('seat' in d))&&
+      JSON.stringify((await packed(communityScopedExportPlan)).sources)===JSON.stringify(copy410.sources));
+    check('import and analysis refreshes preserve every submission and lineup byte for byte',before===await snapshot());
     check('separate automatic raid days and archived public positives have human-readable respondent exports',
       days?.[20]===3&&days.recent===now-10&&days.archived?.[40]===1&&
       copy410.logDays?.length===1&&copy410.previousRaids?.length===1&&!JSON.stringify(copy410).includes(seat));
     const remove=revision=>send({mode:'withdraw',viewer:member.viewer,revision},memberCookie);
     await legacy(off);
     check('analysis follows changed answers and a rejected withdrawal cannot remove log participation',
-      (await inspect()).responses[0].hours===off&&(await remove(initial.data.revision)).status===409&&!!await proof());
+      (await inspect()).responses[0].hours===off&&(await remove(initial.data.revision)).status===409&&!!await proof()&&
+      await imported()===providerCount);
     check('an unanswered legacy reply can be withdrawn, revoking planning and export access without changing the pilot',
-      (await remove(mine.revision)).status===200&&!await proof()&&
+      (await remove(mine.revision)).status===200&&!await proof()&&await imported()===0&&
       !await sql("SELECT 1 FROM site_settings WHERE key IN (?,?)",dayKey,previousKey).first()&&!(await inspect()).responses.length&&
       (await read(memberCookie)).mine===null&&!(await read()).responses.length&&
       (await send({...plan,revision:made.data.revision})).status===409&&!(await packed())&&
@@ -385,7 +399,7 @@ async function checkTitan404({poll,check,db,sql,current,memberCookie,officerCook
 
 // Exercise the applicant read while a genuine shared draft references the
 // applicant. Only the synthetic calendar fixtures below are ever changed.
-async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent,person,prior,packed,inspect}) {
+async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerCookie,respondent,person,prior,packed,inspect,report}) {
   const now=Math.floor(Date.now()/1000),at=n=>now-3600*n;
   const key=n=>'titan406'+String(n).padStart(14,'0');
   const date=(n,size,{op=key(n),status='scheduled',start=at(n),retain=now+86400}={})=>
@@ -440,6 +454,12 @@ async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerC
       stats[20].responses===5&&stats[20].attended===0&&stats[20].lastAttended===null);
     check('only current explicit no-show receipts for accepted seats count, with the latest raid start in seconds',
       stats[20].noShows===2&&stats[20].lastNoShow===at(4)&&stats[40].noShows===0&&stats[10].noShows===0);
+    await report('sheet',20,at(1)).run();
+    const planned=(await inspect()).responses[0];
+    check('a checkmark in Comms’ sheet signals planning only, never attendance, a cleared absence or a returning badge',
+      planned.sources411.sheet.join()==='20'&&!planned.sources411.reports.length&&
+      JSON.stringify(planned.evidence)===JSON.stringify(visible.evidence)&&
+      JSON.stringify(planned.attendance)===JSON.stringify(visible.attendance)&&planned.history.join()===visible.history.join());
     const serialized=JSON.stringify(app);
     check('the applicant aggregate discloses no event identifiers, names, player IDs, or receipt details',
       ![key(4),respondent,owner,'Private 406 fixture','mark406','raidNoShow398'].some(x=>serialized.includes(x)));
@@ -460,6 +480,23 @@ async function checkApplicantHistory406({check,read,db,sql,memberCookie,officerC
     check('corrected attendance, superseded receipts and changed seat decisions apply on the next read',
       updated.attendance[40].attended===1&&updated.attendance[40].lastAttended===at(3)&&
       updated.attendance[20].noShows===0&&updated.attendance[20].lastNoShow===null);
+    await report('wcl',10,at(1)).run();
+    const overlap=(await inspect()).responses[0];
+    check('WCL and the officer’s walk-in mark for the same raid count as a single additional night',
+      overlap.sources411.reports.join()==='10'&&overlap.evidence[10]===2&&overlap.evidence.unique[10]===2&&
+      overlap.attendance[10].attended===1&&!JSON.stringify(overlap).includes('dates411'));
+    // The signed .409 supplement includes Dec 20. The second pull is after
+    // Chicago midnight but belongs to that same night. Exercise the overlap
+    // only while these specific historical reports can still be retained.
+    const december=Date.UTC(2026,11,21,2)/1000,afterMidnight=december+5*3600;
+    if(now>afterMidnight&&now<december+31536000){
+      await db.batch([report('reviewed',20,december),report('wcl',20,afterMidnight),
+        date(20,20,{start:december}),mark(20)]);
+      const reviewed=(await inspect()).responses[0];
+      check('official, reviewed, WCL and historical evidence agree on one Chicago night without duplicating it',
+        reviewed.sources411.reports.join()==='10,20'&&reviewed.evidence[20]===2&&reviewed.evidence.unique[20]===2&&
+        reviewed.attendance[20].attended===1&&reviewed.attendance[20].lastAttended===december);
+    }
     check('history changes never rewrite the submission, shared seats, roster stamp, or account export',
       app.id===person.id&&updated.sharedId===person.sharedId&&updated.updated===person.updated&&
       after.shared.roster===prior.roster&&JSON.stringify(after.shared.lineups)===JSON.stringify(prior.lineups)&&

@@ -10,7 +10,7 @@ import {captureWebRaidPlanner340,weeklyViewer394,titanViewer404} from './raid-we
 import {guildActorFence219,guildCalendarRolesNow219} from './guild-command-authority219';
 import {eventParticipantNameSql226} from './guild-event-owner226';
 import {zoneList380} from './raid-zones380';
-import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400,titanPrefix404,titanSource404,titanEvidencePrefix409,titanLogPrefix410,titanArchivePrefix410} from './raid-weekly-data394';
+import {weeklyPrefix394,weeklySource394,titanPrefix400,titanSource400,titanPrefix404,titanSource404,titanEvidencePrefix409,titanLogPrefix410,titanArchivePrefix410,titanSourcePrefix411} from './raid-weekly-data394';
 import {invited400,titanAnswer400,titanAnswer404,titanProfile404,character400,person400} from './raid-titan400';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {sharedLineups402,lineupRead402,lineupView402,verified402,standing402 as standing} from './raid-titan-lineups402';
@@ -26,7 +26,7 @@ const changed=()=>apiJson({error:'weekly_changed',message:'Your vote or account 
 // Use the current scheduling roles. A Forever-only organizer can plan from
 // the poll but gains no access to attendance. A failed role check does not
 // stop a website member from seeing or changing their own response.
-async function organizer(env:Env,ctx:CommunityContext,titan:boolean) {
+async function organizer(env:Env,ctx:CommunityContext,titan:boolean,analysis:boolean) {
   if(!validForeverInstall(env)||env.FOREVER_RAID_CHANNEL_ID!==FOREVER_RAID_CHANNEL)return null;
   const none={sql:"'[]'",values:[]};
   if(!ctx.capabilities.confirmedGuildData){
@@ -37,7 +37,7 @@ async function organizer(env:Env,ctx:CommunityContext,titan:boolean) {
     const actor=await captureWebRaidPlanner340(env,ctx);
     const roles=await guildCalendarRolesNow219(env,actor.id,actor.guild);
     if(!roles.scheduleRaid&&!ctx.facts.organizerListed)return null;
-    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles,titan):none;
+    const history=ctx.features.has('attendance')?await weeklyHistorySql394(env,actor,roles,titan,analysis):none;
     return {actor,history};
   }catch{return null;}
 }
@@ -97,7 +97,7 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
   try{
     // All three invited accounts plan together. Wider calendar access and
     // attendance history still require their own current authority.
-    const authority=pilot&&!titanPilot?null:await organizer(env,ctx,pilot);
+    const authority=pilot&&!titanPilot?null:await organizer(env,ctx,pilot,analysis);
     const access=pilot?(titanPilot?{actor:null,history:{sql:"'[]'",values:[]}}:null):authority;
     const history=pilot&&authority?.actor?{sql:`CASE WHEN ${guildActorFence219(env,authority.actor,1)} THEN ${authority.history.sql} ELSE '[]' END`,values:authority.history.values}:access?.history;
     check();
@@ -168,12 +168,13 @@ export async function weeklyAvailability394(request:Request,env:Env,ctx:Communit
       // A successful withdrawal retires its log supplement too. Require
       // the preceding compare-and-set and this exact withdrawal marker.
       if(publicPoll&&mode==='withdraw')writes.push(env.DB.prepare(`DELETE FROM site_settings
-        WHERE changes()=1 AND (key=?1 OR (key>=?5 AND key<?5||'~') OR (key>=?6 AND key<?6||'~'))
+        WHERE changes()=1 AND (key=?1 OR (key>=?5 AND key<?5||'~') OR (key>=?6 AND key<?6||'~') OR (key>=?7 AND key<?7||'~'))
           AND updated_by=?2 AND EXISTS(
           SELECT 1 FROM site_settings t WHERE t.key=?3 AND t.updated_by=?2
           AND t.value->>'revision'=?4 AND t.value->>'hours' IS NULL)`)
         .bind(titanEvidencePrefix409+key.slice(titanPrefix404.length),id,key,revision,
-          titanLogPrefix410+key.slice(titanPrefix404.length)+':',titanArchivePrefix410+key.slice(titanPrefix404.length)+':'));
+          titanLogPrefix410+key.slice(titanPrefix404.length)+':',titanArchivePrefix410+key.slice(titanPrefix404.length)+':',
+          titanSourcePrefix411+key.slice(titanPrefix404.length)+':'));
       const written=await admitted(env,ctx,[...writes,...reads]);
       if(written===FENCE_REFUSED)return changed();
       result=written.slice(writes.length);

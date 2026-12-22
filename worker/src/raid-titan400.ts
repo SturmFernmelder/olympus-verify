@@ -93,6 +93,8 @@ export async function person400(r:PilotRow,viewer:string) {
   const sizes=JSON.parse(r.sizes) as number[],all=[10,20,40];
   const attendance=Array.isArray(counts)?null:Object.fromEntries(all.map(n=>[n,
     counts[n]??{responses:0,attended:0,noShows:0,lastAttended:null,lastNoShow:null}]));
+  // Date arrays support the internal cross-source union only, never a planner response.
+  if(attendance)for(const count of Object.values(attendance))delete (count as Attendance406 & {dates411?:number[]}).dates411;
   const history=all.filter(n=>sizes.includes(n)&&(attendance?.[n]?.attended??0)>0);
   // Persisted seats belong to the chosen character on this account. A new
   // character or loss of a verified link requires a fresh organizer choice.

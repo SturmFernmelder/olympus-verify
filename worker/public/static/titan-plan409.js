@@ -22,7 +22,7 @@ const count = (a, test) => a.filter(test).length;
 // Two sources can describe the same kill. A prior is one person, and the
 // larger sample (never their sum) is only a tie-break between returners.
 function experience(p, size) {
-  const visits = Math.max((p.attendance?.[size]?.attended || 0) + (p.evidence?.archived?.[size] || 0), p.evidence?.[size] || 0);
+  const visits = p.evidence?.unique?.[size] ?? Math.max((p.attendance?.[size]?.attended || 0) + (p.evidence?.archived?.[size] || 0), p.evidence?.[size] || 0);
   return previous(p,size) ? 1000 + Math.min(visits,5) * 10 : 0;
 }
 
@@ -145,9 +145,12 @@ function fitPool(pool, size) {
   return {pool,picks,paired,value,planners,prior,ready};
 }
 
-function details(slot) {
+function details(slot, lineups) {
   if (!slot) return null;
   const {size,start,duration,pool,picks,paired} = slot;
+  // Identical pools reuse the same assignment. Arrange those parties once
+  // even when several daily peaks share the same players or duration.
+  if (lineups.has(picks)) return {size,start,duration,pool,...lineups.get(picks)};
   const selected = new Set(picks.map(s => s.person));
   const alternates = pool.filter(p => !selected.has(p));
   const teams = (paired ? split(picks) : [picks]).map(group => {
@@ -156,6 +159,7 @@ function details(slot) {
     const ordered = group.slice().sort((a,b) => roles.indexOf(a.role) - roles.indexOf(b.role));
     return {lead,slots:arrangeParties400(ordered,size,[])};
   });
+  lineups.set(picks,{teams,alternates});
   return {size,start,duration,pool,teams,alternates};
 }
 
@@ -163,7 +167,16 @@ function peak(a,b) {
   return b.pool.length - a.pool.length || b.value - a.value || a.start - b.start;
 }
 
-function schedule(candidates) {
+// The first unequal component decides. Preserve candidate order on a tie.
+function better(rating, current) {
+  if (!current) return true;
+  for (let i = 0; i < rating.length; i++) {
+    if (rating[i] !== current[i]) return rating[i] > current[i];
+  }
+  return false;
+}
+
+function schedule(candidates, inspect) {
   // Hyjal and Barrow cannot share a date under the four-hour cap. Compare
   // dates jointly rather than always awarding their best shared day to one.
   const fits = (other,ony) => !ony || other.day !== ony.day ||
@@ -185,28 +198,63 @@ function schedule(candidates) {
   const rank = s => s.picks.length * 100 + s.planners * 115 + s.prior * 2 + s.duration * 10;
   const order = (a,b) => rank(b) - rank(a) || peak(a,b);
   const runs = s => s?.ready ? (s.paired ? 2 : 1) : 0;
-  let choice = [], maximum;
+  const strength = (ony,hyjal,barrow) => [
+    runs(ony) + runs(hyjal) + runs(barrow),
+    runs(ony) * 40 + runs(hyjal) * 20 + runs(barrow) * 10,
+    (hyjal?.picks.length || 0) + (barrow?.picks.length || 0), hyjal?.picks.length || 0
+  ];
+  let choice = [], maximum, baseline;
   for (const ony of [null,...large.filter(s => s.ready).sort(order)]) {
     const small = best(10,ony);
     for (const a of best(20,ony)) for (const b of small) {
       if (a && b && a.day === b.day) continue;
-      const completed = runs(ony) + runs(a) + runs(b);
-      const seats = runs(ony) * 40 + runs(a) * 20 + runs(b) * 10;
-      const score = (a?.score || 0) + (b?.score || 0);
-      if (!maximum || completed > maximum.completed ||
-          (completed === maximum.completed && (seats > maximum.seats ||
-            (seats === maximum.seats && score > maximum.score)))) {
-        maximum = {completed,seats,score};
+      const capacity = strength(ony,a,b);
+      // Preserve the independent ranking, including partial rosters
+      // competing for one date. Pairing gets its own comparison below.
+      const rating = [capacity[0],capacity[1],(a?.score || 0) + (b?.score || 0)];
+      if (better(rating,maximum)) {
+        maximum = rating;
+        baseline = [...capacity,0];
         choice = [a,b,ony].filter(Boolean);
       }
     }
   }
-  // A recruiting-only option never displaces or shortens a viable run.
   if (!choice.some(s => s.size === 40)) {
     const recruit = large.filter(s => choice.every(other => fits(other,s))).sort(order)[0];
     if (recruit) choice.push(recruit);
   }
-  return choice.sort((a,b) => a.start - b.start).map(details);
+
+  // A peak for either raid alone can miss the evening when people could
+  // attend both. Test every quarter-hour handoff, including short Onyxia
+  // lineups. A raider needs the right opt-in and availability for each leg.
+  const openers = new Map(large.filter(s => s.duration === 1).map(s => [s.end,s]));
+  const barrows = best(10,null);
+  let option, pair = null;
+  for (const hyjal of candidates.get(20)) {
+    const ony = openers.get(hyjal.start);
+    if (hyjal.duration !== 3 || !ony || ony.day !== hyjal.day) continue;
+    const first = new Set(ony.picks.map(s => s.person));
+    const overlap = count(hyjal.picks,s => first.has(s.person));
+    for (const barrow of barrows) {
+      if (barrow?.day === ony.day) continue;
+      // Keep complete, led runs and smaller-raid coverage. Then prefer
+      // one evening over a larger standalone recruiting pool. A continuing
+      // raider breaks close ties without taking priority over a filled seat.
+      const rating = [...strength(ony,hyjal,barrow),1,
+        ony.score + hyjal.score + (barrow?.score || 0) + overlap * 200];
+      if (better(rating,option?.rating)) option = {rating,ony,hyjal,barrow,overlap};
+    }
+  }
+  if (option) {
+    const {rating,ony,hyjal,barrow,overlap} = option;
+    const selected = better(rating,baseline);
+    if (selected) choice = [ony,hyjal,barrow].filter(Boolean);
+    const tank = goals409[40].tank - count(ony.picks,s => s.role === "tank");
+    const healer = goals409[40].healer - count(ony.picks,s => s.role === "healer");
+    const dps = 40 - ony.picks.length - tank - healer;
+    pair = {ony:inspect(ony),hyjal:inspect(hyjal),overlap,gaps:{tank,healer,dps},selected};
+  }
+  return {choices:choice.sort((a,b) => a.start - b.start).map(inspect),pair};
 }
 
 function analyzeWeek(people, week, now, blocked) {
@@ -224,6 +272,12 @@ function analyzeWeek(people, week, now, blocked) {
   }
 
   const comparisons = [], candidates = new Map();
+  const lineups = new Map(), inspected = new Map();
+  function inspect(slot) {
+    if (!slot) return null;
+    if (!inspected.has(slot)) inspected.set(slot,details(slot,lineups));
+    return inspected.get(slot);
+  }
   const eligible = people.filter(p => rolesFor402(p.cls,p.spec).includes(p.role));
   const ids = new Map(eligible.map((p,i) => [p,i]));
   for (const size of [40,20,10]) {
@@ -244,12 +298,12 @@ function analyzeWeek(people, week, now, blocked) {
         all.push(slot);
         if (!days[day] || peak(slot,days[day]) < 0) days[day] = slot;
       }
-      const best = details(days.filter(Boolean).sort(peak)[0]);
+      const best = inspect(days.filter(Boolean).sort(peak)[0]);
       comparisons.push({size,duration,best,skipped:skipped + count(people,p => p.sizes.includes(size) && !ids.has(p)),
-        days:days.map(s => s && {start:s.start,count:s.pool.length})});
+        days:days.map(s => s && {start:s.start,count:s.pool.length,run:inspect(s)})});
     }
   }
-  return {...week,choices:schedule(candidates),comparisons};
+  return {...week,...schedule(candidates,inspect),comparisons};
 }
 
 export function plan409(people, {now = Math.floor(Date.now()/1000),blocked = []} = {}) {
