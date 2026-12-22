@@ -406,11 +406,18 @@ export async function checkTitan400(root,check,until) {
     // A legacy build can be excluded from automatic grouping. Its owner
     // must still be reachable, even with the same name as a verified player.
     others.push({...manual,id:"1".repeat(24),sharedId:"2".repeat(24),first:"Test",last:"Player",name:"Test Player",
+      zone:"Europe/London",holidays:{[newYear]:"1"+none.slice(1)},
       accountLabel:"moonstone",cls:"paladin",spec:"holy",role:"melee",flex:[],notes:"Sunday only"});
     button("Reload saved replies").click();
     await until(()=>button("All applicants (3)"));
     search("moonstone");
     check("legacy role mismatch remains reviewable by account label",all(directory+" .tva-open406").length===1);
+    pick("Applicant week",christmas);pick("Applicant day","6");pick("Applicant hour","18");
+    check("Chicago Sunday includes London Monday across an unanswered holiday boundary",
+      !!names()&&el(directory).textContent.includes("Available · Chicago")&&el(directory).textContent.includes("Local week · Unanswered"));
+    pick("Applicant hour","19");
+    check("Chicago hour immediately after a London midnight slot is excluded",!names());
+    reset();search("moonstone");
     el(directory+" .tva-open406").click();
     check("duplicate characters resolve to the selected account's answers",el(dialog)?.textContent.includes("Sunday only")&&
       el(dialog).textContent.includes("moonstone")&&!el(dialog).textContent.includes("Linked character"));

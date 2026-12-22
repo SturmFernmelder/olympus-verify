@@ -79,7 +79,7 @@ export function applicants406(h,answers,live){
           cell("Standby",p.standby?"Yes":"No"),cell("Character source",p.linked?"Linked character":"Manual entry")),
         h("div",{class:"tv406-notes"},text("strong","Applicant notes"),text("p",p.notes||"No notes submitted.")),
         text("h4","Raid choices and attendance"),
-        text("p","History covers completed raids visible to you. Only recorded attendance counts toward returning status. A missed RSVP or a replacement alone never counts as a no-show.","muted"),
+        text("p","History covers completed raids visible to you for this account, grouped by size across characters and raid titles. Only recorded attendance counts toward returning status. A missed RSVP or a replacement alone never counts as a no-show.","muted"),
         h("div",{class:"tv406-cards"},sizes.map(size=>raidCard(h,p,size))),
         text("h4","Availability · "+p.zone),
         text("p","Each day follows the player’s local clock. Chicago server time appears below each interval.","muted"),
@@ -138,7 +138,8 @@ export function applicants406(h,answers,live){
       if(availability.value==="unavailable"&&(!mask||mask.includes("1")))return false;
       if(availability.value==="available"&&!mask?.includes("1"))return false;
       if(!day.value&&!hour.value)return true;
-      if(!mask?.includes("1"))return false;
+      // Chicago can still be on Sunday when the applicant is already
+      // answering for next Monday. Let the planner check adjacent weeks.
       const usual=week.value==="usual",monday=usual?usualMonday406():week.value;
       if(!calendar.has(monday))calendar.set(monday,{cells:weeklyIntervals402(server,monday),ranges:new Map()});
       const {cells,ranges}=calendar.get(monday);
@@ -180,14 +181,16 @@ export function applicants406(h,answers,live){
           h("div",{class:"tv406-person"},icon(p,34),h("div",null,link(p),text("small",[p.accountLabel,p.guild].filter(Boolean).join(" · ")))),
           h("div",null,text("strong",pretty(p.spec)+" "+pretty(p.cls)),text("small",roles[p.role]+(p.flex.length?" · Flex "+p.flex.map(r=>roles[r]).join(", "):""))),
           h("div",null,text("strong",p.sizes.length?p.sizes.join(" / ")+" players":"No raids selected"),text("small",badges.join(" · ")||linkStatus(p))),
-          h("div",null,text("strong",hours404(weekMask(p,week.value))),text("small",historyText(p),total(p,"noShows")>=2?"tv406-warn":null)));
+          h("div",null,text("strong",day.value||hour.value?"Available · Chicago":hours404(weekMask(p,week.value))),
+            (day.value||hour.value)&&text("small","Local week · "+hours404(weekMask(p,week.value))),
+            text("small",historyText(p),total(p,"noShows")>=2?"tv406-warn":null)));
       }));
       if(!visible.length)list.append(text("p",answers.length?"No matches. Try clearing a filter.":"No submissions yet.","muted"));
     }
     controls.append(reset);
     main.append(h("div",{class:"tv406-bar"},text("h3","Titan Vanguard applicants"),tally),
       h("label",{class:"tv406-search"},"Search applicants",search),controls,
-      text("p","Choose a name to read the full submission. Day and start time use Chicago time. A start requires the full hour. No-shows include all visible raid sizes.","muted"),list);
+      text("p","Choose a name to read the full submission. Availability reflects each local week. Chicago day and start filters include hours that cross week boundaries. A start requires the full hour. No-shows include all visible raid sizes.","muted"),list);
     draw();mounted=main;return main;
   }
   return {view,link};
