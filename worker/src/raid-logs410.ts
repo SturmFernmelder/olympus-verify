@@ -17,7 +17,7 @@ const denied=()=>apiJson({error:'raid_log_held'},422);
 const central=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'});
 // Use calendar arithmetic on the local date. Midnight and DST jumps should
 // not split one night's pulls, even when the Watcher rereads the file.
-function raidDay(start:number){
+export function raidDay(start:number){
   const parts=Object.fromEntries(central.formatToParts(start*1000).map(p=>[p.type,p.value]));
   return new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day-(+parts.hour<6?1:0))).toISOString().slice(0,10);
 }
@@ -34,11 +34,11 @@ function valid(p:unknown,now:number,preview:boolean):p is Pull{
 
 // Only the exact named character on the same account can match a temporary
 // player tag. Typed names alone, any other character, and ambiguous GUIDs fail.
-const eligible=(join:string)=>`${titanJoin410(join)}
+export const eligible=(join:string)=>`${titanJoin410(join)}
   AND u.in_server=1 AND u.denied=0 AND (ps394.state IS NULL OR ps394.state='active')
   AND ${standing402('u.discord_id')}`;
-const linked=`${character400('u.discord_id')} AND c.name=(w.value->>'$.profile.first')||' '||(w.value->>'$.profile.last')`;
-const selected=`SELECT w.key,w.value->>'ref402' ref402,w.value->>'profile' profile,w.value->>'revision' revision,
+export const linked=`${character400('u.discord_id')} AND c.name=(w.value->>'$.profile.first')||' '||(w.value->>'$.profile.last')`;
+export const selected=`SELECT w.key,w.value->>'ref402' ref402,w.value->>'profile' profile,w.value->>'revision' revision,
     w.value->>'sizes' sizes,'[]' history,${verified402} verified,
     max(coalesce(w.value->>'since410',0),c.verified_at,c.bound_at) eligible,c.guid
   ${eligible('JOIN characters c ON '+linked)}`;

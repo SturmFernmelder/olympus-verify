@@ -125,7 +125,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.61"
+WATCHER_VERSION = "0.6.62"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -3938,6 +3938,7 @@ class Watcher:
     def require_launch_worker(self) -> None:
         self._role_wake_startup264 = None
         self._raid_log_startup410 = None
+        self._raid_source_startup411 = None
         if not self.membership_only:
             return
         for attempt in range(3):
@@ -3958,6 +3959,9 @@ class Watcher:
             self._role_wake_startup264 = self._delivery_binding()
             if int(build[1]) >= 410:
                 self._raid_log_startup410 = self._role_wake_startup264
+            if int(build[1]) >= 411 and self.worker.base in (
+                    'https://olympus.roachcouncil.com', 'https://olympus-verify.roach-council.workers.dev'):
+                self._raid_source_startup411 = self._role_wake_startup264
 
     def _start_raid_logs410(self, stop: threading.Event) -> None:
         binding = getattr(self, '_raid_log_startup410', None)
@@ -3980,6 +3984,12 @@ class Watcher:
         self.worker.pause_peer410 = worker
         self._raid_worker410 = worker
         reader = raid_log_upload410.Reporter(self.logs_dir, pinned, worker, self.secret, active, log)
+        if getattr(self, '_raid_source_startup411', None) == binding:
+            try:
+                from raid_sync411 import Sync411
+                reader.sources = Sync411(reader)
+            except Exception:
+                log('Optional raid sources could not start')
         threading.Thread(target=reader.run, args=(stop,), name='raid-participation', daemon=True).start()
 
     def _persist_raid_pause410(self) -> None:

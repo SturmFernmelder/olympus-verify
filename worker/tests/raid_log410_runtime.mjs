@@ -122,7 +122,94 @@ export default {async fetch(request,{DB:db},ctx){
     const plans=await fullScans(db,several.log,['characters','members','site_users','site_settings']);
     check('at roster scale '+several.log.length+' physical statements, '+plans.explained+' plans with no full member scans',
       several.log.length>0&&several.log.length<100&&plans.explained>=3&&plans.scans.length===0,plans);
+    // Provider reports use the same authenticated route but have a different
+    // signed purpose and carry neither player names nor observer credentials.
+    const {wcl,sheet,corrected,restored}=packets,active={...poll,retain:now+86400};
+    const sourcePrefix='raid-tools343:titanSource411:'+birth+':-:';
+    const sourceRows=async()=>(await db.prepare('SELECT key,value,updated_at,updated_by FROM site_settings WHERE key GLOB ? ORDER BY key')
+      .bind(sourcePrefix+'*').all()).results;
+    const receipt=(r,p,n)=>r.status===200&&r.data?.ok===true&&r.data.mode===p.mode&&
+      r.data.received===p.days.length&&r.data.matched===n&&Object.keys(r.data).sort().join()==='matched,mode,ok,received';
+    check('Python signs private deduplicated name tags separately per provider and snapshot',
+      wcl.days[0][2].length===2&&!JSON.stringify([wcl,sheet]).includes('Winter')&&
+      !wcl.days[0][2].includes(restored.days[0][2][0])&&sheet.days[0][2][0]!==restored.days[0][2][0]);
+    for(const [label,body,options] of [
+      ['missing bearer',wcl,{token:'missing'}],['disabled attendance',wcl,{env:{COMMUNITY_FEATURES:'events'}}],
+      ['legacy scope',wcl,{env:{VERIFY_MEMBERSHIP_ONLY:'false'}}],
+      ['different secret',wcl,{env:{VERIFY_SECRET:'another-fixture'}}],
+      ['combat-log signature',{...wcl,signature:packets.record.signature}],
+      ['provider substitution',{...wcl,mode:'sheet'}],['unsigned size change',{...wcl,days:[[start,40,wcl.days[0][2]]]}],
+      ['extra personal field',{...wcl,name:'Winter Healer'}],['expired upload',packets.expired]
+    ]){
+      const r=await send(body,options);
+      check('refuse provider '+label,r.status>=400&&r.status<500,r.status);
+    }
+    const held=async(label,packet=wcl)=>{
+      const r=await send(packet);
+      check('provider holds '+label,receipt(r,packet,0)&&!(await sourceRows()).length,[r.status,r.data]);
+    };
+    await held('unmatched name',packets.unmatched);
+    for(const [label,change] of [
+      ['poll started after raid',{since410:start+1}],['expired poll',{retain:now-1}],
+      ['withdrawn poll',{hours:null}],['different character',{profile:{...active.profile,last:'Tank'}}]
+    ]){
+      await vote({...active,...change}).run();await held(label);
+    }
+    await vote(active).run();
+    await sql('UPDATE site_settings SET key=? WHERE key=?',old,key).run();
+    await held('replaced account');
+    await sql('UPDATE site_settings SET key=? WHERE key=?',key,old).run();
+    for(const [label,table,field,blocked,normal] of [
+      ['website exclusion','site_users','denied',1,0],['ban','members','banned',1,0],
+      ['unverified link','characters','status','queued','member'],
+      ['later verification','characters','verified_at',start+1,start-80],
+      ['later binding','characters','bound_at',start+1,start-100]
+    ]){
+      const update=v=>sql('UPDATE '+table+' SET '+field+'=? WHERE discord_id=?',v,respondent).run();
+      await update(blocked);await held(label);await update(normal);
+    }
+    await sql("UPDATE characters SET name='Winter Healer' WHERE name_key='other 0'").run();
+    await held('ambiguous display name on another account');
+    await sql("UPDATE characters SET name='Other 0' WHERE name_key='other 0'").run();
+    const sync=await send(wcl),wc=await sourceRows(),day=one[0].key.split(':').at(-1);
+    check('WCL matches only the active respondent and uses the same Chicago raid day as local logs',
+      receipt(sync,wcl,1)&&wc.length===1&&wc[0].updated_by===respondent&&wc[0].key===sourcePrefix+'wcl:20:'+day,
+      [sync.status,sync.data,wc.length]);
+    const positive=await send(sheet),both=await sourceRows(),own=await copy();
+    check('sheet and WCL retain independent evidence for one day without exposing temporary tags or identifiers',
+      receipt(positive,sheet,1)&&both.length===2&&both[0].key===sourcePrefix+'sheet:20:'+day&&
+      both.every(r=>r.updated_by===respondent&&
+        ![guid,respondent,'Winter',...sheet.days[0][2],...wcl.days[0][2]].some(tag=>r.value.includes(tag)))&&
+      own.sources.map(d=>d.source).sort().join()==='sheet,wcl'&&
+      own.sources.every(d=>d.size===20&&d.at===start&&d.retain===active.retain&&
+        Object.keys(d).sort().join()==='at,retain,size,source'),[positive.status,positive.data,both.length]);
+    const history=async()=>JSON.stringify(await sourceRows());
+    check('replays of both signed reports leave all original rows unchanged',
+      receipt(await send(wcl),wcl,1)&&receipt(await send(sheet),sheet,1)&&await history()===JSON.stringify(both));
+    const empty=await send(packets.emptySheet);
+    check('empty Sheet cannot clear successful imports',empty.status>=400&&empty.status<500&&await history()===JSON.stringify(both));
+    const correction=await send(corrected);
+    check('a newer complete sheet removes its previous checkmark only',
+      receipt(correction,corrected,0)&&await history()===JSON.stringify(wc)&&
+      (await copy()).sources.map(s=>s.source).join()==='wcl',[correction.status,correction.data]);
+    const obsolete=await send(sheet);
+    check('an out-of-order sheet cannot restore a corrected checkmark',
+      obsolete.status<500&&await history()===JSON.stringify(wc));
+    check('a newer snapshot can restore the checkmark without changing local logs or poll',
+      receipt(await send(restored),restored,1)&&(await sourceRows()).length===2&&
+      JSON.stringify(await rows())===JSON.stringify(all)&&
+      (await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value'))===JSON.stringify(active));
+    check('an upcoming sheet can replace a plan but cannot become future attendance',
+      receipt(await send(packets.upcoming),packets.upcoming,1)&&
+      (await send(packets.futureReport)).status===422&&(await sourceRows()).length===2&&
+      (await copy()).sources.find(s=>s.source==='sheet').at===now+86400);
+    for(const r of [sync,positive]){
+      const plan=await fullScans(db,r.log,['characters','members','site_users','site_settings']);
+      check(r.data.mode+' at roster scale '+r.log.length+' statements without a full scan',
+        r.log.length>0&&r.log.length<100&&plan.explained>=3&&plan.scans.length===0,plan);
+    }
     await clearSettingsAttribution348(fixture,respondent).run();
+    check('account erasure removes both provider histories',!(await sourceRows()).length);
     check('account erasure also removes the automatic day summaries',!(await rows()).length);
     return Response.json({checks});
   }catch(e){return Response.json({checks,error:String(e)+' '+e.stack},{status:500});}

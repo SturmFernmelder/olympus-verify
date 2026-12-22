@@ -206,3 +206,136 @@ test("one four-hour block can fit a complete Onyxia and Hyjal, including shared 
   assert.deepEqual(reversed.map(x => [x.size,x.duration]),[[20,3],[40,1]]);
   assert.equal(reversed[1].start,reversed[0].start + 3 * 3600);
 });
+
+test("recruit for Onyxia before Hyjal even if a different night has a larger standalone peak", () => {
+  const people = sample(20);
+  for (const p of people) {
+    p.hours = mask(17,18,19,20,42);
+    p.sizes = [40,20];
+  }
+  people[0].lead = [20];
+  // Two people start at Hyjal, one of them also available for the solo peak.
+  people[1].hours = mask(18,19,20,42);
+  people[2].sizes = [20];
+  people.push(player("extra","ranged",{sizes:[40],hours:mask(42)}));
+  people.push(player("first","ranged",{sizes:[40],hours:mask(17)}));
+  const before = structuredClone(people);
+  const week = regular(people);
+  const {ony,hyjal,selected:paired,overlap,gaps} = week.pair;
+  assert.ok(paired);
+  assert.equal(week.choices[0],ony);
+  assert.equal(week.choices[1],hyjal);
+  assert.equal(ony.start,utc("2027-01-11T23:00"));
+  assert.equal(hyjal.start,ony.start+3600);
+  assert.equal(ony.duration+hyjal.duration,4);
+  assert.equal(hyjal.teams[0].lead,people[0]);
+  assert.equal(picks(hyjal).length,20);
+  assert.equal(picks(ony).length,19);
+  assert.equal(overlap,18);
+  assert.deepEqual(gaps,{tank:3,healer:4,dps:14});
+  assert.equal(selected(ony).filter(id=>selected(hyjal).includes(id)).length,overlap);
+  const peaks = compare(week,40,1);
+  assert.equal(peaks.days[1].run,peaks.best);
+  assert.equal(peaks.best.pool.length,20);
+  assert.ok(selected(peaks.best).includes("extra"));
+  assert.ok(!selected(peaks.best).includes("first"));
+  assert.ok(selected(peaks.days[0].run).includes("first"));
+  assert.deepEqual(people,before);
+});
+
+test("every available day can be inspected, preserving that exact pool, roles, and duration", () => {
+  const people = Array.from({length:7},(_,i)=>player("day"+i,"ranged",{
+    zone:"UTC",hours:mask(...[12,13,14,15].map(h=>i*24+h))
+  }));
+  const week = regular(people);
+  for (const c of week.comparisons) {
+    assert.equal(c.days.length,7);
+    assert.equal(c.best,c.days[0].run);
+    c.days.forEach(({start,count,run},day)=>{
+      assert.equal(run.start,start);
+      assert.equal(start,utc("2027-01-11T12:00")+day*86400);
+      assert.equal(run.duration,c.duration);
+      assert.equal(run.size,c.size);
+      assert.equal(run.pool.length,count);
+      assert.deepEqual(selected(run),["day"+day]);
+    });
+  }
+  const empty = regular([]);
+  assert.ok(empty.comparisons.every(c=>c.best===null&&c.days.every(d=>d===null)));
+  assert.equal(empty.pair,null);
+});
+
+test("an alternative pairing cannot displace an independent full raid", () => {
+  const people = sample(20);
+  people[0].lead=[20];
+  for (const p of people) {
+    p.sizes=[40,20];
+    p.hours=mask(17,18,19,20,42,43,44);
+  }
+  for (const p of sample(10)) {
+    p.hours=mask(17,18,19,20);
+    p.id="small"+p.id;
+    p.lead=[10];
+    people.push(p);
+  }
+  // Only Monday offers Onyxia ahead of a full Hyjal, and Barrow also
+  // needs that date. Keep Tuesday available for a three-hour Hyjal.
+  const week = regular(people);
+  assert.equal(week.pair.selected,false);
+  assert.equal(week.pair.overlap,20);
+  assert.equal(week.pair.ony.start,utc("2027-01-11T23:00"));
+  assert.equal(week.choices.find(r=>r.size===10).start,utc("2027-01-11T23:00"));
+  assert.equal(week.choices.find(r=>r.size===20).start,utc("2027-01-13T00:00"));
+});
+
+test("continuity uses assigned people, excluding alternates, even with identical display names", () => {
+  const people = sample(20);
+  for (const p of people) {
+    p.sizes=[40,20];
+    p.hours=mask(0,1,2,3,24,25,26,27);
+    p.name="Same label";
+  }
+  people[0].lead=[20];
+  // Another organizer can join only the Monday Hyjal. A comparison
+  // based on the entire pool would count one person who isn't placed.
+  people.push(player("replacement","tank",{sizes:[20],hours:mask(1,2,3),organizer:true,name:"Same label"}));
+  const week = regular(people);
+  const monday = compare(week,20,3).days[0].run;
+  assert.equal(monday.alternates.length,1);
+  assert.ok(selected(monday).includes("replacement"));
+  assert.equal(week.pair.overlap,selected(week.pair.ony).filter(id=>selected(week.pair.hyjal).includes(id)).length);
+  assert.equal(week.pair.overlap,19);
+  assert.ok(week.pair.selected);
+});
+
+test("a pairing must clear the calendar, local holiday grids and Chicago day boundary", () => {
+  const p = player(1,"tank",{holidays:{[christmas]:mask(18,19,20,21)}});
+  const first = plan409([p],{now})[0].pair;
+  assert.equal(first.overlap,1);
+  for (const conflict of [first.ony.start,first.hyjal.start,first.hyjal.start+2*3600]) {
+    const result = plan409([p],{now,blocked:[{start:conflict,end:conflict+1}]});
+    assert.equal(result[0].pair,null);
+    assert.equal(result[1].pair,null);
+  }
+  assert.equal(plan409([p],{now:first.ony.start+1})[0].pair,null);
+  assert.equal(regular([player(1,"ranged",{hours:mask(23,24,25,26)})]).pair,null);
+  const fall = plan409([player(1,"tank",{hours:mask(144,145,146)})],{now:utc("2027-10-27T12:00")})[0].pair;
+  assert.equal(fall.ony.start,utc("2027-11-07T05:00"));
+  assert.equal(fall.hyjal.start,utc("2027-11-07T06:00"));
+  const spring = plan409([player(1,"tank",{hours:mask(144,145,146,147)})],{now:utc("2027-03-03T12:00")})[0];
+  assert.equal(spring.pair,null);
+});
+
+test("a single short Hyjal cannot displace a stronger partial Barrow lineup", () => {
+  const people = sample(10).slice(0,9);
+  people.push(player("only","ranged",{sizes:[20]}));
+  for (const p of people) p.hours = mask(18,19,20);
+  const week = regular(people);
+  assert.equal(week.pair,null);
+  assert.deepEqual(week.choices.map(s=>[s.size,s.pool.length]),[[10,9]]);
+  people.push(player("opener","melee",{sizes:[40],hours:mask(17)}));
+  const paired = regular(people);
+  assert.equal(paired.pair.selected,false);
+  assert.equal(paired.pair.overlap,0);
+  assert.deepEqual(paired.choices.map(s=>[s.size,s.pool.length]),[[40,1],[10,9]]);
+});

@@ -45,6 +45,7 @@ export async function checkTitan400(root,check,until) {
         analysisReads++;
         if(!planner)return Response.json({error:"weekly_access"},{status:403});
         return Response.json({ok:true,account:user.id,viewer,organizer:true,canReadHistory,canImport,
+          sourceStatus411:"Test source status · Sheet temporarily unavailable",
           responses:responses().map(p=>({...p,evidence:logEvidence.get(p.sharedId)})),blocked:[],now:Math.floor(Date.now()/1000)});
       }
       if(b.mode==="extendLogSummary"){
@@ -433,10 +434,57 @@ export async function checkTitan400(root,check,until) {
       button("Refresh analysis").click();
       await until(()=>analysisReads>n&&!button("Refresh analysis").disabled);
     };
+    const peakRaider={...manual,id:"9".repeat(24),sharedId:"0".repeat(24),name:"Peak Raider",first:"Peak",last:"Raider",
+      notes:"Please confirm flex",sizes:[40,20],lead:[20],other:[],otherTeams:{},clears:{40:[],20:[]},
+      holidays:{[christmas]:none.slice(0,116)+"1111"+none.slice(120,-4)+"1111"},sources411:{sheet:[40],reports:[20]}};
+    logEvidence.set(peakRaider.sharedId,{10:0,20:1,40:0});
+    others.push(peakRaider);
+    await refreshReport();
+    pick("Raid history filter","sheet");
+    check("the last known sheet and log evidence stay separate when a source is temporarily unavailable",
+      panel().textContent.includes("Sheet temporarily unavailable")&&entries().length===1&&
+      ["Peak Raider","Warcraft Logs · 20 players","Comms’ sheet · 40 players · Planning only"].every(t=>entries()[0].textContent.includes(t)));
+    check("paired night offers both legs and explains the recruitment gap",
+      el(".tv411-night")?.textContent.includes("guild members or PUGs")&&!!button("View Onyxia")&&!!button("View Hyjal")&&
+      fits(".tv411-night,.tv411-legs,.tv411-legs>div"));
+    button("View Onyxia").click();
+    check("planning interest alone grants no returning status",!el(".tv409-detail .tv409-person").textContent.includes("★ Returning"));
+    button("View Hyjal").click();
+    const peakDetails=submission(".tv409-detail .tv409-groups","Peak Raider");
+    check("analysis opens a current response with separate sources even when absent from the saved draft",
+      ["Please confirm flex","Warcraft Logs · Participation confirmed","Comms’ sheet · Planning only"].every(t=>peakDetails.textContent.includes(t))&&
+      !button("Review raid history")&&fits(dialog)&&snapshot()===saved);
+    close();
+    el(".tv409-compare summary").click();
+    const hyjalDates=()=>all(".tv409-row").find(r=>r.querySelector("strong").textContent==="Hyjal Summit · 3 h")
+      .querySelectorAll(".tv409-days button");
+    const windows=()=>all(".tv411-window");
+    check("Friday and Sunday each have a directly inspectable Hyjal start",hyjalDates().length===2&&
+      hyjalDates()[0].textContent.includes("Fri, Dec 25")&&hyjalDates()[1].textContent.includes("Sun, Dec 27"));
+    hyjalDates()[0].click();hyjalDates()[1].click();
+    check("selecting two dates compares named availability and overlap with local and server time",
+      windows().length===2&&report().includes("1 available for both")&&windows()[1].textContent.includes("Only available here (1)")&&
+      windows().every(w=>w.textContent.includes("CST")&&w.textContent.includes("Your time"))&&
+      fits(".tv409-days,.tv411-comparison,.tv411-window,.tv409-detail")&&snapshot()===saved);
+    windows()[0].querySelector(".btn").click();
+    check("the smaller Friday turnout opens its own roster without discarding the comparison",
+      ["Daily peak","Fri, Dec 25","Peak Raider"].every(t=>el(".tv409-detail").textContent.includes(t))&&
+      !el(".tv409-detail").textContent.includes("Test Player")&&el(".tv409-compare").open&&windows().length===2);
+    button("Back to dates").click();
+    check("returning from the daily groups restores focus to the same date",document.activeElement===hyjalDates()[0]);
+    submission(".tv409-detail .tv409-groups","Peak Raider");
+    others.pop();
+    await refreshReport();
+    check("a withdrawal clears an open submission and removes only the unavailable comparison date",
+      !el(dialog)&&!report().includes("Peak Raider")&&windows().length===1&&windows()[0].textContent.includes("Sun, Dec 27")&&
+      snapshot()===saved);
+    button("Clear comparison").click();
+    check("comparison can be cleared without changing the saved lineup",!windows().length&&snapshot()===saved);
     canReadHistory=false;
     await refreshReport();
     check("a lost history permission removes applicant history and gives no inferred verification reason",
-      !panel()&&!report().includes("member link")&&!report().includes("★ Returning")&&report().includes("current access"));
+      !panel()&&!report().includes("member link")&&!report().includes("★ Returning")&&report().includes("current access")&&
+      !report().includes("Test source status"));
     canReadHistory=canImport=true;
     await refreshReport();
     check("owner history controls appear without any automatic changes",!!panel()&&extensions===0&&snapshot()===saved);

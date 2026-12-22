@@ -7,6 +7,8 @@ export const titanPrefix404='raid-tools343:titan404:';
 export const titanEvidencePrefix409='raid-tools343:titanEvidence409:';
 export const titanArchivePrefix410='raid-tools343:titanArchive410:';
 export const titanLogPrefix410='raid-tools343:titanLog410:';
+export const titanSourcePrefix411='raid-tools343:titanSource411:';
+export const titanSyncPrefix411='raid-tools343:titanSync411:';
 // The range uses the indexed account lifetime, then checks attribution too.
 // Omit private seat references from the respondent's own copy.
 export function historyRows410(prefix:string,internal=false){
@@ -29,6 +31,7 @@ export const titanSource404=source(titanPrefix404);
 // omitted weeks absent, distinct from an explicit week of unavailability.
 export const titanCopy404=`SELECT 'titanVanguardPoll',json_set(json_remove(w.value,'$.revision','$.ref402','$.since410'),
     '$.logDays',json(${historyRows410(titanLogPrefix410)}),
+    '$.sources',json(${historyRows410(titanSourcePrefix411)}),
     '$.previousRaids',json(${historyRows410(titanArchivePrefix410)}),
     '$.logParticipation',json((SELECT json_remove(x.value,'$.seat') FROM site_settings x
       WHERE x.key='${titanEvidencePrefix409}'||substr(w.key,${titanPrefix404.length+1})

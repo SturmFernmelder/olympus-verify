@@ -59,6 +59,7 @@ class Reporter:
         self.preview = (RaidLogReader(directory, observer, since=_PREVIEW)
                         if _RECORD <= time.time() < _PREVIEW + 7 * 86400 else None)
         self.retry = 60
+        self.sources = None  # Bound only by a production .411+ startup health check.
 
     def ready(self):
         return self.active() and enabled() and not self.worker.paused()
@@ -76,6 +77,15 @@ class Reporter:
                 self.preview = None
         else:
             mode = 'record'
+            # The historical preview is always read-only. Provider work runs
+            # only on this independent reader thread, even with no local log.
+            if self.sources is not None:
+                try:
+                    self.sources.tick()
+                except Exception:
+                    self.log('Raid sources check deferred')
+                if not self.ready():
+                    return 30
             reader = self.reader
             batch = reader.poll()
         if not batch:

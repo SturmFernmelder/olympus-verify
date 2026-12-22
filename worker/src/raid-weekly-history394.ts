@@ -10,7 +10,7 @@ import { markedNoShow398 } from './raid-no-show398';
 /** .394: read only within the organizer's fenced poll query. ?1 is the viewer
  * and u is an eligible respondent with vote w. Keep the sizes transient so a correction,
  * withdrawal of access or expiry takes effect on the next read. */
-export async function weeklyHistorySql394(env:Env,a:GuildActor219,roles:CalendarPermissions370,titan:boolean) {
+export async function weeklyHistorySql394(env:Env,a:GuildActor219,roles:CalendarPermissions370,titan:boolean,analysis=false) {
   const listed = organizerIds(env).has(a.id);
   if ((!roles.officer && !listed) || !communityFeatures(env).has('attendance')) return {sql:"'[]'",values:[]};
   // As on the website's attendance list, ordinary officers read their own
@@ -36,9 +36,10 @@ export async function weeklyHistorySql394(env:Env,a:GuildActor219,roles:Calendar
   // no-show receipts. Last dates are raid starts, not the time of the edit.
   const sql = titan ? `CASE WHEN ${eligible} THEN (
     SELECT json_group_object(size,json_object('responses',responses,'attended',attended,'noShows',missed,
-      'lastAttended',lastAttended,'lastNoShow',lastMissed)) FROM (
+      'lastAttended',lastAttended,'lastNoShow',lastMissed${analysis?",'dates411',json(dates411)":""})) FROM (
       SELECT size,COUNT(reply) responses,COUNT(played) attended,COUNT(noShow) missed,
-        MAX(played) lastAttended,MAX(noShow) lastMissed FROM (
+        MAX(played) lastAttended,MAX(noShow) lastMissed
+        ${analysis?",json_group_array(played) FILTER (WHERE played IS NOT NULL) dates411":""} FROM (
         SELECT e.capacity size,s406.status reply,
           CASE WHEN ${present} THEN e.starts_at END played,
           CASE WHEN ${markedNoShow398} THEN e.starts_at END noShow

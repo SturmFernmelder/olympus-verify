@@ -19,6 +19,7 @@ function packets(){
   const script=`
 import json, time
 from raid_log_upload410 import signed_body, PATH
+from raid_sync411 import signed_sources411
 now = int(time.time())
 observer, player = 'Player-9999-00000001', 'Player-9999-00000002'
 def pull(start, size=20, boss=3337, gm=observer, players=None):
@@ -28,8 +29,17 @@ def packet(*rows, mode='record', at=now):
     return signed_body(list(rows), mode, 'fixture-member-secret', at)
 start = now-3600
 one = pull(start)
+def provider(mode, names=('Winter Healer',), at=now):
+    return signed_sources411([(start, 20, list(names))], mode, 'fixture-member-secret', at)
+
 other = 'Player-9999-00000003'
 print(json.dumps(dict(path=PATH, record=packet(one), preview=packet(one, mode='preview'),
+    wcl=provider('wcl', ('Winter Healer', 'Winter Healer', 'Summer Healer')),
+    unmatched=provider('wcl', ('Winter Tank',)), expired=provider('wcl', at=now-360),
+    sheet=provider('sheet', at=now-2), corrected=provider('sheet', ('Winter Tank',), now-1),
+    upcoming=signed_sources411([(now+86400, 20, ['Winter Healer'])], 'sheet', 'fixture-member-secret', now+1),
+    futureReport=signed_sources411([(now+86400, 20, ['Winter Healer'])], 'wcl', 'fixture-member-secret', now+1),
+    restored=provider('sheet'), emptySheet=signed_sources411([], 'sheet', 'fixture-member-secret', now),
     invalid=packet(one, pull(start+900, 25)), stale=packet(one, at=now-360),
     old=packet(pull(now-8*86400)), future=packet(pull(now+30)),
     wrong=packet(pull(start, gm=other)), absent=packet(pull(start, players=[other, player])),

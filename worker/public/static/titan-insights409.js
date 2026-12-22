@@ -3,15 +3,18 @@
 import { plan409, goals409 } from "./titan-plan409.js";
 import { raidArt357 } from "./raid-art357.js";
 import { raidClasses357 } from "./raid-ui357.js";
+import { applicants406 } from "./titan-applicants406.js";
 
 const titles={40:"Onyxia’s Lair",20:"Hyjal Summit",10:"Barrow Deeps"};
 const roles={tank:"Tank",healer:"Healer",melee:"Melee",ranged:"Ranged"};
-const sizes=[40,20,10], days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const sizes=[40,20,10];
 const server="America/Chicago";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:server,hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const date=new Intl.DateTimeFormat("en-US",{timeZone:server,weekday:"short",month:"short",day:"numeric"});
 const local=new Intl.DateTimeFormat("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const dayTime=start=>date.format(start*1000)+" · "+clock.format(start*1000);
+const localTime=run=>"Your time · "+local.formatRange(run.start*1000,(run.start+run.duration*3600)*1000);
+const runKey=run=>[run.size,run.duration,run.start].join("-");
 const prior=(p,size)=>p.history?.includes(size)||p.attendance?.[size]?.attended>0||p.evidence?.[size]>0||p.evidence?.archived?.[size]>0;
 const pretty=s=>s.replace(/(^|-)([a-z])/g,(_,dash,c)=>(dash?" ":"")+c.toUpperCase());
 const counts=slots=>Object.fromEntries(Object.keys(roles).map(r=>[r,slots.filter(s=>s?.role===r).length]));
@@ -22,14 +25,14 @@ const button=(h,text,onclick)=>h("button",{class:"btn small",type:"button",text,
 const span=(h,text,cls="muted")=>h("span",{class:cls,text});
 const text=(h,s,cls="muted")=>h("p",{class:cls,text:s});
 
-function player(h,p,size,role=p.role){
+function player(h,p,size,link,role=p.role){
   const past=p.attendance?.[size], logs=p.evidence?.[size], earlier=p.evidence?.archived?.[size];
   const history=[past?.attended>0&&past.attended+" officer records",earlier&&earlier+" earlier",
     logs&&logs+" logged "+(logs===1?"day":"days"),
     size===20&&p.evidence?.pulls&&p.evidence.pulls+"/10 pulls on Dec 20"].filter(Boolean);
   return h("li",{class:"tv409-person"},
     raidClasses357.includes(p.cls)&&h("img",{width:26,height:26,src:"/static/wow/class-"+p.cls+".png",alt:""}),
-    h("div",null,h("strong",{text:p.name}),
+    h("div",null,link(p),
       h("small",{text:roles[role]+(role!==p.role?" (flex)":"")+" · "+pretty(p.spec)+" "+pretty(p.cls)}),
       prior(p,size)&&h("small",{class:"tv409-good",text:"★ Returning"+(history.length?" · "+history.join(" · "):"")}),
       p.lead?.includes(size)&&h("small",{class:"tv409-lead",text:"Volunteer lead"})));
@@ -37,7 +40,7 @@ function player(h,p,size,role=p.role){
 
 // A reviewed log can match a manual poll entry even when there is no current
 // membership link. Only the fenced analysis may identify which case applies.
-function historyPanel(h,people,reviewId,previous){
+function historyPanel(h,people,reviewId,previous,link,freshness){
   const bySize=get=>sizes.filter(s=>get(s)>0).map(s=>s+"p × "+get(s)).join(" · ");
   const rows=people.map(p=>({p,official:bySize(s=>p.attendance?.[s]?.attended),
     earlier:bySize(s=>p.evidence?.archived?.[s]),logs:bySize(s=>p.evidence?.[s])}));
@@ -53,6 +56,8 @@ function historyPanel(h,people,reviewId,previous){
     ["all","All applicants",()=>true],
     ["unlinked","No member link",r=>!r.p.attendance],
     ["logs","In combat logs",r=>Boolean(r.logs)],
+    ["reports","Warcraft Logs",r=>!!r.p.sources411?.reports?.length],
+    ["sheet","Comms’ sheet",r=>!!r.p.sources411?.sheet?.length],
     ["unknown","No visible evidence",r=>!hasRecord(r)]
   ];
   const selected=previous?.querySelector("select")?.value??(reviewId||!unlinked.length?"all":"unlinked");
@@ -65,15 +70,19 @@ function historyPanel(h,people,reviewId,previous){
     list.replaceChildren(...visible.map(row=>{
       const {p,official,earlier,logs}=row;
       const recent=p.evidence?.recent;
+      const sizesFor=key=>sizes.filter(n=>p.sources411?.[key]?.includes(n)).join("/");
+      const reports=sizesFor("reports"),sheet=sizesFor("sheet");
       return h("li",{class:row===target?"tv410-target":""},
-        h("div",null,h("strong",{text:p.name}),h("small",{text:[p.accountLabel,p.guild].filter(Boolean).join(" · ")}),
+        h("div",null,link(p),h("small",{text:[p.accountLabel,p.guild].filter(Boolean).join(" · ")}),
           !p.attendance&&span(h,"No member link","tv409-warn")),
         h("div",null,span(h,"Officer attendance"),
           h("strong",{text:official||(p.attendance?"No recent visits recorded":"Unavailable")}),
           earlier&&h("small",{text:"Earlier · "+earlier})),
         h("div",null,span(h,"Combat log days"),
           h("strong",{text:logs||"No matching logs",class:logs?"tv409-good":""}),
-          logs&&recent>0&&h("small",{text:"Last · "+dayTime(recent)})));
+          logs&&recent>0&&h("small",{text:"Last · "+date.format(recent*1000)}),
+          reports&&h("small",{text:"Warcraft Logs · "+reports+" players"}),
+          sheet&&h("small",{text:"Comms’ sheet · "+sheet+" players · Planning only"+(p.sources411.sheetDates?.length?" · "+p.sources411.sheetDates.join(", "):"")})));
     }));
     if(!visible.length)list.append(h("li",{text:"No applicants match this filter."}));
     list.scrollTop=0;
@@ -82,37 +91,43 @@ function historyPanel(h,people,reviewId,previous){
   return h("details",{class:"tv410-history",open:previous?.open??Boolean(reviewId)},
     summary,
     reviewId&&!target&&text(h,"The original reply changed or was withdrawn. Reload saved replies before reviewing it again.","tv409-warn"),
-    h("div",{class:"tv409-head"},text(h,"Raid size × count · A player can appear in both sources."),filter),
+    h("div",{class:"tv409-head"},text(h,"Raid size × count · A player can appear in multiple sources."),filter),
+    freshness&&text(h,freshness,"tv409-summary tv411-status"),
+    text(h,"Comms’ checkmarks show interest. Only confirmed participation counts toward returning status."),
     unlinked.length>0&&text(h,"Officer attendance requires a current member link. PRIME members can verify in #olympus-verify. Sister guild verification is pending. Missing records never count as a no-show."),
     list,
-    text(h,"Fern’s Watcher checks completed encounters in supported raids for verified matches. Each raid day starts at 6 AM Chicago time. Reviewed December counts stay separate from officer marks. Participation summaries last up to 365 days while the poll reply is active."));
+    text(h,"Logs and attendance count once per player, raid size and raid day for planning. The day starts at 6 AM Chicago time. Source totals can overlap. Participation summaries last up to 365 days while the poll reply is active."));
 }
 
-function lineup(h,run,showHistory){
+function needs({tank,healer,dps}){
+  return [[tank,"tank"],[healer,"healer"],[dps,"DPS"]].filter(([n])=>n>0)
+    .map(([n,r])=>n+" "+r+(r!=="DPS"&&n>1?"s":"")).join(", ");
+}
+
+function lineup(h,run,showHistory,link){
   const {size,teams,alternates}=run;
   return h("div",{class:"tv409-layout"},
     text(h,dayTime(run.start)+" – "+clock.format((run.start+run.duration*3600)*1000)+" · "+run.duration+" h · "+run.pool.length+" available","tv409-time"),
     text(h,"Target per team · "+mix(goals409[size])+". Melee and ranged can trade damage seats."),
     teams.map(({lead,slots},i)=>{
       const n=counts(slots), need=goals409[size];
-      const gaps=[[need.tank-n.tank,"tank"],[need.healer-n.healer,"healer"],[need.melee+need.ranged-n.melee-n.ranged,"DPS"]]
-        .filter(([num])=>num>0).map(([num,r])=>num+" "+r+(r!=="DPS"&&num>1?"s":""));
+      const gaps=needs({tank:need.tank-n.tank,healer:need.healer-n.healer,dps:need.melee+need.ranged-n.melee-n.ranged});
       const chosen=slots.filter(Boolean);
       const ranged=chosen.filter(s=>s.role==="ranged"&&s.person.role==="ranged").length;
       return h("section",{class:"tv409-team"},
         h("h4",{text:(teams.length===2?"Team "+(i?"B":"A"):"Suggested lineup")+" · "+chosen.length+"/"+size}),
         text(h,mix(n)+(showHistory?" · "+chosen.filter(s=>prior(s.person,size)).length+" returning":""),"tv409-summary"),
-        gaps.length>0&&text(h,"Recruit "+gaps.join(", ")+".","tv409-warn"),
-        size!==40&&text(h,lead?"Suggested lead · "+lead.name:"Needs a volunteer lead",lead?"tv409-good":"tv409-warn"),
+        gaps&&text(h,"Recruit "+gaps+".","tv409-warn"),
+        size!==40&&(lead?h("p",{class:"tv409-good"},"Suggested lead · ",link(lead)):text(h,"Needs a volunteer lead","tv409-warn")),
         size!==40&&ranged<(size===10?2:5)&&text(h,"Check ranged coverage and confirm flex roles before inviting.","tv409-warn"),
         h("div",{class:"tv409-groups"},Array.from({length:size/5},(_,g)=>
           h("div",null,h("h5",{text:"Group "+(g+1)}),
-            h("ul",null,slots.slice(g*5,g*5+5).map(s=>s?player(h,s.person,size,s.role):h("li",{class:"tv409-empty",text:"Open place"})))))));
+            h("ul",null,slots.slice(g*5,g*5+5).map(s=>s?player(h,s.person,size,link,s.role):h("li",{class:"tv409-empty",text:"Open place"})))))));
     }),
     [true,false].map(standby=>{
       const others=alternates.filter(p=>Boolean(p.standby)===standby);
       return others.length>0&&h("details",null,h("summary",{text:(standby?"Standby volunteers":"Other available players")+" ("+others.length+")"}),
-        h("ul",{class:"tv409-groups"},others.map(p=>player(h,p,size))));
+        h("ul",{class:"tv409-groups"},others.map(p=>player(h,p,size,link))));
     }));
 }
 
@@ -132,16 +147,98 @@ function card(h,size,run,open,selected,showHistory){
       action):text(h,"No separate window fits. Check daily peaks below."));
 }
 
-function compare(h,week,choose){
-  return h("details",{class:"tv409-compare"},h("summary",{text:"Compare daily peaks and other durations"}),
-    text(h,"Most people available for the entire run. Select a peak to inspect the groups. Alternatives can overlap other raids."),
+function pairedNight(h,{ony,hyjal,overlap,gaps,selected},inspect){
+  const recruit=needs(gaps);
+  const leg=run=>{
+    const view=button(h,"View "+(run===ony?"Onyxia":"Hyjal"),()=>inspect(run));
+    view.dataset.action="pair"+run.size;
+    return h("div",null,h("strong",{text:clock.format(run.start*1000)+" · "+titles[run.size]}),
+      span(h,seats(run).length+"/"+run.size+" placed · "+run.duration+" h"),view);
+  };
+  return h("section",{class:"tv411-night","aria-label":"Onyxia and Hyjal on one night"},
+    h("div",{class:"tv409-head"},
+      h("h4",{text:(selected?"Recommended":"Alternative")+" · Onyxia → Hyjal"}),
+      span(h,date.format(ony.start*1000)+" · "+(ony.duration+hyjal.duration)+" h","tv409-summary")),
+    h("div",{class:"tv411-legs"},leg(ony),leg(hyjal)),
+    text(h,overlap+" placed in both groups · "+localTime({start:ony.start,duration:ony.duration+hyjal.duration}),"tv409-good"),
+    recruit&&text(h,"Fill Onyxia with guild members or PUGs · "+recruit+".","tv409-warn"),
+    !isReady(hyjal)&&text(h,"Hyjal still needs seats filled or a volunteer lead. Check its roster before scheduling.","tv409-warn"));
+}
+
+// Keep only the selected window keys. Each new analysis resolves both
+// rosters from the same authorized snapshot, including any withdrawals.
+function compare(h,week,selected,choose,link,showHistory){
+  const days=new Map();
+  const result=h("section",{class:"tv411-comparison","aria-label":"Selected raid times"});
+  const instruction=h("p",{role:"status",class:"tv409-summary"});
+  const clear=button(h,"Clear comparison",()=>{
+    const last=days.get(selected.at(-1));
+    selected.length=0;
+    draw();
+    last?.cell.focus();
+  });
+  const monday=Date.parse(week.monday+"T12:00:00Z");
+  function day(p,i,best){
+    const label=date.format(monday+i*86400000);
+    if(!p)return h("div",{class:"tv411-quiet"},span(h,label),span(h,"—"));
+    const key=runKey(p.run),top=p.start===best?.start;
+    const cell=h("button",{type:"button",class:top?"tv409-peak":"",
+      "aria-label":titles[p.run.size]+" · "+p.run.duration+" h · "+dayTime(p.start)+" · "+p.count+" available"+(top?" · peak":""),
+      "data-action":"date"+key,onclick:()=>{
+        if(selected.includes(key))selected.splice(selected.indexOf(key),1);
+        else {
+          if(selected.length===2)selected.shift();
+          selected.push(key);
+        }
+        draw();
+        cell.focus({preventScroll:true});
+        cell.scrollIntoView({block:"nearest"});
+      }},
+      span(h,label),h("strong",{text:p.count}),h("small",{text:clock.format(p.start*1000)}));
+    days.set(key,{cell,run:p.run});
+    return cell;
+  }
+  function summary(run,other){
+    const placed=seats(run),total=run.size*run.teams.length;
+    const only=other&&run.pool.filter(p=>!other.has(p.id));
+    const open=button(h,"View groups",()=>choose(run));
+    open.setAttribute("aria-label","View "+titles[run.size]+" groups · "+dayTime(run.start)+" · "+run.duration+" h");
+    open.dataset.action="inspect"+runKey(run);
+    return h("div",{class:"tv411-window"},
+      h("h4",{text:titles[run.size]+" · "+run.duration+" h"}),
+      h("strong",{text:dayTime(run.start)}),span(h,localTime(run)),
+      text(h,run.pool.length+" available · "+placed.length+"/"+total+" placed"+
+        (showHistory?" · "+placed.filter(s=>prior(s.person,run.size)).length+" returning":""),"tv409-summary"),
+      text(h,mix(counts(placed))),
+      !isReady(run)&&text(h,[placed.length<total&&(total-placed.length)+" open",run.size!==40&&run.teams.some(t=>!t.lead)&&"Lead needed"].filter(Boolean).join(" · "),"tv409-warn"),
+      only?.length>0&&h("details",null,h("summary",{text:"Only available here ("+only.length+")"}),
+        h("ul",null,only.map(p=>h("li",null,link(p))))),
+      open);
+  }
+  function draw(){
+    for(const [key,{cell}] of days)cell.setAttribute("aria-pressed",String(selected.includes(key)));
+    if(!selected.length){result.remove();return;}
+    const [a,b]=selected.map(key=>days.get(key).run);
+    const ids=run=>new Set(run.pool.map(p=>p.id));
+    const first=ids(a),second=b&&ids(b);
+    const shared=second&&a.pool.filter(p=>second.has(p.id)).length;
+    instruction.textContent=b?shared+" available for both · "+(first.size-shared)+" only for the first · "+(second.size-shared)+" only for the second":
+      "Choose another date to compare availability and group composition.";
+    result.replaceChildren(h("div",{class:"tv409-head"},instruction,clear),
+      h("div",{class:"tv411-legs"},summary(a,second),b&&summary(b,first)));
+    days.get(selected.at(-1)).cell.closest(".tv409-row").append(result);
+  }
+  const panel=h("details",{class:"tv409-compare"},h("summary",{text:"Compare daily peaks and other durations"}),
+    text(h,"Select up to two dates. A third replaces the oldest. Counts cover the entire run in Chicago time. Green marks peak turnout. Alternatives can overlap other raids."),
     week.comparisons.map(({size,duration,days:peaks,best,skipped})=>
       h("div",{class:"tv409-row"},
         h("div",{class:"tv409-head"},h("strong",{text:titles[size]+" · "+duration+" h"}),
-          best?button(h,"Inspect peak · "+best.pool.length+" at "+dayTime(best.start),()=>choose(best)):span(h,"No window")),
-        h("div",{class:"tv409-days"},peaks.map((p,i)=>h("div",{class:p&&best?.start===p.start?"tv409-peak":""},
-          span(h,days[i]),h("strong",{text:p?String(p.count):"—"}),p&&h("small",{text:clock.format(p.start*1000)})))),
+          best?span(h,"Peak · "+best.pool.length+" available","tv409-good"):span(h,"No window")),
+        h("div",{class:"tv409-days"},peaks.map((p,i)=>day(p,i,best))),
         skipped>0&&text(h,skipped+" unreadable availability grids excluded.","tv409-warn"))));
+  for(let i=selected.length-1;i>=0;i--)if(!days.has(selected[i]))selected.splice(i,1);
+  draw();
+  return panel;
 }
 
 // The optional import is a separate, explicit owner action. A refresh can
@@ -184,7 +281,8 @@ function summaryImport(h,submit){
 }
 
 export function insights409(root,{h,account,viewer,active,api,reviewId}){
-  let disposed=false,busy=false,again=false,weekKey,size=20,peak=0,snapshot,stamp,options,importer;
+  let disposed=false,busy=false,again=false,weekKey,size=20,peak,snapshot,stamp,options,importer,submission;
+  const dates=[];
   const live=()=>!disposed&&root.isConnected&&active();
   const request=payload=>api("POST","/api/community/raid-planning",{action:"titan404",viewer,...payload},{live});
   const status=h("p",{role:"status",class:"muted"});
@@ -194,33 +292,59 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
   root.append(h("div",{class:"tv409-head"},h("h3",{text:"Raid analysis"}),refresh),status,
     text(h,"Private suggestions · Refreshes every minute while open. Your saved replies and Plan groups drafts stay separate."),body,tools);
 
+  // Inspect the same response used for this suggestion, including replies
+  // that arrived after the editable draft opened. Revoke stale dialogs.
+  function observe(panel,person){
+    submission={panel,person};
+    panel.addEventListener("close",()=>{
+      if(submission?.panel===panel)submission=null;
+    },{once:true});
+  }
+  function checkSubmission(people=[]){
+    if(!submission)return;
+    const {panel,person}=submission;
+    const current=people.find(p=>p.id===person.id);
+    if(current&&JSON.stringify(current)===JSON.stringify(person))return;
+    submission=null;
+    panel.close();
+    panel.remove();
+  }
+
   function paint(){
     const week=options.find(w=>w.monday===weekKey)||options[0];
+    if(weekKey!==week.monday){dates.length=0;peak=null;}
     weekKey=week.monday;
     const tabs=h("div",{class:"btn-row","aria-label":"Analysis week",role:"group"});
     const focused=body.contains(document.activeElement)?document.activeElement?.dataset.action:null;
     for(const w of options){
-      const tab=button(h,w.label,()=>{weekKey=w.monday;peak=0;paint();});
+      const tab=button(h,w.label,()=>{
+        if(weekKey!==w.monday){weekKey=w.monday;dates.length=0;peak=null;paint();}
+      });
       tab.dataset.action="w"+w.monday;
       tab.setAttribute("aria-pressed",String(w===week));
       tabs.append(tab);
     }
     const people=snapshot.responses;
-    const coverage=snapshot.canReadHistory?historyPanel(h,people,reviewId,body.querySelector(".tv410-history")):
+    const {link}=applicants406(h,people,live,null,observe);
+    const coverage=snapshot.canReadHistory?historyPanel(h,people,reviewId,body.querySelector(".tv410-history"),link,snapshot.sourceStatus411):
       text(h,"Your current access does not include attendance details. The planner can still compare raid times and roles.","tv409-warn");
     const answered=people.filter(p=>week.regular||p.holidays?.[week.monday]);
     const available=answered.filter(p=>(week.regular?p.hours:p.holidays[week.monday]).includes("1"));
     const selected=week.choices.find(r=>r.size===size)||week.choices[0];
-    const choice=peak?week.comparisons.find(c=>c.size===size&&c.duration===peak)?.best:null;
+    const paired=week.pair&&[week.pair.ony,week.pair.hyjal];
+    const choice=peak?.kind==="pair"?paired?.find(r=>runKey(r)===peak.key):
+      peak&&week.comparisons.flatMap(c=>c.days).find(d=>d&&runKey(d.run)===peak.key)?.run;
     const run=choice||selected;
-    if(!choice)peak=0;
+    if(!choice)peak=null;
     if(run)size=run.size;
     const groups=h("section",{class:"tv409-detail",tabindex:"-1"});
     const compareOpen=body.querySelector(".tv409-compare")?.open;
-    const pick=(r,isPeak)=>{
-      size=r.size;peak=isPeak?r.duration:0;
+    const pick=(r,kind)=>{
+      size=r.size;peak=kind?{key:runKey(r),kind}:null;
       paint();
-      body.querySelector(".tv409-detail")?.focus();
+      const detail=body.querySelector(".tv409-detail");
+      detail.focus({preventScroll:true});
+      detail.scrollIntoView({block:"start"});
     };
     const cards=h("div",{class:"tv-cards"},sizes.map(s=>{
       const proposal=week.choices.find(r=>r.size===s);
@@ -232,15 +356,20 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
       }
       return tile;
     }));
-    if(run){
-      const start=run.start*1000,end=start+run.duration*3600000;
-      groups.append(h("h3",{text:titles[run.size]+(peak?" · Alternative peak":" · Proposed groups")}),
-        text(h,"Your time · "+local.formatRange(start,end)),
-        ...(peak&&selected?[button(h,"Back to proposed groups",()=>pick(selected,false))]:[]),
-        lineup(h,run,snapshot.canReadHistory));
-    }
-    const peaks=compare(h,week,r=>pick(r,true));
+    const peaks=compare(h,week,dates,r=>pick(r,"day"),link,snapshot.canReadHistory);
     peaks.open=!!compareOpen;
+    if(run){
+      const nav=h("div",{class:"btn-row"});
+      if(peak?.kind==="day")nav.append(button(h,"Back to dates",()=>{
+        peaks.open=true;
+        peaks.querySelector('[data-action="date'+runKey(run)+'"]')?.focus();
+      }));
+      if(peak&&selected)nav.append(button(h,"Back to proposed groups",()=>pick(selected)));
+      const label=peak?.kind==="pair"?"Paired alternative":peak?"Daily peak":"Proposed groups";
+      groups.append(h("div",{class:"tv409-head"},h("h3",{text:titles[run.size]+" · "+label}),nav),
+        text(h,localTime(run)),
+        lineup(h,run,snapshot.canReadHistory,link));
+    }
     const weekStart=Date.parse(week.monday+"T12:00:00Z");
     body.replaceChildren(tabs,
       h("div",{class:"tv409-head"},h("strong",{text:(week.regular?"Regular pattern · ":"")+date.format(weekStart)+" – "+date.format(weekStart+6*86400000)}),
@@ -248,11 +377,13 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
       text(h,"Chicago server time · Four hours per day maximum. Each player must be available for the full run. Two Barrow teams require two volunteer leads."),
       ...(snapshot.blocked===null?[text(h,"Calendar unavailable. Check for clashes before scheduling.","tv409-warn")]:[]),
       coverage,
+      ...(week.pair?[pairedNight(h,week.pair,r=>pick(r,week.pair.selected?null:"pair"))]:[]),
       cards,peaks,groups,
       h("details",null,h("summary",{text:"How these groups are chosen"}),
         text(h,"The planner tests starts every 15 minutes. It balances full groups, lead coverage, organizers playing together and main roles. It only uses offered flex roles. The best raw turnout may leave a critical role open."),
+        text(h,"When possible, start with one hour of Onyxia followed by three hours of Hyjal. The planner protects complete runs and smaller raid coverage before pairing. Players must opt into each raid separately."),
         snapshot.canReadHistory&&text(h,"★ Returning means prior participation at the same raid size. Overlapping sources count once. Signups, boss checkboxes and spreadsheet intentions alone never count as attendance."),
-        snapshot.canReadHistory&&text(h,"Poll changes, visible officer corrections and new Watcher reports refresh automatically. The December import is a fixed snapshot.")));
+        snapshot.canReadHistory&&text(h,"Poll changes, visible officer corrections and new reports refresh automatically. The reviewed December import is a fixed snapshot.")));
     if(reviewId&&!snapshot.canReadHistory)reviewId=null;
     if(reviewId&&!stamp)coverage.querySelector("summary").focus();
     if(focused)Array.from(body.querySelectorAll("[data-action]")).find(e=>e.dataset.action===focused)?.focus({preventScroll:true});
@@ -274,15 +405,19 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
       // next valid quarter-hour start are unchanged.
       if(data.canReadHistory!==true){
         data.canReadHistory=false;
-        data.responses=data.responses.map(p=>({...p,attendance:null,evidence:null,history:[]}));
+        data.sourceStatus411=null;
+        data.responses=data.responses.map(p=>({...p,attendance:null,evidence:null,history:[],sources411:null}));
       }
-      const key=JSON.stringify([Math.ceil(data.now/900),data.responses,data.blocked,data.canReadHistory]);
+      const key=JSON.stringify([Math.ceil(data.now/900),data.responses,data.blocked,data.canReadHistory,!!data.sourceStatus411]);
+      const freshnessLabel=body.querySelector(".tv411-status");
+      if(freshnessLabel&&data.sourceStatus411)freshnessLabel.textContent=data.sourceStatus411;
       if(key!==stamp){
+        checkSubmission(data.responses);
         options=plan409(data.responses,{now:data.now,blocked:data.blocked??[]});
         snapshot=data;
         paint();
         stamp=key;
-      }
+      }else snapshot.sourceStatus411=data.sourceStatus411;
       if(data.canImport&&!importer){
         importer=summaryImport(h,async payload=>{
           if(!live())return;
@@ -296,6 +431,7 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
       status.textContent=n+(n===1?" reply":" replies")+" · Checked "+dayTime(data.now);
     }catch{
       if(!live())return;
+      checkSubmission();
       body.replaceChildren();tools.replaceChildren();
       snapshot=options=stamp=importer=null;
       status.textContent="Analysis unavailable. Check your invited account and refresh analysis.";
@@ -308,6 +444,7 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
   const timer=setInterval(()=>void read(),60000);
   function close(){
     disposed=true;
+    checkSubmission();
     clearInterval(timer);
     document.removeEventListener("visibilitychange",visible);
   }
