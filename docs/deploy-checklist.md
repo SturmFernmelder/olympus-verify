@@ -7,7 +7,7 @@
 - Exercise the invited organizer read in Workerd, including denied accounts, changed replies, attendance corrections, calendar exclusions and separate draft storage. Check full-window attendance, returning-player evidence, volunteers, splits, role gaps, time zones and daily limits. Test desktop and phone widths, refresh and revoked access.
 - Inspect Raid analysis on the member poll with an invited account. Compare current and pilot response and draft fingerprints before and after. No migration, schedule changes, Discord posts or new bindings.
 - Only the owner may add the reviewed December log counts through the website. Use the private summary of current opaque poll seats with per-size counts and December 20 Hyjal pull counts. Never use names in the file or count intent as attendance. This optional import cannot overwrite earlier counts, attendance, signups or drafts. It expires in at most 35 days and is removed on withdrawal or erasure. Review readback before any retry.
-- Roll back to .408 if required. The separate log summaries remain subject to normal expiry and erasure. No restoration of poll or draft data is needed.
+- Before any import, rollback to .408 is possible. After import, retain the .409 private settings erasure rule in any rollback build until all participation summaries have expired and been removed. No restoration of poll or draft data is needed.
 
 ## Build .408 · Titan Vanguard required availability · 21 December 2026
 
