@@ -91,16 +91,17 @@ function participation(row:Input,sharedId:string,now:number,member:boolean){
     sources411:{sheet:[...sheet].sort(),sheetDates:[...sheetDates].sort(),reports:[...reports].sort()}};
 }
 
-function status411(now:number,raw:string){
+function status411(now:number,raw:string,cloud:boolean){
   const entries=JSON.parse(raw);
   const status=(key:string,fallback:string)=>{
     const last=entries[titanSyncPrefix411+key];
     if(!Number.isSafeInteger(last))return fallback;
     const age=Math.max(0,Math.floor((now-last)/60));
-    return age>=45?'last sync '+age+' min ago · check Watcher':age<1?'synced just now':'synced '+age+' min ago';
+    return age>=45?'last sync '+age+' min ago · '+(key.startsWith('cloud')?'check Cloudflare sync':'check Watcher'):age<1?'synced just now':'synced '+age+' min ago';
   };
   return 'Comms’ sheet · '+status('sheet','awaiting sync')+'  /  Warcraft Logs · '+
-    status('wcl',entries[titanSyncPrefix411+'reviewed']?'December reports reviewed · API pending':'API pending');
+    (cloud?'Cloudflare · '+status('cloud','awaiting first sync')+' · Earlier reports · '+status('cloud-history','pending'):
+    status('wcl',entries[titanSyncPrefix411+'reviewed']?'December reports reviewed · API pending':'API pending'));
 }
 export async function readAnalysis409(env:Env,ctx:CommunityContext,id:string,viewer:string,people:D1PreparedStatement,logAccess:string){
   const reads=[env.DB.prepare(`SELECT unixepoch() AS now,(${logAccess}) AS historyAllowed,
@@ -127,5 +128,5 @@ export async function readAnalysis409(env:Env,ctx:CommunityContext,id:string,vie
   }));
   const occupied=batch[2]?.results;
   return {ok:true,account:id,viewer,organizer:true,canReadHistory:clock.historyAllowed===1,canImport:id===DISCORD_BOT_OWNER_225&&clock.historyAllowed===1,
-    sourceStatus411:clock.historyAllowed===1?status411(clock.now,clock.sync):null,responses,now:clock.now,blocked:occupied&&occupied.length<=256?occupied:null};
+    sourceStatus411:clock.historyAllowed===1?status411(clock.now,clock.sync,!!env.TITAN_WCL_CLIENT):null,responses,now:clock.now,blocked:occupied&&occupied.length<=256?occupied:null};
 }

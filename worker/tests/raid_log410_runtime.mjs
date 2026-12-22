@@ -2,6 +2,9 @@ import worker from '../src/index.ts';
 import {NATIVE_GUILD232,NATIVE_SCOPE232} from '../src/native-rank-reconciliation232.ts';
 import {titanLogPrefix410,titanPrefix404,titanCopy404} from '../src/raid-weekly-data394.ts';
 import {clearSettingsAttribution348} from '../src/raid-feeds-data348.ts';
+import {runCloud413,reportWindow413} from '../src/raid-cloud413.ts';
+import {handleRoleContinuation242} from '../src/role-reconcile242.ts';
+import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
 import {provision} from './qualification_runtime_test.mjs';
 import {countingD1,fullScans} from './d1_statement_budget.mjs';
 
@@ -208,6 +211,89 @@ export default {async fetch(request,{DB:db},ctx){
       check(r.data.mode+' at roster scale '+r.log.length+' statements without a full scan',
         r.log.length>0&&r.log.length<100&&plan.explained>=3&&plan.scans.length===0,plan);
     }
+    // .413 executes against the same 1,000 accounts and original Watcher days.
+    // Keep separate examples of a pilot reply and both collaborative drafts.
+    const pilot='raid-tools343:titan400:'+birth+':-';
+    const draftKeys=['raid-tools343:titan402:fixture','raid-tools343:titanDraft404:fixture'];
+    await writer.batch([
+      sql('INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,?,?,?)',pilot,JSON.stringify(poll),now,respondent),
+      ...draftKeys.map((k,i)=>sql('INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,?)',k,
+        JSON.stringify({revision:'rev'+i,retain:now+86400,draft:{title:'Test lineup '+i}}),now))
+    ]);
+    const saved=async()=>JSON.stringify((await db.prepare('SELECT key,value,updated_at,updated_by FROM site_settings WHERE key IN (?,?,?,?) ORDER BY key')
+      .bind(key,pilot,...draftKeys).all()).results);
+    const originals=await saved(),existing=await history();
+    const configured={TITAN_WCL_CLIENT:JSON.stringify({id:'synthetic-client',secret:'synthetic-secret',guild:836891,since:now-604800})};
+    const admitted={...env,DB:createPrivacyWriteAdmissionDatabase(counter.native,'writer',
+      env.PRIVACY_WRITE_ADMISSION_LAYOUT,env.PRIVACY_WRITE_ADMISSION_EPOCH)};
+    const cloud={...admitted,...configured};
+    const health=async(suffix='cloud')=>db.prepare('SELECT value,updated_at,updated_by FROM site_settings WHERE key=?')
+      .bind('raid-tools343:titanSync411:'+suffix).first();
+    check('missing cloud configuration does no work',await runCloud413(admitted,false)==='inactive'&&!await health());
+    check('attendance and membership scope are required before cloud discovery',
+      await runCloud413({...cloud,COMMUNITY_FEATURES:'events'},false)==='inactive'&&
+      await runCloud413({...cloud,VERIFY_MEMBERSHIP_ONLY:'false'},false)==='inactive');
+    check('a different guild is held without requesting a token',
+      await runCloud413({...cloud,TITAN_WCL_CLIENT:JSON.stringify({...JSON.parse(cloud.TITAN_WCL_CLIENT),guild:1})})==='held');
+    const originalWarn=console.warn,warnings=[];
+    try{
+      console.warn=(...args)=>warnings.push(args);
+      const held=await runCloud413({...cloud,TITAN_WCL_CLIENT:'synthetic-private-client-not-json'},true);
+      check('bad credentials emit only fixed phase and error category',held==='held'&&
+        JSON.stringify(warnings)===JSON.stringify([['titan_wcl_deferred','history','configuration','syntax']]));
+    }finally{console.warn=originalWarn;}
+    const clock=Date.UTC(2026,11,22,12,9)/1000,cutoff=clock-7*86400;
+    const windows=Array.from({length:8},(_,i)=>reportWindow413(clock+900*i,cutoff,true)).sort((a,b)=>a[0]-b[0]);
+    check('live discovery honors the start cutoff and the historical rotation covers older days without gaps',
+      reportWindow413(clock,clock,false)===null&&reportWindow413(clock,clock-60,true)===null&&
+      reportWindow413(clock,clock-60,false)?.[0]===clock-60&&windows[0][0]===cutoff&&
+      windows.every(([from,to],i)=>from>=cutoff&&from<to&&to-from<=50*3600&&(!i||from<=windows[i-1][1]))&&
+      windows.at(-1)[1]>=clock-2*86400);
+    const pc=await send(wcl,{env:configured});
+    check('configured cloud refuses Watcher WCL, keeps Sheet and reviewed imports independent',
+      pc.status>=400&&pc.status<500&&
+      receipt(await send(packets.upcoming,{env:configured}),packets.upcoming,1)&&
+      receipt(await send(packets.reviewed,{env:configured}),packets.reviewed,0)&&
+      await history()===existing&&!await health());
+    check('a failed second guild report commits no partial history or successful cloud receipt',
+      await runCloud413(cloud,false)==='held'&&await history()===existing&&!await health());
+    counter.start();
+    const firstCloud=await runCloud413(cloud,false),cloudLog=counter.stop();
+    const imported=await sourceRows(),fromCloud=imported.filter(r=>r.key.startsWith(sourcePrefix+'wcl:'));
+    const status=await health(),ten=fromCloud.find(r=>r.key.startsWith(sourcePrefix+'wcl:10:'));
+    check('cloud adds one new raid size and preserves the existing WCL day and Sheet byte for byte',
+      firstCloud==='synced'&&imported.length===3&&fromCloud.length===2&&ten?.updated_by===respondent&&
+      JSON.parse(ten.value).at===start+300&&JSON.parse(ten.value).retain===active.retain&&
+      JSON.stringify(imported.filter(r=>r!==ten))===existing&&
+      (await copy()).sources.filter(v=>v.source==='wcl').length===2,firstCloud);
+    check('only a completed read records a private 24-hour cloud receipt without report, account or credential data',
+      status?.updated_by===null&&status.updated_at>=now&&JSON.parse(status.value).retain===status.updated_at+86400&&
+      !/Winter|CloudTenRaid|CloudTwenty|synthetic-|mock-access|820000000000000410/.test(JSON.stringify([status,ten.value])));
+    const cloudPlan=await fullScans(db,cloudLog,['characters','members','site_users','site_settings']);
+    check('cloud at roster scale '+cloudLog.length+' physical statements without full scans',
+      cloudLog.length>0&&cloudLog.length<100&&cloudPlan.explained>=3&&cloudPlan.scans.length===0,cloudPlan);
+    check('repeated cloud sync leaves evidence expiry, local logs, both polls and both drafts unchanged',
+      await runCloud413(cloud,false)==='synced'&&await history()===JSON.stringify(imported)&&
+      JSON.stringify(await rows())===JSON.stringify(all)&&await saved()===originals);
+    // Exercise the actual signed scheduler boundary. A 202 only claims the
+    // nonce. Run the deferred thunk separately before checking D1 health.
+    const text=JSON.stringify({version:2,kind:'titan-history',at:Math.floor(Date.now()/1000),nonce:crypto.randomUUID()});
+    const bytes=s=>new TextEncoder().encode(s);
+    const signer=await crypto.subtle.importKey('raw',bytes(env.COOKIE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const mac=await crypto.subtle.sign('HMAC',signer,bytes('role-continuation280-v2\n'+env.PUBLIC_BASE_URL+'\n'+text));
+    const signature=Array.from(new Uint8Array(mac),v=>v.toString(16).padStart(2,'0')).join('');
+    const deferred=[],wake=async signed=>handleRoleContinuation242(new Request(env.PUBLIC_BASE_URL+'/internal/roles242/continue',{
+      method:'POST',headers:signed?{'X-Olympus-Role-Continuation':signature}:{},body:text
+    }),cloud,(_label,work)=>deferred.push(work));
+    check('an unsigned history signal cannot dispatch or claim a nonce',(await wake(false)).status===401&&deferred.length===0);
+    const latest=await health();
+    check('only one signed history signal is accepted and acknowledgement alone does not confirm a sync',
+      (await wake(true)).status===202&&(await wake(true)).status===409&&deferred.length===1&&!await health('cloud-history'));
+    await deferred[0]();
+    const earlier=await health('cloud-history');
+    check('an empty historical slice records zero matches independently of current cloud health and earlier positives',
+      earlier&&JSON.parse(earlier.value).matched===0&&JSON.stringify(await health())===JSON.stringify(latest)&&
+      await history()===JSON.stringify(imported)&&await saved()===originals);
     await clearSettingsAttribution348(fixture,respondent).run();
     check('account erasure removes both provider histories',!(await sourceRows()).length);
     check('account erasure also removes the automatic day summaries',!(await rows()).length);

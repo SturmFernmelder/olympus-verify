@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 commit="${1:-}"
 case "$commit" in
-  ""|-*) echo "usage: scripts/deploy-commit.sh <commit> [--target <fixed-target>] [--dry-run] [--outdir <dir>] [--tag <tree> --message <bundle-sha256>] [--bind-source-tree] [--keep-vars (main/operator/successor)]" >&2; exit 1 ;;
+  ""|-*) echo "usage: scripts/deploy-commit.sh <commit> [--target <fixed-target>] [--dry-run] [--outdir <dir>] [--tag <tree> --message <bundle-sha256>] [--bind-source-tree] [--keep-vars (main/operator/successor)] [--titan-wcl-client]" >&2; exit 1 ;;
 esac
 shift
 [ -z "${CLOUDFLARE_ENV:-}" ] || { echo "refusing: CLOUDFLARE_ENV is set; this project has no environments" >&2; exit 1; }
@@ -31,12 +31,16 @@ tag=""
 message=""
 bind_source_tree=""
 keep_vars=""
+titan_client=""
 shared_member230_mode=""
 shared_member230_closure=""
 shared_member230_recovery=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
+    --titan-wcl-client)
+      [ -z "$titan_client" ] || { echo "refusing: --titan-wcl-client cannot repeat" >&2; exit 1; }
+      titan_client=1; shift ;;
     --keep-vars)
       [ -z "$keep_vars" ] || { echo "refusing: --keep-vars cannot repeat" >&2; exit 1; }
       keep_vars=1; shift ;;
@@ -96,6 +100,10 @@ if [ -n "$bind_source_tree" ]; then
   [ -n "$source_binding" ] || { echo "refusing: this target has no source-tree binding" >&2; exit 1; }
   [ "$target" != main ] || [ -n "$tag" ] || { echo "refusing: a main source-tree binding requires the release annotations" >&2; exit 1; }
 fi
+if [ -n "$titan_client" ]; then
+  [ "$target" = main ] && [ -n "$keep_vars" ] && [ -n "$bind_source_tree" ] && [ -n "$tag" ] && [ -n "$message" ] || {
+    echo "refusing: Titan provisioning requires the exact annotated main rollout" >&2; exit 1; }
+fi
 if [ -n "$shared_member230_mode" ] || [ -n "$shared_member230_closure" ] || [ -n "$shared_member230_recovery" ]; then
   [ "$target" = main ] && [ -n "$shared_member230_mode" ] && [ -n "$keep_vars" ] && [ -n "$tag" ] && [ -n "$message" ] && [ -z "$bind_source_tree" ] || { echo "refusing: shared-member230 requires main, --keep-vars and exact tag/message; no source-tree binding or arbitrary delta" >&2; exit 1; }
   [ "$shared_member230_mode" != enabled ] || [ -n "$shared_member230_closure" ] || { echo "refusing: enabled shared-member230 requires its original closure file" >&2; exit 1; }
@@ -139,6 +147,13 @@ if [ -n "$shared_member230_mode" ]; then
     [ -n "$binding" ] || { echo "refusing: empty shared-member230 binding" >&2; exit 1; }
     args+=(--var "$binding")
   done <<< "$shared_vars"
+fi
+if [ -n "$titan_client" ]; then
+  # One fixed binding only on the first deployment. A dry run never reads the Windows pair.
+  mode=--install
+  [ -z "$dry_run" ] || mode=--dry-run
+  python -I -B "$tmp/scripts/titan-wcl-binding.py" "$mode"
+  args+=(--secrets-file "$tmp/.provision/binding.json")
 fi
 echo "Deploying commit $sha${dry_run:+ (dry run)} from a clean export ($tmp): wrangler ${args[*]}"
 ( cd worker && node "$cli" "${args[@]}" )

@@ -26,9 +26,12 @@ function valid(d:unknown,now:number,mode:string):d is Day{
     /^[A-Za-z0-9_-]{43}$/.test(tag)&&(i===0||tag>tags[i-1]));
 }
 
-export async function receiveSources411(env:Env,body:Record<string,unknown>){
+export async function receiveSources411(env:Env,body:Record<string,unknown>,cloud?:'cloud'|'cloud-history'){
   const scope=captureLaunchVerification(env),now=Math.floor(Date.now()/1000);
   const {mode,at,days,signature}=body,secret=env.VERIFY_SECRET;
+  // Only the server continuation can select cloud receipt keys. Retain the
+  // exact WCL day namespace across handoff and rollback.
+  if(cloud ? mode!=='wcl'||!env.TITAN_WCL_CLIENT : mode==='wcl'&&env.TITAN_WCL_CLIENT)return denied();
   if(!communityFeatures(env).has('attendance')||scope.mode!=='members-only'||!scope.scope||
     !scope.current()||!secret||Object.keys(body).sort().join(',')!=='at,days,mode,signature'||
     (mode!=='sheet'&&mode!=='wcl'&&mode!=='reviewed')||typeof at!=='number'||!Number.isSafeInteger(at)||
@@ -45,7 +48,7 @@ export async function receiveSources411(env:Env,body:Record<string,unknown>){
       groups.set(tag,visits);
     }
   }
-  const sync=titanSyncPrefix411+mode;
+  const sync=titanSyncPrefix411+(cloud??mode);
   const rows=(await env.DB.prepare(selected+` AND c.name NOT IN (${ambiguous})`).all<Candidate>()).results;
   const matches=new Map<string,{key:string;poll:string;revision:number;guid:string;size:number;seat:string;at:number;through:number}>();
   // Use the exact current character, never a prefix, a guild nickname or an alt.

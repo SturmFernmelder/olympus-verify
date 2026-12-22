@@ -73,6 +73,7 @@ export interface Env {
   DISCORD_PUBLIC_KEY: string;       // interactions Ed25519 key (hex)
   DISCORD_BOT_TOKEN: string;
   DISCORD_CLIENT_SECRET: string;    // OAuth2 (linked role)
+  TITAN_WCL_CLIENT?: string;       // encrypted Worker secret, public Logs client and guild discovery start
   VERIFY_SECRET: string;            // shared with addon + watcher (HMAC codes)
   WATCHER_TOKEN: string;            // bearer for /ingest/* and /queue
   INVITE_MAX_ATTEMPTS?: string;     // refused invites tolerated before a queue row is retired (default 6)
