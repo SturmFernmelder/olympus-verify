@@ -178,6 +178,16 @@ class SyncTests(unittest.TestCase):
         reader.tick()
         reader.worker.call.assert_not_called()
 
+    def test_discovery_respects_enrollment_even_inside_current_week(self):
+        for first in (False, 'yesterday', 0, AT + 1, AT, AT - 100):
+            self.config.write_text(json.dumps(dict(enabled=True, guild=17, guild_since=first)))
+            reader = self.launch()
+            reader.sources.tick()
+            if first != AT - 100:
+                reader.worker.call.assert_not_called()
+        self.wcl.assert_called_once_with('private-client', 'private-credential', [], 17,
+                                         window=(AT - 100, AT))
+
     def test_live_discovery_survives_retired_pins_and_catches_up_after_restart(self):
         week = 7 * 86400
         start = AT - 3 * week

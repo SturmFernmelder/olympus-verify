@@ -176,11 +176,14 @@ class Sync411:
                     else:
                         # A historical report can disappear. It must never prevent
                         # a current complete guild window from reaching Olympus.
-                        rows = warcraft411(client, credential, [], guild)
+                        first, now = options['guild_since'], int(time.time())
+                        if type(first) is not int or not 0 < first < now:
+                            raise ValueError('invalid discovery start')
+                        rows = warcraft411(client, credential, [], guild, window=(max(first, now - 7 * 86400), now))
                         if not self.reporter.ready() or _configuration(self.config) != options:
                             return
                         try:
-                            history = _history(self.config, options, int(time.time()))
+                            history = _history(self.config, options, now)
                             if history:
                                 window, advance = history
                                 if window is None:
