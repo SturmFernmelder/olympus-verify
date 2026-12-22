@@ -136,7 +136,12 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       !await copy(communityScopedExportPlan) && (await poll(save)).status===409 && (await attendance()).state==='present');
     const restored=await poll({...save,revision:empty.revision});
     if(restored.status!==200 || !await copy())throw Error('titan400 restore test fixture failed');
+    const logKey='raid-tools343:titanEvidence409:fixture-birth:-',logSeat='abcdefghijklmnopabcdefgh';
+    await sql("INSERT INTO site_settings(key,value,updated_at,updated_by) VALUES(?,json_object('seat',?,'20',1,'retain',unixepoch()+60),unixepoch(),?)",
+      logKey,logSeat,owner).run();
     await clearSettingsAttribution348(env,owner).run();
+    check('erasure removes the summary key and participation data even from de-attributed settings',
+      !await sql("SELECT 1 FROM site_settings WHERE key=? OR instr(value,?)>0",logKey,logSeat).first());
     check('erasure removes the private Titan document and all public and private copies',
       !(await read()).responses.length && !await copy() && !await copy(communityScopedExportPlan) &&
       !await sql("SELECT 1 FROM site_settings WHERE value LIKE '%'||?||'%'",answer.notes).first());
