@@ -428,6 +428,57 @@ export async function checkTitan400(root,check,until) {
       !app.textContent.includes("All applicants")&&!app.textContent.includes(manual.name)&&
       !el(".tva-directory406,.tva-open406,.tva-detail406")&&!!button("Update my reply"));
     check("directory and detail interactions send no reply or lineup changes",snapshot()===saved);
+
+    // A fixed holiday keeps New York midnight on the previous Chicago Sunday
+    // regardless of the device zone or the date of the browser run.
+    const previous=mine,ny="America/New_York";
+    pick("My time zone",ny);
+    tab("New Year’s week").click();
+    const comparison=()=>all('.tv-form input[type="checkbox"]').find(i=>
+      [...i.labels].some(l=>l.textContent.includes("Show server time")));
+    const localOnly=()=>!comparison()?.checked&&all(".tv-hours small[hidden]").length===168&&
+      all(".tv-hours small").every(s=>!s.getClientRects().length)&&/^12\s*am$/i.test(el(".tv-hours button").innerText.trim());
+    const mondayMidnight=()=>hours()===1&&el(".tv-hours button").getAttribute("aria-pressed")==="true";
+    const bothTimes=()=>/Local time.*Mon.*Dec 28.*12(:00)?\s*am.*EST.*Server time.*Chicago.*Sun.*Dec 27.*11(:00)?\s*pm.*CST/is
+      .test(el(".tv-server").innerText);
+    check("each day labels the selected zone and only local hours are visible by default",
+      comparison()?.getClientRects().length&&localOnly()&&all(".tv-date").length===7&&
+      all(".tv-date").every(n=>n.innerText.includes("Local time · New York · EST")&&!n.innerText.includes("Server time"))&&
+      el(".tv-date").innerText.includes("Dec 28")&&el(".tv-compare").innerText.includes("Chicago · CST")&&fits(".tv-date,.tv-hours,.tv-hours button"));
+    check("the midnight button names the local hour before its Chicago equivalent",
+      /Monday 12 am.*Local time.*America\/New_York.*12 am – 1 am EST.*Chicago.*Sun.*11 pm.*CST/i.test(el(".tv-hours button").getAttribute("aria-label")));
+    el(".tv-hours button").click();
+    check("selecting New York Monday midnight shows both times including Chicago Sunday night",
+      mondayMidnight()&&bothTimes()&&fits(".tv-server"));
+    comparison().click();
+    check("optional Chicago labels show the previous day and zone without moving the selection",
+      comparison().checked&&mondayMidnight()&&all(".tv-date").every(n=>n.innerText.includes("Server time below · Chicago · CST"))&&
+      all(".tv-hours small").length===168&&
+      all(".tv-hours small").every(s=>s.getClientRects().length&&s.innerText.includes("CST"))&&
+      /Sun.*11(:00)?\s*pm.*CST/is.test(el(".tv-hours small").innerText)&&
+      fits(".tv-form,.tv-day,.tv-hours,.tv-hours button,.tv-server"));
+    el(".tv-hours small").click();
+    check("clicking the Chicago label clears the same local hour",hours()===0);
+    el(".tv-hours small").click();
+    comparison().click();
+    check("hiding Chicago labels preserves local midnight and the comparison summary",
+      localOnly()&&mondayMidnight()&&bothTimes()&&snapshot()===saved);
+    button("Update my reply").click();
+    await until(()=>app.textContent.includes("Reply saved"));
+    check("saving records Monday midnight in the chosen zone and preserves both other masks",
+      writes.length===5&&mine.zone===ny&&mine.holidays[newYear]==="1"+none.slice(1)&&
+      mine.hours===previous.hours&&mine.holidays[christmas]===previous.holidays[christmas]);
+    await go(path);
+    tab("New Year’s week").click();
+    check("reopening restores the local selection with Chicago labels off",
+      choice("My time zone").value===ny&&localOnly()&&mondayMidnight()&&bothTimes());
+    pick("My time zone","America/Chicago");
+    el(".tv-hours button").click();
+    all(".tv-hours button")[1].click();
+    pick("My time zone",ny);
+    check("returning to the original zone with new hours still warns about the unchanged local clock",
+      app.innerText.includes("Review all three weeks before saving")&&hours()===1&&
+      all(".tv-hours button")[1].getAttribute("aria-pressed")==="true"&&writes.length===5);
   } finally{
     Object.assign(S,prior);
     history.replaceState(null,"",orig);

@@ -21,15 +21,26 @@
 .tv400 .tv-fields{align-items:end}
 .tv400 .tv-class,.tv400 .tv-date{display:flex;align-items:center;gap:.5rem}
 .tv400 .tv-day{min-width:0;border-top:1px solid var(--line);padding-top:.85rem}
-.tv400 .tv-date{justify-content:space-between;flex-wrap:wrap;color:var(--gold-soft);margin-bottom:.55rem}
+.tv400 .tv-local-cue{display:grid;gap:.28rem;padding:.8rem 1rem;border-left:3px solid #82d9be;background:#152422;line-height:1.4;overflow-wrap:anywhere}
+.tv400 .tv-local-cue strong,.tv400 .tv-range-zone{color:#a6efd3}
+.tv400 .tv-compare{display:flex;align-items:center;gap:.5rem;width:fit-content;min-height:2.5rem;cursor:pointer;color:#c5e3ff}
+.tv400 .tv-date{flex-wrap:wrap;color:var(--gold-soft);margin-bottom:.55rem}
+.tv400 .tv-date .btn{margin-left:auto}
+.tv400 .tv-clock{border:1px solid #356552;border-radius:.3rem;background:#122722;color:#a6efd3;line-height:1.35;font-size:.88rem;padding:.16rem .48rem;overflow-wrap:anywhere}
+.tv400 .tv-clock.tv-remote{border-color:#45647b;background:#142332;color:#c5e3ff}
 .tv400 .tv-date strong{font-size:1.06rem}
 .tv400 .tv-hours.wa-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:.28rem}
 .tv400 .tv-form .tv-hours button{padding:.32rem .06rem;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.2;gap:.2rem;font-size:.94rem;min-height:3.8rem}
-.tv400 .tv-hours button small{font-size:.76rem;color:#b6ccdf}
+.tv400 .tv-form .tv-hours button:has(small[hidden]){min-height:2.8rem}
+.tv400 .tv-hours button small{font-size:.76rem;color:#b6ccdf;white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
 .tv400 .tv-hours button[aria-pressed="true"] small{color:#bff6df}
 .tv400 .tv-hours button[aria-pressed="true"] span::before{content:"✓ ";color:#8effc8}
 .tv400 .tv-server{margin-top:.45rem;font-size:.9rem;line-height:1.4;color:#bad3e8;overflow-wrap:anywhere}
 .tv400 .tv-server strong{color:#99e7cc}
+.tv400 .tv-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.25rem .7rem;padding:.4rem 0}
+.tv400 .tv-pair+.tv-pair{border-top:1px solid var(--line)}
+.tv400 .tv-pair div:first-child{color:var(--text)}
+.tv400 .tv-pair div+div strong{color:#bad3e8}
 @media(max-width:860px){
  .tv400 .tv-fields,.tv400 .tv-cards{grid-template-columns:minmax(0,1fr)}
  .tv400 .tv-form .wa-grid button{padding-inline:0;min-width:0}
@@ -41,4 +52,7 @@
  .tv400 .tv-hours.wa-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
  .tv400 .wa-controls .wa-control{flex:1 1 8rem}
  .tv400 .tv-form .tv-hours button{font-size:.9rem}
+ .tv400 .tv-clock{order:1;width:fit-content;max-width:100%}
+ .tv400 .tv-date{display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .tv400 .tv-date .tv-clock{grid-column:1/-1}
 }

@@ -1,7 +1,8 @@
 // node --test tests/holiday_time404_test.mjs tests/weekly_time394.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { weeklyMap, weeklyRanges } from "../public/static/weekly-time394.js";
+import { weeklyMap, weeklyRanges, weeklyIntervals402 } from "../public/static/weekly-time394.js";
+import { titanClock407, chicagoRange407 } from "../public/static/titan-week402.js";
 
 const christmas = "2026-12-21", newYear = "2026-12-28";
 const before = "2026-12-14", after = "2027-01-04";
@@ -10,6 +11,48 @@ const utc = text => Date.parse(text + ":00Z") / 1000;
 const mask = (...hours) => Array.from({length:168}, (_,i) => hours.includes(i) ? "1" : "0").join("");
 const full = "1".repeat(168), none = mask();
 const player = (zone, hours, holidays) => ({zone, hours, holidays, sizes:[20]});
+
+test("local Monday midnight has a labeled Sunday Chicago comparison and projects to the same hour for the planner",()=>{
+  const east="America/New_York",central=titanClock407(server);
+  const [slot]=weeklyIntervals402(east,after)[0];
+  assert.equal(titanClock407(east).range(slot),"Mon Jan 4 · 12 am – 1 am EST");
+  assert.equal(central.badge(slot.start,0),"Sun 11pm CST");
+  assert.equal(chicagoRange407(slot),"Sun Jan 3 · 11 pm – Mon Jan 4 · 12 am CST");
+  const answer=player(east,mask(0),{[newYear]:none});
+  assert.deepEqual(weeklyRanges(answer,server,newYear,true),[slot]);
+  assert.deepEqual(weeklyRanges(answer,server,after,true).filter(r=>r.start<slot.end),[]);
+});
+
+test("Chicago comparisons preserve partial hours and label daylight time",()=>{
+  const central=titanClock407(server);
+  const [slot]=weeklyIntervals402("Asia/Kathmandu","2027-06-07")[0];
+  assert.equal(central.badge(slot.start,0),"Sun 1:15pm CDT");
+  assert.equal(chicagoRange407(slot),"Sun Jun 6 · 1:15 pm – 2:15 pm CDT");
+});
+
+test("both clock labels follow the chosen week and region across daylight changes",()=>{
+  const chicago=titanClock407(server),ny=titanClock407("America/New_York");
+  const winter=weeklyIntervals402("America/New_York",after).flat();
+  const summer=weeklyIntervals402("America/New_York","2027-06-07").flat();
+  const change=weeklyIntervals402(server,"2027-03-08").flat();
+  assert.equal(ny.abbreviations(winter),"EST");
+  assert.equal(chicago.abbreviations(winter),"CST");
+  assert.equal(ny.abbreviations(summer),"EDT");
+  assert.equal(chicago.abbreviations(summer),"CDT");
+  assert.equal(chicago.abbreviations(change),"CST / CDT");
+  assert.equal(titanClock407("Europe/London").abbreviations(summer),"BST");
+  assert.equal(titanClock407("Europe/Paris").abbreviations(winter),"CET");
+  assert.equal(titanClock407("Australia/Sydney").abbreviations(winter),"AEDT");
+  assert.equal(titanClock407("Asia/Kathmandu").abbreviations(winter),"GMT+5:45");
+});
+
+test("clock changes retain both fall instants and skip the nonexistent spring hour",()=>{
+  const central=titanClock407(server),sunday=6*24;
+  const repeated=weeklyIntervals402(server,"2027-11-01")[sunday+1];
+  assert.deepEqual(repeated.map(t=>central.badge(t.start,6)),["1am CDT","1am CST"]);
+  assert.equal(chicagoRange407(repeated[0]),"Sun Nov 7 · 1 am CDT – 1 am CST");
+  assert.deepEqual(weeklyIntervals402(server,"2027-03-08")[sunday+2],[]);
+});
 
 test("separate holiday answers override recurring hours only on the two dated weeks", () => {
   const p = player(server, mask(4), {[christmas]: mask(10), [newYear]: mask(20), [after]: full});

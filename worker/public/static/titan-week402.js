@@ -44,11 +44,44 @@ const display = (timeZone,opts) => {
   return seconds=>fmt.format(seconds*1000);
 };
 const date = display("UTC",{month:"short",day:"numeric"});
-const server = display(central,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
-const compact = display(central,{hour:"numeric",minute:"2-digit"});
-const serverDay = display(central,{weekday:"short"});
-const serverRange = ({start,end})=>server(start)+" – "+server(end);
-const weekday = key => days[Number(key)].slice(0,3);
+// Format both clocks from the same instant. A zone abbreviation can
+// change within a day, even when one endpoint is next week's midnight.
+export function titanClock407(zone) {
+  const formatter=new Intl.DateTimeFormat("en-US",{timeZone:zone,weekday:"short",month:"short",day:"numeric",
+    hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+  // The short zone name depends on the formatter's locale. Keep dates in
+  // one format, but prefer familiar regional abbreviations when available.
+  const canonical=formatter.resolvedOptions().timeZone;
+  const locale={
+    "Europe/Dublin":"en-IE","Pacific/Auckland":"en-NZ","Pacific/Chatham":"en-NZ",
+    "Asia/Calcutta":"en-IN","Asia/Kolkata":"en-IN","Asia/Singapore":"en-SG","Asia/Tokyo":"ja-JP",
+    "Asia/Dubai":"en-GB","Africa/Johannesburg":"en-ZA","America/Sao_Paulo":"pt-BR"
+  }[canonical]||(canonical.startsWith("Europe/")?"en-GB":canonical.startsWith("Australia/")?"en-AU":null);
+  const regional=locale&&new Intl.DateTimeFormat(locale,{timeZone:zone,timeZoneName:"short"});
+  function at(seconds){
+    const p=Object.fromEntries(formatter.formatToParts(seconds*1000).map(part=>[part.type,part.value]));
+    const abbr=regional&&/^GMT[+-]/.test(p.timeZoneName)?
+      regional.formatToParts(seconds*1000).find(part=>part.type==="timeZoneName")?.value:p.timeZoneName;
+    return {day:p.weekday,date:p.weekday+" "+p.month+" "+p.day,abbr:/^[A-Z]{2,8}$/.test(abbr)?abbr:p.timeZoneName,
+      time:p.hour+(p.minute==="00"?"":":"+p.minute)+" "+p.dayPeriod.toLowerCase()};
+  }
+  function range({start,end}){
+    const a=at(start),b=at(end);
+    return a.date+" · "+a.time+(a.abbr===b.abbr?"":" "+a.abbr)+" – "+
+      (a.date===b.date?"":b.date+" · ")+b.time+" "+b.abbr;
+  }
+  function badge(seconds,localDay){
+    const t=at(seconds);
+    return (t.day===days[localDay].slice(0,3)?"":t.day+" ")+t.time.replace(" ","")+" "+t.abbr;
+  }
+  // A transition day can have two abbreviations. Never reuse today's
+  // offset for a different week or deduce a region from a UTC offset.
+  const abbreviations=spans=>[...new Set(spans.map(t=>at(t.start).abbr))].join(" / ");
+  return {at,range,badge,abbreviations};
+}
+const chicago=titanClock407(central);
+export const chicagoRange407=chicago.range;
+const zoneLabel=z=>z.includes("/")&&!z.startsWith("Etc/")?z.split("/").at(-1).replaceAll("_"," "):nameOf(z);
 
 export const holidays404 = [
   {monday:"2026-12-21",label:"Christmas week",dates:"Dec 21–27, 2026",days:{3:"Christmas Eve",4:"Christmas Day"}},
@@ -70,7 +103,7 @@ export function titanWeek402(h,data,publicPoll=false) {
   const usual={label:"Usual week",dates:"Repeats in local time",mask:data.mine?.hours||blank};
   const holidays=publicPoll?holidays404.map(w=>({...w,mask:data.mine?.holidays?.[w.monday]})):[];
   const schedules=[usual,...holidays];
-  let current=usual,intervals,weekIndex=0;
+  let current=usual,intervals,local,weekIndex=0;
   const button=(text,onclick)=>h("button",{type:"button",class:"btn small",text,onclick});
   const field=(label,control)=>h("label",{class:"wa-control"},label,control);
   const options=(list,value)=>list.map(([v,text])=>h("option",{text,value:v,selected:v===value}));
@@ -78,6 +111,11 @@ export function titanWeek402(h,data,publicPoll=false) {
   const zoneSelect=picker("My time zone",[]);
   const all=h("input",{type:"checkbox"});
   const zoneNotice=h("small",{role:"status",class:"tv-alert"});
+  const showServer=h("input",{type:"checkbox",autocomplete:"off"});
+  const compareLabel=h("span");
+  const localCue=h("strong");
+  const zoneHint=h("span");
+  const rangeCue=h("strong",{class:"tv-range-zone"});
   const preview=picker("Preview week",[]),previewField=field("Preview week",preview);
   const totals=h("strong",{"aria-live":"polite"});
   const undo=button("Undo",()=>{
@@ -134,13 +172,22 @@ export function titanWeek402(h,data,publicPoll=false) {
     const buttons=hours.map(t=>{
       const i=d*24+t;
       return h("button",{type:"button",onclick:()=>apply([i],current.mask?.[i]!=="1")},
-        h("span",{text:hour(t)}),h("small"));
+        h("span",{text:hour(t)}),h("small",{hidden:true,"aria-hidden":"true"}));
     });
     const title=h("strong"),summary=h("div",{class:"tv-server"}),clear=button("Clear day",()=>apply(hours.map(t=>d*24+t),false));
     clear.setAttribute("aria-label","Clear "+day);
+    const clock=h("span",{class:"tv-clock"});
+    const serverClock=h("span",{class:"tv-clock tv-remote",hidden:true});
     const row=h("section",{class:"tv-day","aria-label":day},
-      h("div",{class:"tv-date"},title,clear),h("div",{class:"wa-grid tv-hours"},...buttons),summary);
-    return {row,buttons,title,summary,clear};
+      h("div",{class:"tv-date"},title,clock,serverClock,clear),h("div",{class:"wa-grid tv-hours"},...buttons),summary);
+    return {row,buttons,title,clock,serverClock,summary,clear};
+  });
+  // This checkbox changes presentation only, never the hour mask or time zone.
+  showServer.addEventListener("change",()=>{
+    for(const {buttons,serverClock} of rows){
+      serverClock.hidden=!showServer.checked;
+      for(const cell of buttons)cell.lastElementChild.hidden=!showServer.checked;
+    }
   });
   function updateTimes(){
     const thisMonday=weekMonday(zone);
@@ -157,19 +204,34 @@ export function titanWeek402(h,data,publicPoll=false) {
       (current.monday?" Sunday stops at midnight. Set Monday hours separately.":"");
     const midnight=Date.parse(monday+"T00:00:00Z")/1000;
     intervals=weeklyIntervals402(zone,monday);
-    rows.forEach(({title,buttons},d)=>{
+    local=titanClock407(zone);
+    const week=intervals.flat();
+    const localLabel=spans=>{
+      const city=zoneLabel(zone),abbr=local.abbreviations(spans);
+      return city+(abbr&&abbr!==city?" · "+abbr:"");
+    };
+    localCue.textContent="Choose hours in your local time · "+localLabel(week);
+    rangeCue.textContent="Add or remove hours in local time · "+localLabel(week);
+    compareLabel.textContent="Show server time (Chicago · "+chicago.abbreviations(week)+") below each local hour";
+    const differs=zone!==device&&new Intl.DateTimeFormat("en",{timeZone:zone}).resolvedOptions().timeZone!==device;
+    zoneHint.textContent=(differs?"Your device uses "+zoneLabel(device)+". ":"")+
+      "Olympus converts your selections to Chicago server time automatically.";
+    rows.forEach(({title,buttons,clock,serverClock},d)=>{
       title.textContent=days[d]+" · "+date(midnight+86400*d)+(current.days?.[d]?" · "+current.days[d]:"");
+      const day=intervals.slice(d*24,d*24+24).flat();
+      clock.textContent="Local time · "+localLabel(day);
+      serverClock.textContent="Server time below · Chicago · "+chicago.abbreviations(day);
       buttons.forEach((cell,t)=>{
         const times=intervals[d*24+t];
-        const names=times.map(serverRange).join(" and ")||"Clocks skip this hour in the preview week";
-        const text=days[d]+" "+hour(t)+" to "+hour((t+1)%24)+" · Server · "+names;
+        const names=times.map(chicago.range).join(" and ");
+        const text=days[d]+" "+hour(t)+" · Local time ("+zone+") · "+
+          (names?times.map(local.range).join(" and ")+" · Chicago server time · "+names:
+            "Clocks skip this hour in the preview week");
         cell.title=text;
         cell.setAttribute("aria-label",text);
-        const first=times[0]?.start;
-        const otherDay=times.length&&serverDay(first)!==weekday(d);
-        cell.lastElementChild.textContent=times.length
-          ? (otherDay?serverDay(first)+" ":"")+compact(first).replace(":00","").replace(" ","").toLowerCase()+(times.length>1?" ×2":"")
-          : "Skipped";
+        cell.firstElementChild.textContent=hour(t)+(times.length>1?" ×2":times.length?"":" · Skipped");
+        cell.lastElementChild.hidden=!showServer.checked;
+        cell.lastElementChild.textContent=times.map(t=>chicago.badge(t.start,d)).join(" / ");
       });
     });
     paint();
@@ -196,7 +258,9 @@ export function titanWeek402(h,data,publicPoll=false) {
         }
       });
       clear.disabled=!count;
-      summary.replaceChildren(...ranges.map(r=>h("div",null,h("strong",{text:"Server · "}),serverRange(r))));
+      summary.replaceChildren(...ranges.map(r=>h("div",{class:"tv-pair"},
+        h("div",null,h("strong",{text:"Local time · "}),local.range(r)),
+        h("div",null,h("strong",{text:"Server time · Chicago · "}),chicago.range(r)))));
       if(skipped)summary.append(h("small",{text:"A selected hour is skipped this week. The choice still applies in other weeks."}));
       if(!count)summary.append("No hours selected");
     });
@@ -221,8 +285,10 @@ export function titanWeek402(h,data,publicPoll=false) {
       zoneSelect.value=zoneSelect.required?"":zone;
       return;
     }
+    const changed=zone!==zoneSelect.value&&schedules.some(w=>w.mask?.includes("1"));
     zone=zoneSelect.value;
-    zoneNotice.textContent="";
+    zoneNotice.textContent=changed?"Changing zones keeps the same clock hours selected. Review "+
+      (publicPoll?"all three weeks":"the week")+" before saving.":"";
     updateTimes();
   });
   preview.addEventListener("change",()=>{weekIndex=Number(preview.value);updateTimes();});
@@ -245,15 +311,17 @@ export function titanWeek402(h,data,publicPoll=false) {
   const panel=h("div",{class:"wa-stack"},
     h("div",{class:"wa-controls"},field("My time zone",zoneSelect),previewField),
     h("label",null,all," Show all time zones"),zoneNotice,
-    publicPoll&&h("p",{text:"Choose a week below, then mark the hours you can play. Your local time is on top and Chicago server time is below. One time zone applies to all three weeks."}),
+    h("div",{class:"tv-local-cue"},localCue,zoneHint),
     tabs,
     publicPoll&&heading,
     publicPoll&&special,
-    h("p",{text:publicPoll?"Each holiday week starts blank. Copy your usual hours or choose different ones. Skip a week to leave it unanswered.":"Pick your usual hours separately for each day. The top time is yours. The time below is Chicago server time (CST or CDT). Change the preview week to check daylight saving. Your schedule repeats in local time."}),
+    h("p",{text:publicPoll?"One time zone applies to all three weeks. Each holiday week starts blank. Copy your usual hours, choose different ones or skip the week to leave it unanswered.":"Pick your usual hours for each day. Your schedule repeats in local time. Change the preview week to check daylight saving."}),
+    rangeCue,
     h("div",{class:"wa-controls wa-range"},field("Days",dayChoice),field("From",from),field("Until",until),
       button("Add hours",()=>range(true)),button("Remove hours",()=>range(false)),
       rangeHelp),
     h("div",{class:"wa-key"},totals,undo,button("Clear week",()=>{if(current.mask)replace(blank);})),
+    h("label",{class:"tv-compare"},showServer,compareLabel),
     ...rows.map(({row})=>row),publicPoll&&h("strong",{text:"Review your weeks before saving"}),recap);
   return {panel,read:()=>({zone,hours:usual.mask,...(publicPoll?{holidays:Object.fromEntries(
     holidays.filter(w=>w.mask).map(w=>[w.monday,w.mask]))}:{})})};

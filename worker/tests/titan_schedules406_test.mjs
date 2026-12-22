@@ -27,9 +27,9 @@ test("converts each local day independently, preserving overnight and quarter-ho
     holidays:{"2026-12-21":mask(22,23,24,25), "2026-12-28":mask(0)}});
   assert.match(usual, /Sun Jan 3 · 11:15 pm – Mon Jan 4 · 1:15 am CST/);
   assert.match(usual, /Mon Jan 4 · 8:15 am – 9:15 am CST/);
-  assert.match(christmas, /Mon 10 pm – midnight Mon Dec 21 · 10:15 am – 12:15 pm CST/);
-  assert.match(christmas, /Tue 12 am – 2 am Mon Dec 21 · 12:15 pm – 2:15 pm CST/);
-  assert.match(newYear, /Mon 12 am – 1 am Sun Dec 27 · 12:15 pm – 1:15 pm CST/);
+  assert.match(christmas, /Mon Local time · 10 pm – midnight GMT\+5:45 Server time · Mon Dec 21 · 10:15 am – 12:15 pm CST/);
+  assert.match(christmas, /Tue Local time · 12 am – 2 am GMT\+5:45 Server time · Mon Dec 21 · 12:15 pm – 2:15 pm CST/);
+  assert.match(newYear, /Mon Local time · 12 am – 1 am GMT\+5:45 Server time · Sun Dec 27 · 12:15 pm – 1:15 pm CST/);
 });
 
 test("keeps Chicago spillovers on both sides of the local week, even across the year boundary", () => {
@@ -49,8 +49,8 @@ test("handles a spring gap and both copies of a repeated hour", () => {
 test("an unsupported time zone preserves local hours and never guesses Chicago time", () => {
   const p = {zone:"Invalid/Zone",hours:mask(0,1,24),holidays:{"2026-12-21":"1"}};
   const [usual, christmas] = cards(p);
-  assert.match(usual, /Mon 12 am – 2 am Chicago conversion unavailable/);
-  assert.match(usual, /Tue 12 am – 1 am Chicago conversion unavailable/);
+  assert.match(usual, /Mon Local time · 12 am – 2 am Chicago conversion unavailable/);
+  assert.match(usual, /Tue Local time · 12 am – 1 am Chicago conversion unavailable/);
   assert.doesNotMatch(usual, /CST|CDT/);
   assert.match(christmas, /Could not read this schedule/);
 });
