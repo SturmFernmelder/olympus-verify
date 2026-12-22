@@ -410,7 +410,7 @@ export default {
         const facts=originalScheduledCallbackPhysicalCostObservation(event,ctx),row=facts.jobs.find(job=>job.job==='sweepServingRetention');
         return row?Object.freeze({state:row.state,statements:row.statements,pendingGroups:row.pendingGroups,failedGroups:row.failedGroups}):null;
       };
-      await dispatchGlobalServingEntry(globalEntry,()=>{originalScheduledCallback(original,event,ctx);return canonicalMinute?runSourceCanonicalRankScheduledBody(globalEntry.env,ctx,check):resetMinute?runSourceBetaResetScheduledBody(globalEntry.env,ctx,roleDispatch):runSourceEpoch2ScheduledBody(globalEntry.env,ctx,undefined,roleDispatch,roleSliceCost,newsSliceCost,retentionSliceCost);});
+      await dispatchGlobalServingEntry(globalEntry,()=>{originalScheduledCallback(original,event,ctx);return canonicalMinute?runSourceCanonicalRankScheduledBody(globalEntry.env,ctx,check,scheduled.scheduledTime):resetMinute?runSourceBetaResetScheduledBody(globalEntry.env,ctx,roleDispatch):runSourceEpoch2ScheduledBody(globalEntry.env,ctx,undefined,roleDispatch,roleSliceCost,newsSliceCost,retentionSliceCost);});
     } catch(e) {
       console.error("cron entry held; skipping this run",errorRef(e));
     }
@@ -419,7 +419,7 @@ export default {
 
 /** .238 canonical-only minute. Same original callback/cost context and Native issuer;
  * its own390 child budget cannot borrow from the unchanged ordinary700/role120 slice. */
-async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,check:()=>void):Promise<void>{
+async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,check:()=>void,scheduledTime:number):Promise<void>{
  check();assertGlobalServingDispatch(env);env=writeAdmissionEnv(env);
  if(!nativeErasureMode(env)||!isPrivacyWriteAdmissionDatabase(env.DB))throw new PrivacyWriteAdmissionHeld('canonical_rank_minute_native_required');
  const lane=captureLaneConfig(env);if(lane.native232?.mode!=='enabled'||!lane.current())throw new PrivacyWriteAdmissionHeld('canonical_rank_minute_lane_held');
@@ -428,6 +428,11 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
   const count={used:0},counted=countStatements(env,count);
   // Optional signals fail independently from the rank pass and its native freshness window.
   const signals:Promise<void>[]=[];
+  // Offset from publication minutes. The signed child has its own statement
+  // budget and does not depend on an online officer or fresh roster export.
+  const minute=Math.floor(scheduledTime/60000)%15;
+  const wakeLogs=!!env.TITAN_WCL_CLIENT&&communityFeatures(env).has('attendance')&&(minute===2||minute===9);
+  if(wakeLogs)signals.push(kickRoleWork242(env,minute===2?'titan-logs':'titan-history'));
   let calendarCalls=0;
   if(env.FOREVER_RAID_CHANNEL_ID&&communityFeatures(env).has('events')){
     signals.push(import('./raid-series336').then(m=>m.calendarSignals384(counted,Math.floor(now()/60)%5===0)).then(async due=>{
@@ -449,7 +454,7 @@ async function runSourceCanonicalRankScheduledBody(env:Env,ctx:ExecutionContext,
   const latest=await counted.DB.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS at,exported_at,complete,trusted FROM roster_snapshots WHERE id=(SELECT MAX(id) FROM roster_snapshots)").first<{at:number;exported_at:number;complete:number;trusted:number}>();check();
   if(!latest||!Number.isSafeInteger(latest.at)||latest.at<1||!Number.isSafeInteger(latest.exported_at)||latest.exported_at<1||latest.exported_at>latest.at||latest.at-latest.exported_at>=600||latest.complete!==1||latest.trusted!==1)return;
   const pass=await import('./full-release-pass');check();
-  const calls=callBudget(counted);calls.limit=Math.min(calls.limit,CANONICAL_RANK_SCHEDULE_HTTP-calendarCalls);
+  const calls=callBudget(counted);calls.limit=Math.min(calls.limit,CANONICAL_RANK_SCHEDULE_HTTP-calendarCalls-(wakeLogs?1:0));
   const result=await pass.runFreshPass(counted,{calls,adm:pass.nativeAdmission232(count,CANONICAL_RANK_CHILD_STATEMENTS)},'scheduled',lane);check();
   // A signed new request owns its own statement/subrequest budget.
   await kickRoleWorkGroups266(env,result.continuation?result.nativeSweep:undefined);check();
@@ -906,7 +911,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-22.412 logs";
+const BUILD = "2026-12-22.413 cloud";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

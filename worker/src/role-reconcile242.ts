@@ -106,7 +106,7 @@ async function signature242(source:ReturnType<typeof signingSource280>,text:stri
 }
 const maxModerationHops334=9;
 const moderationHop334=(kind:unknown,hop:unknown):hop is number=>(kind==='forever-bans'||kind==='forever-historical')&&typeof hop==='number'&&Number.isInteger(hop)&&hop>=1&&hop<=maxModerationHops334;
-const workKinds242=['requests','sweep','forever-access','forever-bans','forever-historical','forever-ban-retention','raid-series','calendar384','forever-nickname'] as const;
+const workKinds242=['requests','sweep','forever-access','forever-bans','forever-historical','forever-ban-retention','raid-series','calendar384','forever-nickname','titan-logs','titan-history'] as const;
 export async function kickRoleWork242(env:Env,kind:typeof workKinds242[number],sweep?:NativeSweep249,hop?:number):Promise<void>{
  const source=signingSource280(env);
  if(sweep!==undefined&&(!['sweep','forever-access'].includes(kind)||!sweep249(sweep)))throw Error('role249_sweep_invalid');
@@ -164,7 +164,13 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
  source.current();if(!claim.meta.changes)return new Response(null,{status:409});
  // An externally originated, signed root is scheduling only. Its one original
  // pass resumes confirmed current state without recursively inheriting a chain.
- if(body.kind==='forever-nickname'){
+ if(body.kind==='titan-logs'||body.kind==='titan-history'){
+  const history=body.kind==='titan-history';
+  defer('roles242_work',async()=>{
+    const state=await (await import('./raid-cloud413')).runCloud413(env,history);
+    console.info('titan_wcl_sync',history?'history':'current',state);
+  });
+ }else if(body.kind==='forever-nickname'){
   defer('roles242_work',async()=>{
     const state=await (await import('./forever-reminder392')).deliverNicknameReminder392(env);
     console.info('forever_nickname_reminder',state);

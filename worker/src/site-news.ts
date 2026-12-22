@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".413", date: "2026-12-22", lines: [
+    "Titan Vanguard now checks public OLYMPUS PRIME Warcraft Logs reports from Cloudflare every 15 minutes, even when the officer PC is offline. Earlier reports are rechecked separately. The planner keeps one credit per raider, raid size and Chicago raid day."
+  ]},
   {build: ".412", date: "2026-12-22", lines: [
     "Titan Vanguard can now pick up public guild reports for Onyxia, Hyjal and Barrow Deeps automatically. A player who appears in multiple logs for the same raid size and night counts once. Shared lineups stay as their planners saved them."
   ]},
