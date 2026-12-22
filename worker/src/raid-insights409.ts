@@ -35,7 +35,7 @@ function participation(row:Input,sharedId:string,now:number,member:boolean){
       found=true;
     }
   }catch{/* A damaged legacy row cannot authorize new evidence. */}
-  const sizes=[10,20,40],sheet=new Set<number>(),reports=new Set<number>();
+  const sizes=[10,20,40],sheetDates=new Set<string>(),sheet=new Set<number>(),reports=new Set<number>();
   const records=new Map<number,Set<string>>(),logs=new Map<number,Set<string>>();
   // The .409 snapshot includes these specific December nights as per-size
   // counts. Exact dates per voter were never stored. For overlapping dates
@@ -55,7 +55,7 @@ function participation(row:Input,sharedId:string,now:number,member:boolean){
     if(!row[source]||(source!=='days'&&!member))continue;
     const seen=new Set<string>();
     for(const v of JSON.parse(row[source])){
-      if(!v||!sizes.includes(v.size)||!Number.isSafeInteger(v.at)||v.at>now||
+      if(!v||!sizes.includes(v.size)||!Number.isSafeInteger(v.at)||v.at>(source==='sources'&&v.source==='sheet'?now+31536000:now)||
         !Number.isSafeInteger(v.retain)||v.retain<=now||v.at+31536000<=now)continue;
       const day=raidDay(v.at),key=v.size+'/'+day;
       if(source==='previous'){
@@ -68,7 +68,7 @@ function participation(row:Input,sharedId:string,now:number,member:boolean){
       }
       if(v.seat!==seat)continue;
       if(source==='sources'){
-        if(v.source==='sheet'){sheet.add(v.size);continue;}
+        if(v.source==='sheet'){sheet.add(v.size);sheetDates.add(day);continue;}
         if(!['wcl','reviewed'].includes(v.source))continue;
         reports.add(v.size);
       }
@@ -88,7 +88,7 @@ function participation(row:Input,sharedId:string,now:number,member:boolean){
   }
   return {evidence:found||recent||earlier||sizes.some(n=>unique[n])?
     {...counts,pulls,unique,...(recent?{recent}:{}),...(earlier?{archived}:{})}:null,
-    sources411:{sheet:[...sheet].sort(),reports:[...reports].sort()}};
+    sources411:{sheet:[...sheet].sort(),sheetDates:[...sheetDates].sort(),reports:[...reports].sort()}};
 }
 
 function status411(now:number,raw:string){

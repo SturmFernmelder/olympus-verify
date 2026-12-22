@@ -199,6 +199,10 @@ export default {async fetch(request,{DB:db},ctx){
       receipt(await send(restored),restored,1)&&(await sourceRows()).length===2&&
       JSON.stringify(await rows())===JSON.stringify(all)&&
       (await db.prepare('SELECT value FROM site_settings WHERE key=?').bind(key).first('value'))===JSON.stringify(active));
+    check('an upcoming sheet can replace a plan but cannot become future attendance',
+      receipt(await send(packets.upcoming),packets.upcoming,1)&&
+      (await send(packets.futureReport)).status===422&&(await sourceRows()).length===2&&
+      (await copy()).sources.find(s=>s.source==='sheet').at===now+86400);
     for(const r of [sync,positive]){
       const plan=await fullScans(db,r.log,['characters','members','site_users','site_settings']);
       check(r.data.mode+' at roster scale '+r.log.length+' statements without a full scan',

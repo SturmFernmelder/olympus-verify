@@ -88,6 +88,26 @@ class SyncTests(unittest.TestCase):
             report.write_text('modified')
             self.assertRaises(ValueError, sync.reviewed411, digest)
 
+    def test_one_complete_packet_or_hold_when_sources_disabled(self):
+        self.wcl.return_value = [(DATE + n, 20, ['Alpha Person']) for n in range(110)]
+        reporter = self.launch()
+        reporter.sources.tick()
+        packets = [c.args[2] for c in reporter.worker.call.call_args_list]
+        self.assertEqual([p['mode'] for p in packets], ['sheet', 'wcl'])
+        self.assertEqual([row[0] for row in packets[1]['days']], [DATE + 109])
+        reporter.worker.call.reset_mock()
+        self.clock.return_value += 901
+        original = sync.signed_sources411
+
+        def disable(rows, mode, *args):
+            if mode == 'wcl':
+                self.config.write_text('{}')
+            return original(rows, mode, *args)
+
+        with patch.object(sync, 'signed_sources411', side_effect=disable):
+            reporter.sources.tick()
+        self.assertEqual([c.args[2]['mode'] for c in reporter.worker.call.call_args_list], ['sheet'])
+
     def test_health_gate_and_no_sync_on_preview(self):
         reader = self.launch()
         self.assertIsInstance(reader.sources, sync.Sync411)

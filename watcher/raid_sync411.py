@@ -47,6 +47,18 @@ def _configuration(path):
     return opts
 
 
+def _compact(rows):
+    """Single atomic snapshot. Repeated pulls need only the latest proof per player/hour."""
+    last = {}
+    for at, size, names in sorted(rows):
+        for name in names:
+            last[(at // 3600, size, name)] = at
+    times = {}
+    for (_, size, name), at in last.items():
+        times.setdefault((at, size), set()).add(name)
+    return [(at, size, sorted(names)) for (at, size), names in sorted(times.items())]
+
+
 def reviewed411(digest):
     """Optional migration from the private December reconciliation, full matches only."""
     from raid_providers411 import _full_name, _noon
@@ -113,23 +125,21 @@ class Sync411:
                     rows = warcraft411(client, credential, options.get('reports', []), options.get('guild'))
                 if not self.reporter.ready() or _configuration(self.config) != options:
                     return
-                # Keep each packet within existing transport limits. Sheet
-                # snapshots are authoritative for planning and stay atomic.
-                batches = ([rows[i:i + 20] for i in range(0, len(rows), 20)] or [[]]) if mode == 'wcl' else [rows]
-                for batch in batches:
-                    at = int(time.time())
-                    packet = signed_sources411(batch, mode, self.reporter.secret, at)
-                    if mode == 'sheet' and not packet['days']:
-                        raise ValueError('incomplete sheet')
-                    if not self.reporter.ready():
-                        return
-                    ok, receipt = self.reporter.worker.call('POST', PATH, packet, retries=1)
-                    if not (ok is True and type(receipt) is dict and set(receipt) == {'ok', 'mode', 'received', 'matched'}
-                            and receipt['ok'] is True and receipt['mode'] == mode and type(receipt['received']) is int
-                            and receipt['received'] == len(packet['days']) and type(receipt['matched']) is int
-                            and 0 <= receipt['matched'] <= sum(len(x[2]) for x in packet['days'])):
-                        raise ValueError('unconfirmed receipt')
-                    self.reporter.log(f"Raid sources {mode} acknowledged, matched={receipt['matched']}")
+                if mode == 'wcl':
+                    rows = _compact(rows)
+                at = int(time.time())
+                packet = signed_sources411(rows, mode, self.reporter.secret, at)
+                if mode == 'sheet' and not packet['days']:
+                    raise ValueError('incomplete sheet')
+                if not self.reporter.ready() or _configuration(self.config) != options:
+                    return
+                ok, receipt = self.reporter.worker.call('POST', PATH, packet, retries=1)
+                if not (ok is True and type(receipt) is dict and set(receipt) == {'ok', 'mode', 'received', 'matched'}
+                        and receipt['ok'] is True and receipt['mode'] == mode and type(receipt['received']) is int
+                        and receipt['received'] == len(packet['days']) and type(receipt['matched']) is int
+                        and 0 <= receipt['matched'] <= sum(len(x[2]) for x in packet['days'])):
+                    raise ValueError('unconfirmed receipt')
+                self.reporter.log(f"Raid sources {mode} acknowledged, matched={receipt['matched']}")
                 self.next[mode] = clock + (43200 if mode == 'reviewed' else 900)
             except Exception:
                 # A malformed export, denied access or a provider outage never clears prior history.

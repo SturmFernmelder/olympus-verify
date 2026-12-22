@@ -20,7 +20,7 @@ const ambiguous=`SELECT name FROM characters WHERE guid>'' AND status='member'
 function valid(d:unknown,now:number,mode:string):d is Day{
   if(!Array.isArray(d)||d.length!==3)return false;
   const [at,size,tags]=d;
-  return Number.isSafeInteger(at)&&at>now-year&&at<=now&&[10,20,40].includes(size)&&
+  return Number.isSafeInteger(at)&&at>now-year&&at<=(mode==='sheet'?now+year:now)&&[10,20,40].includes(size)&&
     (mode!=='reviewed'||(at>=1796796000&&at<1797832800))&&
     Array.isArray(tags)&&tags.length<=100&&tags.every((tag,i)=>typeof tag==='string'&&
     /^[A-Za-z0-9_-]{43}$/.test(tag)&&(i===0||tag>tags[i-1]));
@@ -47,7 +47,7 @@ export async function receiveSources411(env:Env,body:Record<string,unknown>){
   }
   const sync=titanSyncPrefix411+mode;
   const rows=(await env.DB.prepare(selected+` AND c.name NOT IN (${ambiguous})`).all<Candidate>()).results;
-  const matches=new Map<string,{key:string;poll:string;revision:number;guid:string;size:number;seat:string;at:number}>();
+  const matches=new Map<string,{key:string;poll:string;revision:number;guid:string;size:number;seat:string;at:number;through:number}>();
   // Use the exact current character, never a prefix, a guild nickname or an alt.
   for(let i=0;i<rows.length;i+=50){
     await Promise.all(rows.slice(i,i+50).map(async row=>{
@@ -57,10 +57,13 @@ export async function receiveSources411(env:Env,body:Record<string,unknown>){
       if(!visits)return;
       const seat=evidenceSeat409((await person400(row,'')).sharedId);
       for(const {start,size,day} of visits){
-        if(start<row.eligible)continue;
+        // A sheet is a plan for the whole raid day. It can cover an upcoming
+        // raid or a voter added later the same day. Logs require a past pull.
+        const through=Math.min(start,now);
+        if(through<row.eligible&&(mode!=='sheet'||row.eligible>now||raidDay(row.eligible)!==day))continue;
         const key=titanSourcePrefix411+row.key.slice(titanPrefix404.length)+':'+mode+':'+size+':'+day;
         if((matches.get(key)?.at??Infinity)>start)
-          matches.set(key,{key,poll:row.key,revision:row.revision,guid:row.guid,size,seat,at:start});
+          matches.set(key,{key,poll:row.key,revision:row.revision,guid:row.guid,size,seat,at:start,through:row.eligible});
       }
     }));
   }
@@ -73,9 +76,9 @@ export async function receiveSources411(env:Env,body:Record<string,unknown>){
     valid AS (SELECT j.v,w.updated_by owner,w.value->>'retain' expiry
       ${eligible("JOIN requests j ON w.key=j.v->>'poll'")}
       AND w.value->>'revision'=j.v->>'revision' AND j.v->>'at'>unixepoch()-31536000
-      AND coalesce(w.value->>'since410',0)<=j.v->>'at'
+      AND coalesce(w.value->>'since410',0)<=j.v->>'through'
       AND EXISTS(SELECT 1 FROM characters c WHERE ${linked} AND c.guid=j.v->>'guid'
-        AND c.name NOT IN (${ambiguous}) AND c.verified_at<=j.v->>'at' AND c.bound_at<=j.v->>'at'))`;
+        AND c.name NOT IN (${ambiguous}) AND c.verified_at<=j.v->>'through' AND c.bound_at<=j.v->>'through'))`;
   const fresh=`(SELECT count(*) FROM valid)=json_array_length(?1)
     AND NOT EXISTS(SELECT 1 FROM site_settings WHERE key=?2 AND updated_at${mode==='sheet'?'>=':'>'}?3)`;
   const statement=(query:string)=>env.DB.prepare(current+' '+query).bind(input,sync,at);

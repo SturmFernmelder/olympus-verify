@@ -82,7 +82,7 @@ function historyPanel(h,people,reviewId,previous,link,freshness){
           h("strong",{text:logs||"No matching logs",class:logs?"tv409-good":""}),
           logs&&recent>0&&h("small",{text:"Last · "+date.format(recent*1000)}),
           reports&&h("small",{text:"Warcraft Logs · "+reports+" players"}),
-          sheet&&h("small",{text:"Comms’ sheet · "+sheet+" players · Planning only"})));
+          sheet&&h("small",{text:"Comms’ sheet · "+sheet+" players · Planning only"+(p.sources411.sheetDates?.length?" · "+p.sources411.sheetDates.join(", "):"")})));
     }));
     if(!visible.length)list.append(h("li",{text:"No applicants match this filter."}));
     list.scrollTop=0;
@@ -417,7 +417,7 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
         snapshot=data;
         paint();
         stamp=key;
-      }
+      }else snapshot.sourceStatus411=data.sourceStatus411;
       if(data.canImport&&!importer){
         importer=summaryImport(h,async payload=>{
           if(!live())return;
