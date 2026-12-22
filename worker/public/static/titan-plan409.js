@@ -1,0 +1,256 @@
+// Read-only Titan Vanguard planning. Every returned player is an input row.
+// No draft store, votes or attendance records are written by the planner.
+import { assignment, arrangeParties400 } from "./titan-analysis400.js";
+import { holidays404 } from "./titan-week402.js";
+import { flexFor402, rolesFor402 } from "./titan-roles402.js";
+import { weekMonday, weekShift, weeklyIntervals402, weeklyMap } from "./weekly-time394.js";
+
+const zone = "America/Chicago";
+const hour = 3600;
+export const goals409 = {
+  10: { tank:2, healer:3, melee:2, ranged:3 },
+  20: { tank:2, healer:5, melee:6, ranged:7 },
+  40: { tank:4, healer:8, melee:14, ranged:14 }
+};
+const roles = Object.keys(goals409[10]);
+const minimumRanged = {10:2,20:5,40:0};
+const volunteer = (p, size) => p.lead?.includes(size) ?? false;
+const previous = (p, size) => p.history?.includes(size) || p.evidence?.[size] > 0 ||
+  p.attendance?.[size]?.attended > 0;
+const count = (a, test) => a.filter(test).length;
+
+// Two sources can describe the same kill. A prior is one person, and the
+// larger sample (never their sum) is only a tie-break between returners.
+function experience(p, size) {
+  const visits = Math.max(p.attendance?.[size]?.attended || 0, p.evidence?.[size] || 0);
+  return previous(p,size) ? 1000 + Math.min(visits,5) * 10 : 0;
+}
+
+// Each row gets exactly one seat or a dummy. A single assignment across
+// both rosters lets a flex player resolve a chain of missing duties without
+// ever counting the same player twice. Tank and healer caps are strict.
+// Melee/ranged can trade seats inside the same damage budget.
+function match(pool, size, copies) {
+  const n = size * copies;
+  const seats = roles.flatMap(role => Array(goals409[size][role] * copies).fill(role));
+  const preferred = pool.map(p => (p.organizer ? 150000 : 0) + experience(p,size) +
+    Number(volunteer(p,size)) * 30 + (p.verified ? 5 : 0));
+  const offers = pool.map(p => [p.role,...flexFor402(p.cls,p.role).filter(r => p.flex?.includes(r))]);
+  // Seats with the same duty and preference share one cost row. The
+  // matching solver treats the matrix as immutable.
+  const byDuty = new Map();
+  const candidates = seats.map((target,i) => {
+    const alternative = target === "melee" ? "ranged" : target === "ranged" ? "melee" : null;
+    const coreRanged = i >= n - copies * minimumRanged[size];
+    const key = coreRanged ? "coreRanged" : target;
+    if (!byDuty.has(key)) byDuty.set(key,pool.map((person,j) => {
+      const cost = role => (person.role === role ? 0 : 20000) +
+        (role === target ? 0 : coreRanged ? 1000000 : 1500) - preferred[j];
+      const role = offers[j].includes(alternative) && (!offers[j].includes(target) || cost(alternative) < cost(target))
+        ? alternative : target;
+      return offers[j].includes(role) ? { person, role, cost:cost(role) } : null;
+    }));
+    return byDuty.get(key);
+  });
+  const choose = leadBonus => {
+    const misses = Math.max(0,n - pool.length);
+    const memo = new Map();
+    const costs = candidates.map((row,i) => {
+      if (memo.has(row)) return memo.get(row);
+      const miss = seats[i] === "tank" || seats[i] === "healer" ? 1100000000 : 1000000000;
+      // An incompatible match is a blank just like a dummy. Only pad
+      // enough to give the solver at least as many columns as seats.
+      const values = row.map(option => option ? option.cost - (volunteer(option.person,size) ? leadBonus : 0)
+        : miss).concat(Array(misses).fill(miss));
+      memo.set(row,values);
+      return values;
+    });
+    return assignment(costs).flatMap((j,i) => {
+      const pick = candidates[i][j];
+      return pick ? [{person:pick.person,role:pick.role}] : [];
+    });
+  };
+  // Leadership is explicitly offered only for the 10 and 20. Try the
+  // ordinary, low-flex match first. If a volunteer would be left out, test
+  // the strongest lead coverage without sacrificing a filled seat.
+  const leads = picks => count(picks,x => volunteer(x.person,size));
+  let picks = choose(0);
+  if (size !== 40 && leads(picks) < Math.min(copies,count(pool,p => volunteer(p,size)))) {
+    const alternative = choose(5000000);
+    if (leads(alternative) > leads(picks)) picks = alternative;
+  }
+  return picks;
+}
+
+// Each split gets half the tanks and healers and five damage players.
+// Seed opposite leaders first, then improve class and experience balance
+// by trading equal duties only. No leaderless team may result.
+function split(picks) {
+  const leaders = picks.filter(s => volunteer(s.person,10));
+  const quota = {tank:2,healer:3,ranged:Math.ceil(count(picks,s => s.role === "ranged") / 2)};
+  quota.melee = 5 - quota.ranged;
+  // Only one player may have a particular damage duty. The extra
+  // ranged seat belongs to A, the extra melee seat to B.
+  if (quota[leaders[0].role] === 0 ||
+      (leaders[1].role === "ranged" && count(picks,s => s.role === "ranged") === 1)) {
+    [leaders[0],leaders[1]] = [leaders[1],leaders[0]];
+  }
+  const teams = [[leaders[0]], [leaders[1]]];
+  quota[leaders[0].role]--;
+  for (const s of picks) {
+    if (s === leaders[0] || s === leaders[1]) continue;
+    teams[quota[s.role]-- > 0 ? 0 : 1].push(s);
+  }
+  const quality = team => {
+    if (!team.some(s => volunteer(s.person,10))) return -Infinity;
+    const classes = new Set(team.map(s => s.person.cls));
+    const coverage = count([["paladin","priest"],["druid","mage"],["mage","hunter","warrior"]],
+      list => list.some(c => classes.has(c)));
+    return coverage * 500 + classes.size * 60 + count(team,s => s.person.organizer) ** 2 * 200 -
+      Math.abs(count(team,s => previous(s.person,10)) * 2 - count(picks,s => previous(s.person,10))) * 12;
+  };
+  const [a,b] = teams;
+  let value = quality(a) + quality(b);
+  for (let pass = 0; pass < 5; pass++) {
+    const before = value;
+    for (const i of a.keys()) for (const j of b.keys()) {
+      if (a[i].role !== b[j].role) continue;
+      [a[i],b[j]] = [b[j],a[i]];
+      const next = quality(a) + quality(b);
+      if (next > value) value = next;
+      else [a[i],b[j]] = [b[j],a[i]];
+    }
+    if (value === before) break;
+  }
+  return teams;
+}
+
+function fitPool(pool, size) {
+  const two = size === 10 && pool.length >= 20 && count(pool,p => volunteer(p,10)) >= 2
+    ? match(pool,10,2) : [];
+  const paired = two.length === 20 && count(two,s => volunteer(s.person,10)) >= 2;
+  const picks = paired ? two : match(pool,size,1);
+  const seats = paired ? 20 : size;
+  const leads = count(picks,s => volunteer(s.person,size));
+  const prior = count(picks,s => previous(s.person,size));
+  const planners = count(picks,s => s.person.organizer);
+  const flex = count(picks,s => s.role !== s.person.role);
+  const ranged = count(picks,s => s.role === "ranged" && s.person.role === "ranged");
+  const lack = Math.max(0, minimumRanged[size] * (paired ? 2 : 1) - ranged);
+  const ready = picks.length === seats && (size === 40 || leads > 0);
+  // A full independent run is worth more than any number of alternates.
+  // Prefer the planners together, main-role ranged cover, and past raiders.
+  const value = Number(ready) * 100000 + picks.length * 10000 + planners * 500 + 1000 -
+    lack * 160 - flex * 26 + prior * 10 + Math.min(pool.length, seats + 10) * 6;
+  return {pool,picks,paired,value,planners,prior};
+}
+
+function details(slot) {
+  if (!slot) return null;
+  const {size,start,duration,pool,picks,paired} = slot;
+  const selected = new Set(picks.map(s => s.person));
+  const alternates = pool.filter(p => !selected.has(p));
+  const teams = (paired ? split(picks) : [picks]).map(group => {
+    const leads = group.map(s => s.person).filter(p => volunteer(p,size));
+    const lead = leads.find(p => p.organizer) || leads[0] || null;
+    const ordered = group.slice().sort((a,b) => roles.indexOf(a.role) - roles.indexOf(b.role));
+    return {lead,slots:arrangeParties400(ordered,size,[])};
+  });
+  return {size,start,duration,pool,teams,alternates};
+}
+
+function peak(a,b) {
+  return b.pool.length - a.pool.length || b.value - a.value || a.start - b.start;
+}
+
+function schedule(candidates) {
+  // Hyjal and Barrow cannot share a date under the four-hour cap. Compare
+  // dates jointly rather than always awarding their best shared day to one.
+  const best = size => {
+    const byDay = new Map();
+    for (const slot of candidates.get(size)) {
+      const prior = byDay.get(slot.day);
+      if (!prior || prior.score < slot.score) byDay.set(slot.day,slot);
+    }
+    return [null,...byDay.values()];
+  };
+  const small = best(10);
+  let choice = [], maximum = 0;
+  for (const a of best(20)) for (const b of small) {
+    if (a && b && a.day === b.day) continue;
+    const value = (a?.score || 0) + (b?.score || 0);
+    if (value > maximum) {
+      maximum = value;
+      choice = [a,b].filter(Boolean);
+    }
+  }
+  // Onyxia can use another day or a spare hour beside a three-hour run.
+  // Give extra progression time only when recruitment depth is comparable.
+  const large = candidates.get(40).filter(slot => choice.every(other =>
+    slot.day !== other.day || (slot.duration + other.duration <= 4 &&
+      (slot.end <= other.start || slot.start >= other.end))));
+  const rank = s => s.picks.length * 100 + s.planners * 115 + s.prior * 2 + s.duration * 10;
+  large.sort((a,b) => rank(b) - rank(a) || peak(a,b));
+  if (large[0]) choice.push(large[0]);
+  return choice.sort((a,b) => a.start - b.start).map(details);
+}
+
+function analyzeWeek(people, week, now, blocked) {
+  const {monday} = week;
+  const intervals = weeklyIntervals402(zone,monday);
+  const dates = new Map();
+  // Clip each run at the next Chicago midnight, including 23/25-hour
+  // transition dates. Players elsewhere can cross local midnight or weeks.
+  for (let day = 0; day < 7; day++) {
+    const hours = intervals.slice(day * 24,(day + 1) * 24).flat();
+    const midnight = Math.max(...hours.map(h => h.end));
+    for (const {start,end} of hours) {
+      for (let at = start; at < end; at += hour / 4) dates.set(at,{day,midnight});
+    }
+  }
+
+  const comparisons = [], candidates = new Map();
+  const eligible = people.filter(p => rolesFor402(p.cls,p.spec).includes(p.role));
+  const ids = new Map(eligible.map((p,i) => [p,i]));
+  for (const size of [40,20,10]) {
+    const cache = new Map(), all = [];
+    candidates.set(size,all);
+    for (const duration of size === 40 ? [1,2] : [3,4]) {
+      const days = Array(7).fill(null);
+      const {slots,skipped} = weeklyMap(eligible,zone,monday,size,duration,true);
+      for (const {start,people:pool} of slots) {
+        if (!pool.length || start < now) continue;
+        const end = start + duration * hour;
+        const {day,midnight} = dates.get(start);
+        if (end > midnight || blocked.some(b => start < b.end && end > b.start)) continue;
+        const key = pool.map(p => ids.get(p)).join(",");
+        if (!cache.has(key)) cache.set(key,fitPool(pool,size));
+        const fit = cache.get(key);
+        const slot = {size,start,end,day,duration,...fit,score:fit.value + duration * 54};
+        all.push(slot);
+        if (!days[day] || peak(slot,days[day]) < 0) days[day] = slot;
+      }
+      const best = details(days.filter(Boolean).sort(peak)[0]);
+      comparisons.push({size,duration,best,skipped:skipped + count(people,p => p.sizes.includes(size) && !ids.has(p)),
+        days:days.map(s => s && {start:s.start,count:s.pool.length})});
+    }
+  }
+  return {...week,choices:schedule(candidates),comparisons};
+}
+
+export function plan409(people, {now = Math.floor(Date.now()/1000),blocked = []} = {}) {
+  if (new Set(people.map(p => p.id)).size !== people.length) throw new RangeError("duplicate_person");
+  const current = weekMonday(zone,now);
+  const weeks = holidays404.filter(h => h.monday >= current)
+    .map(({monday,label}) => ({monday,label,regular:false}));
+  // A reference week must have ordinary weeks on either side too. An Asian
+  // Sunday-night answer or Pacific Monday start can use that neighboring mask.
+  let monday = weekShift(current,1);
+  while (holidays404.some(h => [-1,0,1].some(n => h.monday === weekShift(monday,n)))) {
+    monday = weekShift(monday,1);
+  }
+  weeks.push({label:"Regular week",monday,regular:true});
+  // null represents a missing calendar read. The caller flags these
+  // suggestions as unchecked instead of claiming the dates are clear.
+  return weeks.map(w => analyzeWeek(people,w,now,blocked ?? []));
+}

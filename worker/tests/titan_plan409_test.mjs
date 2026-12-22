@@ -1,0 +1,180 @@
+// Run with node --test tests/titan_plan409_test.mjs from worker/.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { plan409, goals409 } from "../public/static/titan-plan409.js";
+
+const christmas = "2026-12-21", newYear = "2026-12-28";
+const utc = value => Date.parse(value + "Z") / 1000;
+const now = utc("2026-12-21T06:00");
+const normal = utc("2027-01-06T12:00");
+const full = "1".repeat(168);
+const mask = (...hours) => Array.from({length:168},(_,i) => Number(hours.includes(i))).join("");
+const build = {
+  tank:{cls:"warrior",spec:"protection"}, healer:{cls:"priest",spec:"holy"},
+  melee:{cls:"rogue",spec:"combat"}, ranged:{cls:"mage",spec:"frost"}
+};
+const player = (id,role,options={}) => ({
+  id:String(id),name:"Player " + id,zone:"America/Chicago",sizes:[10,20,40],
+  hours:full,holidays:{},role,...build[role],flex:[],lead:[],history:[],verified:true,...options
+});
+const sample = (size,qty=goals409[size]) => Object.entries(qty).flatMap(([role,n]) =>
+  Array.from({length:n},(_,i) => player(role+i,role,{sizes:[size]})));
+const regular = people => plan409(people,{now:normal})[0];
+const compare = (week,size,duration) =>
+  week.comparisons.find(c => c.size === size && c.duration === duration);
+const picks = item => item.teams.flatMap(t => t.slots.filter(Boolean));
+const selected = item => picks(item).map(s => s.person.id);
+
+test("week boundaries, missing submissions, elapsed starts and exact blocked intervals", () => {
+  const people = [
+    player(1,"tank",{holidays:{[christmas]:mask(0,1,2,3,4,5,6)}}),
+    player(2,"ranged",{holidays:{[newYear]:mask(2)}}),
+    player(3,"ranged",{holidays:{[christmas]:mask(164),[newYear]:mask(0)}}),
+    player(4,"ranged",{zone:"UTC",holidays:{[newYear]:mask(2)}}),
+    player(5,"ranged",{holidays:{[christmas]:mask()}}), player(6,"ranged")
+  ];
+  const original = structuredClone(people);
+  const result = plan409(people,{now:now + 3600,blocked:[{start:now + 2*3600,end:now + 6*3600}]});
+  assert.deepEqual(result.map(w => w.monday),[christmas,newYear,"2027-01-11"]);
+  const first = compare(result[0],40,1);
+  assert.equal(first.days[0].start,now + 3600);
+  assert.equal(first.days[0].count,1);
+  assert.equal(compare(result[0],40,2).best,null);
+  // Chicago Sunday 8 pm is already the following Monday for a UTC player.
+  assert.deepEqual(first.best.pool.map(p => p.id),["3","4"]);
+  assert.equal(first.best.start,utc("2026-12-28T02:00"));
+  assert.equal(compare(result[1],40,1).best.pool.length,1);
+  assert.equal(compare(result[2],40,1).best.pool.length,6);
+  assert.deepEqual(people,original);
+  const after = plan409(people,{now:utc("2026-12-28T06:00")});
+  assert.deepEqual(after.map(w => w.monday),[newYear,"2027-01-11"]);
+  assert.equal(compare(after[0],40,1).best.start,utc("2026-12-28T06:00"));
+});
+
+test("full real windows with fractional offsets, DST and invalid older zones", () => {
+  const week = regular([
+    player(1,"ranged",{zone:"Asia/Kathmandu",hours:mask(12,13,14,15)}),
+    player(2,"ranged",{hours:mask(0,1,2,3,4)}),
+    player(3,"ranged",{hours:mask(0,1,2,3)}), player(4,"ranged",{zone:"Invalid/Zone"}),
+    player(5,"ranged",{zone:"Asia/Kathmandu",hours:mask(12,13,14,15)})
+  ]);
+  const result = compare(week,20,4);
+  assert.equal(result.skipped,1);
+  assert.equal(result.best.start,utc("2027-01-11T06:15"));
+  assert.deepEqual(result.best.pool.map(p => p.id),["1","2","5"]);
+  const spring = plan409([player(5,"healer",{hours:mask(145,147)})],{now:utc("2027-03-03T12:00")})[0];
+  assert.equal(compare(spring,40,2).best.start,utc("2027-03-14T07:00"));
+  const fall = plan409([player(6,"tank",{hours:mask(145)})],{now:utc("2027-10-27T12:00")})[0];
+  assert.equal(compare(fall,40,2).best.start,utc("2027-11-07T06:00"));
+});
+
+test("pairing, independent volunteers and balanced damage with an odd single damage duty", () => {
+  for (const n of [1,5,9]) {
+    const people = sample(10,{tank:4,healer:6,melee:n,ranged:10-n});
+    for (const p of people) if (["melee0","ranged0"].includes(p.id)) p.lead=[10];
+    const row = regular(people).choices[0];
+    assert.equal(row.teams.length,2);
+    assert.equal(new Set(selected(row)).size,20);
+    assert.equal(new Set(row.teams.map(t => t.lead.id)).size,2);
+    for (const team of row.teams) {
+      assert.equal(team.slots.length,10);
+      assert.ok(team.slots.some(s => s.person === team.lead));
+      const total = role => team.slots.filter(s => s.role === role).length;
+      assert.equal(total("tank"),2);
+      assert.equal(total("healer"),3);
+      assert.ok(Math.abs(total("melee") * 2 - n) <= 1);
+      for (const first of [0,5]) {
+        const party = team.slots.slice(first,first+5);
+        assert.ok(party.some(s => s.role === "tank"));
+        assert.ok(party.some(s => s.role === "healer"));
+      }
+    }
+    people.find(p => p.id === "melee0").lead = [];
+    const single = regular(people).choices[0];
+    assert.equal(single.teams.length,1);
+    assert.equal(single.teams[0].lead.id,"ranged0");
+    assert.equal(single.alternates.length,10);
+  }
+});
+
+test("same-size combat evidence updates a full team, never counts another size or duplicates a visit", () => {
+  const people = sample(10);
+  people[0].lead = [10];
+  people.push(player("last","tank",{sizes:[10],history:[20],verified:false}));
+  people.push(player("outside","healer",{sizes:[],history:[10]}));
+  const original = regular(people).choices[0];
+  assert.deepEqual(original.alternates.map(p => p.id),["last"]);
+  const extra = people.find(p => p.id === "last");
+  extra.evidence = {10:3};
+  const updated = regular(people).choices[0];
+  assert.ok(selected(updated).includes("last"));
+  extra.attendance={10:{attended:3}};
+  people[1].attendance={10:{attended:4}};
+  assert.ok(!selected(regular(people).choices[0]).includes("last"));
+  assert.throws(() => regular([...people,people[0]]),/duplicate_person/);
+});
+
+test("legal flex only, volunteer fallback and unfillable seats remain vacant", () => {
+  const people = sample(20);
+  people[0].lead = [20];
+  const healer = people.find(p => p.id === "healer4");
+  Object.assign(healer,{role:"ranged",spec:"shadow",flex:["healer"]});
+  const sum = regular(people).choices[0];
+  assert.equal(picks(sum).length,20);
+  assert.equal(picks(sum).find(s => s.person === healer).role,"healer");
+  Object.assign(healer,{cls:"mage",spec:"frost"});
+  assert.equal(picks(regular(people).choices[0]).length,19);
+  const small = regular([player(1,"tank"),player(2,"tank"),player(3,"tank")]);
+  assert.equal(picks(compare(small,20,3).best).length,2);
+  assert.equal(compare(small,10,3).best.teams[0].lead,null);
+  assert.deepEqual(regular([]).choices,[]);
+});
+
+test("compare real peaks separately from recommendations and enforce four hours total per Chicago day", () => {
+  const people = [
+    player(1,"ranged",{sizes:[20],hours:mask(16,17,18)}),
+    player(2,"ranged",{sizes:[10],hours:mask(16,17,18,40,41,42,43)}),
+    player(3,"ranged",{sizes:[10],hours:mask(16,17,18)}),
+    player(4,"ranged",{sizes:[40],hours:mask(16,19,20,40)}),
+    player(5,"ranged",{sizes:[40],hours:mask(16,40)})
+  ];
+  const week = regular(people);
+  assert.equal(week.comparisons.length,6);
+  assert.equal(compare(week,40,1).best.pool.length,2);
+  assert.deepEqual(week.choices.map(x => [x.size,x.duration,x.pool.length]),[[20,3,1],[40,1,1],[10,4,1]]);
+  assert.equal(week.choices[1].start,week.choices[0].start + 3 * 3600);
+  assert.equal(compare(week,10,3).days[0].count,2);
+  assert.equal(compare(week,10,3).days[1].count,1);
+});
+
+test("a three-hour full ranged core can beat a four-hour block and leader capacity is preserved", () => {
+  const people = sample(20,{tank:2,healer:5,melee:9,ranged:5});
+  for (const p of people) p.hours = p.id === "ranged4" ? mask(20,21,22) : mask(19,20,21,22);
+  const candidate = people.find(p => p.id === "melee8");
+  candidate.lead = [20];
+  candidate.organizer = true;
+  const result = regular(people).choices[0];
+  assert.equal(result.duration,3);
+  assert.equal(result.start,utc("2027-01-12T02:00"));
+  assert.equal(result.teams[0].lead,candidate);
+  assert.equal(picks(result).filter(s => s.role === "ranged").length,5);
+});
+
+test("unchecked calendar, invalid legacy main, volunteer requiring a swap, and new availability", () => {
+  const people = sample(10);
+  for (const p of people) p.history = [10];
+  people.push(player("lead","ranged",{lead:[10],sizes:[10]}));
+  const invalid = player("invalid","healer",{...build.melee});
+  const week = plan409([...people,invalid],{now:normal,blocked:null})[0];
+  const c = compare(week,10,4);
+  assert.equal(c.skipped,1);
+  assert.equal(c.best.teams[0].lead.id,"lead");
+  assert.equal(c.best.pool.length,11);
+  const first = week.choices[0];
+  const blocked = [{start:first.start,end:first.start + first.duration * 3600}];
+  const changed = plan409(people,{now:normal,blocked})[0].choices[0];
+  assert.equal(changed.start,blocked[0].end);
+  const expanded = regular([...people,player("new","tank",{sizes:[10]})]);
+  assert.equal(expanded.choices[0].pool.length,12);
+  assert.equal(first.pool.length,11);
+});

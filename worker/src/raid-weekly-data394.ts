@@ -4,6 +4,7 @@
 export const weeklyPrefix394='raid-tools343:weekly394:';
 export const titanPrefix400='raid-tools343:titan400:';
 export const titanPrefix404='raid-tools343:titan404:';
+export const titanEvidencePrefix409='raid-tools343:titanEvidence409:';
 const source=(prefix:string)=>`FROM site_settings w
   JOIN site_users u ON u.discord_id=w.updated_by
   LEFT JOIN privacy_subjects ps394 ON ps394.subject_id=u.discord_id
@@ -16,6 +17,9 @@ export const titanSource404=source(titanPrefix404);
 // Respondent-only export. Restore the compact wire masks while keeping
 // omitted weeks absent, distinct from an explicit week of unavailability.
 export const titanCopy404=`SELECT 'titanVanguardPoll',json_set(json_remove(w.value,'$.revision','$.ref402'),
+    '$.logParticipation',json((SELECT json_remove(x.value,'$.seat') FROM site_settings x
+      WHERE x.key='${titanEvidencePrefix409}'||substr(w.key,${titanPrefix404.length+1})
+      AND x.updated_by=w.updated_by AND x.value->>'retain'>unixepoch())),
     '$.hours',replace(w.value->>'hours',' ',''),
     '$.profile.holidays',json(replace(w.value->>'$.profile.holidays',' ','')),
     '$.updated',w.updated_at)
