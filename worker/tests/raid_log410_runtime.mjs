@@ -235,6 +235,13 @@ export default {async fetch(request,{DB:db},ctx){
       await runCloud413({...cloud,VERIFY_MEMBERSHIP_ONLY:'false'},false)==='inactive');
     check('a different guild is held without requesting a token',
       await runCloud413({...cloud,TITAN_WCL_CLIENT:JSON.stringify({...JSON.parse(cloud.TITAN_WCL_CLIENT),guild:1})})==='held');
+    const originalWarn=console.warn,warnings=[];
+    try{
+      console.warn=(...args)=>warnings.push(args);
+      const held=await runCloud413({...cloud,TITAN_WCL_CLIENT:'synthetic-private-client-not-json'},true);
+      check('bad credentials emit only fixed phase and error category',held==='held'&&
+        JSON.stringify(warnings)===JSON.stringify([['titan_wcl_deferred','history','configuration','syntax']]));
+    }finally{console.warn=originalWarn;}
     const clock=Date.UTC(2026,11,22,12,9)/1000,cutoff=clock-7*86400;
     const windows=Array.from({length:8},(_,i)=>reportWindow413(clock+900*i,cutoff,true)).sort((a,b)=>a[0]-b[0]);
     check('live discovery honors the start cutoff and the historical rotation covers older days without gaps',

@@ -1,6 +1,7 @@
 /** Public guild reports, via the signed server continuation only. No route accepts
  * a report URL, player, tag, guild or date supplied by a browser or Discord. */
 import type {Env} from './env';
+import {errorRef} from './log';
 import {captureLaunchVerification} from './launch-verification227';
 import {communityFeatures} from './community-context';
 import {sign} from './site-core';
@@ -61,13 +62,13 @@ export async function runCloud413(env:Env,history=false):Promise<'synced'|'inact
     stage='intake';
     if(!scope.current()||env.TITAN_WCL_CLIENT!==raw||env.VERIFY_SECRET!==key)throw Error();
     const response=await receiveSources411(env,{at,mode:'wcl',days,signature},history?'cloud-history':'cloud');
-    if(!response.ok)throw Error();
+    if(!response.ok)throw Object.assign(Error(),{status:response.status});
     const r=await response.json<{ok:boolean;mode:string;received:number;matched:number}>();
     if(!r.ok||r.mode!=='wcl'||r.received!==days.length||!Number.isSafeInteger(r.matched))throw Error();
     return 'synced';
-  }catch{
+  }catch(error){
     // Never log exceptions, OAuth values, reports, response bodies or players.
-    console.warn('titan_wcl_deferred',history?'history':'current',stage);
+    console.warn('titan_wcl_deferred',history?'history':'current',stage,errorRef(error));
     return 'held';
   }
 }

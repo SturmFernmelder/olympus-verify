@@ -168,7 +168,7 @@ export async function handleRoleContinuation242(request:Request,env:Env,defer?:R
   const history=body.kind==='titan-history';
   defer('roles242_work',async()=>{
     const state=await (await import('./raid-cloud413')).runCloud413(env,history);
-    console.info('titan_wcl_sync',history?'history':'current',state);
+    if(state!=='held')console.info('titan_wcl_sync',history?'history':'current',state);
   });
  }else if(body.kind==='forever-nickname'){
   defer('roles242_work',async()=>{
