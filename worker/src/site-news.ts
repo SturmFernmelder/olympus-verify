@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".412", date: "2026-12-22", lines: [
+    "Titan Vanguard can now pick up public guild reports for Onyxia, Hyjal and Barrow Deeps automatically. A player who appears in multiple logs for the same raid size and night counts once. Shared lineups stay as their planners saved them."
+  ]},
   {build: ".411", date: "2026-12-22", lines: [
     "Titan Vanguard planners can compare specific dates, open applicant details from a proposed group and see who can stay for Hyjal after Onyxia. Recruitment gaps are shown separately from poll replies.",
     "Raid analysis distinguishes planning checkmarks from participation and counts a raider only once per raid size and raid day across matching sources."

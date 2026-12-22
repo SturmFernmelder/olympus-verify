@@ -45,8 +45,16 @@ def token():
     return response({'access_token': 'access.token'})
 
 
+def listing(code=CODE, at=DAY, visibility='public'):
+    return dict(code=code, visibility=visibility, startTime=at * 1000)
+
+
+def page(number, rows, more=False):
+    return data(reports=dict(current_page=number, has_more_pages=more, data=rows))
+
+
 def fight(**kwargs):
-    return dict(dict(encounterID=3337, gameZone={'id': 2981}, difficulty=242, size=20,
+    return dict(dict(encounterID=3337, gameZone={'id': 2981}, difficulty=3, size=20,
                      startTime=11000, endTime=71000, inProgress=False, kill=False,
                      friendlyPlayers=[1, 2, 3, 4, 5]), **kwargs)
 
@@ -60,7 +68,7 @@ def report(code=CODE, **kwargs):
         dict(id=5, type='Player', name='Incomplete', server='Normal'),
         dict(id=6, type='Player', name='Not Participating', server='Normal'),
     ]
-    return data(report=dict(dict(code=code, visibility='public', region={'slug': 'us'},
+    return data(report=dict(dict(code=code, guild={'id': 17}, visibility='public', region={'slug': 'us'},
                                  startTime=DAY * 1000, endTime=(DAY + 120) * 1000,
                                  masterData=dict(actors=actors), fights=[fight()]), **kwargs))
 
@@ -125,10 +133,8 @@ class ProviderTests(unittest.TestCase):
         self.open.assert_not_called()
 
     def test_report_scope_positive_attendance_and_duplicate_merge(self):
-        page = data(reports=dict(has_more_pages=False, data=[dict(code=CODE, visibility='public'),
-                                                            dict(code=OTHER, visibility='public'),
-                                                            dict(code='C' * 16, visibility='private')]))
-        self.open.side_effect = [token(), page, report(), report(OTHER, fights=[fight(kill=True)])]
+        first = page(1, [listing(), listing(OTHER), listing('C' * 16, visibility='private')])
+        self.open.side_effect = [token(), first, report(), report(OTHER, fights=[fight(kill=True)])]
         result = providers.warcraft411('client', 'private', [CODE, CODE], 17)
         self.assertEqual(result, [(DAY + 11, 20, ['Alpha Person', 'Bêta Person'])])
         reqs = [c.args[0] for c in self.open.call_args_list]
@@ -141,7 +147,77 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(req.full_url, 'https://www.warcraftlogs.com/api/v2/client')
             self.assertEqual(req.get_method(), 'POST')
             self.assertNotIn(b'private', req.data)
-        self.assertEqual(json.loads(reqs[1].data)['variables'], {'guild': 17, 'start': (NOW - 604800) * 1000})
+        self.assertEqual(json.loads(reqs[1].data)['variables'], dict(
+            guild=17, start=(NOW - 604800) * 1000, end=NOW * 1000, limit=20, page=1))
+
+    def test_guild_pages_use_one_interval_and_load_newest_public_reports_before_pins(self):
+        pinned = '0' * 16
+        first = [listing(), *(listing(f'{i:016d}', visibility='unlisted') for i in range(1, 20))]
+        second = [listing(), listing(OTHER, DAY + 60), listing('C' * 16, visibility='private')]
+        self.open.side_effect = [token(), page(1, first, True), page(2, second),
+                                 report(OTHER, startTime=(DAY + 60) * 1000, endTime=(DAY + 180) * 1000),
+                                 report(fights=[]), report(pinned, fights=[])]
+        rows = providers.warcraft411('client', 'private', [pinned, CODE, pinned], 17)
+        self.assertEqual(rows, [(DAY + 71, 20, ['Alpha Person', 'Bêta Person'])])
+        queries = [json.loads(call.args[0].data) for call in self.open.call_args_list[1:]]
+        for n, query in enumerate(queries[:2], 1):
+            self.assertEqual(query['variables'], dict(
+                guild=17, start=(NOW - 604800) * 1000, end=NOW * 1000, limit=20, page=n))
+            self.assertIn('page: $page', query['query'])
+            self.assertIn('endTime: $end', query['query'])
+        self.assertEqual([q['variables']['code'] for q in queries[2:]], [OTHER, CODE, pinned])
+
+    def test_invalid_cursor_or_incomplete_discovery_holds_before_any_detail_request(self):
+        for pages in [
+            [page(True, [])], [page(1, [], 0)], [page(1, [], True)], [page(1, [listing()] * 21)],
+            [page(1, [listing('invalid')])], [page(1, [listing(visibility='other')])],
+            [page(1, [listing(at=NOW + 1)])], [page(1, [listing(at=NOW - 604801)])],
+            [page(1, [listing(OTHER, visibility='private')])],
+            [page(1, [listing()], True), page(1, [listing(OTHER)])],
+            [page(1, [listing()], True), page(2, [listing()])],
+            [page(1, [listing()], True), page(2, [listing(visibility='unlisted')])],
+            [page(1, [listing()], True), page(2, [listing(at=DAY + 1)])],
+            [page(1, [listing()], True), response({'errors': [{'message': 'provider detail'}]})],
+            [page(n, [listing(f'{n:016d}')], True) for n in range(1, 6)],
+        ]:
+            self.open.reset_mock()
+            self.open.side_effect = [token(), *pages]
+            with self.assertRaisesRegex(providers.ProviderError, '^report unavailable$'):
+                providers.warcraft411('client', 'private', [OTHER], 17)
+            self.assertEqual(self.open.call_count, 1 + len(pages))
+
+    def test_archived_pins_are_still_checked_against_the_configured_guild(self):
+        self.open.side_effect = [token(), report(), token(), report(guild={'id': 18})]
+        self.assertEqual(len(providers.warcraft411('client', 'private', [CODE], 17, pins_only=True)), 1)
+        with self.assertRaises(providers.ProviderError):
+            providers.warcraft411('client', 'private', [CODE], 17, pins_only=True)
+
+    def test_older_guild_slice_uses_exact_window_and_fresh_clock(self):
+        when = NOW - 9 * 86400
+        self.open.side_effect = [token(), page(1, [listing(at=when)]),
+                                 report(startTime=when * 1000, endTime=(when + 120) * 1000)]
+        rows = providers.warcraft411('client', 'private', [], 17, window=(when, when + 300))
+        self.assertEqual(rows[0][:2], (when + 11, 20))
+        params = json.loads(self.open.call_args_list[1].args[0].data)['variables']
+        self.assertEqual((params['start'], params['end']), (when * 1000, (when + 300) * 1000))
+
+    def test_empty_window_and_changed_report(self):
+        self.open.side_effect = [token(), page(1, [])]
+        self.assertEqual(providers.warcraft411('client', 'private', [], 17), [])
+        for changed in [report(startTime=(DAY + 1) * 1000), report(visibility='unlisted'),
+                        report(guild={'id': 99}), report(guild=None)]:
+            self.open.side_effect = [token(), page(1, [listing()]), changed]
+            with self.assertRaisesRegex(providers.ProviderError, '^report unavailable$'):
+                providers.warcraft411('client', 'private', [], 17)
+
+    def test_forever_api_normal_difficulty_is_independent_of_the_local_log(self):
+        fights = [fight(gameZone={'id': zone}, size=size, difficulty=difficulty)
+                  for zone, size, difficulty in [(249, 40, 3), (2981, 20, 3), (3052, 10, 3),
+                                                (249, 40, 9), (2981, 20, 242), (3052, 10, 243)]]
+        self.open.side_effect = [token(), report(fights=fights), token(), report(fights=fights[3:])]
+        rows = providers.warcraft411('client', 'private', [CODE], None)
+        self.assertEqual([size for _, size, _ in rows], [10, 20, 40])
+        self.assertEqual(providers.warcraft411('client', 'private', [CODE], None), [])
 
     def test_empty_and_excluded_fights(self):
         fights = [fight(inProgress=True), fight(kill=None), fight(size=10), fight(encounterID=0),
@@ -162,9 +238,6 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(providers.ProviderError, '^report unavailable$') as fail:
                 providers.warcraft411('client', 'private', [CODE], None)
             self.assertIsNone(fail.exception.__context__)
-        self.open.side_effect = [token(), data(reports=dict(has_more_pages=True, data=[]))]
-        with self.assertRaises(providers.ProviderError):
-            providers.warcraft411('client', 'private', [], 17)
 
 
 if __name__ == '__main__':

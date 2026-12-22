@@ -178,6 +178,55 @@ class SyncTests(unittest.TestCase):
         reader.tick()
         reader.worker.call.assert_not_called()
 
+    def test_discovery_respects_enrollment_even_inside_current_week(self):
+        for first in (False, 'yesterday', 0, AT + 1, AT, AT - 100):
+            self.config.write_text(json.dumps(dict(enabled=True, guild=17, guild_since=first)))
+            reader = self.launch()
+            reader.sources.tick()
+            if first != AT - 100:
+                reader.worker.call.assert_not_called()
+        self.wcl.assert_called_once_with('private-client', 'private-credential', [], 17,
+                                         window=(AT - 100, AT))
+
+    def test_live_discovery_survives_retired_pins_and_catches_up_after_restart(self):
+        week = 7 * 86400
+        start = AT - 3 * week
+        config = dict(enabled=True, guild=17, reports=['A' * 16], guild_since=start)
+        self.config.write_text(json.dumps(config))
+        self.wcl.side_effect = [ROWS, providers.ProviderError('private'), ROWS, ROWS, ROWS, ROWS, ROWS, ROWS]
+        for _ in range(4):
+            reader = self.launch()
+            reader.sources.tick()
+            packet = reader.worker.call.call_args.args[2]
+            self.assertEqual(len(packet['days']), 1)
+            self.assertEqual(len(packet['days'][0][2]), 1)
+        calls = self.wcl.call_args_list
+        for c in calls[::2]:
+            self.assertEqual(c.args[2:], ([], 17))
+        self.assertEqual([c.kwargs for c in calls[1::2]], [
+            dict(pins_only=True), dict(window=(start, start + week)),
+            dict(window=(start + week, start + 2 * week)), dict(pins_only=True)])
+        self.assertNotIn('private', repr(self.messages))
+
+    def test_unconfirmed_receipt_does_not_advance_history(self):
+        self.config.write_text(json.dumps(dict(enabled=True, guild=19, guild_since=AT - 21 * 86400)))
+        reader = self.launch()
+        reader.worker.call.side_effect = None
+        reader.worker.call.return_value = (False, None)
+        reader.sources.tick()
+        self.assertFalse(self.config.with_suffix('.cursor').exists())
+        self.clock.return_value += 301
+        reader.sources.tick()
+        self.assertEqual(self.wcl.call_args_list[1].kwargs['window'], self.wcl.call_args_list[3].kwargs['window'])
+
+    def test_oversized_catchup_does_not_block_current_guild_window(self):
+        self.config.write_text(json.dumps(dict(enabled=True, guild=19, guild_since=AT - 21 * 86400)))
+        self.wcl.side_effect = [ROWS, [(DATE - 3600 * i, 10, ['Other Player']) for i in range(1, 102)]]
+        reader = self.launch()
+        reader.sources.tick()
+        self.assertEqual(len(reader.worker.call.call_args.args[2]['days']), 1)
+        self.assertIn('Raid sources wcl historical slice deferred', self.messages)
+
     def test_missing_credentials_and_empty_sheet_hold_old_data(self):
         reader = self.launch()
         reader.preview = None
