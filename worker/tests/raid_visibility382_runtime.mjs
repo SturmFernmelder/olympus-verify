@@ -144,6 +144,7 @@ export async function checkVisibility382(env,check,api,creator,member,owner,raid
    check('the registered eraser unlinks and removes the visibility marker',
      !!await db.prepare("SELECT 1 FROM community_event_changes WHERE event_id=? AND actor IS NULL AND fields='[]'").bind(id).first());
  }finally{
+   await db.prepare("DELETE FROM site_settings WHERE key='raid-move416:'||?").bind(id).run();
    await db.batch(['community_event_signups','community_event_changes','community_events']
      .map(t=>db.prepare('DELETE FROM '+t+' WHERE '+(t==='community_events'?'id':'event_id')+'=?').bind(id)));
  }

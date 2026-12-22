@@ -256,6 +256,7 @@ async function checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie
       after.last.id===post.id&&after.last.scheduled_start_time===new Date((start+7200)*1000).toISOString()&&
       await advanceNative349(env)==='idle'&&await signups()===original);
   }finally{
+    await db.prepare("DELETE FROM site_settings WHERE key='raid-move416:'||?").bind(id).run();
     await db.batch([db.prepare('DELETE FROM site_settings WHERE key=?').bind(key),
       db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
       db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),

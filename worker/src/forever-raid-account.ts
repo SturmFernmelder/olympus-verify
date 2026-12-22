@@ -1,5 +1,5 @@
 import type { Env } from './env';
-import { rest, type Interaction } from './discord';
+import { DiscordError, rest, type Interaction } from './discord';
 import { OLYMPUS_FOREVER_ID, validForeverInstall } from './forever-discord';
 import { guildReaderUnavailableSql } from './guild-roster-directory';
 import { heldBlockingRole } from './roles';
@@ -30,7 +30,12 @@ export async function presentInForever(env:Env,id:string,trackResourceRead=false
 }
 /** Scheduled private team work cannot reuse an expired Discord interaction. */
 export async function currentRaidParticipant338(env:Env,id:string):Promise<boolean>{
-  return await presentInForever(env,id)&&!!await sourceParticipant(env,id,discordCommandOwner225(env,id,env.GUILD_ID));
+  return await presentInForever(env,id)&&await currentRaidSource416(env,id);
+}
+// For dispatchers that already checked the actual Forever member and channel.
+export async function currentRaidSource416(env:Env,id:string){
+  try{return !!await sourceParticipant(env,id,discordCommandOwner225(env,id,env.GUILD_ID));}
+  catch(err){if(err instanceof DiscordError&&err.status===404)return false;throw err;}
 }
 async function sourceParticipant(env:Env,id:string,owner:boolean):Promise<DiscordMember|null>{
   const m=await currentMember(env,env.GUILD_ID,id);

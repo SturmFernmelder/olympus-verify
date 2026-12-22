@@ -38,7 +38,7 @@ const concise=(e:CalendarEvent219)=>e.status==='cancelled'?'Cancelled':!active(e
 const rank=(e:CalendarEvent219)=>ratio(e.confirmed??0,e.capacity)+' confirmed · '+(e.waitlisted??0)+' waitlisted';
 const own=(e:CalendarEvent219)=>{
  if(!e.my_answer)return '';
- if(e.my_answer==='no')return 'Absent';
+ if(e.my_answer==='no')return e.guild_raid&&e.my_earlier?'Unavailable at the previous time':'Absent';
  if(e.my_earlier)return 'Earlier start · '+nameOf(e.my_answer);
  const answer=e.my_role==='bench'?'Bench requested':e.my_role&&e.my_answer==='yes'?roleLabel357(nameOf(e.my_role)):nameOf(e.my_answer);
  return answer+' · '+(e.my_decision==='accepted'?(e.my_answer==='yes'?'Confirmed':'Seat unconfirmed · open raid'):
@@ -83,7 +83,7 @@ function headline(e:CalendarEvent219){
   '**Roster**  '+rank(e)+(e.provisional?' · '+e.provisional+' unconfirmed':''),
   confirmed?roleLabel357('Tank')+' '+e.tank+'  ·  '+roleLabel357('Healer')+' '+e.healer+'  ·  '+roleLabel357('Damage')+' '+e.damage+(other>0?'  ·  Other '+other:''):'',
   e.earlier?e.earlier+' '+(e.earlier===1?'reply predates':'replies predate')+' the time change.':'',
-  own(e)?'**You**  '+own(e)+(e.my_earlier&&e.my_answer!=='no'&&open(e)?' · Update your RSVP below.':''):'',
+  own(e)?'**You**  '+own(e)+(e.my_earlier&&(e.guild_raid||e.my_answer!=='no')&&open(e)?' · RSVP again for the new time, even if your answer is the same.':''):'',
   e.own_attendance?'Your recorded attendance: '+clean(attendanceLabel339(e.attendance_labels,e.own_attendance,e.own_reason),25):''
  ];
  return lines.filter(Boolean).join('\n');

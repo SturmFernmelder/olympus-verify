@@ -1,3 +1,4 @@
+import {movedRaid416} from './raid-move-queue416';
 import {serverSlot397} from './raid-server-time394';
 import {isTargeted414} from './raid-targeted-marker414';
 /** The owner's 17 Dec 2026 decision applies one public mention per new
@@ -114,13 +115,36 @@ type Payload=ReturnType<typeof body>;
 const digest=(env:Env,id:string,channel:string,x:Payload)=>sign(env.COOKIE_SECRET,'event-announce384',
  JSON.stringify([guild,channel,id,x.content,x.embeds[0]!.title,x.embeds[0]!.color,x.embeds[0]!.description,x.components]));
 
-async function permission(env:Env,channel:string,first:boolean,viewer?:string){
+type ReadPermission416=(path:string)=>Promise<unknown>;
+const permissionRead=(env:Env):ReadPermission416=>async path=>{
+ const r=await discord(env,'GET',path);
+ return r.status===200?r.value:null;
+};
+// Share the room and bot lookups only within one dispatch. Each player
+// still needs their own current member record and channel overwrite check.
+export function moveAudience416(env:Env){
+ const cache=new Map<string,Promise<unknown>>();
+ const fetchOne:ReadPermission416=async path=>{
+   const r=await discord(env,'GET',path);
+   if(r.status===404&&path.includes('/members/')&&!path.endsWith('/'+bot))return null;
+   if(r.status!==200||!record(r.value))throw Error('room access unavailable');
+   return r.value;
+ };
+ const read:ReadPermission416=path=>{
+   const pending=cache.get(path)??fetchOne(path);
+   cache.set(path,pending);
+   return pending;
+ };
+ const room=permission(env,FOREVER_RAID_CHANNEL,false,undefined,read).catch(()=>false);
+ return async (id:string)=>{
+   if(!await room)throw Error('room access held');
+   return permission(env,FOREVER_RAID_CHANNEL,false,id,read);
+ };
+}
+async function permission(env:Env,channel:string,first:boolean,viewer?:string,read=permissionRead(env)){
  const server='/guilds/'+guild;
  const [self,g,m,c,leader]=await Promise.all(['/users/@me',server,server+'/members/'+bot,'/channels/'+channel,
-  ...(viewer?[server+'/members/'+viewer]:[])].map(async path=>{
-  const r=await discord(env,'GET',path);
-  return r.status===200?r.value:null;
- }));
+  ...(viewer?[server+'/members/'+viewer]:[])].map(read));
  const required=(1n<<10n)|(1n<<11n)|(1n<<14n)|(1n<<16n)|(first?1n<<17n:0n);
  return record(self)&&self.id===bot&&self.bot===true&&record(c)&&c.guild_id===guild&&c.id===channel&&
   (!viewer||c.name==='raid-announcements'&&record(leader)&&Array.isArray(leader.roles)&&!holdsForeverQuarantine338(leader.roles)&&
@@ -183,7 +207,7 @@ async function send(env:Env,e:Event384,channel:string,payload:Payload,q:Receipt,
  const result=await db.batch([
   db.prepare(`INSERT INTO site_settings(key,value,updated_at) SELECT ?12,?13,unixepoch()
    WHERE ${current(q)} AND ${eventNoticeFree384('?1')}
-   ${payload.allowed_mentions.parse.length?'AND NOT EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND '+isTargeted414('e')+')':''}
+   ${payload.allowed_mentions.parse.length?'AND NOT EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND ('+isTargeted414('e')+' OR '+movedRaid416+'))':''}
    ON CONFLICT(key) DO NOTHING`).bind(...await params(env,e),key,value),
   db.prepare(`INSERT INTO privacy_provider_messages(operation_id,purpose,subjects,channel_id,state,created_at,updated_at,retain_until)
    SELECT ?1,'event_publication',?2,?3,'claimed',unixepoch(),unixepoch(),unixepoch()+${PRIVACY_REPLAY} WHERE changes()=1`).bind(key,refs(e),channel)
@@ -263,7 +287,7 @@ export async function announceEvent384(env:Env,e:Event384,native:string|null,aut
  if(!forumEnabled342(env)||!env.DISCORD_BOT_TOKEN||!/^[\w-]{22}$/.test(e.id)||!snow(e.actor)||
     native!==null&&!snow(native))return 'skipped';
  const key=prefix+e.id,channel=announcementChannel384(e.community);
- const source=await env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?1) previous,${isTargeted414('e')} targeted,
+ const source=await env.DB.prepare(`SELECT (SELECT value FROM site_settings WHERE key=?1) previous,(${isTargeted414('e')} OR ${movedRaid416}) targeted,
    CASE WHEN e.status='scheduled' THEN ${creatorVisible386('e')} ELSE 0 END visible
    FROM community_events e WHERE e.id=?2 AND e.created_by=?3 AND e.revision=?4`)
   .bind(key,e.id,e.actor,e.revision).first<{previous:string|null;visible:number;targeted:number}>();

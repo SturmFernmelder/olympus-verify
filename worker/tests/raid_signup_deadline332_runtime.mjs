@@ -12,6 +12,7 @@ import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
 import {checkVisibility382} from './raid_visibility382_runtime.mjs';
 import {raidAnnouncementRefresh375} from './raid_announcement_refresh375_runtime.mjs';
+import {checkMoves416} from './raid_move416_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
 import {checkClients350} from './raid_clients350_runtime.mjs';
 import {checkReserves343} from './raid_reserves343_runtime.mjs';
@@ -83,6 +84,8 @@ export async function checkCardInteractions401(base,check,api,officerCookie,regu
  const {env,actor,restore}=await verifiedRaidActors(base,officer,regular);
  try{
    let {o,r}=await actor();
+   await checkMoves416({env,check,api,officerCookie,regularCookie,o,r});
+   ({o,r}=await actor());
    await raidAnnouncementRefresh375({env,ok:check,api,officerCookie,regularCookie,o,r});
    ({o,r}=await actor());
    await checkVisibility382(env,check,api,officerCookie,regularCookie,o,r);

@@ -1,5 +1,6 @@
 'use strict';
 module.exports=()=>{
+ const raidMove=require('./raid_move416_provider.cjs')();
  const bot='1550176895671341076',guild='1578862258392408185',channel='1578863624179548270';
  const regular='800000000000000762',officer='800000000000000761';
  const sends=[],titan=[];
@@ -8,6 +9,7 @@ module.exports=()=>{
    if(p==='/__fixture/invite395')return Response.json(sends);
    if(p==='/__fixture/titan414')return Response.json(titan);
    const token=request.headers.get('Authorization');
+   if(p==='/__fixture/moves416'||token==='Bot moves416')return raidMove(request,p);
    const batch=token==='Bot i414';
    if(!batch&&!['Bot i395','Bot i395held','Bot i395wrong','Bot i396former'].includes(token))return null;
    if(request.method==='GET'){

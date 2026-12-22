@@ -61,6 +61,7 @@ import { PrivacySiteRequestHeld, privacySubjectKey } from "./privacy-serving-aut
 import { audit, now } from "./db";
 import { apiJson, b64u, PAGE_VERSION, rateLimited, readJson, type SiteUser } from "./site-core";
 import { admitted, admittedRead, admittedCommunityRead, communityReadRefusal, communityContext, DB_NOW, fenceSql, FENCE_REFUSED, qualifiesSql, randomToken, refusal, registerCommunityData, type CommunityContext } from "./community-context";
+import { queueMove416, movedRaid416 as rescheduledRaid416 } from './raid-move-queue416';
 import { refAfterSignup } from "./community-refs";
 import { validateName } from "./community-names";
 import { isoToSeconds, secondsToIso } from "./community-time";
@@ -770,10 +771,10 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
   ];
 }
-export type RsvpState = { offer_pending: number; status: string; revision: number; started: number; deadline_passed:number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
+export type RsvpState = { moved: number; offer_pending: number; status: string; revision: number; started: number; deadline_passed:number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
 /** Why an RSVP write did not land, from fresh facts in one statement: the same questions the write asked. */
 export const rsvpRefusalState = (env: Env, eventId: string, me: string, limit: number) => env.DB.prepare(
-  `SELECT e.status, e.revision, (e.starts_at <= ${DB_NOW}) AS started, (${cutoffSql332()} <= ${DB_NOW}) AS deadline_passed, CASE WHEN ${interest376('e')} THEN NULL ELSE e.capacity END AS capacity, ${placesHeld(env, "e.id")} AS yes,
+  `SELECT e.status, e.revision, ${rescheduledRaid416} AS moved, (e.starts_at <= ${DB_NOW}) AS started, (${cutoffSql332()} <= ${DB_NOW}) AS deadline_passed, CASE WHEN ${interest376('e')} THEN NULL ELSE e.capacity END AS capacity, ${placesHeld(env, "e.id")} AS yes,
           (SELECT revision FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_revision,
           (SELECT status FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_status,
           EXISTS(SELECT 1 FROM community_event_signups pending374 WHERE pending374.event_id=e.id AND pending374.discord_id=?2
@@ -794,7 +795,7 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const body = await bodyOf(request, ["eventId", "status", "character", "raidRole", "revision", "remindMention", "cardChoice", "cardStamp", "eventRevision"]);
     const eventId = idOf(body.eventId);
     const revision = revisionOf(body.revision, 0);
-    const choice=body.cardChoice, eventRevision=choice===undefined?0:revisionOf(body.eventRevision,1);
+    const choice=body.cardChoice, eventRevision=choice===undefined&&body.eventRevision===undefined?0:revisionOf(body.eventRevision,1);
     const staleCard=()=>apiJson({error:"stale_card_choice",message:"Your raid or sharing choice changed. Review the current signup before sharing."},409);
     if(choice==="show"||choice==="hide"){
       // Sharing alone must not record a new RSVP, consume an offer, or change reminders.
@@ -802,8 +803,8 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
       const saved=await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,"");
       return saved&&"shown" in saved?apiJson({shown:saved.shown}):staleCard();
     }
-    if(choice!==undefined&&choice!=="signup"&&choice!=="signupHidden"||choice===undefined&&("eventRevision" in body||"cardStamp" in body)||
-       choice!==undefined&&body.status==="no")throw new Bad("invalid_status");
+    if(choice!==undefined&&choice!=="signup"&&choice!=="signupHidden"||choice===undefined&&"cardStamp" in body||
+       choice==="signup"&&body.status==="no")throw new Bad("invalid_status");
     if (!(RSVP_STATUSES as readonly unknown[]).includes(body.status)) throw new Bad("invalid_status");
     const status = body.status as RsvpStatus;
     let character: { name: string; key: string } | null = null;
@@ -825,10 +826,13 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     const limit = scanLimit(env);
     const share=choice?await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,nonce):null;
     if(choice&&!share?.grant)return staleCard();
+    // .416: an old tab cannot silently answer a new raid time. Legacy
+    // forms remain usable for dates which have never moved.
+    const clockFence = eventRevision ? "" : " AND NOT " + rescheduledRaid416;
     const writes = rsvpStatements(env, {
       reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
       eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision, nonce, newRef, at: t, limit, remindMention,
-      fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation)+(share?.fence??""), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
+      fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation)+clockFence+(share?.fence??""), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
     });
     if(share?.grant)writes.push(share.grant);
     const out = await admitted(env,ctx,writes);
@@ -840,6 +844,8 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     if (state.started === 1) return apiJson({ error: "event_started", event }, 409); // .67: the database clock, like the statement
     if (status !== "no" && state.deadline_passed) return apiJson({error:"signup_deadline_passed", event},409);
     if (share&&state.revision!==eventRevision)return staleCard();
+    if (eventRevision ? eventRevision!==state.revision : state.moved)
+      return apiJson({error:"stale_revision", event, message:"The raid changed. Check the new time before answering."},409);
     if ((state.mine_revision ?? 0) !== revision) return apiJson({ error: "stale_revision", event }, 409);
     if (status !== "no" && state.offer_pending) return apiJson({ error: "seat_offer_pending", event,
       message: "Review your seat offer on this raid to confirm it or withdraw." }, 409);
@@ -998,6 +1004,7 @@ export async function updateEvent(request: Request, env: Env, ctx: CommunityCont
            AND ${fenceSql(roster ? "confirmedGuildData" : "applicantWrite", 3, 4, 16,ctx.subject!.privacyGeneration,ctx.subject!.accountIncarnation)}`,
       ).bind(eventId, revision, me, ctx.subject!.sessionVersion, next.title, next.details, next.startsAt, next.durationMin, endsAt, next.capacity, roleTargetsText(next.roleTargets), endsAt + EVENT_RETENTION_S, nonce, t, roleFlag(viewer), ctx.subject!.expiresAt, ...war.values),
       ...retimeLegacy392(env,eventId,nonce),
+      ...(changed.includes("startsAt") ? queueMove416(env,eventId,nonce,current.startsAt,me) : []),
       eventDeliveryChanged(env, eventId, nonce),
       eventReminderChanged(env, eventId, nonce),
       historyStatement(env, eventId, "updated", me, t, changed, nonce),

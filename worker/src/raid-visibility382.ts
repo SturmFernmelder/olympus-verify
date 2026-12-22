@@ -23,7 +23,7 @@ const latest382=(subject:string)=>`COALESCE((SELECT MAX(v382.id) FROM community_
 // Retain the stricter binding on any .382 opt-in. An old approval may not
 // resurface after moving a date back or changing the underlying answer.
 // Unknown records fail closed. No journal writes for default visibility.
-const enabled384=(subject:string)=>`COALESCE((SELECT CASE
+export const enabled384=(subject:string)=>`COALESCE((SELECT CASE
  WHEN grant382.fields=json_array('raidVisibility382',1,'date') THEN 1
  WHEN grant382.fields=json_array('raidVisibility382',1,e.starts_at,s.write_nonce)
   AND NOT EXISTS(SELECT 1 FROM community_event_changes move382 WHERE move382.event_id=e.id

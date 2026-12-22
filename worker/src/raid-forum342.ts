@@ -1,3 +1,4 @@
+import {movedRaid416} from './raid-move-queue416';
 /** Explicit consent for one guild event, or a signed rule on a guild series.
  * No synthetic session, personal data in the timer or private charter posting.
  * A durable claim is terminal for posting, including a crash after the claim. */
@@ -251,7 +252,7 @@ export async function advanceForum342(env:Env){
    if(!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID))return null;
    // Read the current archive interval in the final authorization snapshot.
    const row=await db.prepare(`SELECT ${forumDefaultsSql348} AS settings,
-     (SELECT ${isTargeted414('e')} FROM community_events e WHERE e.id=?1) targeted
+     (SELECT (${isTargeted414('e')} OR ${movedRaid416}) FROM community_events e WHERE e.id=?1) targeted
      FROM site_settings WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,wire).first<{settings:string|null;targeted:number}>();
    return row?{idle:forumIdle348(row.settings),targeted:row.targeted===1}:null;
  };
