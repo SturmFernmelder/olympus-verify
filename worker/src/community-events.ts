@@ -65,11 +65,12 @@ import { refAfterSignup } from "./community-refs";
 import { validateName } from "./community-names";
 import { isoToSeconds, secondsToIso } from "./community-time";
 import { RAID_ROLES, scanLimit, type RaidRole, orderDigest, encodeCursor, cursorParts } from "./community-directory";
-import { eventDeliveryChanged, eventDeliveryCloseExpired, eventDeliveryExpiry, eventDeliveryOwnerErase, eventRolesNow, eventWarHeadNow, WAR_HEAD_OFFICES, type WarHeadProof } from "./community-event-delivery";
+import { eventDeliveryChanged, deliveryCloseDue410, eventDeliveryExpiry, eventDeliveryOwnerErase, eventRolesNow, eventWarHeadNow, WAR_HEAD_OFFICES, type WarHeadProof } from "./community-event-delivery";
 import { assistant373, assistantSql373 } from "./raid-assistants373";
 import { offerFrom374, offerJournal374, offerSql374 } from "./raid-offers374";
 import { currentGroups376, groupStatements376, placements376 } from "./raid-groups376";
-import { eventReminderChanged, eventReminderCloseExpired, eventReminderExpiry, eventReminderMentionErase, eventReminderOwnerErase } from "./community-event-reminders";
+import { eventReminderChanged, reminderCloseDue410, eventReminderExpiry, eventReminderMentionErase, eventReminderOwnerErase } from "./community-event-reminders";
+import { archiveParticipation410, dueEvents410 } from "./raid-archive410";
 
 /*
  * .67 (Codex's independent calendar review on .59, 1 Oct 02:50 UTC; four grouped repairs and two contract decisions):
@@ -1524,12 +1525,18 @@ export function ownEventChangeStatements(env: Env, actor: string, position: { hi
 // ---------- retention, erasure, export ----------
 /** Cron step: events past their retention deadline go with their answers, attendance and history; bounded per run. */
 export async function sweepCommunityEvents(env: Env, at = now(), limit = 100): Promise<number> {
-  const due = "SELECT id FROM community_events WHERE retain_until <= ?1 ORDER BY retain_until, id LIMIT ?2";
-  const [, delivery, , reminder, , , , ev] = await env.DB.batch([
-    eventDeliveryCloseExpired(env, at, limit),
+  const due = dueEvents410;
+  // Close each kind of parent only under its own existing predicate before
+  // disposing either child. This reserves one statement for the archive.
+  const [, delivery, reminder, , , , , ev] = await env.DB.batch([
+    env.DB.prepare(`UPDATE community_events SET
+      publication_closed=CASE WHEN id IN (${deliveryCloseDue410}) THEN 1 ELSE publication_closed END,
+      reminder_closed=CASE WHEN id IN (${reminderCloseDue410}) THEN 1 ELSE reminder_closed END
+      WHERE (publication_closed=0 AND id IN (${deliveryCloseDue410}))
+         OR (reminder_closed=0 AND id IN (${reminderCloseDue410}))`).bind(at,limit),
     eventDeliveryExpiry(env, at, limit),
-    eventReminderCloseExpired(env, at, limit),
     eventReminderExpiry(env, at, limit),
+    archiveParticipation410(env,at,limit),
     env.DB.prepare(`DELETE FROM community_event_signups WHERE event_id IN (${due})`).bind(at, limit),
     env.DB.prepare(`DELETE FROM community_event_attendance WHERE event_id IN (${due})`).bind(at, limit),
     env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id IN (${due})`).bind(at, limit),

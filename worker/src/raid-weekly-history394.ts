@@ -64,5 +64,5 @@ export async function weeklyHistorySql394(env:Env,a:GuildActor219,roles:Calendar
         WHERE s394.type='integer' AND s394.value=e.capacity)
     ORDER BY size
   ))`;
-  return {sql,values:war?.values??[]};
+  return {sql,values:war?.values??[],logs:true,archive:allGuild};
 }

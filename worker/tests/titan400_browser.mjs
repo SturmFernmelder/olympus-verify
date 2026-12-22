@@ -26,7 +26,8 @@ export async function checkTitan400(root,check,until) {
   let viewer=owner,characterId="a".repeat(24);
   const writes=[],shared={roster:"pilot",lineups:[]};
   let sharedId="b".repeat(24),serverRevision=0;
-  let analysisReads=0;
+  let analysisReads=0,canReadHistory=true,canImport=false,extensions=0;
+  const logEvidence=new Map();
   const responses=()=>mine?[{...mine,id:characterId,sharedId,name:"Test Player",accountLabel:"Player",
     verified:true,history:[20],attendance:publicPoll?attendance:null},...others]:[];
   try{
@@ -43,7 +44,14 @@ export async function checkTitan400(root,check,until) {
         if(!publicPoll||b.viewer!==viewer||Object.keys(b).sort().join()!=="action,mode,viewer")throw Error("invalid analysis request");
         analysisReads++;
         if(!planner)return Response.json({error:"weekly_access"},{status:403});
-        return Response.json({ok:true,account:user.id,viewer,organizer:true,responses:responses(),blocked:[],now:Math.floor(Date.now()/1000)});
+        return Response.json({ok:true,account:user.id,viewer,organizer:true,canReadHistory,canImport,
+          responses:responses().map(p=>({...p,evidence:logEvidence.get(p.sharedId)})),blocked:[],now:Math.floor(Date.now()/1000)});
+      }
+      if(b.mode==="extendLogSummary"){
+        if(!canImport||!planner||!publicPoll||b.viewer!==viewer||Object.keys(b).sort().join()!=="action,mode,viewer")
+          throw Error("invalid extension request");
+        extensions++;
+        return Response.json({ok:true,extended:1});
       }
       if(b.mode==="listLineups")return Response.json({ok:true,viewer,...shared});
       if(b.mode==="saveLineup"){
@@ -385,6 +393,8 @@ export async function checkTitan400(root,check,until) {
       cls:"druid",spec:"balance",role:"ranged",flex:["healer"],sizes:[10],lead:[10],other:[40],
       otherTeams:{40:"olympus"},clears:{10:[]},notes:"Prefer weekends",holidays:{[newYear]:none}};
     others.push(manual);
+    logEvidence.set(manual.sharedId,{10:1,20:1,40:0,pulls:4,recent:1797912000});
+    logEvidence.set(sharedId,{10:0,20:0,40:0,pulls:0,archived:{40:2}});
     // .409 reads live replies separately from the draft's original one-person roster.
     const report=()=>el(".tv409")?.textContent??"";
     const counted=n=>report().includes(n+" replies")&&!button("Refresh analysis")?.disabled;
@@ -394,15 +404,49 @@ export async function checkTitan400(root,check,until) {
       analysisReads===1&&!!button("Refresh analysis")&&["Raid analysis","Onyxia","Hyjal Summit","Barrow Deeps"].every(t=>report().includes(t))&&
       fits(".tv409")&&snapshot()===saved&&all(".tv409-body,.tv409-detail").every(node=>
         [...node.childNodes].every(child=>child.nodeType!==Node.TEXT_NODE||!child.textContent.trim())));
+    const panel=()=>el(".tv410-history"),entries=()=>all(".tv410-list li");
+    panel().querySelector("summary").click();
+    check("an unlinked applicant keeps separate reviewed log evidence without gaining officer records",
+      entries().length===1&&["River Moon","No member link","Unavailable","20p × 1","10p × 1","Last ·"]
+        .every(t=>entries()[0].textContent.includes(t))&&panel().textContent.includes("Sister guild verification is pending")&&
+      !button("Extend active December summaries")&&fits(".tv410-history,.tv410-list,.tv410-list li"));
+    pick("Raid history filter","all");
+    check("earlier officer participation is separate and has no implied log records",
+      entries().length===2&&entries()[1].textContent.includes("Earlier · 40p × 2")&&
+      entries()[1].textContent.includes("No matching logs")&&panel().textContent.includes("1 in logs · 0 without visible evidence"));
     others.push({...manual,id:"7".repeat(24),sharedId:"8".repeat(24),first:"New",last:"Arrival",name:"New Arrival",
       accountLabel:"arrival",sizes:[40],other:[],otherTeams:{},lead:[],clears:{40:[]},holidays:mine.holidays});
     document.dispatchEvent(new Event("visibilitychange"));
     await until(()=>counted(3));
     check("returning to a visible page refreshes new submissions without saving a lineup",analysisReads===2&&snapshot()===saved);
+    check("analysis keeps the open history filter and counts only applicants with neither source as unknown",
+      panel().open&&entries().length===3&&panel().textContent.includes("1 without visible evidence"));
+    pick("Raid history filter","unknown");
+    check("no visible evidence differs from a manual entry with reviewed logs",
+      entries().length===1&&entries()[0].textContent.includes("New Arrival")&&entries()[0].textContent.includes("No matching logs"));
     others.pop();
     button("Refresh analysis").click();
     await until(()=>counted(2));
     check("the manual refresh also removes a withdrawn reply",analysisReads===3&&!report().includes("New Arrival"));
+    const refreshReport=async()=>{
+      const n=analysisReads;
+      button("Refresh analysis").click();
+      await until(()=>analysisReads>n&&!button("Refresh analysis").disabled);
+    };
+    canReadHistory=false;
+    await refreshReport();
+    check("a lost history permission removes applicant history and gives no inferred verification reason",
+      !panel()&&!report().includes("member link")&&!report().includes("★ Returning")&&report().includes("current access"));
+    canReadHistory=canImport=true;
+    await refreshReport();
+    check("owner history controls appear without any automatic changes",!!panel()&&extensions===0&&snapshot()===saved);
+    el(".tv409-import").open=true;
+    button("Extend active December summaries").click();
+    await until(()=>report().includes("Extended 1 summaries.")&&!button("Refresh analysis").disabled);
+    await refreshReport();
+    check("only the explicit owner click requests an extension and ordinary refresh preserves its receipt",
+      extensions===1&&report().includes("Extended 1 summaries.")&&snapshot()===saved&&fits(".tv409-import"));
+    canImport=false;
     button("Plan groups (1)").click();
     check("analysis leaves the original selected seat, draft window and revision intact",
       !el(".tv409")&&selected()&&choice("Available starts").value===currentStart&&snapshot()===saved);
@@ -418,6 +462,8 @@ export async function checkTitan400(root,check,until) {
     check("planners can open all replies independent of the current raid or draft",names()===both&&fits(directory));
     pick("Applicant sort","attendance");
     check("verified attendance ranks before unavailable history",names()==="Test Player|River Moon");
+    pick("Applicant attendance","unknown");
+    check("unavailable officer attendance can be filtered directly",names()===manual.name);
     reset();
     search("STARLIGHT");
     check("case-insensitive Discord search finds the manually entered character",names()===manual.name);
@@ -447,7 +493,7 @@ export async function checkTitan400(root,check,until) {
     check("explicitly unavailable is distinct from skipped",names()===manual.name&&choice("Applicant day").disabled&&choice("Applicant hour").disabled);
     const manualDetail=submission(directory,manual.name);
     check("manually entered character keeps notes and unknown history separate from zero attendance",
-      manualDetail.textContent.includes(manual.notes)&&manualDetail.textContent.includes("Attendance unavailable")&&
+      manualDetail.textContent.includes(manual.notes)&&manualDetail.textContent.includes("Officer attendance unavailable")&&
       manualDetail.textContent.includes("Manual entry")&&manualDetail.textContent.includes("OLYMPUS guild")&&
       manualDetail.textContent.includes("Not marked as cleared (9)")&&
       all(dialog+" .tva-week header strong").at(-1).textContent==="Unavailable");
@@ -475,9 +521,11 @@ export async function checkTitan400(root,check,until) {
     el(directory+" .tva-open406").click();
     check("duplicate characters resolve to the selected account's answers",el(dialog)?.textContent.includes("Sunday only")&&
       el(dialog).textContent.includes("moonstone")&&!el(dialog).textContent.includes("Linked character"));
-    close();
-    button("Raid analysis").click();
+    button("Review raid history").click();
     await until(()=>counted(3));
+    check("the private history link focuses the selected account even when character names match",
+      panel().open&&entries()[0].classList.contains("tv410-target")&&entries()[0].textContent.includes("moonstone")&&
+      entries()[0].textContent.includes("No matching logs")&&!el(dialog)&&snapshot()===saved);
     planner=false;
     const priorReads=analysisReads;
     button("Refresh analysis").click();

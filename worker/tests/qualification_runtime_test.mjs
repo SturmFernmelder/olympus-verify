@@ -15,6 +15,7 @@ import {D1_PERFORMANCE_INDEX_NAME, D1_PERFORMANCE_INDEX_DDL} from '../src/d1-per
 import {readOriginalCompleteSchema} from '../src/privacy-schema-source-plan.ts';
 import {originalCanonicalSmoke280} from './canonical_v1_compat280_smoke.mjs';
 import {checkTeamCalendar316} from './raid_team_calendar316_runtime.mjs';
+import {checkArchive410} from './raid_archive410_runtime.mjs';
 import {checkPrimeApplicationDispatch} from './prime_application_dispatch_runtime.mjs';
 import {checkPrimeDiscordIntake} from './prime_discord_intake_runtime.mjs';
 import {raidTeamsReadback316} from './raid_teams316_runtime.mjs';
@@ -110,6 +111,7 @@ export default {async fetch(request,bindings,ctx){
       await checkTeamCalendar316(env,db,ctx,check);
       await checkPrimeDiscordIntake(env,db,check);
     }else if(kind==='raidPlanner'){
+      await checkArchive410({fixture:env,check});
       await checkTeamCalendar316(env,db,ctx,check,'raidPlanner');
     }else if(kind==='lease'){
       const now=(await db.prepare("SELECT CAST(strftime('%s','now') AS INTEGER) AS t").first()).t;

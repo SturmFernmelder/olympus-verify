@@ -17,7 +17,7 @@ const saved=new Intl.DateTimeFormat("en-US",{timeZone:server,month:"short",day:"
 const date=new Intl.DateTimeFormat("en-US",{timeZone:server,month:"short",day:"numeric",year:"numeric"});
 const total=(p,k)=>sizes.reduce((n,s)=>n+(p.attendance?.[s]?.[k]??0),0);
 const joined=(p,s)=>p.attendance?.[s]?.attended>0||p.history.includes(s);
-const historyText=p=>p.attendance ? total(p,"attended")+" attended · "+total(p,"noShows")+" no-shows" : "Attendance unavailable";
+const historyText=p=>p.attendance ? total(p,"attended")+" attended · "+total(p,"noShows")+" no-shows" : "Officer attendance unavailable";
 const linkStatus=p=>p.verified?"Verified":p.linked?"Link needs review":"Entered manually";
 const weekMask=(p,week)=>week==="usual"?p.hours:p.holidays?.[week];
 const terms=values=>[...new Set(values)].sort().map(v=>[v,pretty(v)]);
@@ -26,7 +26,7 @@ const raidInterest=(p,size)=>p.sizes.includes(size)?"Yes":p.other.includes(size)
 
 function raidHistory(h,p,size) {
   const row=p.attendance?.[size];
-  if(!row)return h("p",{class:"muted",text:"Attendance unavailable"});
+  if(!row)return null;
   const stat=(title,n,at)=>h("div",null,h("dt",{text:title}),h("dd",null,String(n),
     at?h("small",{text:"Last · "+date.format(at*1000)}):null));
   return h("dl",{class:"tv406-history"},
@@ -51,7 +51,7 @@ function raidCard(h,p,size){
     raidHistory(h,p,size));
 }
 
-export function applicants406(h,answers,live){
+export function applicants406(h,answers,live,reviewHistory){
   const byId=new Map(answers.map(p=>[p.id,p]));
   const names=new Map();
   for(const p of answers)names.set(p.name,(names.get(p.name)??0)+1);
@@ -79,7 +79,12 @@ export function applicants406(h,answers,live){
           cell("Standby",p.standby?"Yes":"No"),cell("Character source",p.linked?"Linked character":"Manual entry")),
         h("div",{class:"tv406-notes"},text("strong","Applicant notes"),text("p",p.notes||"No notes submitted.")),
         text("h4","Raid choices and attendance"),
-        text("p","History covers completed raids visible to you for this account, grouped by size across characters and raid titles. Only recorded attendance counts toward returning status. A missed RSVP or a replacement alone never counts as a no-show.","muted"),
+        text("p",p.attendance?"This view shows recent officer records for the account across characters. Raid analysis also checks combat logs and earlier attendance.":"No officer records are visible here for this account. Check Raid analysis for other evidence of participation. Missing history never counts as a no-show.","muted"),
+        h("div",null,h("button",{class:"btn small",type:"button",text:"Review raid history",onclick:()=>{
+          if(!live())return;
+          panel.close();
+          reviewHistory(p.sharedId);
+        }})),
         h("div",{class:"tv406-cards"},sizes.map(size=>raidCard(h,p,size))),
         text("h4","Availability · "+p.zone),
         text("p","Each day follows the player’s local clock. Chicago server time appears below each interval.","muted"),
@@ -120,7 +125,7 @@ export function applicants406(h,answers,live){
     const role=filter("Main or flex role","role","All roles",Object.entries(roles));
     const raid=filter("Would join","raid","Any answer",sizes.map(s=>[s,s+" · "+raids[s]]));
     const lead=filter("Would lead","leadership","Any answer",[["any","Can lead"],["20","Hyjal · 20"],["10","Barrow · 10"],["none","No offer"]]);
-    const attendance=filter("Attendance","attendance","Any history",[["returning","Returning"],["noshow","Any no-show"],["repeat","2+ no-shows"]]);
+    const attendance=filter("Officer attendance","attendance","Any history",[["returning","Returning"],["noshow","Any no-show"],["repeat","2+ no-shows"],["unknown","Unavailable"]]);
     const week=filter("Schedule","week","Usual week",holidays404.map(w=>[w.monday,w.label]));
     week.options[0].value="usual";
     const availability=filter("Availability","availability","Any reply",[["available","Has hours"],["unavailable","Unavailable"],["unanswered","Unanswered"]]);
@@ -155,6 +160,7 @@ export function applicants406(h,answers,live){
       if(role.value&&p.role!==role.value&&!p.flex.includes(role.value))return false;
       if(l==="any"?!p.lead.length:l==="none"?p.lead.length:l&&!p.lead.includes(Number(l)))return false;
       if(attendance.value==="returning"&&!(s?[s]:sizes).some(n=>joined(p,n)))return false;
+      if(attendance.value==="unknown"&&p.attendance)return false;
       if(["noshow","repeat"].includes(attendance.value)&&total(p,"noShows")<(attendance.value==="repeat"?2:1))return false;
       const terms=fold([p.name,p.accountLabel,p.guild,pretty(p.cls),pretty(p.spec),roles[p.role],...p.flex.map(r=>roles[r])].join(" "));
       return fold(search.value).split(/\s+/).every(t=>terms.includes(t))&&timeMatches(p);

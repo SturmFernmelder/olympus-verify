@@ -660,11 +660,9 @@ export function eventDeliveryOwnerErase(env: Env, owner: string): D1PreparedStat
 }
 /** Expiry disposes local metadata at the parent's deadline. RETURNING counts unresolved external custody, never claims provider deletion. */
 const EXPIRED_DELIVERIES = "event_id IN(SELECT event_id FROM community_event_deliveries WHERE retain_until<=?1 ORDER BY retain_until,event_id LIMIT ?2) OR event_id IN(SELECT id FROM community_events WHERE retain_until<=?1 ORDER BY retain_until,id LIMIT ?2)";
-/** Runs before local disposal in the same transaction; a finite parent flag prevents later duplicate creation. */
-export function eventDeliveryCloseExpired(env: Env, at: number, limit: number): D1PreparedStatement {
-  return env.DB.prepare(`UPDATE community_events SET publication_closed=1 WHERE publication_closed=0 AND id IN(SELECT event_id FROM community_event_deliveries
-    WHERE (${EXPIRED_DELIVERIES}) AND (message_id IS NOT NULL OR state IN('claimed','unknown')))` ).bind(at, limit);
-}
+/** The expiry batch closes these parents before local disposal to prevent duplicate creation. */
+export const deliveryCloseDue410 = `SELECT event_id FROM community_event_deliveries
+  WHERE (${EXPIRED_DELIVERIES}) AND (message_id IS NOT NULL OR state IN('claimed','unknown'))`;
 export function eventDeliveryExpiry(env: Env, at: number, limit: number): D1PreparedStatement {
   return env.DB.prepare(`DELETE FROM community_event_deliveries WHERE ${EXPIRED_DELIVERIES}
     RETURNING CASE WHEN message_id IS NOT NULL OR state IN('claimed','unknown') THEN 1 ELSE 0 END AS incomplete`).bind(at, limit);

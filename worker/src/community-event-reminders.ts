@@ -306,10 +306,8 @@ export function eventReminderChanged(env: Env, eventId: string, eventNonce: stri
     retain_until=MIN(retain_until,(SELECT retain_until FROM community_events WHERE id=?1)),updated_at=${DB_NOW} WHERE event_id=?1 AND EXISTS(SELECT 1 FROM community_events WHERE id=?1 AND nonce=?2)`).bind(eventId, eventNonce);
 }
 const expired = "event_id IN(SELECT event_id FROM community_event_reminders WHERE retain_until<=?1 ORDER BY retain_until,event_id LIMIT ?2) OR event_id IN(SELECT id FROM community_events WHERE retain_until<=?1 ORDER BY retain_until,id LIMIT ?2)";
-export function eventReminderCloseExpired(env: Env, at: number, limit: number): D1PreparedStatement {
-  // Every original consent deadline is final, including consent that never produced a message.
-  return env.DB.prepare(`UPDATE community_events SET reminder_closed=1 WHERE reminder_closed=0 AND id IN(SELECT event_id FROM community_event_reminders WHERE (${expired}))`).bind(at, limit);
-}
+// Every original consent deadline is final, including consent that never produced a message.
+export const reminderCloseDue410 = `SELECT event_id FROM community_event_reminders WHERE (${expired})`;
 export function eventReminderExpiry(env: Env, at: number, limit: number): D1PreparedStatement {
   return env.DB.prepare(`DELETE FROM community_event_reminders WHERE ${expired}
     RETURNING CASE WHEN message_id IS NOT NULL OR state IN('claimed','unknown','posted') THEN 1 ELSE 0 END AS incomplete`).bind(at, limit);

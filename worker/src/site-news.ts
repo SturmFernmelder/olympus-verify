@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".410", date: "2026-12-22", lines: [
+    "Titan Vanguard planners can distinguish verified attendance from log participation. Matched raid days and prior officer-confirmed participation can now support future lineups for up to a year while a poll response stays active."
+  ]},
   {build: ".409", date: "2026-12-22", lines: [
     "Titan Vanguard planners can compare raid times and group suggestions across holiday and regular weeks. The analysis refreshes while open and leaves shared drafts alone."
   ]},

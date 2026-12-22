@@ -158,7 +158,7 @@ export const SCHEDULED_BUDGET: ReadonlyArray<{ job: string; worst: number; rule:
   { job: "purgeBattleNetData", worst: 4 + 1, rule: "a 4-statement batch + the audit" },
   { job: "sweepRenameHolds", worst: 1, rule: "one delete" },
   { job: "sweepCommunityProfiles", worst: 2 + 1 + 6 * C.profilesPerRun + 1, rule: "the departure batch (2), the selection, a 6-statement erase per profile (at most profilesPerRun), the audit" },
-  { job: "sweepCommunityEvents", worst: 8 + 1, rule: "an 8-statement batch including finite publication/reminder closure and disposal + the audit" },
+  { job: "sweepCommunityEvents", worst: 8 + 1, rule: "one combined publication/reminder closure, two custody disposals, one positive attendance archive, four deletes, then one audit" },
   { job: "runEventReminders", worst: 7, rule: "one due selection, attempted-candidate rotation, original captured generation and complete-row claim/final proof, response-only custody settlement and conditional audit; one candidate, no automatic resend" },
   { job: "sweepCommunityTrials", worst: 2 + 1, rule: "a 2-statement batch + the audit" },
   { job: "sweepCommunityRestrictions", worst: 4 + 1, rule: "a 4-statement batch + the audit" },
@@ -197,6 +197,7 @@ export const ADMISSION_SCHEDULED_BUDGET:ReadonlyArray<{job:string;worst:number}>
  {job:'ensureSchema',worst:1},{job:'sweepInviteQueue',worst:20},{job:'sweepMemberRoles',worst:120},
  {job:'continueRosterEffects',worst:C.rosterEffectsStatements},{job:'refreshNames',worst:7},
  {job:'autoQueueReserved',worst:19},{job:'purgeSeenInteractions',worst:5},{job:'purgeBattleNetData',worst:13},
+ // .410 keeps eight payloads and a conditional audit, each batch with four controls.
  {job:'sweepRenameHolds',worst:5},{job:'sweepCommunityProfiles',worst:23},{job:'sweepCommunityEvents',worst:17},
  {job:'runEventReminders',worst:21},{job:'sweepCommunityTrials',worst:11},{job:'sweepCommunityRestrictions',worst:13},
  {job:'departureIntake',worst:21},{job:'sweepCommunityDepartures',worst:11},{job:'openWeeklyObligations',worst:24},
