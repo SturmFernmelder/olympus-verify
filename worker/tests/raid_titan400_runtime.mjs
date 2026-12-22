@@ -10,6 +10,8 @@ import { raidDay } from '../src/raid-logs410';
 
 import { bosses404 } from '../public/static/titan-bosses404.js';
 import { checkLineups402 } from './titan_shared402_runtime.mjs';
+import { checkTargeted414 } from './raid_targeted414_runtime.mjs';
+import { checkTitanInvite414 } from './raid_titan_invite414_runtime.mjs';
 
 export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie,memberCookie,officer}) {
   const env={...fixture,GUILD_ID:ASMONGOLD_ID,SITE_GUILD_ID:ASMONGOLD_ID,INTROS_GUILD_ID:ASMONGOLD_ID,
@@ -44,6 +46,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
       sql('INSERT OR IGNORE INTO members(discord_id) VALUES(?)',owner),
       sql("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) VALUES(?,'Fern Melder','Player-87-00000400',?,'member',unixepoch(),unixepoch())",identity,owner),
     ]);
+    await checkTargeted414(env,check,ownerCookie);
     const preview=await overview(ownerCookie),unrelated=await overview(officerCookie);
     check('the signed-in owner receives practice separately from all real attendance, another admin receives none',
       preview.status===200 && preview.data.practice?.repeatNoShows===2 && preview.data.practice.displayName==='Fernmelder' &&
@@ -146,6 +149,7 @@ export async function checkTitan400({fixture,check,api,ownerCookie,officerCookie
     check('erasure removes the private Titan document and all public and private copies',
       !(await read()).responses.length && !await copy() && !await copy(communityScopedExportPlan) &&
       !await sql("SELECT 1 FROM site_settings WHERE value LIKE '%'||?||'%'",answer.notes).first());
+    await checkTitanInvite414({env,check,api,ownerCookie,memberCookie,officerCookie,answer});
   } finally {
     await db.batch([
       sql('DELETE FROM community_event_attendance WHERE event_id=?',event),

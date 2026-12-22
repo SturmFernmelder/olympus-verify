@@ -156,6 +156,7 @@ export async function handleGuildPlanning340(request:Request,env:Env,ctx:Communi
  try{actor=await captureWebRaidPlanner340(env,ctx);}catch{return apiJson({error:'raid_access_unavailable',message:'Confirm that you belong to Olympus Forever and have a verified guild character, then try again.'},403);}
  try{
    const u=new URL(request.url);let data:unknown;
+   if(write&&!u.search&&body?.action==='titan414')return await (await import('./raid-titan-invite414')).publish414(env,actor,body);
    if(write&&!u.search&&body?.action==='invite395')return await (await import('./raid-invites395')).webInvites395(env,actor,body);
    if(write&&!u.search&&body?.action==='division394')return await (await import('./raid-division394')).division394(env,actor,body);
    if(write){

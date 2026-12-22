@@ -11,6 +11,7 @@ import { messageOperationId, postPrivacyMessage, reserveNotice358 } from './priv
 import { privacyCaptureFromColumns } from './privacy-serving-authority';
 import { noticeChannel358, noticeRecipient358 } from './raid-approval358';
 import { cutoffSql332 } from './raid-signup-deadline332';
+import { isTargeted414 } from './raid-targeted-marker414';
 
 const prefix = 'raid-alert370:';
 const batch = 20;
@@ -25,7 +26,7 @@ export function alertQueue370(env:Env,id:string,receipt:string){
   return [env.DB.prepare(`INSERT OR IGNORE INTO site_settings(key,value,updated_at)
     SELECT ?1,json_object('cursor',0,'published',unixepoch(),'revision',e.revision,'thread',json_extract(?3,'$.threadId')),unixepoch()
     FROM community_events e JOIN site_settings s ON s.key='raid-forum342:'||e.id
-    WHERE e.id=?2 AND s.value=?3 AND json_extract(s.value,'$.state')='posted'
+    WHERE e.id=?2 AND s.value=?3 AND json_extract(s.value,'$.state')='posted' AND NOT ${isTargeted414('e')}
       AND (e.op_id=e.id OR e.op_id GLOB 'series336:*')
       AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)`)
     .bind(prefix+id,id,receipt)];
@@ -65,7 +66,7 @@ export async function advanceAlerts370(env:Env){
     await drop().run(); return 'expired';
   }
   const event=db.prepare(`SELECT e.id FROM community_events e JOIN site_settings s ON s.key='raid-forum342:'||e.id
-    WHERE e.id=?1 AND e.status='scheduled' AND e.publication_closed=0 AND e.revision=?2
+    WHERE e.id=?1 AND e.status='scheduled' AND e.publication_closed=0 AND e.revision=?2 AND NOT ${isTargeted414('e')}
       AND (e.op_id=e.id OR e.op_id GLOB 'series336:*') AND e.retain_until>unixepoch() AND ${cutoffSql332()}>unixepoch()
       AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)
       AND CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$.state')='posted'

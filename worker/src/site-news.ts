@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".414", date: "2026-12-22", lines: [
+    "Titan Vanguard can group proposed dates into one invitation. Open Olympus to see your suggested role and group, then accept or decline each date. Raid leaders choose seats separately.",
+    "These raids and their weekly repeats skip server-wide pings. Your poll answers and the planners’ saved lineups stay private.",
+  ]},
   {build: ".413", date: "2026-12-22", lines: [
     "Titan Vanguard now checks public OLYMPUS PRIME Warcraft Logs reports from Cloudflare every 15 minutes, even when the officer PC is offline. Earlier reports are rechecked separately. The planner keeps one credit per raider, raid size and Chicago raid day."
   ]},

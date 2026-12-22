@@ -266,13 +266,35 @@ async function run(raw,integrated=false){
  const changes=(await provider()).slice(1);
  check(changes.length===2&&changes[1].body.components.length===0&&!JSON.stringify(changes[1].body).includes('Created by')&&changes.every(c=>c.method==='PATCH'&&c.id===q.message&&
   c.body.allowed_mentions.parse.length===0&&!JSON.stringify(c.body).includes('@everyone')),'All edits suppress mentions and target exactly the original ID.');
+ const targeted=await create('targeted414');
+ await db.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?1,'updated',NULL,unixepoch(),?2)")
+   .bind(targeted.id,JSON.stringify(['raidTargeted414'])).run();
+ const beforeQuiet=(await provider()).length;
+ check(await due(targeted)&&await send(targeted)==='posted','A targeted date announces silently with the native event link.');
+ const quietEdit=await update(targeted,'Revised raid');
+ check(await send(quietEdit)==='posted'&&await send(await update(quietEdit,'Revised raid','cancelled'))==='posted',
+   'A targeted edit and cancellation can update their original receipt.');
+ const quiet=(await provider()).slice(beforeQuiet);
+ check(quiet.length===3&&quiet[0].body.components[0].components.length===2&&quiet.every((m,i)=>m.id===quiet[0].id&&
+   m.method===(i?'PATCH':'POST')&&m.body.flags===(i?undefined:4096)&&!m.body.allowed_mentions.parse.length&&!JSON.stringify(m.body).includes('@')),
+   'Targeted creation suppresses push notifications, and creation, updates and cancellation never mention anyone.');
+ const anomaly=await create('targetedMismatch414');
+ await db.prepare("INSERT INTO community_event_changes(event_id,action,actor,at,fields) VALUES(?1,'updated',NULL,unixepoch(),?2)")
+   .bind(anomaly.id,JSON.stringify(['raidTargeted414'])).run();
+ const beforeAnomaly=(await provider('unexpected-ping')).length;
+ check(await send(anomaly)==='unknown'&&!await due(anomaly)&&await send(anomaly)==='held',
+   'A contradictory Discord mention receipt is held without retry.');
+ const afterAnomaly=await provider();
+ const custody=await db.prepare("SELECT state,message_id FROM privacy_provider_messages WHERE operation_id=?").bind(key(anomaly)).first();
+ check(afterAnomaly.length===beforeAnomaly+1&&custody.state==='known'&&custody.message_id===afterAnomaly.at(-1).id,
+   'An unexpected mention result retains the exact owned message for cleanup.');
  const hyjal=await create('newraid');
  check(await due(hyjal)&&await send(hyjal,null)==='pinged','A newly scheduled real date can announce while a native listing is pending.');
  const card=await (await guest(link(hyjal))).text();
  check(card.includes('icon-spell_nature_forceofnature.jpg')&&card.includes(hyjal.title)&&!card.includes('summoning stone'),
    'An announced raid gets its own approved Hyjal art without exposing the itinerary.');
  const msg=(await provider()).at(-1);
- check(msg.method==='POST'&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&msg.body.embeds[0].description.includes('Meet at the summoning stone.')&&
+ check(msg.method==='POST'&&msg.body.flags===undefined&&msg.channel===raid&&msg.body.embeds[0].description.includes(byline)&&msg.body.embeds[0].description.includes('Meet at the summoning stone.')&&
   msg.body.components[0].components.length===1,'Raid announcement includes the public details and omits unverified native links.');
  await legacy(hyjal,msg,true);
  const beforeUpgrade=(await provider()).length;

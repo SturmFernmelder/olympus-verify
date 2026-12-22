@@ -86,7 +86,7 @@ const ownRows = `
     FROM raid_points339 WHERE subject=?1 OR recorded_by=?1 HAVING COUNT(*)>0
   UNION ALL SELECT entry,value FROM (
     SELECT 'raidInvitations' AS entry,json_group_array(json_object('event',substr(key,25,22),
-     'suggestedReply',json_extract(value,'$.choice'),'expiresAt',json_extract(value,'$.retain'))) AS value
+     'suggestedReply',json_extract(value,'$.choice'),'proposedGroup',json_extract(value,'$.team414'),'expiresAt',json_extract(value,'$.retain'))) AS value
     FROM site_settings WHERE updated_by=?1 AND key GLOB 'raid-tools343:invite354:*' HAVING COUNT(*)>0
   UNION ALL ${ownHistory354('raidRolePreferences','choice354','choice')}
   UNION ALL ${ownHistory354('raidAbsences','absence354','category')}

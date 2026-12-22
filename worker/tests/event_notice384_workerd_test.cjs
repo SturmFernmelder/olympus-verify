@@ -9,9 +9,12 @@ const role='1578862258501460035',botRole='800000000000000303';
 const news='1578862259348832431',raid='1578863624179548270';
 let mode='ok',serial=0,listRemaining=Infinity;
 const messages=new Map(),events=new Map(),writes=[],unexpected=[];
+const forum=require('./raid_forum_provider342.cjs')();
 async function provider(request){
  const {method}=request,url=new URL(request.url),p=url.pathname.replace(/^\/api\/v10/,'');
  if(url.host!=='discord.com')return refuse();
+ const reply=await forum(request,url,p);
+ if(reply)return reply;
  function refuse(){unexpected.push(method+' '+p);return new Response(null,{status:403});}
  if(p==='/__fixture/notice384'){
   const requestMode=await request.json();
@@ -73,7 +76,7 @@ async function provider(request){
    const value={...body,id,type:0,guild_id:guild,channel_id:channel,author:{id:bot,bot:true},reactions,
     embeds:body.embeds.map(b=>({...b,type:'rich',content_scan_version:4})),components:body.components.map((row,i)=>({...row,id:i+1,
      components:row.components.map((b,j)=>({...b,id:j+2}))})),mentions:[],mention_roles:[],attachments:[],
-    mention_everyone:body.allowed_mentions.parse.includes('everyone')&&body.content.includes('@everyone')};
+    mention_everyone:mode==='unexpected-ping'||body.allowed_mentions.parse.includes('everyone')&&body.content.includes('@everyone')};
    messages.set(room+'/messages/'+id,value);
    return mode==='lost'?new Response(null,{status:502}):Response.json(value);
   }

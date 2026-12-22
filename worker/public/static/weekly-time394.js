@@ -43,11 +43,10 @@ export function weekShift(monday, weeks) {
 // Each span has one UTC offset. Probe six hours apart (well inside the
 // spacing of IANA transitions), then locate a changed offset to the second.
 // Padding covers either side of the date line and raids ending next week.
-function spans(zone, base) {
+function spans(zone, base, first = base - DAY, end = base + WEEK + DAY + 6 * HOUR) {
   const wall = clock(zone);
   const out = [];
-  let from = base - DAY, offset = wall(from) - from;
-  const end = base + WEEK + DAY + 6 * HOUR;
+  let from = first, offset = wall(from) - from;
   const step = 6 * HOUR;
   for (let at = from + step; at <= end; at += step) {
     const next = wall(at) - at;
@@ -106,6 +105,16 @@ function hourWindow(base, requireHoliday) {
     if (mask === undefined) return requireHoliday ? unavailable : person.hours;
     return validHours(mask) ? mask : unavailable;
   }).join("");
+}
+
+// Validate a proposed run against the same dated local boxes as the planner.
+// Check one six-hour offset span, including any transition inside the raid.
+export function covers414(person, start, minutes) {
+  if (!validHours(person?.hours) || !Number.isInteger(minutes) || minutes < 1 || minutes > 360) return false;
+  const base = Math.floor((start + 3 * DAY) / WEEK) * WEEK - 3 * DAY;
+  const hours = hourWindow(base, true)(person);
+  const required = requiredHours(spans(person.zone, base, start, start + 6 * HOUR), base, start, minutes / 60);
+  return required.length > 0 && required.every(hour => hours[168 + hour] === "1");
 }
 
 // The local poll has 168 recurring choices. Preserve both real intervals for

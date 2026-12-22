@@ -4,6 +4,7 @@ import { plan409, goals409 } from "./titan-plan409.js";
 import { raidArt357 } from "./raid-art357.js";
 import { raidClasses357 } from "./raid-ui357.js";
 import { applicants406 } from "./titan-applicants406.js";
+import { publish414 } from "./titan-publish414.js";
 
 const titles={40:"Onyxia’s Lair",20:"Hyjal Summit",10:"Barrow Deeps"};
 const roles={tank:"Tank",healer:"Healer",melee:"Melee",ranged:"Ranged"};
@@ -288,9 +289,10 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
   const status=h("p",{role:"status",class:"muted"});
   const refresh=button(h,"Refresh analysis",()=>void read());
   const body=h("div",{class:"tv409-body"});
+  const publication=h("div",{hidden:true});
   const tools=h("div");
   root.append(h("div",{class:"tv409-head"},h("h3",{text:"Raid analysis"}),refresh),status,
-    text(h,"Private suggestions · Refreshes every minute while open. Your saved replies and Plan groups drafts stay separate."),body,tools);
+    text(h,"Private suggestions · Refreshes every minute while open. Your saved replies and Plan groups drafts stay separate."),publication,body,tools);
 
   // Inspect the same response used for this suggestion, including replies
   // that arrived after the editable draft opened. Revoke stale dialogs.
@@ -418,6 +420,11 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
         paint();
         stamp=key;
       }else snapshot.sourceStatus411=data.sourceStatus411;
+      // Keep the private plan through automatic refreshes only while the
+      // same owner can still access this analysis. Detaching stops its queue.
+      publication.hidden=data.canImport!==true;
+      if(publication.hidden)publication.replaceChildren();
+      else if(!publication.firstChild)publication.append(publish414(h,api,live));
       if(data.canImport&&!importer){
         importer=summaryImport(h,async payload=>{
           if(!live())return;
@@ -432,7 +439,7 @@ export function insights409(root,{h,account,viewer,active,api,reviewId}){
     }catch{
       if(!live())return;
       checkSubmission();
-      body.replaceChildren();tools.replaceChildren();
+      body.replaceChildren();tools.replaceChildren();publication.replaceChildren();publication.hidden=true;
       snapshot=options=stamp=importer=null;
       status.textContent="Analysis unavailable. Check your invited account and refresh analysis.";
     }finally{

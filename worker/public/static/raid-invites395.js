@@ -65,7 +65,7 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       const card = h("article", { class:"card" },
         h("h3", null, h("a", {href:eventHref(id), text:title})), when(startsAt),
         h("p", { text:durationMin + " minutes · Reply by " + format(expiresAt) }),
-        suggestedRole ? h("p", {text:"Suggested role · " + roles[suggestedRole] + ". Pick the role you can play."}) : null,
+        suggestedRole ? h("p", {text:(inv.group ? "Proposed group " + inv.group + " · " : "Suggested role · ") + roles[suggestedRole] + ". Pick the role you can play."}) : null,
         controls, note);
       async function reply(choice) {
         if (!choice) { note.textContent = "Choose your role first."; role.focus(); return; }
@@ -104,7 +104,7 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
       h("div", {class:"btn-row"}, h("strong", {text:"Awaiting a reply · " + pending.length}), refresh()),
       pending.length ? h("ul", null, pending.map(p => {
         if (!text(p.name) || !Object.hasOwn(delivery, p.delivery)) throw Error();
-        return h("li", null, h("span", {text:p.name}), h("span", {class:"muted", text:delivery[p.delivery]}));
+        return h("li", null, h("span", {text:p.name + (p.team ? " · Group " + p.team + " · " + roles[p.role] + " proposed" : "")}), h("span", {class:"muted", text:delivery[p.delivery]}));
       })) : null);
     if (selfTestOnly && canSelfTest !== true) {
       body.replaceChildren(h("p", {text:"Only the server owner can test invitations. Create an empty, one-off TEST ONLY raid with the #raid-leads staff preview. Each test raid allows one invitation."}), pendingList);
