@@ -8161,7 +8161,11 @@
   function eventCard(e, link) {
     const start = sec(e.startsAt);
     const follow = discordEventLink(e);
-    const mine = e.mine ? h("span", { class: "badge " + (e.mine.status === "yes" ? "green" : e.mine.status === "no" ? "muted" : "warn"), text: `you: ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null;
+    const moved = e.mine?.changedSinceRsvp && e.isRaid;
+    const open = e.status === "scheduled" && start > nowSec() && sec(e.signupClosesAt) > nowSec();
+    const moveNote = moved ? open ? "The raid moved. RSVP again for this time, even if your answer is the same." :
+      "Your reply was for the previous raid time." : "The start time changed. Check your answer.";
+    const mine = e.mine ? h("span", { class: "badge " + (moved ? "warn" : e.mine.status === "yes" ? "green" : e.mine.status === "no" ? "muted" : "warn"), text: (moved ? "Previous reply · " : "you: ") + (RSVP_LABELS[e.mine.status] || e.mine.status) }) : null;
     const head = h("div", { class: "card-head" }, icon("icon-clock"), h("h3", null, link ? h("a", { href: eventHref(e.id), text: e.title }) : e.title),
       e.status === "cancelled" ? h("span", { class: "badge red", text: "cancelled" }) : null, mine, e.canManage ? h("span", { class: "badge", text: "you organize this" }) : null, link && follow);
     const kv = h("dl", { class: "kv" },
@@ -8173,10 +8177,10 @@
         (e.openInterest ? "Leader selects seats" : plural(Math.max(0, e.capacity - e.counts.yes), "signup place")) + " · " + plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place") })] : null,
       seatState374(e) ? [h("dt", { text: "Roster" }), h("dd", { text: seatState374(e) })] : null,
       e.roleTargets ? [h("dt", { text: "Wanted" }), h("dd", { text: `${e.roleTargets.tank} tanks, ${e.roleTargets.healer} healers, ${e.roleTargets.damage} damage` })] : null,
-      e.mine && e.mine.changedSinceRsvp ? [h("dt", { text: "Note" }), h("dd", { text: "The start time changed after you answered; answer again if it no longer suits you." })] : null,
+      e.mine && e.mine.changedSinceRsvp ? [h("dt", { text: "Note" }), h("dd", { text: moveNote })] : null,
       e.myAttendance ? [h("dt", { text: "Attendance" }), h("dd", { text: `${ATTENDANCE_WORDS[e.myAttendance.state] || e.myAttendance.state}${e.myAttendance.reasonCode ? ` (${REASON_WORDS[e.myAttendance.reasonCode] || e.myAttendance.reasonCode})` : ""}, recorded ${fmtShort(sec(e.myAttendance.recordedAt))}` })] : null);
     if (!link) {
-      const c = e.counts, open = e.status === "scheduled" && start > nowSec() && sec(e.signupClosesAt) > nowSec();
+      const c = e.counts;
       const stat = (label, value) => h("div", null, h("span",{text:label}), h("strong",{text:String(value)}));
       const time = e.isRaid ? fmtDateTime(start) + " – " + DT({ hour:"numeric", minute:"2-digit", timeZoneName:"short" }).format(new Date((start+e.durationMin*60)*1000))
         + " · " + (e.durationMin % 60 === 0 ? plural(e.durationMin / 60, "hour") : plural(e.durationMin, "minute"))
@@ -8202,7 +8206,7 @@
           plural(Math.max(0,e.capacity-c.yes),"signup place")+" left · "+plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+".")+
           (e.isRaid?" Your RSVP records availability. Confirm an offered seat here before its deadline.":" Your RSVP records availability.")}),
         mine && h("div",{class:"rp-own"},mine,seatState374(e)?" "+seatState374(e):"",
-          e.mine.changedSinceRsvp?" · The start time changed. Check your answer below.":""),
+          e.mine.changedSinceRsvp?" · "+moveNote:""),
         e.myAttendance && h("p",{class:"rp-response","data-answer":e.myAttendance.state,text:"Your attendance · "+(ATTENDANCE_WORDS[e.myAttendance.state]||e.myAttendance.state)+
           (e.myAttendance.reasonCode?" ("+(REASON_WORDS[e.myAttendance.reasonCode]||e.myAttendance.reasonCode)+")":"")+" · "+fmtShort(sec(e.myAttendance.recordedAt))}),
         e.isRaid && eventDetails(e));
@@ -8748,14 +8752,15 @@
       note.textContent=accept?"Confirming your seat…":"Withdrawing your signup…";
       try {
         const result=accept?await api("POST",path,{action:"confirmSeat374",viewer,event:e.id,revision:e.revision,offerRevision:offer.revision},{live}):
-          await api("PUT","/api/community/events/rsvp",{eventId:e.id,revision:e.mine.revision,status:"no",remindMention:false},{live});
+          await api("PUT","/api/community/events/rsvp",{eventId:e.id,revision:e.mine.revision,eventRevision:e.revision,status:"no",remindMention:false},{live});
         if(!live())return;
         if(accept?result?.confirmed!==true:result?.event?.mine?.status!=="no"||result.event.id!==e.id)throw new ApiError(200,{error:"unreadable_answer"});
         toast(accept?"Seat confirmed.":"Signup withdrawn.","good");
         await reload();
       }catch(err){
         if(!live())return;
-        if(uncertain(err))await reload("The reply was lost. Check your current seat below before taking any further action.");
+        if(codeOf(err)==="stale_revision")await reload("The raid or your answer changed. Review the current start time and seat before trying again.");
+        else if(uncertain(err))await reload("The reply was lost. Check your current seat below before taking any further action.");
         else check(explain(err,"This offer may have changed. Check your seat again."));
       }
     }
@@ -8798,7 +8803,7 @@
       }
     });
     return h("div",{class:"stack"},h("div",{class:"btn-row"},button,status),
-      h("p",{class:"muted small",text:sharingNotice382+" Cards refresh periodically. Your seat and reminders stay unchanged."}));
+      h("p",{class:"muted small",text:sharingNotice382+" Cards refresh periodically. Your seat and one-hour reminder setting stay unchanged."}));
   }
   function rsvpForm(e, reload) {
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
@@ -8813,10 +8818,16 @@
     const raidRole = selectOf(Object.keys(RAID_ROLE_LABELS).map((k) => ({ key: k, label: RAID_ROLE_LABELS[k] })), e.mine && e.mine.raidRole ? e.mine.raidRole : "", { placeholder: "No raid role" });
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
     const hide=e.isRaid&&e.cardVisibility&&!closed&&!late?h("input",{type:"checkbox",checked:e.cardVisibility.hidden===true,autocomplete:"off"}):null;
-    const syncSharing=()=>{if(hide)hide.disabled=status.value==="no";};
+    const syncSharing=()=>{
+      if(!hide)return;
+      // A No can opt out of a future mention, but cannot undo an existing Hide.
+      hide.disabled=status.value==="no"&&e.cardVisibility.hidden===true;
+      if(hide.disabled)hide.checked=true;
+    };
     status.addEventListener("change",syncSharing);syncSharing();
     const err = errorLine(""); err.hidden = true;
-    const save = h("button", { class: "btn", type: "submit", text: e.mine ? "Change my answer" : "Answer" });
+    const moved = e.isRaid && e.mine?.changedSinceRsvp;
+    const save = h("button", { class: "btn", type: "submit", text: moved && !closed && !late ? "RSVP for the new time" : e.mine ? "Change my answer" : "Answer" });
     // A role shortcut fills the existing answer. Only the explicit submit writes an RSVP.
     const shortcuts = e.isRaid && !closed && !late && h("div", { class:"rc-pick381", role:"group", "aria-label":"Set availability and role" });
     if (shortcuts) {
@@ -8836,9 +8847,10 @@
       fieldBox("rsvp-status", "Your answer", status, { required: true }),
       fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
       fieldBox("rsvp-role", "Raid role (optional)", raidRole),
-      fieldBox("rsvp-remind", "Mention me in the Discord reminder", remind, { hint: "If the organizer sends the raid reminder to Discord an hour before the start, it mentions you while your answer is yes; your Discord account then appears in that message." }),
+      fieldBox("rsvp-remind", "Mention me in the one-hour Discord reminder", remind, { hint: "If the organizer sends this reminder and you answered Yes, others can see your Discord mention." }),
+      e.isRaid && !closed && !late && h("p", { class:"muted small", text:"No means you can’t make this time. If a public raid moves, Olympus may mention you in #raid-announcements to ask for a new RSVP, even after a No. The message omits your answer. Hide your name on the card to skip the mention." }),
       hide?fieldBox("rsvp-sharing","Hide me on Discord cards for this raid",hide,{hint:sharing?
-        "Save your answer to apply this choice. You can also change card visibility separately below.":sharingNotice382}):null,
+        "Save your answer to apply this choice. A No keeps any existing Hide setting.":sharingNotice382}):null,
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
         (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
       err, h("div", { class: "btn-row savebar static" }, save));
@@ -8850,8 +8862,10 @@
       if (!status.value) { err.textContent = COMMUNITY_ERRORS.invalid_status; err.hidden = false; return; }
       save.disabled = true;
       const payload = { eventId: e.id, status: status.value, revision: e.mine ? e.mine.revision : 0, character: character.value.trim() ? character.value.trim() : null, raidRole: raidRole.value || null, remindMention: remind.checked };
-      if(hide&&status.value!=="no"&&(hide.checked||e.cardVisibility.hidden===true))
-        Object.assign(payload,{cardChoice:hide.checked?"signupHidden":"signup",cardStamp:e.cardVisibility.stamp,eventRevision:e.revision});
+      // A form left open across a reschedule cannot answer for the new time (.416).
+      if(e.isRaid)payload.eventRevision=e.revision;
+      if(hide&&(hide.checked||status.value!=="no"&&e.cardVisibility.hidden===true))
+        Object.assign(payload,{cardChoice:hide.checked?"signupHidden":"signup",cardStamp:e.cardVisibility.stamp});
       try {
         const out = await api("PUT", "/api/community/events/rsvp", payload);
         if (eventWithheld(out)) { receiptBar("Answer saved. ", `Your answer was stored, but the event cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). The answer stands.`); await reload(); return; } // .108: a valid withheld receipt
@@ -8860,7 +8874,7 @@
         await reload();
       } catch (ex) {
         const code = codeOf(ex);
-        if(code==="stale_card_choice"){await reload("Your raid or sharing choice changed. Review your current answer before submitting again.");return;}
+        if(code==="stale_card_choice"||e.isRaid&&code==="stale_revision"){await reload("Your raid, reply or sharing choice changed. Check the current start time and your answer before submitting again.");return;}
         if (uncertain(ex)) { await reload("The answer was lost, so the event was re-read: check your answer below before sending it again."); return; } // .104: reconcile, never resend on its own
         if (ex && ex.data && ex.data.event && ["stale_revision", "seat_offer_pending", "event_full", "calendar_full", "event_started", "event_cancelled", "signup_deadline_passed"].includes(code)) { await reload(explain(ex, "Your answer could not be saved.")); return; }
         err.textContent = explain(ex, "Your answer could not be saved.");
@@ -8869,7 +8883,7 @@
         if (ex && (ex.status === 403 || ex.status === 503)) refreshCommunity();
       }
     });
-    return frame("Your answer", e.mine ? h("span", { class: "badge green", text: `answered ${RSVP_LABELS[e.mine.status] || e.mine.status}` }) : null, sharing,form);
+    return frame("Your answer", e.mine ? h("span", { class: moved ? "badge warn" : "badge green", text: (moved ? "Previous reply · " : "answered ") + (RSVP_LABELS[e.mine.status] || e.mine.status) }) : null, sharing,form);
   }
   function organizerActionTable(columns, tbody, { stacked = true, hidden = false } = {}) {
     tbody.setAttribute("role", "rowgroup");
@@ -9634,6 +9648,7 @@
       const conflict = valid && (writtenDate388(title.value, start, end) || writtenDate388(details.value, start, end));
       const moved = valid && initial && (start !== sec(initial.startsAt) || minutes !== initial.durationMin);
       const message = [conflict && ("“" + conflict + "” falls outside the scheduled date. Check the date before saving."),
+        moved && raid && start !== sec(initial.startsAt) && "Changing the start keeps all replies. For public raids, Olympus mentions previous Yes, Tentative and No respondents, including standby, in #raid-announcements to ask for a new RSVP. The post omits their answers and skips hidden signups and players declined by officers.",
         moved && "Check any times in the title and details. They stay as written."].filter(Boolean).join(" ");
       if (reminder.textContent !== message) reminder.textContent = message;
       warning.hidden = !message;

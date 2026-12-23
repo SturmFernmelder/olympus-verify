@@ -1,5 +1,12 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .416 — Raid start changes and reconfirmation · 22 December 2026
+
+- Website and Discord start edits create one pending job per public Forever raid inside the authorized update. No migration, historical replay, command registration or new trigger. A newer move supersedes unfinished work. Verify the old signup, character, decision and group rows remain intact. A duration or text edit alone is silent.
+- Check the calendar continuation, exact member allowlist, current server membership and channel access, stale form rejection, Hide and earlier Yes, Tentative, standby and No replies. Recheck cancellations and new replies before each group of up to ten. Discord refusals and uncertain posts spend the claim. Inspect receipt and channel before any manual follow-up. Never replay a claimed or unknown send.
+- For an explicitly approved server owner check only, choose the raid-leads staff preview destination, use the exact title `TEST ONLY · RSVP check`, keep the owner as sole participant and move the start once. The reminder is visible in #raid-announcements and may mention the owner once. Verify the earlier response, one exact receipt, then reconfirm and cancel only the isolated test date. No native listing or second post.
+- Compare pre/post real signup and calendar digests. Check live code, assets, public routes, first cron audit and the protected empty note. Roll back to the reviewed .415 archive with bindings preserved if necessary. Check any pending raid-move416 settings before re-enabling delivery. Keep provider receipts.
+
 ## Build .415 — Titan Vanguard time comparison
 
 - As an invited organizer, compare a proposed Chicago start with a daily peak. Check the whole run against holiday hours, calendar conflicts, repeated and skipped local times. Test both a full party and an empty time.

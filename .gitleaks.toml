@@ -552,3 +552,11 @@ condition = "AND"
 paths = ['''^worker/tests/raid_log410_runtime\.mjs$''']
 regexTarget = "secret"
 regexes = ['''^titanPrefix404\+birth\+$''']
+
+[[allowlists]]
+description = "Public signing purpose for a raid time change message nonce"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-move416\.ts$''']
+regexTarget = "secret"
+regexes = ['''^raid-move416$''']

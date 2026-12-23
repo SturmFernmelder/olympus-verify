@@ -1,3 +1,4 @@
+import {movedRaid416} from './raid-move-queue416';
 /** One bounded pass per signed series tick. Publication is the trigger, never
  * a draft, a seat assignment, a private team date or a historical thread.
  * The cursor has no account identifiers. The existing privacy ledger owns
@@ -26,7 +27,7 @@ export function alertQueue370(env:Env,id:string,receipt:string){
   return [env.DB.prepare(`INSERT OR IGNORE INTO site_settings(key,value,updated_at)
     SELECT ?1,json_object('cursor',0,'published',unixepoch(),'revision',e.revision,'thread',json_extract(?3,'$.threadId')),unixepoch()
     FROM community_events e JOIN site_settings s ON s.key='raid-forum342:'||e.id
-    WHERE e.id=?2 AND s.value=?3 AND json_extract(s.value,'$.state')='posted' AND NOT ${isTargeted414('e')}
+    WHERE e.id=?2 AND s.value=?3 AND json_extract(s.value,'$.state')='posted' AND NOT ${isTargeted414('e')} AND NOT ${movedRaid416}
       AND (e.op_id=e.id OR e.op_id GLOB 'series336:*')
       AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)`)
     .bind(prefix+id,id,receipt)];
@@ -66,7 +67,7 @@ export async function advanceAlerts370(env:Env){
     await drop().run(); return 'expired';
   }
   const event=db.prepare(`SELECT e.id FROM community_events e JOIN site_settings s ON s.key='raid-forum342:'||e.id
-    WHERE e.id=?1 AND e.status='scheduled' AND e.publication_closed=0 AND e.revision=?2 AND NOT ${isTargeted414('e')}
+    WHERE e.id=?1 AND e.status='scheduled' AND e.publication_closed=0 AND e.revision=?2 AND NOT ${isTargeted414('e')} AND NOT ${movedRaid416}
       AND (e.op_id=e.id OR e.op_id GLOB 'series336:*') AND e.retain_until>unixepoch() AND ${cutoffSql332()}>unixepoch()
       AND NOT EXISTS(SELECT 1 FROM raid_team_events316 WHERE event_id=e.id)
       AND CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$.state')='posted'

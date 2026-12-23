@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".416", date: "2026-12-22", lines: [
+    "If a raid moves, Olympus Verify asks the players who signed up to RSVP again. Your previous answer stays on record. Check the new time and reply even if you can still attend.",
+  ]},
   {build: ".415", date: "2026-12-22", lines: [
     "Titan Vanguard organizers can try another day and time in Raid analysis, compare available players and preview groups. Trying a time leaves the calendar, invitations and saved lineups unchanged.",
   ]},

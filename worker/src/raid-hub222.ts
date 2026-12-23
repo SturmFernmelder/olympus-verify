@@ -372,13 +372,14 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(signup){
    if(characters.length&&event.signup_cutoff>now())rows.push(row({type:3,custom_id:cid(a,'character',event,p.page),placeholder:'Play as one of your verified characters',min_values:1,max_values:1,
     options:characters.slice(0,25).map(c=>({label:plainDiscordLabel280(c.name,80),value:signup.revision+':'+c.guid}))}));
-   rows.push(row({type:3,custom_id:cid(a,'mentions',event,p.page),placeholder:'Mention me in the event channel reminder',min_values:1,max_values:1,
-    options:[{label:'Mention me if attending',value:signup.revision+':on'},{label:'Do not mention me',value:signup.revision+':off'}]}));
+   rows.push(row({type:3,custom_id:cid(a,'mentions',event,p.page),placeholder:'One-hour Discord reminder',min_values:1,max_values:1,
+    options:[{label:'Mention me if attending',value:signup.revision+':on'},{label:'Skip my one-hour mention',value:signup.revision+':off'}]}));
    const nav=[];if(p.page>1)nav.push(button('Previous characters',cid(a,'options',event,p.page-1)));if(characters.length>25&&p.page<100)nav.push(button('More characters',cid(a,'options',event,p.page+1)));
    if(nav.length)rows.push(row(...nav));
   }
   rows.push(row(...(a.guild===OLYMPUS_FOREVER_ID&&signup?[signupButton333(a,event),...(event.signup_form&&readForm338(JSON.parse(event.signup_form)).questions.length?[questionButton338(a,event)]:[])]:[]),button('Event details',cid(a,'event',event))));
-  return {content:note||undefined,embeds:[{title:'Your raid signup',description:signup?'Character: '+safeDiscordText219(signup.character_name||'Unspecified',80)+'\nChannel reminder mentions: '+(signup.remind_mention?'on':'off'):'Choose a signup preference for this event first.'}],components:rows};
+  return {content:note||undefined,embeds:[{title:'Your raid signup',description:signup?'Character: '+safeDiscordText219(signup.character_name||'Unspecified',80)+'\nOne-hour reminder mention: '+(signup.remind_mention?'on':'off')+
+   (event.guild_raid?'\nFor time changes, use **Hide me from card** to skip public mentions.':''):'Choose a signup preference for this event first.'}],components:rows};
  }
  if(event&&(p.action==='closesign'||p.action==='resumesign')){
   const pause=p.action==='closesign';
@@ -537,6 +538,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(visibility&&['event','choose','rsvp'].includes(p.action)){
     note+=(note?'\n':'')+(visibility.hidden?'Your name stays hidden on this date’s cards.':
       'Forever cards show your Discord name, role, class, seat status and group by default. We use your declared class or your selected verified character’s class. You can hide your name below.');
+    if(event.guild_raid)note+=visibility.hidden?' You’ll skip public time-change mentions.':
+      '\nNo means you can’t make this time. If a public raid moves, Olympus may mention you in #raid-announcements even after a No. The message asks for a new RSVP without showing your answer. Hide your name to skip that mention.';
   }
   details.push(visibility?!visibility.hidden?button('Hide me from card',cid(a,'cardhide',event)):
     !visibility.ready?button('Card visibility',cid(a,'cardinfo',event)):

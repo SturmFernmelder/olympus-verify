@@ -157,6 +157,7 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
   } finally {
     await db.prepare('UPDATE members SET banned=0 WHERE discord_id=?').bind(r.id).run();
     await update('member');
+    await db.prepare("DELETE FROM site_settings WHERE key IN (SELECT 'raid-move416:'||value FROM json_each(?))").bind(JSON.stringify([...ids])).run();
     if(ids.size)await db.batch([...ids].map(id=>db.prepare('DELETE FROM community_events WHERE id=?').bind(id)));
   }
 }

@@ -249,11 +249,16 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     check('confirming the later instant preserves the existing RSVP at its original time and fences the stale earlier button',
       updated.id===id&&updated.revision===2&&updated.starts_at===second&&updated.ends_at===second+5400&&
       updated.capacity===20&&stamp(later,second)&&signup?.status==='yes'&&signup.raid_role==='healer'&&signup.rsvp_starts_at===start);
-    check('scheduling and editing do not arm a reminder, announcement, native listing or signup post',
+    check('the repeated-hour edit queues the chosen instant for existing RSVPs',
+      !!await db.prepare("SELECT 1 FROM site_settings WHERE key='raid-move416:'||?1 AND value->>'start'=?2 AND value->>'previous'=?3")
+        .bind(id,second,start).first());
+    check('scheduling and editing do not arm a regular reminder, announcement, native listing or signup post',
       !await db.prepare("SELECT 1 FROM community_event_deliveries WHERE event_id=?1 UNION ALL SELECT 1 FROM community_event_reminders WHERE event_id=?1 UNION ALL SELECT 1 FROM site_settings WHERE key IN ('raid-native349:'||?1,'raid-forum342:'||?1)").bind(id).first());
   }finally{
     await db.prepare("DELETE FROM site_settings WHERE key LIKE 'raid-tools343:prefs348:%' AND updated_by=?").bind(o.id).run();
-    for(const e of await dates())await db.batch(['community_event_signups','community_event_changes','community_events']
-      .map(t=>db.prepare('DELETE FROM '+t+' WHERE '+(t==='community_events'?'id':'event_id')+'=?').bind(e.id)));
+    for(const e of await dates())await db.batch([
+      db.prepare("DELETE FROM site_settings WHERE key='raid-move416:'||?").bind(e.id),
+      ...['community_event_signups','community_event_changes','community_events']
+        .map(t=>db.prepare('DELETE FROM '+t+' WHERE '+(t==='community_events'?'id':'event_id')+'=?').bind(e.id))]);
   }
 }

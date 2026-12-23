@@ -128,7 +128,9 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  const confirmedCount=(await readCalendar219(env,organizer,id))[0].yes;
  await decision(organizer,member,'bench');
  const opt=await component(member,['r222',member.id,member.deadline,'options',id,1,1].join(':'));
- const mention=find(opt,'Mention me in the event channel reminder');
+ const mention=opt.components.flatMap(row=>row.components).find(c=>c.type===3&&c.custom_id.split(':')[3]==='mentions');
+ check('the reminder selector offers both a channel mention and an opt-out',
+   mention?.options.some(v=>v.value.endsWith(':on'))&&mention.options.some(v=>v.value.endsWith(':off')));
  await component(member,mention.custom_id,mention.options.find(v=>v.value.endsWith(':on')).value);
  const benchedCount=(await readCalendar219(env,organizer,id))[0].yes,benchedMention=await mentioned();
  await webDecide('accepted');

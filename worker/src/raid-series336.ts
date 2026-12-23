@@ -53,7 +53,8 @@ export async function calendarSignals384(env:Env,series:boolean){
  const {results}=await env.DB.prepare('SELECT '+(series?'EXISTS('+seriesQuery()+')':'0')+' series, '+
     (calendar?calendar.calendarDue384:'0')+' calendar, '+nicknameSignal392(env)+' nickname'+
     (calendar?' UNION ALL SELECT 0,1,0 WHERE '+calendar.formatSignal387()+
-      ' UNION ALL SELECT 0,1,0 WHERE '+calendar.linkedSignal389():''))
+      ' UNION ALL SELECT 0,1,0 WHERE '+calendar.linkedSignal389()+
+      ' UNION ALL SELECT 0,1,0 WHERE '+calendar.moveSignal416:''))
   .all<{series:number;calendar:number;nickname:number}>();
  return {series:results[0]!.series,calendar:results.some(r=>r.calendar)?1:0,nickname:results[0]!.nickname};
 }

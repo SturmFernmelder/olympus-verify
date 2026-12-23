@@ -335,7 +335,7 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   const card:GuildEmbed219={...raidTheme357(raidIcon357(v.title)),color:palette357.gold,
     title:e?'Review changes to your raid':'Review your raid',
     description:(fold?'This hour repeats. Choose which occurrence to schedule.\n':'Discord shows the start in each viewer’s time zone.\n')+
-      time+'\n'+(e?'Editing cancels an armed reminder. A new start requires fresh replies.':'Confirm to add a public raid to Discord Events and alert everyone once in #raid-announcements. Staff previews and tests skip both.'),
+      time+'\n'+(e?'Editing cancels any scheduled one-hour reminder.':'Confirm to add a public raid to Discord Events and alert everyone once in #raid-announcements. Staff previews and tests skip both.'),
     footer:{text:'Confirm only after checking the date, time zone and roster size.'},
     fields:[title,
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
@@ -344,6 +344,8 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   const end=choices[choices.length-1]+v.minutes*60;
   const conflict=writtenDate388(v.title,choices[0],end)||writtenDate388(v.details,choices[0],end);
   if(conflict)card.description+='\n⚠️ “'+conflict+'” falls outside the scheduled date. Check the date before confirming.';
+  if(e?.guild_raid&&choices.some(t=>t!==e.starts_at))
+    card.description+='\nChanging the start keeps all replies. For public raids, Olympus mentions previous Yes, Tentative and No respondents, including standby, in #raid-announcements to ask for a new RSVP. The post omits their answers and skips hidden signups and players declined by officers.';
   if(e&&(choices.some(t=>t!==e.starts_at)||v.minutes!==e.duration_min))
     card.description+='\nCheck any times in the title and preparation notes. They stay as written.';
   card.description+='\nFor public raids, everyone in Olympus Forever can see the creator’s Discord display name and full preparation notes in Discord Events, announcements and signup posts. Leave private information out.';
@@ -448,7 +450,7 @@ async function confirm(env:Env,a:GuildActor219,i:Interaction,s:Scope,j:number){
   const open=(label:string,action:string)=>button(label,['r222',a.id,a.deadline,action,saved.id,saved.revision,1].join(':'),1);
   const shortcut=postId===FOREVER_RAID_SIGNUPS?open('Preview signup post','forum'):
     postId===STAFF_PREVIEW381?open('Preview for raid leads','leadpeek'):null;
-  return {content:e?'Raid updated. Check any existing reminders.':postId===STAFF_PREVIEW381?'Staff preview scheduled. Automatic announcements and Discord Events are off for this date.':'Raid scheduled. Olympus checks for an existing Discord event and announcement before publishing.',
+  return {content:e?(e.guild_raid&&e.starts_at!==at?'Raid moved. Earlier replies are saved. Players need to RSVP again for the new time.':'Raid updated. Check any existing reminders.'):postId===STAFF_PREVIEW381?'Staff preview scheduled. Automatic announcements and Discord Events are off for this date.':'Raid scheduled. Olympus checks for an existing Discord event and announcement before publishing.',
     embeds:[await raidDetail381(env,a,saved,siteMemberLink(destination(env)!.host,'community/calendar/'+saved.id))],
     components:[row(open('Open raid','event'),...(shortcut?[shortcut]:[]),
       button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')))]};
