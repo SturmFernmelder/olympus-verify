@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".417", date: "2026-12-27", lines: [
+    "If Discord membership blocks sign-in, the site now shows how to ask for guild help and explains which link handles privacy requests.",
+  ]},
   {build: ".416", date: "2026-12-22", lines: [
     "If a raid moves, Olympus Verify asks the players who signed up to RSVP again. Your previous answer stays on record. Check the new time and reply even if you can still attend.",
   ]},

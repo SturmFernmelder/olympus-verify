@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .417 — Guild sign-in help · 27 December 2026
+
+- Check the normal sign-in page and an event return link. For a missing membership, incomplete screening or denied entry, verify the guidance points to Olympus Forever #tickets and names Verification or guild help. Confirm the destination as a member without creating a ticket. Keep sign-in URLs and codes private.
+- Check that only the two existing refusal pages with account data controls retain that privacy link. Test the separate login and privacy redirects on the canonical host with approved test accounts. No change to eligibility, Discord callbacks, permissions, storage or configuration.
+- If the help destination or text is incorrect, restore the previously qualified Worker with its bindings intact.
+
 ## Build .416 — Raid start changes and reconfirmation · 22 December 2026
 
 - Website and Discord start edits create one pending job per public Forever raid inside the authorized update. No migration, historical replay, command registration or new trigger. A newer move supersedes unfinished work. Verify the old signup, character, decision and group rows remain intact. A duration or text edit alone is silent.
