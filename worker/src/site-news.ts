@@ -82,6 +82,7 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {build: ".417", date: "2026-12-27", lines: [
+    "Open a date in /raid hub for help checking a seat, preparing for a raid or finding a community event reservation.",
     "If Discord membership blocks sign-in, the site now shows how to ask for guild help and explains which link handles privacy requests.",
   ]},
   {build: ".416", date: "2026-12-22", lines: [

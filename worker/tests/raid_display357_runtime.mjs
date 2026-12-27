@@ -1,6 +1,7 @@
 import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands219';
 import {eventEmbed357,rosterEmbed357} from '../src/raid-display357';
 import {raidIcon357,raidTheme357,readTheme357} from '../src/raid-theme357';
+import {eventHelp381} from '../src/raid-cards381';
 import {readCalendar219} from '../src/guild-calendar219';
 
 export async function checkRaidCards357(env,check,o,r,api,cookie){
@@ -32,6 +33,12 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
       x.value.includes('<t:'+(start+5400)+':t>')&&x.value.includes('9 unassigned seats')&&x.value.includes('Healer · Awaiting decision'))&&
     fields(list).some(x=>x.value.includes(id))&&description(list).includes('first raid'));
    const mine=await run(r,'hub','find'),owner=await run(o,'hub','find');
+   check('private details keep the event link and explain how to check an RSVP without another signup',
+     new URL(mine.embeds[0].url).searchParams.get('to')==='community/calendar/'+id&&
+     description(mine).includes('one RSVP')&&description(mine).includes('before retrying')&&
+     description(mine).includes('**You**')&&description(mine).includes('standby release')&&
+     description(mine).includes('continuation')&&description(mine).includes('lockout')&&
+     !description(mine).includes('reservation details'));
    const roleMenu=mine.components.flatMap(row=>row.components).find(c=>c.options?.some(item=>item.value==='tank'));
    const roster=await run(r,'roster','id'),ownerRoster=await run(o,'roster','id');
    const viaButton=await executeGuildCommand219(env,r,{type:3,guild_id:r.guild,
@@ -66,6 +73,8 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('an earlier RSVP cannot preserve the old group or disclose a class and a party-free card switches to roles',
      !JSON.stringify([fields(detail),fields(changed)]).match(/Group 2|🔨/u)&&
      fields(detail).some(f=>f.name==='💚 Healer · 1'&&f.value.includes('Officer waitlist')));
+   check('the new guidance leaves the moved-date RSVP prompt intact',
+     description(detail).includes('RSVP again for the new time')&&description(detail).includes('one RSVP'));
    const web=async expected=>{
      const feed=await api(cookie,'/events',null,'GET',env),detail=await api(cookie,'/event?id='+id,null,'GET',env);
      const event=feed.data?.events?.find(e=>e.id===id);
@@ -84,6 +93,15 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('accepted tentative remains an unconfirmed seat in the healer section',
     description(provisional).includes('0 / 10 confirmed')&&fields(provisional).some(x=>x.name.includes('Healer')&&x.value.includes('Unconfirmed seat')));
    const [e]=await readCalendar219(env,o,id,1,false,true);
+   const party={...e,guild_raid:0,community_event:1,signup_cutoff:start};
+   const community=eventHelp381(party),closed=eventHelp381({...party,signup_cutoff:at});
+   check('community help covers missing reservation details without prescribing a code or raid lockout',
+     community.includes('reservation details')&&community.includes('whether a code is required')&&
+     community.includes('Signups close at the start')&&!community.includes('lockout'));
+   check('closed, cancelled, past and unrelated dates do not ask for a new signup',
+     closed.includes('missing reply')&&!closed.includes('one RSVP')&&
+     !eventHelp381({...party,status:'cancelled'})&&!eventHelp381({...party,starts_at:at})&&
+     !eventHelp381({...party,community_event:0}));
    const imageCase=title=>eventEmbed357({...e,title},'https://example.org/').thumbnail.url;
    const hyjal=imageCase('Mount Hyjal (20) · B'),onyxia=imageCase("Onyxia's Lair"),unknown=imageCase('Raid https://example.org/custom?user=private');
    check('multiple raids map to different immutable thumbnails shared between the detail and roster with no name data in the path',
