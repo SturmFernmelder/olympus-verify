@@ -75,11 +75,19 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
      fields(detail).some(f=>f.name==='💚 Healer · 1'&&f.value.includes('Officer waitlist')));
    check('the new guidance leaves the moved-date RSVP prompt intact',
      description(detail).includes('RSVP again for the new time')&&description(detail).includes('one RSVP'));
-   const web=async expected=>{
+   const displayed=async()=>{
      const feed=await api(cookie,'/events',null,'GET',env),detail=await api(cookie,'/event?id='+id,null,'GET',env);
-     const event=feed.data?.events?.find(e=>e.id===id);
+     return [feed.data?.events?.find(e=>e.id===id), detail.data?.event];
+   };
+   const web=async expected=>{
+     const events=await displayed();
      check('site list and details show the same current seat totals as Discord '+expected.waitlisted,
-       [event,detail.data?.event].every(e=>e&&e.counts.confirmedByRole.tank===0&&e.counts.byRole.tank===1&&Object.entries(expected).every(([k,v])=>e.counts[k]===v)));
+       events.every(e=>e&&e.counts.confirmedByRole.tank===0&&e.counts.byRole.tank===1&&Object.entries(expected).every(([k,v])=>e.counts[k]===v)));
+     check('a prior tank keeps the held place without inflating current availability '+expected.waitlisted,
+       events.every(e=>{
+         const current=e?.counts.currentReplies;
+         return current?.yes===0&&current.tentative===1&&current.no===0&&current.earlier===1&&current.byRole.tank===0;
+       }));
    };
    await web({yes:1,confirmed:0,accepted:1,earlier:1,waitlisted:1,provisional:0});
    check('a prior-time accepted Yes still counts toward the cap but appears apart from the confirmed roster and waitlist',
@@ -124,6 +132,13 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('long names wrap into bounded roster fields with no cut surrogate or 21st name',
      full.fields.length>1&&full.fields.every(f=>f.value.length<=1024&&!/\p{Surrogate}/u.test(f.value))&&
      !JSON.stringify(full).includes('HIDDEN')&&full.fields.map(f=>f.value).join('').split('Player').length===21);
+   await db.prepare(`UPDATE community_event_signups SET decision=NULL, raid_role=NULL, rsvp_starts_at=?1,
+     status=CASE WHEN discord_id=?2 THEN 'no' ELSE 'tentative' END WHERE event_id=?3`).bind(start-3600,o.id,id).run();
+   check('prior No and Tentative appear once each under earlier replies on the list and detail',
+     (await displayed()).every(e=>{
+       const current=e?.counts.currentReplies;
+       return e?.counts.no===1&&e.counts.tentative===1&&current?.yes===0&&current.no===0&&current.tentative===0&&current.earlier===2;
+     }));
  }finally{
    await db.batch([db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),

@@ -83,6 +83,7 @@ function prepare(e) {
 // Keep the local date, RSVP counts and the officer's decision together, even on a phone.
 function raidRow(h, item, at, discordEventLink) {
   const {e, start, end} = item, c = e.counts, stopped = e.status === "cancelled", open = isOpen(e, at);
+  const replies = c?.currentReplies ?? c;
   const phase = stopped ? "Cancelled" : end <= at ? "Ended" : start <= at ? "In progress" : !open ? "Signups closed"
     : e.openInterest ? "Signups open" : left(e) === Infinity ? "Open signup" : left(e) ? left(e) + (left(e) === 1 ? " signup left" : " signups left") : "Signups full";
   const place = e.mine?.decision, own = e.mine && ({yes:"Yes", tentative:"Tentative", no:"No"})[e.mine.status];
@@ -106,11 +107,11 @@ function raidRow(h, item, at, discordEventLink) {
         (e.capacity === null ? "No player limit" : e.capacity + " players") +
         (e.openInterest && open ? " · Leader selects seats" : "")}),
       !e.scheduleOnly&&e.raidMeta?.channel?h("span",{class:"rp-host",text:e.raidMeta.channel}):null,
-      e.scheduleOnly ? null : h("div",{class:"rp-numbers"},h("strong",{text:c.yes+" Yes"}),h("span",{text:c.tentative+" tentative"}),
-        h("span",{text:c.no+" no"}),h("span",{text:c.confirmed==null?(c.accepted||0)+" accepted by organizer":c.confirmed+" confirmed"}),
+      e.scheduleOnly ? null : h("div",{class:"rp-numbers"},h("strong",{text:replies.yes+" Yes"}),h("span",{text:replies.tentative+" tentative"}),
+        h("span",{text:replies.no+" no"}),h("span",{text:c.confirmed==null?(c.accepted||0)+" accepted by organizer":c.confirmed+" confirmed"}),
         c.waitlisted>0?h("span",{text:c.waitlisted+" waitlisted"}):null,
         c.provisional>0?h("span",{text:c.provisional+" accepted tentative"}):null,
-        c.earlier>0?h("span",{text:c.earlier+" before time change"}):null),
+        replies.earlier>0?h("span",{text:replies.earlier+" before time change"}):null),
       e.capacity ? h("progress",{class:"rp-used",value:String(e.capacity-left(e)),max:String(e.capacity),
         "aria-label":(e.capacity-left(e))+" of "+e.capacity+(e.openInterest?" roster seats assigned":" signup places used")}) : null,
       !e.scheduleOnly&&!stopped&&end>at?roleBars357(h,e):null,

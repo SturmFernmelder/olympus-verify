@@ -8,6 +8,7 @@ export async function checkRoster357(root, check) {
     details:'Leave <strong>text</strong> as text.',roleTargets:{tank:1,healer:2,damage:7}};
   const href='https://discord.com/events/1578862258392408185/1234567890123456789';
   const party={...e,isRaid:false,canManage:false,title:'Beach party',discordEventUrl:href,
+    counts:{...e.counts,earlier:2,currentReplies:{yes:6,no:0,tentative:1,earlier:3,byRole:{tank:1,healer:1,damage:3}}},
     details:'Transmog competition\nPvP event\nSimon says event\nThen at the end we try to kill Anacronos\n\n🎮 Trivia\n'+e.details};
   const item=eventCard(party,true),detail=eventCard(party,false);
   app.append(item,detail);
@@ -65,6 +66,11 @@ export async function checkRoster357(root, check) {
     throw Error('Unexpected event request');
   }});
   const agenda=app.querySelector('.rp-event');
+  check('the list, agenda and detail separate all earlier replies while retaining signup capacity',
+    item.textContent.includes('6 yes of 10 places, 1 tentative, 0 no')&&item.textContent.includes('tanks 1, healers 1, damage 3')&&
+    detail.querySelector('.rp-stats').textContent.includes('Yes replies6Tentative1No replies0')&&detail.textContent.includes('3 signup places')&&
+    agenda.querySelector('.rp-numbers').textContent.includes('6 Yes1 tentative0 no')&&
+    [item,detail,agenda].every(card=>card.textContent.includes('3 before time change')));
   check('the member agenda keeps its Olympus RSVP distinct from the Discord event',
     follows(agenda)&&agenda.textContent.includes('Created by Fixture lead')&&agenda.querySelector('.rp-bottom a').hash==='#/community/calendar/'+party.id &&
     agenda.scrollWidth<=agenda.clientWidth+1);

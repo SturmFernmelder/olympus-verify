@@ -2,6 +2,7 @@
 
 ## Build .417 — Guild sign-in and event help · 27 December 2026
 
+- On a moved test date, compare the calendar list, agenda and event summary with the roster. Check that earlier Yes, Tentative and No replies appear once under the previous time. Verify current Yes roles, confirmed roles and held places separately. Restore the previous Worker and its matching assets if the totals disagree.
 - Review upcoming Forever dates in the private raid hub. The title should open the same event, with raid readiness guidance for raids and reservation help for community events. Verify moved dates still ask for a fresh reply, closed dates offer no new signup, and cancelled or past cards omit the new guidance. Compare the roster and deadline against the same date. No change to public posts, reminders or saved replies.
 
 - Check the normal sign-in page and an event return link. For a missing membership, incomplete screening or denied entry, verify the guidance points to Olympus Forever #tickets and names Verification or guild help. Confirm the destination as a member without creating a ticket. Keep sign-in URLs and codes private.
