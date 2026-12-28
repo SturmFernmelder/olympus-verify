@@ -37,7 +37,9 @@ export function availabilityModal331(i:Interaction,a:GuildActor219){
  if(i.channel_id!==FOREVER_RAID_CHANNEL) return null;
  const field=(custom_id:string,label:string,max_length:number,placeholder:string,style=1)=>({type:1,components:[{type:4,custom_id,label,style,max_length,placeholder,required:true}]});
  if(p.action==='plan')return {type:9,data:{title:'Schedule · '+format(p.start),custom_id:code(a,'book',p.track,p.revision)+':'+p.start,
-  components:[field('title','Raid title',80,'Guild raid'),field('minutes','Duration in minutes (15–720)',3,'120'),field('consent','Type SCHEDULE to create the calendar event',8,'SCHEDULE')]}};
+  components:[field('title','Raid title',80,'Guild raid'),field('minutes','Duration in minutes (15–720)',3,'120'),
+    field('capacity','Roster seats (1–100)',3,'20'),field('details','Public notes (Discord Events and posts)',500,'Where to meet and what to bring',2),
+    field('consent','Type SCHEDULE to create the calendar event',8,'SCHEDULE')]}};
  const send=p.action==='form';
  return {type:9,data:{title:send?'Publish a '+tracks[p.track]+' raid poll':'Recover original poll',custom_id:code(a,send?'send':'recover',p.track,p.revision),
   components:send?[field('dates','2–10 start times, one per line (UTC)',210,'2027-02-03 19:30\n2027-02-05 19:30',2),
@@ -48,7 +50,7 @@ function fields(i:Interaction,keys:string[]){
  if(i.type!==5||i.data?.components?.length!==keys.length)throw Error('Complete the current poll form.');
  const values:Record<string,string>={};
  for(const r of i.data.components){
-  const f=r.components?.[0];if(r.type!==1||r.components?.length!==1||f?.type!==4||typeof f.custom_id!=='string'||!keys.includes(f.custom_id)||Object.hasOwn(values,f.custom_id)||typeof f.value!=='string'||f.value.length>210)throw Error('Complete the current poll form.');
+  const f=r.components?.[0];if(r.type!==1||r.components?.length!==1||f?.type!==4||typeof f.custom_id!=='string'||!keys.includes(f.custom_id)||Object.hasOwn(values,f.custom_id)||typeof f.value!=='string'||f.value.length>(f.custom_id==='details'?500:210))throw Error('Complete the current poll form.');
   values[f.custom_id]=f.value.trim();
  }
  return values;
@@ -187,13 +189,13 @@ export async function availability331(env:Env,a:GuildActor219,i:Interaction):Pro
   const selected=c.action==='book'?c.start:i.type===3&&i.data?.component_type===3&&i.data.values?.length===1&&/^\d{10}$/.test(i.data.values[0]!)?Number(i.data.values[0]):0;
   if(!winners.includes(selected))throw Error('Discord must confirm this future date as a top choice on the finalized poll. Reopen the results.');
   if(c.action==='choose')return {content:'Private raid draft for '+discordDate397(selected)+' ('+format(selected)+'). '+max+' vote'+(max===1?'':'s')+'.'+
-    (winners.length>1?' Other dates tied for first.':'')+' Review the title and duration to create the event. Each attendee signs up for the new raid separately.',
+    (winners.length>1?' Other dates tied for first.':'')+' Enter the title, duration, roster size and public notes. Each attendee signs up separately. A public raid also opens one thread in #raid-signups, creates a Discord Event and notifies everyone once in #raid-announcements.',
     components:[row(button('Schedule selected date…',code(a,'plan',track,c.revision)+':'+selected,1)),home(a)]};
-  const data=fields(i,['title','minutes','consent']);
-  if(data.consent!=='SCHEDULE'||!/^\d{2,3}$/.test(data.minutes!))throw Error('Enter a duration and type SCHEDULE to create the event.');
-  const event=await createCalendar219(env,a,{title:data.title,minutes:Number(data.minutes),starts:new Date(selected*1000).toISOString().replace('.000Z','Z')},
+  const data=fields(i,['title','minutes','capacity','details','consent']);
+  if(data.consent!=='SCHEDULE'||!/^\d{2,3}$/.test(data.minutes!)||!/^\d{1,3}$/.test(data.capacity!)||!data.details)throw Error('Complete every raid field and type SCHEDULE to create the event.');
+  const event=await createCalendar219(env,a,{title:data.title,minutes:Number(data.minutes),capacity:Number(data.capacity),details:data.details,starts:new Date(selected*1000).toISOString().replace('.000Z','Z')},
    {interaction:i.id,source:{poll:track,ref:value.ref,raw,until:c.until}});
-  return {content:'Scheduled '+discordDate397(selected)+'. Event ID: '+event.id+'. Open /raid list to manage signups or publish an announcement.',components:[home(a)]};
+  return {content:'Scheduled '+discordDate397(selected)+'. Event ID: '+event.id+'. Open /raid list to manage signups. Public raids post automatically.',components:[home(a)]};
  }
  const controls:Button[]=[],options:HubRow222[]=[];
  const lines=[tracks[track]+' raid availability'];

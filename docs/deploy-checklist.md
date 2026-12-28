@@ -1,13 +1,24 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
-## Build .417 — Guild sign-in and event help · 27 December 2026
+## Build .419 — Calendar replies, sign-in and event help · 28 December 2026
 
-- On a moved test date, compare the calendar list, agenda and event summary with the roster. Check that earlier Yes, Tentative and No replies appear once under the previous time. Verify current Yes roles, confirmed roles and held places separately. Restore the previous Worker and its matching assets if the totals disagree.
+- On a moved test date, compare the calendar list, agenda and event summary with the roster. Check that earlier Yes, Tentative and No replies appear once under the previous time. Verify current Yes roles, confirmed roles and held places separately.
 - Review upcoming Forever dates in the private raid hub. The title should open the same event, with raid readiness guidance for raids and reservation help for community events. Verify moved dates still ask for a fresh reply, closed dates offer no new signup, and cancelled or past cards omit the new guidance. Compare the roster and deadline against the same date. No change to public posts, reminders or saved replies.
-
 - Check the normal sign-in page and an event return link. For a missing membership, incomplete screening or denied entry, verify the guidance points to Olympus Forever #tickets and names Verification or guild help. Confirm the destination as a member without creating a ticket. Keep sign-in URLs and codes private.
 - Check that only the two existing refusal pages with account data controls retain that privacy link. Test the separate login and privacy redirects on the canonical host with approved test accounts. No change to eligibility, Discord callbacks, permissions, storage or configuration.
-- If the help destination or text is incorrect, restore the previously qualified Worker with its bindings intact.
+- Release the Worker and matching assets together, preserving the .418 reliability changes and current bindings. No new migration or command registration. If the totals or help links are incorrect, restore the reviewed .418 Worker and matching assets with their bindings intact.
+
+## Build .418 — Raid menu and RSVP recovery · 28 December 2026
+
+- Both private menu failures and the seat confirmation POST on .417 hit a D1 overload during the schema check. The immediate event GET then hit the same condition reading the signed-in account. Verify the two menu paths under delayed and unavailable D1 and Discord, including replay, expiry and subject rotation. Check the website proof retries on a real local D1. Never replay the offer, RSVP, claim, or Discord edit.
+- Deploy the exact Worker and assets with the current bindings and schedules. No migration, feature switch, slash registration or announcement. Compare the original signup and event fingerprints before and after the rollout. Check public routes, first scheduled callback, privacy marker and protected blank note.
+- Use only a Fernmelder staff preview marked TEST ONLY. Confirm scheduling, assignments, separate acceptance and readback across the two clients. Cancel just the preview and verify there were no publication or mention jobs. If needed, roll back to the reviewed .417 Worker and assets with their matching source binding. Retain all original replies, dates and receipts.
+
+## Build .417 — Shared raid applications · 27 December 2026
+
+- Deploy the Worker and assets together with existing variables. No database migration, Discord registration or existing-date backfill. Check the calendar, forum, announcement and native delivery flags. Review open jobs before rollout.
+- Verify both forms and organizer authorization with isolated Workerd D1 fixtures, including incomplete older applications, automatic offers, private notices and receipt matching. In production inspect availability, existing signup fingerprints, deployed module, public probes, scheduled audit and RT-16. Do not create test dates or send mentions.
+- Restore the archived .416 code and assets if needed, preserving provider custody. Inspect queued raid-approval417 entries and any uncompleted automatic posts before resuming. Do not replay claimed or uncertain sends.
 
 ## Build .416 — Raid start changes and reconfirmation · 22 December 2026
 

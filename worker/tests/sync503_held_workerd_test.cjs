@@ -53,8 +53,8 @@ function auditTransport(v,route,retry=false){
  if(!Array.isArray(v.wires))return;
  for(const w of v.wires){assert.equal(w.transportAttempts,1,'one binding transport attempt');assert.ok(Number.isInteger(w.statements)&&w.statements>0&&w.statements<=100,'actual native statement ceiling');assert.ok(w.nativeSends===0||w.nativeSends===1,'one actual native send per attempt');}
  if(v.fault){
-  const affected=v.wires.filter(w=>w.injected!==null);assert.equal(affected.length,v.fault.kind==='persistent'?2:1,'only expected groups affected');
-  if(retry)assert.equal(v.fault.target,'user','only session gate SELECT may repeat');
+  const affected=v.wires.filter(w=>w.injected!==null);assert.equal(affected.length,v.fault.kind==='persistent'?1+Number(retry):1,'only expected groups affected');
+  if(retry)assert.ok(['user','schema'].includes(v.fault.target),'only session or schema SELECT may repeat');
   assert.equal(v.wires.filter(w=>w.kind===v.fault.target).length,v.fault.nth+Number(retry),'exact expected groups including any independent handler check');
   const sent=['rotate','mutate','witness','commit-reject','commit-invalid','missing-table'].includes(v.fault.kind);
   assert.equal(affected[0].nativeSends,sent?1:0,'real provider send count, distinct from an injected refusal');
@@ -74,11 +74,13 @@ function closedLine(line){
  switch(a[0]){
   case 'privacy request held':return line.level==='error'&&a.length===5&&['site_session','subject_generation'].includes(a[1])&&HELD.has(a[2])&&GROUPS.has(a[3])&&ELAPSED.has(a[4]);
   case 'request held':return line.level==='error'&&(a[1]==='site'?a.length===6&&GROUPS.has(a[4])&&ROUTES.has(a[5]):a[1]==='write_admission'&&a.length===5&&ROUTES.has(a[4]))&&REF.test(a[2])&&HELD.has(a[3]);
-  case 'site access unavailable':return line.level==='error'&&(a.length===4||a.length===6&&['page','planner'].includes(a[4])&&(HELD.has(a[5])||a[5]==='sqlite_missing_table'))&&['current_user','membership'].includes(a[1])&&REF.test(a[2])&&HELD.has(a[3]);
-  case 'site access reference':return line.level==='error'&&a.length===4&&/^[0-9a-f]{8}$/.test(a[1])&&['page','planner'].includes(a[2])&&['session_proof','session_select','session_retry','membership','config','timeout','discord_read','discord_limited','discord_denied','membership_write'].includes(a[3]);
-  case 'site session retry':return line.level==='info'&&a.length===4&&['page','planner'].includes(a[1])&&(RETRYABLE.has(a[2])||['sqlite_busy','sqlite_locked'].includes(a[2]))&&['read','failed'].includes(a[3]);
+  case 'site access unavailable':return line.level==='error'&&(a.length===4||a.length===6&&['page','planner','calendar'].includes(a[4])&&(HELD.has(a[5])||a[5]==='sqlite_missing_table'))&&['current_user','membership'].includes(a[1])&&REF.test(a[2])&&HELD.has(a[3]);
+  case 'site access reference':return line.level==='error'&&a.length===4&&/^[0-9a-f]{8}$/.test(a[1])&&['page','planner','calendar'].includes(a[2])&&['session_proof','session_select','session_retry','membership','config','timeout','discord_read','discord_limited','discord_denied','membership_write'].includes(a[3]);
+  case 'site session retry':return line.level==='info'&&a.length===4&&['page','planner','calendar'].includes(a[1])&&(RETRYABLE.has(a[2])||['sqlite_busy','sqlite_locked'].includes(a[2]))&&['read','failed'].includes(a[3]);
   case 'unhandled':return line.level==='error'&&a.length===5&&/^[0-9a-f]{8}$/.test(a[1])&&ROUTES.has(a[2])&&REF.test(a[3])&&HELD.has(a[4]);
   case 'schema check failed':return line.level==='error'&&a.length===3&&REF.test(a[1])&&HELD.has(a[2]);
+  case 'raid proof overload':return line.level==='warn'&&a.length===5&&['schema','session','privacy'].includes(a[1])&&REF.test(a[2])
+   &&['resource_window','queue_timeout','queue_full','storage_overloaded'].includes(a[3])&&['retry','held'].includes(a[4]);
   case 'proof cost':return line.level==='log'&&a.length===3&&DURATION.has(a[1])&&ROWS.has(a[2]);
   default:return false;
  }
@@ -372,6 +374,64 @@ console.log('\n== signed-in page and planner recovery through the original gate 
  const refusal=await gate('reject','Network connection lost.',healthy.wires.filter(w=>w.kind==='user').length,postSpec);
  check('recovered planner POST still enforces the original origin check',refusal.status===403&&JSON.parse(refusal.body).error==='bad_origin'&&refusal.body===healthy.body
    &&retryLine(refusal,'planner','storage_network','read'),explain(refusal));
+ // .418. The offer POST and the event readback both authenticate twice.
+ // Fail each SELECT separately before dispatch. Preserve all later checks
+ // and compare every other D1 group with the healthy native request.
+ for(const [scope,spec] of [
+  ['planner',{method:'POST',path:'/api/community/raid-planning',body:'{"action":"confirmSeat374"}'}],
+  ['calendar',{method:'GET',path:'/api/community/event?id='+('A'.repeat(22))}],
+  ['calendar',{method:'PUT',path:'/api/community/events/rsvp',body:'{}'}],
+  ['calendar',{method:'POST',path:'/api/community/events/decide',body:'{}'}]
+ ]){
+  const request={...spec,headers:{Cookie:cookie}};
+  const expected=await run(request), users=expected.wires.filter(w=>w.kind==='user').length;
+  const unaffected=v=>JSON.stringify(v.wires.filter(w=>!w.injected));
+  check('raid admission has two independent checks '+spec.path,users===2&&expected.status<500,explain(expected));
+  for(const nth of [1,2]){
+   const v=await run({...request,fault:{target:'user',nth,kind:'reply',message:'Network connection lost.'+SECRET}},users+1-nth);
+   check('one recovered session SELECT preserves the route and its guards '+spec.path+' read '+nth,
+      v.status===expected.status&&v.body===expected.body&&retryLine(v,scope,'storage_network','read')
+      &&unaffected(v)===unaffected(expected)&&!v.setCookies.length,explain(v));
+  }
+ }
+ const readback={path:'/api/community/event?id='+('R'.repeat(22)),method:'GET'};
+ // .417 live sequence. The schema SELECT for the confirm POST failed,
+ // then the calendar's session SELECT was refused on the very next GET.
+ const busy='D1 DB is overloaded.',windowMessage=busy+' Too many resources consumed within a 10 second window';
+ const overload=(v,phase,cause,outcome)=>v.logs.filter(l=>l.args[0]==='raid proof overload'&&l.args[1]===phase
+  &&l.args[3]===cause&&l.args[4]===outcome).length;
+ for(const [spec,target,message,cause] of [
+  [postSpec,'schema',busy+' Too many requests queued.','queue_full'],
+  [readback,'user',busy+' Requests queued for too long.','queue_timeout'],
+  [postSpec,'user',busy,'storage_overloaded'],
+  [readback,'schema',windowMessage,'resource_window']
+ ]){
+  const request={...spec,headers:{Cookie:cookie}};
+  const expected=await run(request);
+  const v=await run({...request,fault:{target,nth:1,kind:'reply',message:message+SECRET}},expected.wires.filter(w=>w.kind===target).length);
+  check('a D1 '+cause+' on the '+target+' proof recovers before dispatch '+spec.path,
+    expected.status<500&&v.status===expected.status&&v.body===expected.body&&JSON.stringify(v.wires.filter(w=>!w.injected))===JSON.stringify(expected.wires)
+    &&overload(v,target==='user'?'session':'schema',cause,'retry')===1,explain(v));
+ }
+ const windowFault=await gate('persistent',windowMessage,3,readback);
+ check('a full 10-second D1 window stops after three delayed session retries without losing the sign-in',
+   windowFault.status===503&&windowFault.body===SITE_ACCESS&&windowFault.wires.length===4&&!windowFault.setCookies.length
+   &&correlated(windowFault,'calendar','session_retry')&&overload(windowFault,'session','resource_window','retry')===3
+   &&overload(windowFault,'session','resource_window','held')===1,explain(windowFault));
+ const schemaFault=await run({...postSpec,headers:{Cookie:cookie},fault:{target:'schema',nth:1,kind:'persistent',message:busy}},true);
+ check('a second schema overload holds the planner POST without reaching its handler',schemaFault.status===503&&schemaFault.body===WRITE_HELD
+  &&schemaFault.wires.length===3&&overload(schemaFault,'schema','storage_overloaded','held')===1,explain(schemaFault));
+ const failedProof=await gate('proof0','',false,readback);
+ check('a refused epoch never triggers an overload retry',failedProof.status===503&&failedProof.wires.length===1
+  &&correlated(failedProof,'calendar','session_select')&&failedProof.logs.every(l=>l.args[0]!=='raid proof overload'),explain(failedProof));
+ const persistentRead=await gate('persistent','Network connection lost.',true,readback);
+ check('persistent event read issue stops before any handler and has a private reference',
+  persistentRead.status===503&&persistentRead.body===SITE_ACCESS&&persistentRead.wires.length===2
+  &&correlated(persistentRead,'calendar','session_retry'),explain(persistentRead));
+ const revoked=await gate('rotate-reject',busy,true,readback);
+ check('session rotation prevents the event read after an overload',revoked.status===401
+  &&JSON.parse(revoked.body).error==='signed_out'&&overload(revoked,'session','storage_overloaded','retry')===1,explain(revoked));
+ cookie=await signIn();
  const rotated=await gate('rotate-reject','Network connection lost.',true);
  check('a real session rotation before retry returns signed-out HTML and no private bytes',rotated.status===200
    &&rotated.body.includes('Sign in with Discord')&&!rotated.body.includes('id="boot"')&&retryLine(rotated,'page','storage_network','read'),explain(rotated));

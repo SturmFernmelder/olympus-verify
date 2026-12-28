@@ -2,7 +2,7 @@ import {whisperInstructions} from '../src/relays';
 import {serverTime394,serverSlot397,discordWindow397} from '../src/raid-server-time394';
 import {assertGuildAnswer219,executeGuildCommand219,handleGuildCommand219} from '../src/guild-commands219';
 import {captureGuildActor219} from '../src/guild-command-authority219';
-import {rsvpCalendar219} from '../src/guild-calendar219';
+import {rsvpFixture417} from './raid_applications417_runtime.mjs';
 import {effective348,prefs348} from '../src/raid-preferences348';
 import {raidModal222} from '../src/raid-hub222';
 import {FOREVER_RAID_CHANNEL,FOREVER_RAID_SIGNUPS} from '../src/forever-discord';
@@ -50,7 +50,7 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
   const tips=whisperInstructions({OFFICER_CHARACTERS:'Officer Test'},'EXAMPLE',nextDay,{online:[],known:false});
   check('verification issue distinguishes a character whisper from a Battle.net conversation',
     tips.some(line=>line.includes('Battle.net')&&line.includes('character whisper'))&&tips.includes('/w Officer Test !verify EXAMPLE'));
-  const db=env.DB,title='Local clock 380',channel_id=env.FOREVER_RAID_CHANNEL_ID;
+  const db=env.DB,title='Local clock 380',channel_id=env.FOREVER_RAID_CHANNEL_ID,delivery=env.EVENT_DISCORD_DELIVERY;
   const date=day(now()+7*86400),start=Date.parse(date+'T00:00:00Z')/1000-5400;
   const fields={title,starts:date+' 8:00 AM',minutes:'240',capacity:'20',details:'Check _this_ time\nbefore confirming.'};
   const dates=async()=> (await db.prepare("SELECT * FROM community_events WHERE title=?").bind(title).all()).results;
@@ -91,8 +91,8 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
       if(!Object.hasOwn(values,c.custom_id))throw new TypeError('Unexpected local-time field '+c.custom_id);
       return {type:1,components:[{type:4,custom_id:c.custom_id,value:values[c.custom_id]}]};
     })},form.origin));
-    const slash=(name,command)=>execute(input(2,{name,options:[{type:1,name:command,
-      options:Object.entries(fields).map(([name,value])=>['minutes','capacity'].includes(name)?
+    const slash=(name,command,data=fields)=>execute(input(2,{name,options:[{type:1,name:command,
+      options:Object.entries(data).map(([name,value])=>['minutes','capacity'].includes(name)?
         {name,type:4,value:Number(value)}:{name,type:3,value})}]}));
     const picker=async id=>{
       const home=await execute(input(2,{name:'raid',options:[{type:1,name:'hub',options:id?[{type:3,name:'find',value:id}]:[]}]}));
@@ -110,6 +110,7 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
   const {click,picker,choose,modal,submit,slash,select}=controls(env,o);
   const confirm=/^Confirm raid/,open=/^Use zone/;
   try{
+    env.EVENT_DISCORD_DELIVERY='on';
     const initial=await picker(),more=await click(initial,/^Next/),back=await click(more,/^Previous/);
     check('local scheduling starts with a reversible 25-zone picker and does not create an event',
       zones(initial).length===25&&zones(more).every(z=>!zones(initial).includes(z))&&
@@ -117,6 +118,12 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     const direct=await slash('raid','schedule'),alias=await slash('event','create');
     check('both slash commands preview local times in the default zone with no silent insert',
       [direct,alias].every(p=>stamp(p,start+9.5*3600)&&!!button(p,confirm))&&!(await dates()).length);
+    const missing=await slash('raid','schedule',{title,starts:date+'T18:00:00Z',minutes:'120'});
+    const incomplete=await modal(missing,open);
+    check('an ISO command with no seats or details opens the required form before any public write',
+      !button(missing,confirm)&&rows(incomplete).length===5&&rows(incomplete).every(field=>field.required)&&!(await dates()).length);
+    check('both previews explain public posting before the organizer confirms',
+      [direct,alias].every(p=>['#raid-signups','#raid-announcements','Discord Events'].every(n=>p.embeds[0].description.includes(n))));
     const changeZone=await click(direct,/^Change zone/);
     const darwin=await choose(changeZone,'Darwin','Australia/Darwin');
     const form=await modal(darwin,open),prefill=Object.fromEntries(rows(form).map(c=>[c.custom_id,c.value]));
@@ -213,7 +220,7 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     const web=await api(cookie,'/raid-schedule?id='+id,null,'GET',env);
     check('the website reads exactly the raid time confirmed in Discord',
       web.status===200&&web.data.raids.some(e=>e.id===id&&Date.parse(e.startsAt)/1000===start&&Date.parse(e.endsAt)/1000===start+14400));
-    check('one participant signs up before a local edit',await rsvpCalendar219(env,r,id,1,'healer'));
+    check('one participant signs up before a local edit',await rsvpFixture417(env,r,id,1,'healer'));
 
     const london=Math.max(transition(2,8),transition(10,6))+3600>now()+365*86400;
     const zone=london?'Europe/London':'America/Chicago';
@@ -252,12 +259,15 @@ export async function checkLocalTime380(env,check,o,r,api,cookie){
     check('the repeated-hour edit queues the chosen instant for existing RSVPs',
       !!await db.prepare("SELECT 1 FROM site_settings WHERE key='raid-move416:'||?1 AND value->>'start'=?2 AND value->>'previous'=?3")
         .bind(id,second,start).first());
-    check('scheduling and editing do not arm a regular reminder, announcement, native listing or signup post',
-      !await db.prepare("SELECT 1 FROM community_event_deliveries WHERE event_id=?1 UNION ALL SELECT 1 FROM community_event_reminders WHERE event_id=?1 UNION ALL SELECT 1 FROM site_settings WHERE key IN ('raid-native349:'||?1,'raid-forum342:'||?1)").bind(id).first());
+    check('one original automatic signup timer is retained for refresh and no separate manual delivery is queued',
+      !!await db.prepare("SELECT 1 FROM site_settings WHERE key='raid-forum342:'||? AND value->>'calendar417'=1 AND value->>'state'='queued'").bind(id).first()&&
+      !await db.prepare("SELECT 1 FROM community_event_deliveries WHERE event_id=?1 UNION ALL SELECT 1 FROM community_event_reminders WHERE event_id=?1 UNION ALL SELECT 1 FROM site_settings WHERE key='raid-native349:'||?1").bind(id).first());
   }finally{
+    env.EVENT_DISCORD_DELIVERY=delivery;
     await db.prepare("DELETE FROM site_settings WHERE key LIKE 'raid-tools343:prefs348:%' AND updated_by=?").bind(o.id).run();
     for(const e of await dates())await db.batch([
       db.prepare("DELETE FROM site_settings WHERE key='raid-move416:'||?").bind(e.id),
+      db.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(e.id),
       ...['community_event_signups','community_event_changes','community_events']
         .map(t=>db.prepare('DELETE FROM '+t+' WHERE '+(t==='community_events'?'id':'event_id')+'=?').bind(e.id))]);
   }

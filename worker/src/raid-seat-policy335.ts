@@ -1,4 +1,6 @@
 import type {Env} from './env';
+import {queueApproval417} from './raid-approval-queue417';
+import {offerSql374} from './raid-offers374';
 import {APPLICATION_SPECS_219} from './application-specs219';
 import {eventParticipantSql226} from './guild-event-owner226';
 import {guildActorBatch219,type GuildActor219} from './guild-command-authority219';
@@ -122,13 +124,24 @@ export function guildSeatStatements335(env:Env,event:string,member:string,proof:
  const change=env.DB.prepare(`WITH candidates AS MATERIALIZED (
  SELECT e.id event,s.discord_id member,e.capacity-${legacyPlaces392('e.id','s.discord_id')} AS capacity,e.starts_at starts,s.raid_role role,d.class_name cls,d.spec,${seatPolicySql335('e.id')} policy
  FROM community_event_signups s JOIN community_events e ON e.id=s.event_id LEFT JOIN raid_signup_details333 d ON d.event_id=e.id AND d.discord_id=s.discord_id
- WHERE e.id=?1 AND s.discord_id=?2 AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at>unixepoch() AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND ${auth} AND ${mode}),
+ WHERE e.id=?1 AND s.discord_id=?2 AND e.op_id NOT LIKE 'team316:%' AND e.status='scheduled' AND e.starts_at>unixepoch() AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND ${auth} AND ${mode}
+ AND NOT ${offerSql374('s','e.starts_at')}),
  verdict AS MATERIALIZED (SELECT ${decision} val FROM candidates c WHERE policy IS NOT NULL)
  UPDATE community_event_signups SET (status,decision,decided_by,decided_at,decision_revision)=
- (SELECT CASE WHEN val='accepted' THEN 'yes' ELSE 'tentative' END,val,NULL,CASE WHEN val IS NOT NULL THEN unixepoch() END,decision_revision+1 FROM verdict)
+ (SELECT CASE WHEN val='accepted' AND NOT EXISTS(
+    SELECT 1 FROM community_events g WHERE g.id=?1 AND (g.op_id=g.id OR g.op_id GLOB 'series336:*')
+   ) THEN 'yes' ELSE 'tentative' END,val,NULL,CASE WHEN val IS NOT NULL THEN unixepoch() END,decision_revision+1 FROM verdict)
  WHERE event_id=?1 AND discord_id=?2 AND EXISTS(SELECT 1 FROM verdict)`).bind(event,member,detailRevision||proof);
  const mark=env.DB.prepare(`INSERT INTO community_event_changes(event_id,actor,action,at,fields) SELECT s.event_id,s.discord_id,'updated',unixepoch(),json_array('autoSeat335',s.decision_revision) FROM community_event_signups s
  WHERE s.event_id=?1 AND s.discord_id=?2 AND changes()=1 AND s.decision IN('accepted','bench') AND s.decided_by IS NULL`).bind(event,member);
  const cleanup=env.DB.prepare(`DELETE FROM community_event_changes AS h WHERE h.event_id=?1 AND h.actor=?2 AND ${autoMark} AND NOT EXISTS(SELECT 1 FROM community_event_signups s WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision IS NOT NULL AND s.decided_by IS NULL AND s.decision_revision=json_extract(h.fields,'$[1]'))`).bind(event,member);
- return [change,mark,cleanup];
+ // An automated selection offers the place. The applicant confirms it
+ // with the same controls and deadline as a manual organizer decision.
+ const offer=env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields)
+   SELECT e.id,'updated',s.discord_id,s.decided_at,json_array('raidOffer374',s.decision_revision,e.starts_at)
+   FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
+   WHERE changes()=1 AND e.id=?1 AND s.discord_id=?2 AND (e.op_id=e.id OR e.op_id GLOB 'series336:*')
+    AND s.decision='accepted' AND s.status='tentative' AND s.rsvp_starts_at=e.starts_at
+    AND s.decided_by IS NULL AND ${markerMatches}`).bind(event,member);
+ return [change,mark,offer,queueApproval417(env,event),cleanup];
 }

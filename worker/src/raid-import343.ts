@@ -1,3 +1,4 @@
+import {continueApplication417} from './raid-application417';
 import {modeOf,transitionMode356} from './raid-transition356';
 import type {Env} from './env';
 import {now} from './db';
@@ -216,6 +217,7 @@ export async function signupImport343(env:Env,a:GuildActor219,e:CalendarEvent219
  if(value!=='view'&&!page&&!planning){
    if(!mine||!ref.valid||existing?.results.length)stale343();
    await ref.assert('r',mine);
+   if(e.guild_raid&&mine!=='absent')return continueApplication417(env,e.id,mine);
    if(!await rsvpCalendar219(env,a,e.id,e.revision,mine,ref.valid.nonce))throw new OpsInput343('Your current response could not be added. Check signup capacity, deadline and your existing RSVP before trying again.');
    return {title,lines:['Saved your '+mine+' response. The organizer still controls seat assignments. The original signup is unchanged.']};
  }

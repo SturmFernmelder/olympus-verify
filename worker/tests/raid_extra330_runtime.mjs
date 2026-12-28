@@ -21,7 +21,7 @@ export async function checkExtraRaid330(env,check,organizer,member){
  check('sum of native signup role targets cannot exceed signup capacity',await refuses(()=>submit(l,edit,{...settings,capacity:'1'})));
  const saved=await submit(l,edit,settings);
  check('only one organizer can overwrite a reviewed template revision',await refuses(()=>submit(l,edit,{...settings,minutes:'200'})));
- const schedule=modal(l,id(saved,'Schedule from template…')),fields={title:'Organized from template',starts:new Date((at+86000)*1000).toISOString().replace('.000Z','Z'),details:''};
+ const schedule=modal(l,id(saved,'Schedule from template…')),fields={title:'Organized from template',starts:new Date((at+86000)*1000).toISOString().replace('.000Z','Z'),details:'Meet outside.'};
  const first=await submit(l,schedule,fields),replay=await submit(l,schedule,fields);
  const event=first.content.split(' · ').at(-1);
  const record=await env.DB.prepare('SELECT capacity,duration_min,role_targets FROM community_events WHERE id=?').bind(event).first();
@@ -37,4 +37,5 @@ export async function checkExtraRaid330(env,check,organizer,member){
  check('organizer statistics are aggregated without member IDs or names',stats.content.includes('retained guild events')&&!stats.content.includes(member)&&!stats.content.includes(organizer));
  const raw=await env.DB.prepare("SELECT value FROM site_settings WHERE key LIKE 'raid-signup-template330:%'").first();
  check('persistent guild templates contain only numeric signup settings and revision',!raw.value.includes(member)&&!raw.value.includes(organizer)&&!raw.value.includes(fields.title));
+ await env.DB.batch([event,other].map(key=>env.DB.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(key)));
 }

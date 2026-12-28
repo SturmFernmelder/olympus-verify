@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {advanceNative349,ensureNative384,native349,nativeLink384} from '../src/raid-native349';
 import {checkNative384} from './raid_native384_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
@@ -32,6 +33,12 @@ async function checkDelayedCreation(env,check,o,at,before,older){
   // first publication. Isolate the minute signal and restore that fixture.
   const other=await db.prepare(`UPDATE community_events SET publication_closed=1
     WHERE title='Final poll raid' AND status='scheduled' AND publication_closed=0 RETURNING id`).all();
+  // Earlier synthetic seat and transfer tests delete their dates without
+  // running a sweep. Drain just those orphaned approval timers so this
+  // assertion observes real delivery signals for every remaining date.
+  await db.prepare(`DELETE FROM site_settings WHERE key GLOB 'raid-approval417:*'
+    AND NOT EXISTS(SELECT 1 FROM community_event_changes h JOIN community_events e ON e.id=h.event_id
+      WHERE site_settings.key='raid-approval417:'||h.id)`).run();
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'Delayed date','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
   try{
@@ -190,7 +197,7 @@ async function checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'First ascent','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,start,o.id,at).run();
   try{
-    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',raidRole:'healer',revision:0},'PUT',env);
+    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',...applicationFixture417('healer'),eventRevision:1,revision:0},'PUT',env);
     const original=await signups(),before=await provider('limited-readback');
     const creation=await ensureNative384(env,id,1),post=await receipt();
     check('A successful POST awaiting its GET holds one listing with an existing signup',

@@ -1,3 +1,4 @@
+import {finishApplication417} from './raid_applications417_runtime.mjs';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {communityScopedExportPlan} from '../src/community-data-registry';
@@ -25,7 +26,7 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  overview=await click(officer,saved,'Signup details & targets');
  let own=await click(member,await event(member,'roster',rev),'Class, spec & organizer note');
  check('native member and organizer see current event targets',own.embeds[0].description.includes('Priest / Holy × 2')&&overview.embeds[0].description.includes('0 / 2 assigned'));
- const start=await signup(),picker=find(own,'Choose the class you plan to play'),priest=picker.options.find(c=>c.label==='Priest');
+ const start=await signup(),startDetails=(await details())??{revision:0},picker=find(own,'Choose the class you plan to play'),priest=picker.options.find(c=>c.label==='Priest');
  const withSpecs=await send(member,picker.custom_id,priest.value),specs=find(withSpecs,'Choose your Priest specialization');
  own=await send(member,specs.custom_id,specs.options.find(c=>c.label==='Holy').value);
  check('native class-bound spec picker rejects another class spec and saves declared specialization',await held(()=>send(member,specs.custom_id,'protection'))&&(await details()).spec==='holy');
@@ -33,7 +34,7 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  const conflicting=await Promise.all([submit(member,notef,'Raid note one'),submit(member,notef,'Raid note two')]);
  const row=await details(),mineConfirmed=conflicting.filter(v=>v.content==='Your signup details were saved.').length;
  overview=await click(officer,await event(officer,'roster',rev),'Signup details & targets');
- check('two edits race safely and an event organizer sees only the accepted optional note',mineConfirmed===1&&row.revision===2&&JSON.stringify(overview).includes(row.note));
+ check('two edits race safely and an event organizer sees only the accepted optional note',mineConfirmed===1&&row.revision===startDetails.revision+2&&JSON.stringify(overview).includes(row.note));
  const copy=async(a)=>{const plan=communityScopedExportPlan(env,a.id,['events']);return plan.shape(await db.batch(plan.statements));};
  const ownCopy=await copy(member),officerCopy=await copy(officer);
  check('individual account copies retain the actual member class/spec and note only for their owner',
@@ -51,9 +52,9 @@ export async function checkSignupDetails333(env,check,officer,member,id,initialR
  const afterWithdrawal=await signup(),survivor=await details();
  check('withdrawal immediately removes the private note and class and releases any assigned place',!survivor&&afterWithdrawal.status==='no'&&afterWithdrawal.decision===null&&next.content.startsWith('Your withdrawal was recorded.'),
    {status:afterWithdrawal.status,decision:afterWithdrawal.decision,detailsExist:!!survivor,confirmed:next.content});
- await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'healer');
+ await finishApplication417(env,member,await send(member,find(await event(member,'roster',rev),'Your signup preference').custom_id,'healer'),'healer',{signupSpec:'discipline'});
  own=await click(member,await event(member,'roster',rev),'Class, spec & organizer note');
- check('rejoining does not restore the old note or specialization',!JSON.stringify(own).includes(row.note)&&JSON.stringify(own).includes('Undeclared'));
+ check('rejoining does not restore the old note or specialization',!JSON.stringify(own).includes(row.note)&&JSON.stringify(own).includes('Discipline'));
  const below=await editCapacity(2,rev),same=await db.prepare('SELECT revision,capacity FROM community_events WHERE id=?').bind(id).first();
  const revisedTargets=await submit(officer,modal(officer,overview,'Edit targets…'),'priest/holy=2');
  const within=await editCapacity(2,rev+1);

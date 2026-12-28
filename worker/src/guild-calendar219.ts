@@ -24,6 +24,8 @@ import { attendanceUnlocked219, markerPrefix219, rsvpPreferenceSql219, RSVP_CHOI
 import {checkedSeatPolicy335,saveSeatSnapshot335,seatPolicySql335} from './raid-seat-policy335';
 
 import {formSql338,formSnapshot338,readForm338} from './raid-signup-form-data338';
+import type {Application417} from './raid-application417';
+import {reserveKey343} from './raid-reserve-intent343';
 import {profileInsert349,type ProfileSource349} from './raid-profiles349-source';
 
 // Private card projection only. Earlier starts still count towards the signup
@@ -163,6 +165,16 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
   }
  }
  if(meta.leaderId){sourceSql+=meta.guard(14+sourceArgs.length,9);sourceArgs.push(meta.leaderId);}
+ // Automatic Titan batches and signed weekly rollover already have separate
+ // posting rules. Only a new reviewed guild date enrolls a one-off thread.
+ let forum:D1PreparedStatement[]=[];
+ if(!targeted&&a.guild===OLYMPUS_FOREVER_ID&&(preview||request||v.source381)){
+   const {calendarForum417,publicRaid417}=await import('./raid-forum342');
+   if(publicRaid417(title,meta.postId)&&(!capacity||!details.trim()))
+     throw Error('Enter public raid details and the number of roster seats.');
+   forum=await calendarForum417(env,{id,title,starts_at:startsAt,duration_min:durationMin,revision:1,
+     actor:a.id,birth:a.birth,version:a.version,generation:a.generation,retain:endsAt+EVENT_RETENTION_S},nonce,meta.postId);
+ }
  const out=await guildActorBatch219(env,a,[env.DB.prepare(`INSERT INTO community_events(id,op_id,op_hash,title,details,starts_at,duration_min,ends_at,capacity,role_targets,status,created_by,revision,nonce,created_at,updated_at,retain_until)
   SELECT ?1,?1,?2,?3,?4,?5,?6,?7,?8,?13,'scheduled',?9,1,?10,?11,?11,?12 WHERE ${guildActorFence219(env,a,9)} AND ${availableEventId398('?1')} AND ?5>${DB_NOW}${sourceSql} ON CONFLICT DO NOTHING`)
    .bind(id,hash,title,details,startsAt,durationMin,endsAt,capacity,a.id,nonce,at,endsAt+EVENT_RETENTION_S,roleTargets?JSON.stringify(roleTargets):null,...sourceArgs),historyStatement(env,id,'created',a.id,at,[],nonce),
@@ -170,6 +182,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
    ...(targeted?[markTargeted414(env,id,nonce)]:[]),
    ...(seatPolicy?[saveSeatSnapshot335(env,id,nonce,seatPolicy)]:[]),...(signupForm?[formSnapshot338(env,id,nonce,signupForm)]:[]),
    ...(profile?profile.rows(nonce):[]),
+   ...forum,
   ...(poll?[env.DB.prepare(`UPDATE site_settings SET value=json_set(value,'$.scheduled',?3),updated_at=unixepoch() WHERE key=?1 AND value=?2 AND
    EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(pollKey,poll.raw,id,nonce)]:[]),
   env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ?1,?2,'community.event_created',?3,NULL WHERE EXISTS(SELECT 1 FROM community_events WHERE id=?3 AND nonce=?4)`).bind(at,a.id,id,nonce)]);
@@ -181,7 +194,7 @@ export async function createCalendar219(env:Env,a:GuildActor219,v:Record<string,
  if(!event||(profile||preview||targeted)&&(event.revision!==1||event.status!=='scheduled'||event.starts_at!==startsAt||!event.own))throw Error('The created event readback is held. Check /raid list.');
  return event;
 }
-export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number;invitation?:string;labels?:LabelProof354}):Promise<boolean> {
+export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision:number,choice:string,importNonce?:string|{starts:number;until:number;invitation?:string;labels?:LabelProof354},application?:Application417):Promise<boolean> {
  if(!communityFeatures(env).has('events')||!(RSVP_CHOICES_219 as readonly string[]).includes(choice))throw Error('Choose Tank, Healer, Melee, Ranged, Tentative, Bench or Absent.');
  const pick=choice as RsvpChoice219,status=pick==='absent'?'no':['tentative','bench'].includes(pick)?'tentative':'yes';
  const raidRole=pick==='tank'?'tank':pick==='healer'?'healer':['melee','ranged'].includes(pick)?'damage':null;
@@ -210,8 +223,12 @@ export async function rsvpCalendar219(env:Env,a:GuildActor219,id:string,revision
    AND EXISTS(SELECT 1 FROM site_settings WHERE key='raid-tools343:transfer:'||?1
      AND json_extract(value,'$.nonce')=?18 AND json_extract(value,'$.starts')=e.starts_at AND json_extract(value,'$.retain')>unixepoch())
    AND ${cutoffSql332()}>unixepoch()`:'';
- const statements=rsvpStatements(env,{eventId:event,me:a.id,status,character:null,raidRole,keepChar:true,keepRole:false,revision:0,anyRevision:!importNonce,importPreference:labels?JSON.stringify(labels):portable?(invitation?JSON.stringify([portable.starts,portable.invitation]):String(portable.starts)):typeof importNonce==='string'?importNonce:undefined,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:portable?Math.min(portable.until,a.deadline):a.deadline,remindMention:null});
- const result=await guildActorBatch219(env,a,[...statements,
+ if(application&&(status==='no'||raidRole&&pick!==application.preference))return false;
+ const statements=rsvpStatements(env,{eventId:event,me:a.id,status,application:application&&pick==='bench'?{...application,bench:true}:application,
+   character:application?.character??null,raidRole:application?.raidRole??raidRole,keepChar:!application,keepRole:false,
+   revision:application?.signupRevision??0,anyRevision:!importNonce&&!application,
+   reserveKey:application?await reserveKey343(env,event,a.id,application.character.key):undefined,importPreference:labels?JSON.stringify(labels):portable?(invitation?JSON.stringify([portable.starts,portable.invitation]):String(portable.starts)):typeof importNonce==='string'?importNonce:undefined,eventRevision:revision,nonce,newRef:randomToken(),at,limit:scanLimit(env),fence:guildActorFence219(env,a,2)+source,sessionVersion:a.version,expiresAt:portable?Math.min(portable.until,a.deadline):a.deadline,remindMention:null});
+ const result=await guildActorBatch219(env,a,application?[...statements]:[...statements,
   env.DB.prepare(`DELETE FROM community_event_changes WHERE event_id=?1 AND actor=?2 AND ${markerPrefix219('rsvp219')} AND ${success}`).bind(event,a.id,nonce),
   env.DB.prepare(`INSERT INTO community_event_changes(event_id,action,actor,at,fields) SELECT ?1,'updated',?2,?4,?5 WHERE ${success}`).bind(event,a.id,nonce,at,JSON.stringify(['rsvp219',pick,nonce]))]);
  return (result[0]?.results[0] as {confirmed_nonce?:string}|undefined)?.confirmed_nonce===nonce;

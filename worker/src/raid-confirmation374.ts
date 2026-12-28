@@ -30,6 +30,6 @@ export async function offerControl374(env:Env,a:GuildActor219,e:CalendarEvent219
  if(offer.expired||offer.deadline<=now())return {text:'Your confirmation window has closed. Check the standby list with the organizer.',control:null};
  const body=['r222','c',e.id,e.revision.toString(36),offer.revision.toString(36),Math.min(a.deadline,offer.deadline).toString(36)].join(':');
  const custom_id=body+':'+await sign(env.COOKIE_SECRET,purpose,stamp(a,body));
- return {text:'**Seat offered** · Confirm by '+discordDate397(offer.deadline,'f')+' (<t:'+offer.deadline+':R>) or move to standby. Choose Absent to withdraw.',
-   control:{type:2 as const,style:3,label:'Confirm my seat',custom_id}};
+ return {text:'**Seat offered** · '+(offer.needsApplication?'Complete your missing raid details, then confirm by ':'Confirm by ')+discordDate397(offer.deadline,'f')+' (<t:'+offer.deadline+':R>) or move to standby. Choose Absent to withdraw.',
+   control:{type:2 as const,style:3,label:offer.needsApplication?'Complete and confirm':'Confirm my seat',custom_id}};
 }

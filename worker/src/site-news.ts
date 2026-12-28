@@ -81,10 +81,17 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
-  {build: ".417", date: "2026-12-27", lines: [
+  {build: ".419", date: "2026-12-28", lines: [
     "When a start time changes, the website calendar shows earlier replies separately. Availability and role counts reflect replies for the new time.",
     "Open a date in /raid hub for help checking a seat, preparing for a raid or finding a community event reservation.",
     "If Discord membership blocks sign-in, the site now shows how to ask for guild help and explains which link handles privacy requests.",
+  ]},
+  {build: ".418", date: "2026-12-28", lines: [
+    "Discord acknowledges private scheduling and assignment buttons while Olympus checks access. The website can retry a busy database check without submitting your RSVP twice.",
+  ]},
+  {build: ".417", date: "2026-12-27", lines: [
+    "Schedule a public raid in Discord or on Olympus. Both use the same calendar, signup thread and Discord Event.",
+    "Apply with your character’s first and last name, role, class, specialization and answers. When offered a seat, confirm or decline on Olympus or in Discord before the deadline. Hidden applicants can check their private inbox.",
   ]},
   {build: ".416", date: "2026-12-22", lines: [
     "If a raid moves, Olympus Verify asks the players who signed up to RSVP again. Your previous answer stays on record. Check the new time and reply even if you can still attend.",

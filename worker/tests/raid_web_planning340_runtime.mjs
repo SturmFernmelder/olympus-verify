@@ -1,4 +1,5 @@
 import {readRaidTemplate340} from '../src/raid-extra330';
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {checkWebAssistants373} from './raid_web_assistants373_runtime.mjs';
 import {readCalendar219} from '../src/guild-calendar219';
 import {eventForm338,ownAnswers338} from '../src/raid-signup-answers338';
@@ -39,6 +40,7 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  check('organizer creates a basic guild raid without any template; one original operation replays and a normal attendee cannot schedule',
    plainDenied.status>=400&&plain.data.eventId===again.data.eventId&&basicEvent.title===basic.title&&basicEvent.duration_min===60&&basicEvent.capacity===20&&basicEvent.signup_form===null&&basicEvent.seat_policy===null);
  // An older date has no automatic first publication pending.
+ await db.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(basicEvent.id).run();
  await db.prepare('UPDATE community_events SET created_at=1790000000 WHERE id=?').bind(basicEvent.id).run();
  const fill={action:'operation343',tool:'fill394',event:basicEvent.id,revision:basicEvent.revision,value:'preview:1',fields:{}};
  const offered=async read=>(await read('signup',{event:basicEvent.id})).data.tools.some(t=>t.key==='fill394');
@@ -66,24 +68,34 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  check('browser retry recognizes the pre-profile event record with seat limits and signup questions',
     stored.op_hash===v1&&(await post(officerCookie,body)).data.eventId===id);
  check('lost or concurrent browser schedule returns one real native raid, scoped operation readback and immutable form; changed draft cannot duplicate it',id===b.data.eventId&&original.data.event.id===id&&foreign.data.event===null&&other.status===409&&eventForm338(e).questions[0]===edit.questions&&e.capacity===10);
- const enrolled=await api(regularCookie,'/events/rsvp',{eventId:id,revision:0,status:'yes',raidRole:'healer'},'PUT',env),own=(await member('signup',ex)).data;
+ const enrolled=await api(regularCookie,'/events/rsvp',{eventId:id,revision:0,status:'yes',eventRevision:1,
+   ...applicationFixture417('healer',{signupSpec:'discipline',signupAnswers:['Friday']})},'PUT',env);
+ const offer=(await api(regularCookie,'/event?id='+id,null,'GET',env)).data.event?.myOffer;
+ check('the automatic healer offer needs the applicant’s confirmation before further class edits',
+   !!offer&&(await post(regularCookie,{action:'confirmSeat374',event:id,revision:1,offerRevision:offer.revision})).status===200);
+ const own=(await member('signup',ex)).data;
  if(enrolled.status!==200||!own.own)throw Error('web RSVP '+enrolled.status+' '+JSON.stringify(enrolled.data.error));
  {
  const preview=(await organizer('signup',ex)).data;
- const copy={action:'copySetup',event:id,revision:preview.revision,operation:crypto.randomUUID(),title:'Another run',details:'',starts:body.starts};
+ const copy={action:'copySetup',event:id,revision:preview.revision,operation:crypto.randomUUID(),title:'Another run',details:'Bring water.',starts:body.starts};
  const duplicate=await post(officerCookie,copy),again=await post(officerCookie,copy);
  const target=duplicate.data.eventId;
  const [cloned]=target?await readCalendar219(env,m,target):[];
  check('officer copies a guild setup once with fresh seats, no inherited notes and no membership escalation',
    !!preview.copy&&!own.copy&&duplicate.status===200&&again.data.eventId===target&&target!==id&&cloned.capacity===10&&
-   eventForm338(cloned).questions[0]===edit.questions&&!cloned.details&&
+   eventForm338(cloned).questions[0]===edit.questions&&cloned.details===copy.details&&
    await db.prepare("SELECT COUNT(*) FROM community_event_signups WHERE event_id=?").bind(target).first('COUNT(*)')===0&&
    (await post(regularCookie,{...copy,operation:crypto.randomUUID()})).status>=400&&
    (await post(officerCookie,{...copy,revision:preview.revision+1,operation:crypto.randomUUID()})).status===409);
- if(target&&target!==id)await db.prepare('DELETE FROM community_events WHERE id=?').bind(target).run();
+ if(target&&target!==id)await db.batch([db.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(target),
+   db.prepare('DELETE FROM community_events WHERE id=?').bind(target)]);
  }
- const self={event:id,revision:own.revision,signupRevision:own.own.signupRevision,detailRevision:0};
- const cls=await post(regularCookie,{...self,action:'class',cls:'priest',spec:'holy'}),note=await post(regularCookie,{...self,action:'note',detailRevision:1,note:'Private officer note'}),ans=await post(regularCookie,{...self,action:'answers',answerRevision:0,answers:['Tuesday only']});
+ const self=({revision,own})=>({event:id,revision,signupRevision:own.signupRevision,detailRevision:own.detailRevision});
+ const cls=await post(regularCookie,{...self(own),action:'class',cls:'priest',spec:'holy'});
+ const afterClass=(await member('signup',ex)).data;
+ const note=await post(regularCookie,{...self(afterClass),action:'note',note:'Private officer note'});
+ const afterNote=(await member('signup',ex)).data;
+ const ans=await post(regularCookie,{...self(afterNote),action:'answers',answerRevision:afterNote.own.answerRevision,answers:['Tuesday only']});
  const mine=await member('signup',ex),privateNotes=await organizer('roster',ex),privateAnswers=await organizer('responses',ex);
  const regularRead=await member('responses',ex),native=await ownAnswers338(env,m,e);
  check('website participant edits class, spec, owner note and answers; native reads use the same rows and manager-only pages protect answers',cls.status===200&&note.status===200&&ans.status===200&&mine.data.own.cls==='priest'&&mine.data.own.note==='Private officer note'&&privateNotes.data.rows[0].class_name==='priest'&&privateAnswers.data.rows[0].answers[0].answer==='Tuesday only'&&regularRead.status>=400&&native.answers_json.includes('Tuesday only'));
@@ -107,6 +119,7 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  const deniedSession=await get('olympus=invalid','signup',ex);
  check('signed-out session and private team namespace cannot enter the general guild planner',deniedSession.status>=400&&(await member('signup',{event:'missingGuildEvent'.padEnd(22,'z')})).status===404);
  await db.prepare('DELETE FROM raid_points339 WHERE event_id=?').bind(id).run();
+ await db.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(id).run();
  await db.prepare("DELETE FROM community_events WHERE id=?").bind(id).run();
  if(priorRow)await db.prepare('UPDATE site_settings SET value=?,updated_at=? WHERE key=?').bind(priorRow.value,priorRow.updated_at,priorRow.key).run();
  else await db.prepare('DELETE FROM site_settings WHERE key=?').bind('raid-signup-template330:'+o.guild+':'+slot).run();

@@ -6,6 +6,7 @@
 import type { Env } from "./env";
 import { accessFailureDetail, charterAccessTrace } from './charter-access-log';
 import { READ_UNAVAILABLE_CAUSES } from './log';
+import { raidRead418 } from './raid-read418';
 import {readOriginalSiteSession,assertOriginalSiteSessionRead,type OriginalSiteSession} from "./privacy-site-session-incarnation";
 import { now } from "./db";
 import { privacyGenerationLiteralFenceSql } from "./privacy-serving-authority";
@@ -142,9 +143,9 @@ export function originalUserSession(user:SiteUser):OriginalSiteSession{
  for(const [key,value]of [['discord_id',s.u],['session_version',s.v],['privacyGeneration',s.g],['account_incarnation',s.n]] as const){const d=Object.getOwnPropertyDescriptor(user,key);if(!d||!Object.hasOwn(d,'value')||d.value!==value)throw Error('privacy_original_user_held');}
  return s;
 }
-/** The signed-in user, or null. A cookie from before the last sign-out (older version) no longer counts. */
 export type SessionCheck397 = { phase: 'session_proof' | 'session_select' | 'session_retry' };
-export async function currentUser(env: Env, request: Request, gate?: 'page' | 'planner', diagnostic?: SessionCheck397): Promise<SiteUser | null> {
+/** The signed-in user, or null. A cookie from before the last sign-out (older version) no longer counts. */
+export async function currentUser(env: Env, request: Request, gate?: 'page' | 'planner' | 'calendar', diagnostic?: SessionCheck397): Promise<SiteUser | null> {
   const trace = charterAccessTrace(request);
   const previousStage = trace?.stage;
   if (trace) trace.stage = 'session_proof';
@@ -155,7 +156,19 @@ export async function currentUser(env: Env, request: Request, gate?: 'page' | 'p
   if (diagnostic) diagnostic.phase = 'session_select';
   const select = () => env.DB.prepare(`SELECT * FROM site_users WHERE discord_id = ?1 AND account_incarnation = ?2 AND session_version = ?3 AND ?4>CAST(strftime('%s','now') AS INTEGER) AND ${privacyGenerationLiteralFenceSql("discord_id",s.g)}`).bind(s.u,s.n,s.v,s.e).first<SiteUser>();
   let row: SiteUser | null | undefined;
-  try { row = await select(); }
+  try {
+    if (gate === 'planner' || gate === 'calendar') {
+      let first = true;
+      row = await raidRead418(() => {
+        // Every attempt checks the original cookie and its expiry again.
+        // The SQL also fences account birth, generation and session version.
+        if (!first && diagnostic) diagnostic.phase = 'session_retry';
+        first = false;
+        assertOriginalSiteSessionRead(s);
+        return select();
+      }, 'session', request.signal);
+    } else row = await select();
+  }
   catch (error) {
     // Only repeat this initial SELECT. Even the weekly poll read uses an HTTP
     // POST. Never replay the handler, a membership refresh or a submitted body.

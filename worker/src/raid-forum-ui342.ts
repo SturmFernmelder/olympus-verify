@@ -43,23 +43,23 @@ export async function forumUi342(env:Env,a:GuildActor219,e:CalendarEvent219,acti
   const status=v.refreshing?'Update pending. Olympus checks the original post every five minutes. Use /raid hub while it catches up. Your signup stays on the calendar.':{
     none:v.paired?'There is a Raid-Helper connection on file. Open Bring my Raid-Helper RSVP to check the source or disconnect a moved date.':choosing?'Preview only. Confirm below to schedule one new thread.':action==='forumclear'?'The scheduled post was cancelled. The raid is unchanged.':'No signup post scheduled.',
     queued:'Scheduled for this raid only. Check back here for the result.',
-    stale:'This schedule is no longer valid. Cancel it and review this raid again before scheduling.',
+    stale:v.readOnly?'This posting needs staff review. Ask a guild officer to check #raid-signups before retrying.':'This schedule is no longer valid. Cancel it and review this raid again before scheduling.',
     claimed:'Posting is in progress. Check again before taking any action.',
     posted:'Posted to #raid-signups.',
     refused:'Publication was refused. Check the forum permissions with a moderator.',
     unknown:'Delivery is uncertain. Check #raid-signups with a moderator before making another post.'
   }[v.state];
   const latest=60*Math.floor(Math.min(e.starts_at-300,e.signup_cutoff-1)/60);
-  if(v.state==='none'&&!v.paired&&e.status==='scheduled'&&!e.publication_closed&&latest>=now()+300){
+  if(!v.readOnly&&v.state==='none'&&!v.paired&&e.status==='scheduled'&&!e.publication_closed&&latest>=now()+300){
     if(choosing)confirm('forumqueue','Confirm one #raid-signups post','Schedule this post for '+new Date(due!*1000).toISOString().slice(0,16).replace('T',' ')+' UTC',due+':'+v.token);
     buttons.push({type:2,style:2,label:choosing?'Change time…':'Choose post time…',custom_id:id('forumtime')});
   }
-  if(v.state==='queued'||v.state==='stale')confirm('forumclear','Cancel only this signup post','Cancel the scheduled post and keep the raid',v.token);
+  if(!v.readOnly&&(v.state==='queued'||v.state==='stale'))confirm('forumclear','Cancel only this signup post','Cancel the scheduled post and keep the raid',v.token);
   if(v.state==='posted'&&v.url)buttons.push({type:2,style:5,label:'Open signup post',url:v.url});
   buttons.push({type:2,style:2,label:'Refresh status',custom_id:id('forum')});
   rows.push({type:1,components:buttons});
   const time=due?'\nPost time '+discordDate397(due)+' · <t:'+due+':R>':'';
-  const guidance=v.paired||v.state!=='none'?'':e.status!=='scheduled'||e.publication_closed||latest<now()+300?
+  const guidance=v.readOnly||v.paired||v.state!=='none'?'':e.status!=='scheduled'||e.publication_closed||latest<now()+300?
     '\nThis raid has no time available for a new signup post.':
     '\nOlympus checks every five minutes. Choose at least five minutes ahead, by '+discordDate397(latest)+'. Check for a Raid-Helper post to avoid duplicates.';
   return {content:'**Forever · #raid-signups**\n'+status+time+'\nRaid starts '+discordDate397(e.starts_at)+'.'+guidance,

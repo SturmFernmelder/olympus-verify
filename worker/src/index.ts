@@ -8,7 +8,8 @@ async function intakeCreatedRoleRequest280(response:Response){return (await impo
 async function purgeReceipt242(...args:Parameters<typeof import('./intake242').purgeReceipt242>){return (await import('./intake242')).purgeReceipt242(...args);}
 import './treasury-data242';
 import { interactionVenueAllowed, validForeverInstall, isForeverNickname392 } from './forever-discord';
-import { isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
+import { raidRead418, raidSessionScope418 } from './raid-read418';
+import { capturePrivateMenu418, isGuildCommand219, guildCommandReadOnly219, handleGuildCommand219 } from './guild-commands219';
 /**
  * olympus-verify Worker — routes
  *   POST /interactions          Discord HTTP interactions (slash commands, buttons)
@@ -296,12 +297,25 @@ export default {
           return memberSiteAsset(request, await env.ASSETS.fetch(request), BUILD);
         }
       }
-      // This build's columns and tables (schema.ts); a no-op once done in this isolate, retried on the next request
-      // after a failure. Until it has succeeded, the watcher's endpoints answer 503 (the watcher keeps its work and
-      // retries) and commands say to try again: the code below reads columns the check adds, so running it without them
-      // would fail halfway through a verification or a roster sync. The policy pages and /health work regardless.
+      let authenticated: AuthenticatedInteraction418 | undefined;
+      if (host === 'bot' && request.method === 'POST' && path === '/interactions') {
+        const verified = await signedInteraction418(request, env);
+        if (verified instanceof Response) return botResponse280(verified);
+        authenticated = verified;
+        const { i } = verified;
+        const menu = ctx && capturePrivateMenu418(env, i, Number(request.headers.get('X-Signature-Timestamp')));
+        if (menu) {
+          deferOriginalServing(ctx, 'raid_private_menu', () => runPrivateMenu418(env, i, menu));
+          return botResponse280(menu.ack);
+        }
+      }
+      // This is a read of the admitted schema. Recheck the proof only,
+      // before dispatch, never the handler or an uncertain transaction.
       if (charter) charter.stage = 'schema';
-      const schemaReady = await ensureSchema(env).then(
+      const proof = host === 'site' && raidSessionScope418(path)
+        ? raidSchema418(env, request.signal)
+        : ensureSchema(env);
+      const schemaReady = await proof.then(
         () => true,
         (e) => {
           noteCharterError(charter, e);
@@ -319,7 +333,7 @@ export default {
         if (r) return memberApiTransport(path, r); // CL2-076: member JSON may be compressed by the edge
         if (siteHost(env) !== hostOf(env.PUBLIC_BASE_URL)) return new Response("not found", { status: 404 });
       }
-      const res = await route(request, env, path, schemaReady, ctx, namesOrigin,roleDispatch);
+      const res = await route(request, env, path, schemaReady, ctx, namesOrigin,roleDispatch,authenticated);
       if(request.method==='POST'&&res.ok&&['/ingest/verify','/ingest/roster','/ingest/intake242'].includes(path)
         &&(path!=='/ingest/verify'||!isRetainedForwardVerificationReply285(res))
         &&(path!=='/ingest/intake242'||await intakeCreatedRoleRequest280(res))){
@@ -652,23 +666,69 @@ export function classifyHost(env: Env, hostname: string): HostClass {
 // Full guild exports include notes and escaped Unicode. Keep their body budget separate from signed Discord requests.
 const MAX_WATCHER_POST_BYTES = 1024 * 1024;
 
+function raidSchema418(env: Env, signal?: AbortSignal): Promise<void> {
+  return isPrivacyWriteAdmissionDatabase(env.DB)
+    ? raidRead418(() => ensureSchema(env), 'schema', signal)
+    : ensureSchema(env);
+}
+
+type AuthenticatedInteraction418 = { i: Interaction; body: string };
+
+async function signedInteraction418(request: Request, env: Env): Promise<Response | AuthenticatedInteraction418> {
+  // Build .47: the body is capped before anything decodes it, the signature's timestamp must be recent, the payload
+  // must name this application, and an id already seen in the last hour is refused (seen_interactions): a captured
+  // request cannot be replayed. Ping and autocomplete are not ledgered: no side effects, and autocomplete fires per key.
+  const body = await readInteractionBody(request);
+  if (body === null) return new Response("payload too large", { status: 413 });
+  if (!(await verifyInteraction(env, request, body))) return new Response("bad signature", { status: 401 });
+  const i = JSON.parse(body) as Interaction;
+  if (typeof env.DISCORD_APP_ID !== 'string' || !/^[0-9]{17,20}$/.test(env.DISCORD_APP_ID))
+    return json({error:'interaction_application_unconfigured'},503);
+  if (i.application_id !== env.DISCORD_APP_ID) return new Response("wrong application", { status: 400 });
+  if (!interactionVenueAllowed(env,i)) return new Response(null, { status: 204 });
+  return { i, body };
+}
+
+// Discord's 3s deadline is shorter than D1's overload window. Only a valid
+// private read-only control gets a content-free acknowledgement up front.
+// All data, authorization and effects remain behind the original checks.
+async function runPrivateMenu418(env: Env, i: Interaction, menu: NonNullable<ReturnType<typeof capturePrivateMenu418>>): Promise<void> {
+  let phase = 'schema';
+  try {
+    if (!menu.current()) return;
+    await raidSchema418(env);
+    if (!menu.current()) return;
+    phase = 'privacy';
+    const actor = i.member?.user?.id;
+    if (!actor) return;
+    const subject = await raidRead418(() => readPrivacySubject(env, actor), 'privacy');
+    if (!menu.current()) return;
+    const bound = privacyBoundSubjectEnv(env, actor, subject);
+    phase = 'claim';
+    // The reply is already fixed. Claim it atomically, without storing the
+    // private menu content. Duplicate deliveries never execute or edit twice.
+    const result = await bound.DB.prepare(
+      'INSERT INTO seen_interactions (id, seen_at, response) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO NOTHING'
+    ).bind(i.id, now(), JSON.stringify({ status: 200, body: '{"type":6}' })).run();
+    if (result.meta.changes !== 1 || !menu.current()) return;
+    phase = 'menu';
+    await menu.run(bound);
+  } catch (e) {
+    console.error('raid_menu_preflight_held', phase, errorRef(e), heldCause(e));
+    // A duplicate may already have edited the original message. Never
+    // dispatch from an unclaimed, expired or uncertain continuation.
+  }
+}
+
 /** Every handler is awaited here so a rejected promise lands in the catch above instead of surfacing as a 1101. */
-async function route(request: Request, env: Env, path: string, schemaReady = true, ctx?: ExecutionContext,namesOrigin?:HandlerServingOrigin,originalDispatch?:BetaRoleDispatch): Promise<Response> {
+async function route(request: Request, env: Env, path: string, schemaReady = true, ctx?: ExecutionContext,namesOrigin?:HandlerServingOrigin,originalDispatch?:BetaRoleDispatch,authenticated?:AuthenticatedInteraction418): Promise<Response> {
   const roleDispatch=originalDispatch??captureBetaRoleDispatch(env);
   const query = new URL(request.url).searchParams;
   if(path==='/internal/roles242/continue')return handleRoleContinuation242(request,env,ctx?(label,work)=>deferOriginalServing(ctx,label,work):undefined);
   if (request.method === "POST" && path === "/interactions") {
-    // Build .47: the body is capped before anything decodes it, the signature's timestamp must be recent, the payload
-    // must name this application, and an id already seen in the last hour is refused (seen_interactions): a captured
-    // request cannot be replayed. Ping and autocomplete are not ledgered: no side effects, and autocomplete fires per key.
-    const body = await readInteractionBody(request);
-    if (body === null) return new Response("payload too large", { status: 413 });
-    if (!(await verifyInteraction(env, request, body))) return new Response("bad signature", { status: 401 });
-    const i = JSON.parse(body) as Interaction;
-    if (typeof env.DISCORD_APP_ID !== 'string' || !/^[0-9]{17,20}$/.test(env.DISCORD_APP_ID))
-      return json({error:'interaction_application_unconfigured'},503);
-    if (i.application_id !== env.DISCORD_APP_ID) return new Response("wrong application", { status: 400 });
-    if (!interactionVenueAllowed(env,i)) return new Response(null, { status: 204 });
+    const verified = authenticated ?? await signedInteraction418(request, env);
+    if (verified instanceof Response) return verified;
+    const { i, body } = verified;
     if (!schemaReady && i.type !== 1) return reply("The bot is updating its database \u2014 please try again in a minute.");
     const privacyActor=i.member?.user??i.user;
     const privacyCapture=privacyActor&&/^\d{17,20}$/.test(privacyActor.id)?await readPrivacySubject(env,privacyActor.id):undefined;
@@ -911,7 +971,7 @@ async function freshRegistrationRefused(env: Env, trigger: string): Promise<void
 }
 
 /** Bumped with every change that needs a redeploy, so GET /health shows which build is live. */
-const BUILD = "2026-12-27.417 member-help";
+const BUILD = "2026-12-28.419 member-help";
 
 /**
  * Presence of each secret (never the value) and a D1 round trip — enough to tell a missing `wrangler secret put` from a

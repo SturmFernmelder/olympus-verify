@@ -1,5 +1,6 @@
 import {captureGuildActor219, guildCalendarRolesNow219, guildStaffNow219} from '../src/guild-command-authority219';
 import {editGuildRaid330} from '../src/raid-event-edit330';
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {raidOrganizerFence307} from '../src/guild-roster-decisions307';
@@ -25,7 +26,7 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     const created=await createCalendar219(env,actor,{title:'Discord raid',minutes:90,starts:instant(at+1200)});
     ids.add(created.id);
     check('a verified Forever raid lead can create the basic Discord raid',created.own===1&&created.status==='scheduled');
-    const reply=await api(officerCookie,'/events/rsvp',{eventId:created.id,revision:0,status:'yes'},'PUT',env);
+    const reply=await api(officerCookie,'/events/rsvp',{eventId:created.id,revision:0,status:'yes',eventRevision:1,...applicationFixture417()},'PUT',env);
     const replies=async()=>JSON.stringify((await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(created.id).all()).results);
     const before=await replies();
     check('a current signup is present before exercising both editors',reply.status===200 && before!=='[]');
@@ -158,6 +159,7 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     await db.prepare('UPDATE members SET banned=0 WHERE discord_id=?').bind(r.id).run();
     await update('member');
     await db.prepare("DELETE FROM site_settings WHERE key IN (SELECT 'raid-move416:'||value FROM json_each(?))").bind(JSON.stringify([...ids])).run();
+    await db.prepare("DELETE FROM site_settings WHERE key IN (SELECT 'raid-forum342:'||value FROM json_each(?))").bind(JSON.stringify([...ids])).run();
     if(ids.size)await db.batch([...ids].map(id=>db.prepare('DELETE FROM community_events WHERE id=?').bind(id)));
   }
 }

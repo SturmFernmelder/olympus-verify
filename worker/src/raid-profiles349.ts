@@ -19,6 +19,7 @@ import {currentEmoji338,formSql338,readForm338,type Form338} from './raid-signup
 import {OpsInput343,type OpsForm343,type OpsView343} from './raid-ops-types343';
 import {readRaidTemplate340} from './raid-extra330';
 import {presetSlots340} from './raid-web-presets340';
+import {publicRaid417} from './raid-forum342';
 import {exportSetup350,importSetup350} from './raid-profile-file350';
 
 export type ProfileSetup349={
@@ -26,6 +27,11 @@ export type ProfileSetup349={
   roleTargets:{tank:number;healer:number;damage:number}|null; signupForm:Form338|null; seatPolicy:SeatPolicy335|null;
 };
 type Setup=ProfileSetup349;
+function requirePublicDetails417(setup:Setup) {
+  if(!publicRaid417(setup.title))return;
+  if(!setup.capacity)throw new OpsInput343('Use a setup with 1–100 roster seats, or set cap in Quick raid creator.');
+  if(!setup.details.trim())throw new OpsInput343('Add public raid notes before scheduling. In Quick raid creator, enter | then your notes after the title.');
+}
 type Stored={number:number;name:string;setup:Setup;starts:number|null;nonce:string;retain:number};
 type Entry={raw:string;record:Stored};
 const title='Creation profiles';
@@ -231,6 +237,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
       schedule?checkSetup({...previous!,title:fields.title||previous!.title,details:fields.details==='-'?'':fields.details||previous!.details}):
       await sourceSetup(env,a,e,fields);
     const starts=schedule?clock(fields.start!,setup.lead):null;
+    if(starts)requirePublicDetails417(setup);
     if(!file)await available(env,setup);
     const draft:Stored={number:n,name:fields.name||saved!.record.name,setup,starts,retain:expiry,nonce:randomToken()};
     const raw=JSON.stringify(draft);
@@ -273,7 +280,7 @@ async function profileOperation(env:Env,a:GuildActor219,e:CalendarEvent219,value
       profile:recordKey,saved:saved.raw,draftKey,draft:draft.raw,number:n,anchor:e.id,revision:e.revision,
       lead:setup.lead,composition:setup.composition}});
     return {title:'Scheduled guild raid',discordStarts:event.starts_at,lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
-      'Find it in the calendar or choose Open event by ID from /raid hub. No signup post or reminder was sent.'],copy:event.id,actions:[back]};
+      'Find it in the calendar or choose Open event by ID from /raid hub. Public raids post automatically.'],copy:event.id,actions:[back]};
   }catch{
     throw new OpsInput343('Creation could not be confirmed. Check /raid list for the same title and start before scheduling again.');
   }
@@ -288,14 +295,14 @@ import {quickLines403,quickStarter403} from './raid-templates403';
 export const quickForm354:OpsForm343={title:'Preview a raid setup',fields:[
   ['line','Raid command or OLY2 form',850,true]
 ]};
-const publicRaidNotice='For public raids, everyone in Olympus Forever can see your Discord display name and full raid notes in Discord Events. Olympus alerts everyone once in #raid-announcements.';
+const publicRaidNotice='Public raids show your Discord name and raid notes in Discord Events, open a thread in #raid-signups and alert everyone once in #raid-announcements.';
 const quickTitle='Quick raid creator';
 const choices=[...presetSlots340,'blank'] as const;
 const instructions354=[
   'Enter date, local time and zone followed by optional flags. Separate the title and public notes with |.',
   'Example · 2027-01-08 20:00 America/Chicago min=120 cap=10 roles=2/2/6 lead=30 | Temple | Bring elixirs',
   'Add slot=1 through 10 for a private profile or slot=farm, pickup or progression for a shared template. No slot starts blank. Roles are tank/healer/damage. Lead is minutes before the raid.',
-  'For a separate field on each line, select an OLY2 starter. Set goals by class or specialization, for example goals=warrior=2, priest/holy=1. Optional slot and notes are supported.',
+  'For a separate field on each line, select an OLY2 starter. Set goals by class or specialization, for example goals=warrior=2, priest/holy=1. Public raids require notes and roster seats.',
   'Open a starter below for an editable example. Use Advanced templates to change shared starters. No event or post is created by a preview.'
 ];
 const quickInvalid=()=>new OpsInput343('Check the date and use each supported option once. Add | then a public title. Check the current slot and capacity.');
@@ -382,6 +389,7 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
       composition:request.goals??setup.composition,capacity:f.has('cap')?Number(f.get('cap'))||null:setup.capacity,lead:Number(f.get('lead')??setup.lead),
       roleTargets:roles?{tank:roles[0]!,healer:roles[1]!,damage:roles[2]!}:setup.roleTargets});
     const starts=clock(request.start,data.lead),retain=Math.min(now()+180,a.deadline);
+    requirePublicDetails417(data);
     await available(env,data);
     // A shared or empty starter still uses just the one private preview slot.
     const record:Stored={number:n>10?1:n,name:'Quick raid',setup:data,starts,retain,nonce:randomToken()};
@@ -405,6 +413,6 @@ export async function quick354(env:Env,a:GuildActor219,e:CalendarEvent219,value:
       profile:source.key,saved:source.raw||draft,draftKey,draft,number:n,anchor:e.id,revision:e.revision,
       lead:data.lead,composition:data.composition,shared:choices[n-11]}});
     return {title:'Scheduled guild raid',discordStarts:event.starts_at,lines:[safeDiscordText219(event.title,160)+' · '+utc(event.starts_at),
-      'Open this calendar event by ID. No signup post or reminder was sent.'],copy:event.id,actions:[back]};
+      'Open this calendar event by ID. Public raids post automatically.'],copy:event.id,actions:[back]};
   }catch{throw new OpsInput343('Check /raid list for this title and time before trying again. The raid could not be confirmed.');}
 }

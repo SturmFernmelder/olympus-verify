@@ -17,7 +17,9 @@ import {discordCommandOwner225} from './discord-command-owner225';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {forumIdle348,forumDefaultsSql348} from './raid-preferences348';
 import {clearRoster382,editStarter375,type CardDisplay375,forumPreview342,forumDisplay388,copySeal388,matchesCopy397,sendForum342,type ForumEvent342} from './raid-forum-provider342';
-import {autoKind384,noTransfer384} from './event-scope384';
+import {autoKind384,autoScope384,autoAuthority384,noTransfer384} from './event-scope384';
+import {raidStaffPreview381} from './guild-calendar-metadata219';
+import {privacyAccountIncarnationLiteralFenceSql,privacyGenerationLiteralFenceSql} from './privacy-serving-authority';
 import {creatorVisible386} from './event-creator386';
 import {isTargeted414} from './raid-targeted-marker414';
 
@@ -25,9 +27,9 @@ const prefix='raid-forum342:',idPattern=/^[A-Za-z0-9_-]{22}$/,snow=/^[1-9][0-9]{
 type Source=ForumEvent342&{status:string;cutoff:number;retain:number;closed:number;actor:string;birth:string;version:number;generation:string|null};
 type Identity=Pick<Source,'actor'|'birth'|'version'|'generation'>;
 type State='none'|'queued'|'stale'|'claimed'|'posted'|'unknown'|'refused';
-type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string;display375?:CardDisplay375;refreshAfter?:number;refreshPending?:Entry;roster382?:string;clearSeal382?:string;checked382?:number;generation382?:number;marker382?:number;copy388?:string;ct388?:true};
+type Entry={state:State;due:number;nonce:string;revision:number;starts:number;token:string;proof:string;retain:number;threadId?:string;messageId?:string;series?:string;seal?:string;display375?:CardDisplay375;refreshAfter?:number;refreshPending?:Entry;roster382?:string;clearSeal382?:string;checked382?:number;generation382?:number;marker382?:number;copy388?:string;ct388?:true;calendar417?:true};
 type Operation={action:'forumPreview'|'forumSchedule'|'forumCancel';due?:number;token?:string};
-type View={state:State;paired?:boolean;refreshing?:boolean;due?:number;url?:string;token:string;name:string;content:string};
+type View={state:State;paired?:boolean;refreshing?:boolean;readOnly?:true;due?:number;url?:string;token:string;name:string;content:string};
 export class ForumInput342 extends Error {}
 const closed=()=>new Error('Reopen the current raid as its original organizer in Olympus Forever.');
 export const forumEnabled342=(env:Env)=>env.EVENT_DISCORD_DELIVERY==='on'&&communityFeatures(env).has('events')&&destination(env)?.guild===OLYMPUS_FOREVER_ID;
@@ -50,12 +52,50 @@ const parse=(s:string):Entry=>{
 };
 const consent=(env:Env,id:string,x:Identity,v:Entry)=>sign(env.COOKIE_SECRET,'raid-forum342',
  JSON.stringify([id,x.actor,x.birth,x.generation,x.version,v.revision,v.starts,v.due,v.nonce,v.token,
-   ...(v.series===undefined?[]:[v.series,v.seal]),...(v.display375?[v.display375,v.threadId]:[])]));
+   ...(v.series===undefined?[]:[v.series,v.seal]),...(v.display375?[v.display375,v.threadId]:[]),
+   ...(v.calendar417===true?['calendar417']:[])]));
 const payload=(env:Env,e:ForumEvent342&{retain:number})=>sign(env.COOKIE_SECRET,'raid-forum-payload342',
   JSON.stringify([e.id,e.revision,e.starts_at,e.retain,FOREVER_RAID_SIGNUPS,forumPreview342(e)]));
 export const forumPayload342=payload;
+// The organizer reviews the public thread alongside the event. Only the
+// winning creation nonce can authorize it. No historical scan or upsert:
+// a replay cannot resurrect a cancelled, delivered or uncertain post.
+export const publicRaid417=(title:string,post?:string|null)=>post!==raidStaffPreview381&&
+ !/(?:^|[^a-z0-9])(?:test|pilot)(?:$|[^a-z0-9])|staff preview/i.test(title);
+export async function calendarForum417(env:Env,e:ForumEvent342&Identity&{retain:number},nonce:string,post?:string|null){
+ if(!forumEnabled342(env)||!publicRaid417(e.title,post))return [];
+ const due=now();
+ if(e.starts_at<due+300)throw new ForumInput342('Allow at least five minutes before the raid for the signup thread.');
+ let token:string;
+ try{token=await payload(env,e);}catch{throw new ForumInput342('Use a plain raid title without mentions.');}
+ const row:Entry={calendar417:true,state:'queued',revision:e.revision,starts:e.starts_at,due,nonce:randomToken(),
+   token,proof:'',retain:e.retain};
+ row.proof=await consent(env,e.id,e,row);
+ return [env.DB.prepare(`INSERT INTO site_settings(key,value,updated_at)
+   SELECT ?1,?2,unixepoch() FROM community_events e WHERE e.id=?3 AND e.nonce=?4 AND e.op_id=e.id
+     AND ${autoScope384} AND ${noTransfer384} AND NOT ${isTargeted414('e')}
+   ON CONFLICT DO NOTHING`).bind(prefix+e.id,JSON.stringify(row),e.id,nonce)];
+}
+
+// A Forever leader may schedule their own public raid without staff access
+// to other people's dates. Only a signed calendar timer uses this authority.
+const forumAuthority417=(env:Env,e:Source,q:Entry)=>q.calendar417===true?
+ autoAuthority384(env,{...e,community:false}):guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID);
+const forumFence417=(env:Env,e:Source,q:Entry)=>q.calendar417!==true?
+ discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID)):
+ `(EXISTS(SELECT 1 FROM site_users fu WHERE fu.discord_id=?4 AND fu.denied=0 AND fu.in_server=1
+     AND ${privacyAccountIncarnationLiteralFenceSql('fu.account_incarnation',e.birth)}
+     AND ${privacyGenerationLiteralFenceSql('fu.discord_id',e.generation)})
+   AND NOT EXISTS(SELECT 1 FROM members fm WHERE fm.discord_id=?4 AND fm.banned=1)
+   AND NOT EXISTS(SELECT 1 FROM privacy_serving_jobs fj WHERE fj.subject_id=?4 AND fj.state<>'complete')
+   AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.op_id=e.id AND ${autoKind384}
+     AND NOT ${isTargeted414('e')}))`;
+// Calendar signups are due immediately. More than six simultaneous dates
+// can span the old 30-minute window at one thread per sweep. Only a signed,
+// never-claimed calendar row may catch up while signups are still open.
+const timerOpen417=(q:Entry)=>q.calendar417===true||now()-q.due<1800;
 const eligible=(e:Source,q:Entry)=>pending(e)&&q.revision===e.revision&&q.starts===e.starts_at&&q.retain===e.retain&&
- q.due<e.cutoff&&q.due<=e.starts_at-300&&now()-q.due<1800;
+ q.due<e.cutoff&&q.due<=e.starts_at-300&&timerOpen417(q);
 const approved=async(env:Env,e:Source,q:Entry)=>{
  try{return q.token===await payload(env,e)&&q.proof===await consent(env,e.id,e,q);}
  catch{return false;}
@@ -82,7 +122,7 @@ export async function forumReceipt344(env:Env,e:ForumSnapshot344,historical=fals
    return {state:q.due<=now()&&typeof q.threadId==='string'&&snow.test(q.threadId)&&
       q.threadId===q.messageId&&await approved(env,e,q)?'posted':'stale'};
  }
- if(q.due<=now()-1800)return {state:'late'};
+ if(!timerOpen417(q))return {state:'late'};
  if(q.threadId!==undefined||q.messageId!==undefined||q.series!==undefined&&!e.activeRule||
     !await stillValid(env,e,q))return {state:'stale'};
  return {state:'queued',due:q.due};
@@ -112,7 +152,9 @@ export async function targetedForumSlot414(env:Env){
  return due;
 }
 export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:number,body:Operation,targeted414=false):Promise<View>{
- if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id)||!await guildStaffNow219(env,a))throw closed();
+ if(!forumEnabled342(env)||a.guild!==OLYMPUS_FOREVER_ID||!idPattern.test(id))throw closed();
+ const readOnly=!await guildStaffNow219(env,a);
+ if(readOnly&&(body.action!=='forumPreview'||body.due!==undefined||targeted414))throw closed();
  const key=prefix+id,db=env.DB;
  const [events,records]=await guildActorBatch219(env,a,[db.prepare(eventSql()).bind(id),db.prepare(
    `SELECT (SELECT value FROM site_settings WHERE key=?2) value,NOT ${noPair349} AS paired`).bind(id,key)]);
@@ -123,6 +165,9 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
  if(!e||e.actor!==a.id||e.revision!==rev||e.birth!==a.birth||e.version!==a.version||e.generation!==a.generation)throw closed();
  const raw=record.value;
  const prior=raw===null?null:parse(raw);
+ // A scheduling-only lead can see the receipt for their own automatic thread.
+ // Never provide a manual post token or a control to cancel it.
+ if(readOnly&&(!prior?.calendar417||!await forumAuthority417(env,e,prior)))throw closed();
  const state:State=prior?.state==='queued'&&(paired||!await stillValid(env,e,prior))?'stale':prior?.state??'none';
  // A replay may observe a cancellation. It must never spend the old owner's
  // authorization on a second timer, even if its status now reads "none".
@@ -145,8 +190,9 @@ export async function forumOperation342(env:Env,a:GuildActor219,id:string,rev:nu
    'https://discord.com/channels/'+OLYMPUS_FOREVER_ID+'/'+prior.threadId+'/'+prior.messageId:undefined;
  const refreshing=prior&&((prior.state==='posted'&&(prior.refreshPending||prior.revision!==rev||
     (prior.display375??'open')!==(e.status==='cancelled'?'cancelled':e.cutoff<=now()?'closed':'open')))||
-    (prior.state==='queued'&&prior.revision<rev&&prior.due>now()-1800&&pending(e)&&prior.due<e.cutoff));
- if(body.action==='forumPreview')return {...preview,state,...(paired?{paired:true}:{}),...(refreshing?{refreshing:true}:{}),token,url,due:state==='none'?due:prior?.due};
+    (prior.state==='queued'&&prior.revision<rev&&timerOpen417(prior)&&pending(e)&&prior.due<e.cutoff));
+ if(body.action==='forumPreview')return {...preview,state,...(paired?{paired:true}:{}),...(refreshing?{refreshing:true}:{}),
+   ...(readOnly?{token:'',readOnly:true as const}:{token}),url,due:state==='none'?due:prior?.due};
  if(token!==body.token)throw closed();
  const guard=guildActorFence219(env,a,4);
  let entry:Entry;
@@ -192,15 +238,20 @@ export async function queueSeriesPost343(env:Env,e:ForumEvent342&Identity&{retai
 export const forumDue342=`key GLOB 'raid-forum342:*' AND CASE WHEN json_valid(value) THEN
   (json_extract(value,'$.state')='queued' AND json_extract(value,'$.due')<=unixepoch()
     AND COALESCE(json_extract(value,'$.refreshAfter'),0)<=unixepoch()
-    AND NOT EXISTS(SELECT 1 FROM community_events pending375
-      WHERE site_settings.key='raid-forum342:'||pending375.id AND pending375.status='scheduled'
-        AND pending375.revision>json_extract(site_settings.value,'$.revision')
-        AND json_extract(site_settings.value,'$.due')>unixepoch()-1800))
+    AND NOT EXISTS(SELECT 1 FROM community_events p
+      WHERE site_settings.key='raid-forum342:'||p.id AND p.status='scheduled'
+        AND p.revision>json_extract(site_settings.value,'$.revision')
+        AND (json_extract(site_settings.value,'$.due')>unixepoch()-1800
+          OR (json_extract(site_settings.value,'$.calendar417')=1 AND p.starts_at>unixepoch()
+            AND p.publication_closed=0 AND ${cutoffSql332('p')}>unixepoch()))))
   OR json_extract(value,'$.retain')<=unixepoch() END`;
 export async function advanceForum342(env:Env){
  if(!forumEnabled342(env))return 'disabled';
  const db=env.DB;
- const raw=await db.prepare('SELECT key,value FROM site_settings WHERE '+forumDue342+' ORDER BY updated_at,key LIMIT 1').first<{key:string;value:string}>();
+ // Prioritize limited-window timers, then the closest calendar date.
+ const raw=await db.prepare(`SELECT key,value FROM site_settings WHERE ${forumDue342}
+   ORDER BY CASE WHEN json_extract(value,'$.calendar417')=1 THEN json_extract(value,'$.starts') ELSE 0 END,
+   updated_at,key LIMIT 1`).first<{key:string;value:string}>();
  if(!raw)return 'idle';
  const id=raw.key.slice(prefix.length);
  const cas=async(old:string,next:Entry)=>db.prepare('UPDATE site_settings SET value=?3,updated_at=unixepoch() WHERE key=?1 AND value=?2')
@@ -230,12 +281,13 @@ export async function advanceForum342(env:Env){
  const e=await db.prepare(eventSql()).bind(id).first<Source>();
  // An edit may land between selection and this read. Leave a valid
  // timer for the refresh lane instead of burning its only publication.
- if(e&&e.status==='scheduled'&&e.revision>entry.revision&&now()-entry.due<1800)return 'held';
- if(!idPattern.test(id)||!e||!await stillValid(env,e,entry)||!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID)){
+ if(e&&pending(e)&&e.revision>entry.revision&&timerOpen417(entry))return 'held';
+ if(!idPattern.test(id)||entry.threadId||entry.messageId||entry.refreshPending||entry.display375||
+     !e||!await stillValid(env,e,entry)||!await forumAuthority417(env,e,entry)){
    await cas(raw.value,{...entry,state:'stale'});return 'stale';
  }
  const claimed:Entry={...entry,state:'claimed'},wire=JSON.stringify(claimed);
- const fence=discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID));
+ const fence=forumFence417(env,e,entry);
  // A changed, stopped or held rule must invalidate an automatic post even
  // between the durable claim and the last preflight before the Discord write.
  const publication=entry.series===undefined?'1':`EXISTS(SELECT 1 FROM site_settings s
@@ -243,13 +295,13 @@ export async function advanceForum342(env:Env){
      AND json_extract(s.value,'$.publication.seal')=json_extract(?7,'$.seal')
      AND json_extract(s.value,'$.status')='active')`;
  const guard=`${publication} AND ${fence} AND EXISTS(SELECT 1 FROM site_users u WHERE u.discord_id=?4 AND u.session_version=?5)
-   AND unixepoch() BETWEEN ?3 AND ?3+1799 AND ${whereEvent(4)}${future}`;
+   AND unixepoch()>=?3 ${entry.calendar417===true?'':'AND unixepoch()<?3+1800'} AND ${whereEvent(4)}${future}`;
  const args=[id,e.revision,entry.due,e.actor,e.version,raw.key] as const;
  const claim=await db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
    WHERE key=?6 AND value=?7 AND ${guard}`).bind(...args,raw.value,wire).run();
  if(!claim.meta.changes){await cas(raw.value,{...entry,state:'stale'});return 'held';}
  const recheck=async()=>{
-   if(!await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID))return null;
+   if(!await forumAuthority417(env,e,entry))return null;
    // Read the current archive interval in the final authorization snapshot.
    const row=await db.prepare(`SELECT ${forumDefaultsSql348} AS settings,
      (SELECT (${isTargeted414('e')} OR ${movedRaid416}) FROM community_events e WHERE e.id=?1) targeted
@@ -260,7 +312,7 @@ export async function advanceForum342(env:Env){
  const result=await sendForum342(env,e,recheck).catch(()=>({state:'unknown' as const}));
  if(result.state==='posted'){
    if(result.threadId&&result.threadId===result.messageId&&snow.test(result.threadId)&&
-      await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID).catch(()=>false)){
+      await forumAuthority417(env,e,entry).catch(()=>false)){
      const posted:Entry={...claimed,...result,ct388:true};
      const receipt=JSON.stringify(posted);
      const mark=db.prepare(`UPDATE site_settings SET value=?8,updated_at=unixepoch()
@@ -336,7 +388,8 @@ const refreshDue375=`${refreshSource375} AND CASE WHEN json_valid(f.value) THEN
         OR json_extract(f.value,'$.marker382') IS NOT ${latestRoster382}
         OR COALESCE(json_extract(f.value,'$.checked382'),0)<=unixepoch()-300))
     WHEN 'queued' THEN e.status='scheduled' AND json_extract(f.value,'$.revision')<e.revision
-      AND json_extract(f.value,'$.due')>unixepoch()-1800 END) END`;
+      AND (json_extract(f.value,'$.due')>unixepoch()-1800 OR json_extract(f.value,'$.calendar417')=1)
+      AND ${cutoffSql332()}>unixepoch() END) END`;
 export const forumRefreshDue375='EXISTS(SELECT 1 '+refreshDue375+')';
 const queuedSeries375=`(json_extract(f.value,'$.series') IS NULL OR EXISTS(
   SELECT 1 FROM site_settings r WHERE r.key='raid-series336:'||json_extract(f.value,'$.series')
@@ -383,7 +436,7 @@ export async function advanceForumRefresh375(env:Env){
    x.proof===await consent(env,e.id,e,x);
  if(!idPattern.test(e.id))return 'held';
  if(!e.live382||!snow.test(e.actor)||!await original(q)||
-    !await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID)){
+    !await forumAuthority417(env,e,q)){
    if(queued||!q.threadId||q.threadId!==q.messageId)return 'held';
    const sealed:Entry[]=[];
    for(const x of [q.refreshPending,q])if(x&&x.state==='posted'&&x.threadId===q.threadId&&x.messageId===q.threadId&&
@@ -400,7 +453,7 @@ export async function advanceForumRefresh375(env:Env){
    return (await db.prepare('UPDATE site_settings SET value=?,updated_at=unixepoch() WHERE key=? AND value=?')
      .bind(JSON.stringify(clean),e.key,wire).run()).meta.changes?'redacted':'raced';
  }
- const fence=discordMemberFenceSql(4,e.generation,e.birth,discordCommandOwner225(env,e.actor,env.GUILD_ID));
+ const fence=forumFence417(env,e,q);
  // Balance independent predicates under D1's expression depth limit. Keep
  // the projection check and all existing guards in the same atomic write.
  const guard=`EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND (${publicDetails388()}) IS ?15)
@@ -459,7 +512,7 @@ export async function advanceForumRefresh375(env:Env){
       staged.revision<q.revision||staged.revision>e.revision||!await original(staged))return 'held';
    choices.push(staged);
  }
- const valid=async()=>await guildOrganizerMemberNow219(env,e.actor,OLYMPUS_FOREVER_ID);
+ const valid=async()=>await forumAuthority417(env,e,q);
  // Record both possible signed representations before the external effect.
  // A lost response plus another calendar edit must still be recoverable.
  const edited=await editStarter375(env,e,q.threadId,e.mode,choices,

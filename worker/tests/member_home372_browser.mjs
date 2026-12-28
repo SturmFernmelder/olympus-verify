@@ -38,18 +38,20 @@ async function scenario(width,token) {
     check('Top actions fit the viewport',cards.length===2 && cards.every(c=>c.getBoundingClientRect().right<=innerWidth+1));
     check('Desktop side by side and mobile stacked',width>1000?cards[0].offsetTop===cards[1].offsetTop:cards[1].offsetTop>cards[0].offsetTop);
     check('Expired and scheduled notices excluded',all('.homeGuildNews372 summary').length===1 && find('.homeGuildNews372').textContent.includes('Signup news'));
-    await wait('Personal raid invitations',()=>all('.inv395 article').length===2);
-    const [yes,no]=all('.inv395 article');
+    await wait('Personal raid invitations and approved seat',()=>all('.inv395 article').length===3);
+    const [seat,yes,no]=all('.inv395 article');
+    check('A seat offer requires a separate dated RSVP and only the unexpired offer is shown',
+      all('.inv395 .inv417-offer').length===1&&seat.querySelector('.btn').hash==='#/community/calendar/'+'E'.repeat(22)&&
+      seat.querySelector('strong')&&seat.querySelectorAll('time[datetime]').length===2&&
+      find('#seat-offers417')&&!find('#seat-offers417').hidden);
     const inviteButton=(label,box=document)=>[...box.querySelectorAll('button')].find(b=>b.textContent===label);
     check('Home shows personal, unexpired invitations with local and server time, deadline and separate seat decision',
       yes.querySelector('a').hash==='#/community/calendar/'+'A'.repeat(22)&&
       yes.textContent.includes('Server · ')&&yes.textContent.includes('Reply by')&&
-      find('.inv395').textContent.includes('reserve a seat')&&document.documentElement.scrollWidth<=innerWidth+1);
-    check('Suggested roles are optional',yes.querySelector('select').value==='healer');
-    yes.querySelector('select').value='tank';
-    const confirm=inviteButton('Confirm participation',yes);confirm.click();confirm.click();
-    await wait('Personal reply',()=>yes.textContent.includes('Signed up as Tank'));
-    inviteButton('Decline',no).click();
+      yes.querySelector('a.btn').hash===yes.querySelector('a').hash&&document.documentElement.scrollWidth<=innerWidth+1);
+    check('A suggested role directs the member to the application without a one-click RSVP',
+      yes.textContent.includes('Healer')&&yes.querySelectorAll('button').length===1&&!!inviteButton('Decline',yes));
+    const decline=inviteButton('Decline',no);decline.click();decline.click();
     await wait('Decline without choosing a role',()=>no.textContent.includes('Invitation declined'));
     const nav=find('#nav-menu-resources');
     check('Resources retains useful links',!!nav?.querySelector('a[href="#/addons"]'));
@@ -292,7 +294,8 @@ const server=http.createServer(async(req,res)=>{
         active[mode]=(active[mode]||0)+1;
         return ok({delivery});
       }
-      if(body.op==='inbox')return ok({invitations:raids.map((row,i)=>({
+      if(body.op==='inbox')return ok({offers:['E','F'].map((c,i)=>({id:c.repeat(22),title:'Offered seat '+c,
+        startsAt:raids[0].startsAt,deadline:i?now-100:now+600,durationMin:180})),invitations:raids.map((row,i)=>({
         id:'ABC'[i].repeat(22),title:row.title,startsAt:row.startsAt,durationMin:180,suggestedRole:i?'':'healer',key:'fixture-'+i,
         expiresAt:i===2?new Date((now-1)*1000):row.signupClosesAt
       }))});
@@ -304,7 +307,7 @@ const server=http.createServer(async(req,res)=>{
       if(body.viewer!==viewer)return reject();
       if(body.op==='reply'){
         const index=active.answers??0;
-        if(index>1||body.key!=='fixture-'+index||body.choice!==['tank','absent'][index]||body.event!=='AB'[index].repeat(22))return reject();
+        if(index!==0||body.key!=='fixture-1'||body.choice!=='absent'||body.event!=='B'.repeat(22))return reject();
         active.answers=index+1;
         return ok({choice:body.choice});
       }
@@ -372,7 +375,7 @@ try{
       'http://127.0.0.1:'+server.address().port+'/fixture/'+active.token+'#/'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
     const result=await readBrowserScenario(child,active);
     assert.equal(result.error,undefined,result.error);
-    assert.equal(active.answers,2);
+    assert.equal(active.answers,1);
     assert.equal(active.inviteSends,2);
     assert.equal(active.silent,1);
     assert.equal(active.mention,1);
