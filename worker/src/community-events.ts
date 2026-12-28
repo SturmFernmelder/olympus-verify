@@ -12,7 +12,7 @@ import {siteChoice382,visibilityEnabled382,visibilityStatement382,webVisibility3
 import {cutoffSql332} from './raid-signup-deadline332';
 import { creatorKind394, creatorKindSql394 } from "./creator-edit394";
 import { portalAuthority370 } from "./portal-authority370";
-import { FOREVER_RAID_CHANNEL, validForeverInstall } from "./forever-discord";
+import { FOREVER_RAID_CHANNEL, validForeverInstall, foreverRaidMode } from "./forever-discord";
 import {registerServingPrivacyFamilies} from './privacy-business-catalog';
 import { attendanceUnlocked219, rsvpPreferenceSql219 } from './guild-calendar-metadata219';
 import { APPLICATION_SPECS_219 } from './application-specs219';
@@ -68,9 +68,13 @@ import { isoToSeconds, secondsToIso } from "./community-time";
 import { RAID_ROLES, scanLimit, type RaidRole, orderDigest, encodeCursor, cursorParts } from "./community-directory";
 import { eventDeliveryChanged, deliveryCloseDue410, eventDeliveryExpiry, eventDeliveryOwnerErase, eventRolesNow, eventWarHeadNow, WAR_HEAD_OFFICES, type WarHeadProof } from "./community-event-delivery";
 import { assistant373, assistantSql373 } from "./raid-assistants373";
+import {queueApproval417} from './raid-approval-queue417';
+import {storedApplication417} from './raid-application417';
 import { offerFrom374, offerJournal374, offerSql374 } from "./raid-offers374";
 import { currentGroups376, groupStatements376, placements376 } from "./raid-groups376";
 import { eventReminderChanged, reminderCloseDue410, eventReminderExpiry, eventReminderMentionErase, eventReminderOwnerErase } from "./community-event-reminders";
+import { applicationFields417, applicationWrites417, readApplication417, questions417, values417, type Application417 } from './raid-application417';
+import { formSql338 } from './raid-signup-form-data338';
 import { archiveParticipation410, dueEvents410 } from "./raid-archive410";
 
 /*
@@ -223,7 +227,7 @@ export function parseField(field: EventField, raw: unknown, at: number): EventVa
 }
 
 // ---------- shapes ----------
-type EventRow = { raid:number; open_interest:number; signup_cutoff:number; id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null;
+type EventRow = { signup_form?:string|null; raid:number; open_interest:number; signup_cutoff:number; id: string; title: string; details: string; starts_at: number; duration_min: number; ends_at: number; capacity: number | null; role_targets: string | null; status: "scheduled" | "cancelled"; revision: number; signup_generation: number; attendance_generation: number; created_by: string | null; creator_name: string | null;
   community:number; creator_birth:string|null; creator_version:number|null; creator_generation:string|null;
   native_raw:string|null; discordEventUrl?:string; creatorVisible?:boolean };
 
@@ -247,7 +251,7 @@ async function calendarDetails386(env:Env,rows:EventRow[]){
     e.creatorVisible=!!e.creator_name&&!/[\p{Cc}\p{Cf}<>]|\d{17}|#\d{4,}/u.test(e.creator_name);
   }));
 }
-type MineRow = { event_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; revision: number; rsvp_starts_at: number; remind_mention: number; decision: Decision | null };
+type MineRow = { signup_class?:string|null; signup_spec?:string|null; signup_preference?:string|null; details_revision?:number; signup_answers?:string|null; event_id: string; status: RsvpStatus; character_name: string | null; raid_role: RaidRole | null; revision: number; rsvp_starts_at: number; remind_mention: number; decision: Decision | null };
 type OwnAttendance = { event_id: string; state: string; source: string; reason_code: string | null; recorded_at: number };
 /** Stage 2 (15 Oct 2026): the organizer's roster decision, kept on the sign-up row with its own monotonic revision. `accepted` holds one of the event's places; bench and declined never do. */
 export const ROSTER_DECISIONS = ["accepted", "bench", "declined"] as const;
@@ -255,6 +259,11 @@ export type Decision = (typeof ROSTER_DECISIONS)[number];
 type AcceptedRow = { event_id: string; n: number };
 const DECISION_MAX_ENTRIES = 25; // each decision and any corresponding offer receipt execute in order in one admitted batch
 const MINE_SELECT = "SELECT s.event_id, s.status, s.character_name, s.raid_role, s.revision, s.rsvp_starts_at, s.remind_mention, s.decision FROM community_event_signups s";
+const MY_RAID_ANSWER = `SELECT s.event_id,s.status,s.character_name,s.raid_role,s.revision,s.rsvp_starts_at,s.remind_mention,s.decision,
+  d.class_name signup_class,d.spec signup_spec,COALESCE(d.revision,0) details_revision,${rsvpPreferenceSql219('s',true)} signup_preference,
+  q.answers_json signup_answers FROM community_event_signups s
+  LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
+  LEFT JOIN raid_signup_answers338 q ON q.event_id=s.event_id AND q.discord_id=s.discord_id AND q.starts_at=s.rsvp_starts_at`;
 // The signup cap and accepted decisions include older replies. As in the Discord
 // view, only an accepted Yes for this start time counts as confirmed (.357).
 type CurrentRoster = { confirmed: number; provisional: number; waitlisted: number; earlier: number };
@@ -429,6 +438,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
     durationMin: e.duration_min,
     capacity: e.capacity,
     isRaid: e.raid===1, openInterest: e.open_interest===1,
+    ...(e.raid===1 && e.signup_form!==undefined ? {signupQuestions:questions417(e.signup_form)} : {}),
     roleTargets: e.role_targets ? (JSON.parse(e.role_targets) as RoleTargets) : null,
     status: e.status,
     revision: e.revision,
@@ -436,7 +446,13 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
     organizer: { displayName: e.creatorVisible && e.creator_name && (creatorQualifies || e.community===1 || e.discordEventUrl) ? e.creator_name : ORGANIZER_PLACEHOLDER },
     ...(e.discordEventUrl?{discordEventUrl:e.discordEventUrl}:{}),
     counts,
-    mine: mine ? { status: mine.status, character: mine.character_name, raidRole: mine.raid_role, revision: mine.revision, changedSinceRsvp: mine.rsvp_starts_at !== e.starts_at, remindMention: mine.remind_mention === 1, decision: mine.decision ?? null } : null,
+    mine: mine ? {
+      ...(e.raid===1 && e.signup_form!==undefined ? {
+        signupClass:mine.signup_class, signupSpec:mine.signup_spec, signupDetailsRevision:mine.details_revision,
+        signupPreference:['tank','healer','melee','ranged'].includes(mine.signup_preference??'')?mine.signup_preference:null,
+        signupAnswers:values417(e.signup_form,mine.rsvp_starts_at===e.starts_at?mine.signup_answers:null),
+      } : {}),
+      status: mine.status, character: mine.character_name, raidRole: mine.raid_role, revision: mine.revision, changedSinceRsvp: mine.rsvp_starts_at !== e.starts_at, remindMention: mine.remind_mention === 1, decision: mine.decision ?? null } : null,
     myAttendance: own ? { state: own.state, source: own.source, reasonCode: own.reason_code, recordedAt: secondsToIso(own.recorded_at) } : null,
     canEdit: e.status === "scheduled" && e.starts_at > now() && creatorEdit(viewer, e),
     canManage: mayManage(viewer, e.created_by, "manage", e.id),
@@ -457,10 +473,10 @@ async function readEvent(env: Env, ctx: CommunityContext, id: string, known?: Vi
   const viewer = viewerOf(ctx); // round 5: a write passes the viewer it proved (`known`), so its hydration reads Discord no second time
   const limit = scanLimit(env);
   const out = await admittedRead(env, ctx, "confirmedGuildData", [
-    env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
+    env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR}, ${formSql338('e.id')} signup_form FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM community_event_signups s WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?2)`).bind(id, limit + 1),
     env.DB.prepare(`${rosterTotals} WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id, s.status, s.raid_role`).bind(id),
-    env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
+    env.DB.prepare(`${MY_RAID_ANSWER} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
     env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
     env.DB.prepare(`SELECT s.event_id, COUNT(*) AS n FROM community_event_signups s WHERE s.event_id = ?1 AND s.decision = 'accepted' AND ${eventParticipantSql226(env,"s.discord_id")} GROUP BY s.event_id`).bind(id),
     ...(known ? [] : [hintStatement(env, viewer.id)]),
@@ -597,7 +613,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     const limit = scanLimit(env);
     const out = await admittedCommunityRead(env, ctx, [
       // .373: recheck the assignment inside the same read as the private roster.
-      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR},
+      env.DB.prepare(`SELECT ${eventColumns()}, ${QUAL_CREATOR}, ${formSql338('e.id')} signup_form,
         ((${assistantSql373("?1", "?2")}) AND ${qualifiesSql("?2")}) AS assistant_ok
         FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`).bind(id, viewer.id),
       env.DB.prepare(
@@ -609,7 +625,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
          LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id AND s.status IN ('yes','tentative')
          WHERE s.event_id = ?1 AND ${eventParticipantSql226(env,"s.discord_id")} LIMIT ?2`,
       ).bind(id, limit + 1),
-      env.DB.prepare(`${MINE_SELECT} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
+      env.DB.prepare(`${MY_RAID_ANSWER} WHERE s.event_id = ?1 AND s.discord_id = ?2`).bind(id, viewer.id),
       env.DB.prepare("SELECT event_id, state, source, reason_code, recorded_at FROM community_event_attendance WHERE event_id = ?1 AND discord_id = ?2").bind(id, viewer.id),
       hintStatement(env, viewer.id), // round 5
       raidMetaStatement381(env, id),
@@ -665,7 +681,10 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       ...(e.raid===1&&out[6]?{cardVisibility:await webVisibility382(env,ctx,out[6].results[0])}:{}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
         e.created_by !== null && e.raid === 1 && e.status === "scheduled" && e.starts_at > now(),
-      canDelegate, isRaid: e.raid === 1, myOffer: offer(all.find(r => r.discord_id === viewer.id)) };
+      canDelegate, isRaid: e.raid === 1, myOffer: await (async () => {
+        const mine = offer(all.find(r => r.discord_id === viewer.id));
+        return mine && {...mine, needsApplication: !await storedApplication417(env,id,viewer.id)};
+      })() };
     // .357: show a declared build only to its owner or the manager of this
     // specific upcoming raid. A ref alone is not management authority.
     const declared = (r: SignupRow) => {
@@ -710,8 +729,18 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
  * capacity and calendar room are judged in the statement, and `fence` is the caller's admission predicate (the site's
  * session fence at ?2/?3/?14, or the Discord member fence at ?2). Every later statement requires the nonce.
  */
-export interface RsvpWrite { importPreference?:string; teamScope?: string; eventId: string; me: string; status: RsvpStatus; character: { name: string; key: string } | null; raidRole: RaidRole | null; keepChar: boolean; keepRole: boolean; revision: number; anyRevision: boolean; eventRevision: number; nonce: string; newRef: string; at: number; limit: number; fence: string; sessionVersion: number; expiresAt: number; remindMention: 0 | 1 | null }
+export interface RsvpWrite { application?:Application417; importPreference?:string; teamScope?: string; eventId: string; me: string; status: RsvpStatus; character: { name: string; key: string } | null; raidRole: RaidRole | null; keepChar: boolean; keepRole: boolean; revision: number; anyRevision: boolean; eventRevision: number; nonce: string; newRef: string; at: number; limit: number; fence: string; sessionVersion: number; expiresAt: number; remindMention: 0 | 1 | null }
 export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D1PreparedStatement[] {
+  const app = w.application;
+  // Every channel uses this gate, including stale buttons and date imports.
+  // Tie the questions and class revision to the admitted statement.
+  const proof=w.importPreference?'?19':'?18';
+  const applicationGate=w.teamScope||w.status==='no'||!app&&!foreverRaidMode(env)?'':app ? `AND ${raid376('e')}
+      AND ${formSql338('e.id')} IS json_extract(${proof},'$.form')
+      AND COALESCE((SELECT revision FROM raid_signup_details333 WHERE event_id=e.id AND discord_id=?2),0)=json_extract(${proof},'$.revision')`
+    :`AND NOT ${raid376('e')}`;
+  const classChange=app?`OR NOT EXISTS(SELECT 1 FROM raid_signup_details333 d417 WHERE d417.event_id=?1 AND d417.discord_id=?2
+     AND d417.class_name=json_extract(${proof},'$.cls') AND d417.spec=json_extract(${proof},'$.spec'))`:'';
   // A same-start yes reserves its place through a temporary verification or subgroup hold.
   // Answer changes and actual team departure release it. Moving the raid requires a fresh confirmation.
   const currentStart = w.teamScope ? " AND o.rsvp_starts_at=e.starts_at" : "";
@@ -730,7 +759,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
   // organizer has since overridden a class limit for a different member.
   const changedAuto=w.teamScope?'0':`(excluded.status='yes' AND community_event_signups.decision='accepted' AND
     (community_event_signups.rsvp_starts_at IS NOT excluded.rsvp_starts_at OR (?11=0 AND community_event_signups.raid_role IS NOT excluded.raid_role) OR
-     (?10=0 AND community_event_signups.character_key IS NOT excluded.character_key)) AND ${automaticSeatSql335('community_event_signups')})`;
+     (?10=0 AND community_event_signups.character_key IS NOT excluded.character_key) ${classChange}) AND ${automaticSeatSql335('community_event_signups')})`;
   const hold=w.teamScope||w.status!=='no'?'0':`community_event_signups.decision IN('bench','declined') AND community_event_signups.rsvp_starts_at IS excluded.rsvp_starts_at AND
     ${seatPolicySql335('?1')} IS NOT NULL AND NOT ${automaticSeatSql335('community_event_signups')}`;
   // ?1 event, ?2 me, ?3 version (fence), ?4 status, ?5 name, ?6 key, ?7 role, ?8 now, ?9 revision, ?10 keepChar, ?11 keepRole, ?12 nonce, ?13 limit, ?14 expiry (fence), ?15 anyRevision, ?16 eventRevision (0 = any), ?17 remindMention (NULL = keep)
@@ -741,7 +770,7 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
        WHERE e.id = ?1 AND e.status = 'scheduled' AND e.starts_at > ${DB_NOW} AND (?16 = 0 OR e.revision = ?16)
          AND ${w.teamScope ? "e.op_id='team316:'||e.id" : "e.op_id NOT LIKE 'team316:%'"}
          AND (?4='no' OR ${cutoffSql332()} > ${DB_NOW})
-         ${offerGuard}
+         ${offerGuard} ${applicationGate}
          AND (?15 = 1 OR ?9 = 0 OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.revision = ?9))
          AND (?4 <> 'yes' OR e.capacity IS NULL OR ${w.teamScope?'0':interest376('e')} OR EXISTS (SELECT 1 FROM community_event_signups o WHERE o.event_id = ?1 AND o.discord_id = ?2 AND o.status = 'yes'${currentStart}) OR ${heldPlaces} < e.capacity
               OR ${w.importPreference?'0':seatPolicySql335('e.id')+' IS NOT NULL'})
@@ -759,7 +788,9 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
          decision_revision = CASE WHEN (excluded.status = 'no' AND (community_event_signups.status <> 'no' OR community_event_signups.decision IS NOT NULL)) OR ${movedOffer} THEN community_event_signups.decision_revision + 1 ELSE community_event_signups.decision_revision END,
          revision = community_event_signups.revision + 1, rsvp_starts_at = excluded.rsvp_starts_at, updated_at = excluded.updated_at, write_nonce = excluded.write_nonce
        WHERE ?15 = 1 OR community_event_signups.revision = ?9 RETURNING write_nonce AS confirmed_nonce`,
-    ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.importPreference ? [w.importPreference] : []), ...(w.teamScope ? [w.teamScope] : [])),
+    ).bind(w.eventId, w.me, w.sessionVersion, w.status, w.character?.name ?? null, w.character?.key ?? null, w.raidRole, w.at, w.revision, w.keepChar ? 1 : 0, w.keepRole ? 1 : 0, w.nonce, w.limit, w.expiresAt, w.anyRevision ? 1 : 0, w.eventRevision, w.remindMention, ...(w.importPreference ? [w.importPreference] : []), ...(w.teamScope ? [w.teamScope] : []),
+      ...(app?[JSON.stringify({form:app.form,revision:app.detailsRevision,cls:app.cls,spec:app.spec})]:[])),
+    ...(app?applicationWrites417(env,w.eventId,w.me,w.nonce,app):[]),
     ...(w.teamScope||w.importPreference?[]:w.status==='no'?[...captureWithdrawnHold335(env,w.eventId,w.me,w.nonce),forgetAutomaticSeat335(env,w.eventId,w.me,w.nonce)]:
       [restoreWithdrawnHold335(env,w.eventId,w.me,w.nonce),...guildSeatStatements335(env,w.eventId,w.me,w.nonce,w.status)]),
     ...(!w.teamScope&&w.status==='yes'?[recordAttending335(env,w.eventId,w.me,w.nonce)]:[]),
@@ -771,10 +802,10 @@ export function rsvpStatements(env: Env, w: RsvpWrite & {reserveKey?:string}): D
     env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(w.eventId, w.me, w.at, w.nonce),
   ];
 }
-export type RsvpState = { moved: number; offer_pending: number; status: string; revision: number; started: number; deadline_passed:number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
+export type RsvpState = { raid:number; moved: number; offer_pending: number; status: string; revision: number; started: number; deadline_passed:number; capacity: number | null; yes: number; mine_revision: number | null; mine_status: string | null; in_calendar: number; calendar_room: number };
 /** Why an RSVP write did not land, from fresh facts in one statement: the same questions the write asked. */
 export const rsvpRefusalState = (env: Env, eventId: string, me: string, limit: number) => env.DB.prepare(
-  `SELECT e.status, e.revision, ${rescheduledRaid416} AS moved, (e.starts_at <= ${DB_NOW}) AS started, (${cutoffSql332()} <= ${DB_NOW}) AS deadline_passed, CASE WHEN ${interest376('e')} THEN NULL ELSE e.capacity END AS capacity, ${placesHeld(env, "e.id")} AS yes,
+  `SELECT e.status, e.revision, ${raid376("e")} AS raid, ${rescheduledRaid416} AS moved, (e.starts_at <= ${DB_NOW}) AS started, (${cutoffSql332()} <= ${DB_NOW}) AS deadline_passed, CASE WHEN ${interest376('e')} THEN NULL ELSE e.capacity END AS capacity, ${placesHeld(env, "e.id")} AS yes,
           (SELECT revision FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_revision,
           (SELECT status FROM community_event_signups o WHERE o.event_id = e.id AND o.discord_id = ?2) AS mine_status,
           EXISTS(SELECT 1 FROM community_event_signups pending374 WHERE pending374.event_id=e.id AND pending374.discord_id=?2
@@ -782,6 +813,8 @@ export const rsvpRefusalState = (env: Env, eventId: string, me: string, limit: n
           ${inCalendar("?2")} AS in_calendar, ${calendarRoom("json_array(?2)", "?3")} AS calendar_room
    FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%'`,
 ).bind(eventId, me, limit).first<RsvpState>();
+const missingApplication417=()=>apiJson({error:'raid_application_required',
+  message:'Enter your in-game first and last name, role, class, specialization and every raid answer.'},400);
 /** PUT /api/community/events/rsvp {eventId, status, character?, raidRole?, revision} → {event} */
 export async function rsvp(request: Request, env: Env, ctx: CommunityContext): Promise<Response> {
   const no = await gate(request, env, ctx, "events");
@@ -792,14 +825,14 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
   const rateLimitAt448280=consumeRateLimit280(`cr:${me}`,30,60);
   if (rateLimitAt448280.limited) return apiJson({ error: "slow_down", message: "Too many answers in one minute. Wait a moment, then try again." }, 429,rateLimitHeaders280(rateLimitAt448280));
   try {
-    const body = await bodyOf(request, ["eventId", "status", "character", "raidRole", "revision", "remindMention", "cardChoice", "cardStamp", "eventRevision"]);
+    const body = await bodyOf(request, ["eventId", "status", "character", "raidRole", "revision", "remindMention", "cardChoice", "cardStamp", "eventRevision", ...applicationFields417]);
     const eventId = idOf(body.eventId);
     const revision = revisionOf(body.revision, 0);
     const choice=body.cardChoice, eventRevision=choice===undefined&&body.eventRevision===undefined?0:revisionOf(body.eventRevision,1);
     const staleCard=()=>apiJson({error:"stale_card_choice",message:"Your raid or sharing choice changed. Review the current signup before sharing."},409);
     if(choice==="show"||choice==="hide"){
       // Sharing alone must not record a new RSVP, consume an offer, or change reminders.
-      if(["status","character","raidRole","remindMention"].some(k=>Object.hasOwn(body,k)))throw new Bad("invalid_status");
+      if(["status","character","raidRole","remindMention",...applicationFields417].some(k=>Object.hasOwn(body,k)))throw new Bad("invalid_status");
       const saved=await siteChoice382(env,ctx,eventId,eventRevision,revision,body.cardStamp,choice,"");
       return saved&&"shown" in saved?apiJson({shown:saved.shown}):staleCard();
     }
@@ -821,6 +854,17 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
       if (body.remindMention !== true && body.remindMention !== false) throw new Bad("invalid_remind_mention");
       remindMention = body.remindMention ? 1 : 0;
     }
+    let application:Application417|undefined;
+    if(status!=='no'&&applicationFields417.some(k=>Object.hasOwn(body,k))){
+      const source=await admittedRead(env,ctx,'confirmedGuildData',[
+        env.DB.prepare(`SELECT ${formSql338('e.id')} signup_form FROM community_events e WHERE e.id=?1 AND ${raid376('e')}`).bind(eventId)
+      ]);
+      if(source===FENCE_REFUSED)return refusal(env,request,'confirmedGuildData');
+      const row=source[0]?.results[0] as {signup_form:string|null}|undefined;
+      if(!row)throw new Bad("invalid_status");
+      application=readApplication417({...body,character:character?.name},row.signup_form)??undefined;
+      if(!application||!eventRevision)return missingApplication417();
+    }
     const t = now();
     const nonce = randomToken(), newRef = randomToken();
     const limit = scanLimit(env);
@@ -830,7 +874,7 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     // forms remain usable for dates which have never moved.
     const clockFence = eventRevision ? "" : " AND NOT " + rescheduledRaid416;
     const writes = rsvpStatements(env, {
-      reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
+      application,reserveKey:body.character===undefined?undefined:await reserveKey343(env,eventId,me,character?.key??null),
       eventId, me, status, character, raidRole, keepChar: body.character === undefined, keepRole: body.raidRole === undefined, revision, anyRevision: false, eventRevision, nonce, newRef, at: t, limit, remindMention,
       fence: fenceSql("confirmedGuildData", 2, 3, 14, ctx.subject!.privacyGeneration, ctx.subject!.accountIncarnation)+clockFence+(share?.fence??""), sessionVersion: ctx.subject!.sessionVersion, expiresAt: ctx.subject!.expiresAt,
     });
@@ -849,9 +893,11 @@ export async function rsvp(request: Request, env: Env, ctx: CommunityContext): P
     if ((state.mine_revision ?? 0) !== revision) return apiJson({ error: "stale_revision", event }, 409);
     if (status !== "no" && state.offer_pending) return apiJson({ error: "seat_offer_pending", event,
       message: "Review your seat offer on this raid to confirm it or withdraw." }, 409);
+    if (status!=='no'&&state.raid&&foreverRaidMode(env)&&!application) return missingApplication417();
     const wantsPlace = status === "yes" && state.capacity !== null && state.mine_status !== "yes";
     if (wantsPlace && state.yes >= state.capacity!) return apiJson({ error: "event_full", event }, 409);
     if (state.in_calendar !== 1 && state.calendar_room !== 1) return apiJson({ error: "calendar_full", event }, 409);
+    if (application&&state.raid) return apiJson({error:'stale_revision',event,message:'Your raid details changed. Review the current signup and try again.'},409);
     const fresh = await communityContext(env, request);
     if ((wantsPlace || state.in_calendar !== 1) && fresh.capabilities.confirmedGuildData) return apiJson({ error: wantsPlace ? "event_full" : "calendar_full", event }, 409);
     return refusal(env, request, "confirmedGuildData");
@@ -904,6 +950,20 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
     const hash = await opHash(v,meta?.key);
     const endsAt = v.startsAt + v.durationMin * 60;
     const me = ctx.subject!.discordId, nonce = randomToken();
+    let forum:D1PreparedStatement[]=[];
+    if (meta) {
+      const {calendarForum417,ForumInput342,publicRaid417}=await import('./raid-forum342');
+      if(publicRaid417(v.title,meta.postId)&&(!v.details.trim()||!v.capacity))
+        return apiJson({error:'invalid_raid_setup',field:!v.details.trim()?'details':'capacity',message:'Enter public raid details and the number of roster seats.'},400);
+      try {
+        forum=await calendarForum417(env,{id,title:v.title,starts_at:v.startsAt,duration_min:v.durationMin,revision:1,
+          actor:me,birth:ctx.subject!.accountIncarnation,generation:ctx.subject!.privacyGeneration,
+          version:ctx.subject!.sessionVersion,retain:endsAt+EVENT_RETENTION_S},nonce,meta.postId);
+      } catch(err) {
+        if(err instanceof ForumInput342)return apiJson({error:'invalid_raid_setup',message:err.message},400);
+        throw err;
+      }
+    }
     // ?1 id, ?2 me, ?3 version
     const out = await admitted(env, ctx, [
       env.DB.prepare(
@@ -914,6 +974,7 @@ export async function createEvent(request: Request, env: Env, ctx: CommunityCont
       ).bind(id, me, ctx.subject!.sessionVersion, hash, v.title, v.details, v.startsAt, v.durationMin, endsAt, v.capacity, roleTargetsText(v.roleTargets), nonce, t, endsAt + EVENT_RETENTION_S, ctx.subject!.expiresAt, operation, ...(meta?.leaderId?[meta.leaderId]:[])),
       historyStatement(env, id, "created", me, t, [], nonce),
       ...(meta?raidMetaHistory381(env,id,me,t,nonce,meta):[]),
+      ...forum,
       env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?2, ?3, 'community.event_created', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_events WHERE id = ?1 AND nonce = ?4)").bind(id, t, me, nonce),
     ]);
     if (out !== FENCE_REFUSED) return apiJson(permission.roster ? await readEventAfterWrite(env, ctx, id, creator) : { scheduledId: id });
@@ -1469,7 +1530,7 @@ export async function decideRoster(request: Request, env: Env, ctx: CommunityCon
     for (const x of valid) {
       const v = x.value!;
       statements.push(env.DB.prepare(rosterDecisionSql(env,v.decision===null,target,open,fence)).bind(...bind(x.ref,v.decision,v.revision)));
-      if (v.decision === "accepted") statements.push(offerJournal374(env,eventId,me,t,{ref:x.ref},v.revision));
+      if (v.decision === "accepted") statements.push(offerJournal374(env,eventId,me,t,{ref:x.ref},v.revision),queueApproval417(env,eventId));
     }
     statements.push(
       env.DB.prepare(`INSERT INTO audit (ts, actor, action, subject, details) SELECT ?6, ?5, 'community.roster_decided', ?1, ?${detailsAt} FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%' AND ${open} AND ${fence}`)
@@ -1497,7 +1558,7 @@ export async function decideRoster(request: Request, env: Env, ctx: CommunityCon
     for (const x of entries) {
       if (x.value === null) { results.push({ ref: x.ref, result: "invalid", decision: null, revision: 0 }); continue; }
       const wrote = (out[i++]!.results[0] as { discord_id: string; decision: Decision | null; revision: number } | undefined) ?? null;
-      if (x.value.decision === "accepted") i++; // adjacent offer journal, including a refused decision's no-op
+      if (x.value.decision === "accepted") i+=2; // adjacent journal and notification, including both no-ops on a refusal
       const row = current.get(x.ref) ?? null; // absent when the member no longer qualified at the payload
       if (wrote) {
         if (!row) results.push({ ref: x.ref, result: "ok", decision: x.value.decision, revision: x.value.revision + 1, withheld: "target_unqualified" });

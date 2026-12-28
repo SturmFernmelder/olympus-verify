@@ -1,3 +1,6 @@
+import {applicationFixture417,finishApplication417} from './raid_applications417_runtime.mjs';
+import {automaticSeatSql335} from '../src/raid-seat-policy335';
+import {change333,own333} from '../src/raid-signup-details333';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {extraRaidButton330,presetQuestionModal338} from '../src/raid-extra330';
 import {signupButton333} from '../src/raid-signup-ui333';
@@ -24,7 +27,7 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  check('Forever organizer can enable frozen hard seat limits; invalid rules and old control are refused',
    limits.content.includes('priest/holy')&&await held(()=>submit(organizer,limits,'Automatic seat limits…',{rules:'priest/missing=1'}))&&
    await held(()=>submit(organizer,numeric,'Automatic seat limits…',{rules:'OFF'}))&&await held(()=>component(member,extraRaidButton330(member).custom_id)));
- const fields={title:'Native last seat',starts:new Date((Math.floor(Date.now()/1000)+89000)*1000).toISOString().replace('.000Z','Z'),details:''};
+ const fields={title:'Native last seat',starts:new Date((Math.floor(Date.now()/1000)+89000)*1000).toISOString().replace('.000Z','Z'),details:'Meet at the raid entrance.'};
  const scheduled=await submit(organizer,limits,'Schedule from template…',fields);
  const id=scheduled.content.split(' · ').at(-1),event={id,revision:1};
  const disabled=await submit(organizer,limits,'Automatic seat limits…',{rules:'OFF'});
@@ -40,7 +43,9 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  check('changing the template leaves the event and its independently scheduled copy on the same archived policy',
    snapshots.results.length===2&&snapshots.results[0].policy===snapshots.results[1].policy&&copy.content.includes('priest/holy')&&!disabled.content.includes('priest/holy'));
  const roster=(a)=>component(a,['r222',a.id,a.deadline,'roster',id,1,1].join(':'));
- const rsvp=async(a,value)=>component(a,find(await roster(a),'Your signup preference').custom_id,value);
+ const choose=async(a,value)=>component(a,find(await roster(a),'Your signup preference').custom_id,value);
+ const finish=async(a,value,view)=>value==='absent'?view:finishApplication417(env,a,view,value);
+ const rsvp=async(a,value)=>finish(a,value,await choose(a,value));
  const specPicker=async(a)=>{
    const mine=await component(a,signupButton333(a,event).custom_id),classMenu=find(mine,'Choose the class you plan to play');
    const specs=await component(a,classMenu.custom_id,classMenu.options.find(v=>v.label==='Priest').value);
@@ -48,15 +53,35 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  };
  const row=(a)=>db.prepare('SELECT status,decision,decision_revision,decided_by FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,a.id).first();
  const actors=[organizer,member];
- const initial=await Promise.all(actors.map(a=>rsvp(a,'healer')));
- check('a signed-up member sees a concrete waitlist outcome while a required class is undeclared',initial.every(v=>v.content.includes('waitlist')));
- const selections=await Promise.all(actors.map(a=>specPicker(a)));
- const results=await Promise.all(actors.map((a,i)=>component(a,selections[i],'holy')));
+ const initial=await Promise.all(actors.map(a=>choose(a,'healer')));
+ check('no automatic allocation is possible before all required application fields are entered',
+   initial.every(v=>find(v,'Choose your class'))&&(await Promise.all(actors.map(row))).every(v=>!v));
+ const results=await Promise.all(actors.map((a,i)=>finish(a,'healer',initial[i])));
  const seats=await Promise.all(actors.map(row));
- check('two native concurrent Holy Priest signups allocate one last spec seat and leave a durable waitlist',
-   seats.filter(x=>x.decision==='accepted'&&x.status==='yes').length===1&&seats.filter(x=>x.decision==='bench'&&x.status==='tentative').length===1&&
-   results.some(v=>v.content.includes('confirmed'))&&results.some(v=>v.content.includes('waitlist')), {seats,notices:results.map(v=>v.content)});
+ check('two concurrent Holy Priest applications receive one provisional offer and one durable waiting place',
+   seats.filter(x=>x.decision==='accepted'&&x.status==='tentative').length===1&&seats.filter(x=>x.decision==='bench'&&x.status==='tentative').length===1&&
+   results.some(v=>v.content.includes('provisional'))&&results.some(v=>v.content.includes('waitlist')), {seats,notices:results.map(v=>v.content)});
  const winner=actors[seats.findIndex(x=>x.decision==='accepted')],waiting=actors[seats.findIndex(x=>x.decision==='bench')];
+ const [seatEvent]=await readCalendar219(env,winner,id);
+ const editDetail=async(cls,spec)=>{
+   const mine=await own333(env,winner,seatEvent);
+   return change333(env,winner,seatEvent,winner.deadline,mine.signup_revision,mine.details_revision,{cls,spec});
+ };
+ const hasPolicy=async()=>!!await db.prepare(`SELECT 1 FROM community_event_signups s WHERE s.event_id=? AND s.discord_id=? AND ${automaticSeatSql335('s')}`).bind(id,winner.id).first();
+ const autoButton=find(await roster(winner),'Confirm my seat').custom_id;
+ check('a pending automatic offer cannot be reused for a different class',
+   !await editDetail('paladin','holy')&&(await own333(env,winner,seatEvent)).class_name==='priest'&&await hasPolicy());
+ const automatic=await component(winner,autoButton);
+ check('the applicant confirms the automatic offer without disabling future allocation checks',
+   automatic.content.includes('seat is confirmed')&&(await row(winner)).status==='yes'&&await hasPolicy()&&(await row(waiting)).status==='tentative');
+ for(const spec of ['discipline','holy']){
+   const edited=await editDetail('priest',spec),reallocated=await row(winner);
+   const fresh=find(await roster(winner),'Confirm my seat')?.custom_id;
+   check('switching to '+spec+' after auto approval recalculates the offer and requires a new personal RSVP',
+     edited&&reallocated.status==='tentative'&&reallocated.decision==='accepted'&&fresh&&fresh!==autoButton&&
+     (await component(winner,autoButton)).content.includes('No confirmation')&&(await row(winner)).status==='tentative'&&
+     (await component(winner,fresh)).content.includes('seat is confirmed')&&(await row(winner)).status==='yes'&&await hasPolicy());
+ }
  const decision=async(a,who,value)=>{
    const v=await click(a,await roster(a),'Assignments & waitlist'),select=find(v,'Choose a signed-up member');
    const view=await component(a,select.custom_id,who.id),out=find(view,'Set this signup’s officer decision');
@@ -102,7 +127,7 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
  const capacityOnly=await submit(organizer,onePlace,'Automatic seat limits…',{rules:'CAPACITY ONLY'});
  const single=await submit(organizer,capacityOnly,'Schedule from template…',{...fields,title:'One open place'},'800000000000009337');
  const last=single.content.split(' · ').at(-1);
- const answer=(a,value)=>component(a,['r222',a.id,a.deadline,'rsvp',last,1,1].join(':'),value);
+ const answer=async(a,value)=>finish(a,value,await component(a,['r222',a.id,a.deadline,'rsvp',last,1,1].join(':'),value));
  await Promise.all(actors.map(a=>answer(a,'tank')));
  const singleSeats=await db.prepare('SELECT discord_id,decision,decision_revision FROM community_event_signups WHERE event_id=? ORDER BY discord_id').bind(last).all();
  const full=singleSeats.results.find(v=>v.decision==='accepted'),standby=singleSeats.results.find(v=>v.decision==='bench');
@@ -115,8 +140,9 @@ export async function checkGuildSeats335(env,check,organizer,member,website){
    refused.content.includes('No new decision')&&offered.content.includes('Seat offered')&&
    (await db.prepare("SELECT COUNT(*) n FROM community_event_signups WHERE event_id=? AND status='tentative' AND decision='accepted'").bind(last).first()).n===1);
  const webAnswer=async(status)=>{
-   const {revision}=await db.prepare('SELECT revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,member.id).first();
-   return website.api(website.regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'tank'}:{})},'PUT',env);
+   const {revision,signupDetailsRevision}=await db.prepare(`SELECT s.revision,coalesce(d.revision,0) signupDetailsRevision FROM community_event_signups s
+     LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id WHERE s.event_id=? AND s.discord_id=?`).bind(id,member.id).first();
+   return website.api(website.regularCookie,'/events/rsvp',{eventId:id,eventRevision:1,status,revision,...(status==='yes'?applicationFixture417('tank',{signupDetailsRevision}):{})},'PUT',env);
  };
  const {ref}=await db.prepare('SELECT ref FROM community_refs WHERE discord_id=?').bind(member.id).first();
  const mentioned=async()=>JSON.parse((await db.prepare(`SELECT ${mentionListSql(env)} ids FROM (SELECT ?1 event_id) r`).bind(id).first()).ids).includes(member.id);

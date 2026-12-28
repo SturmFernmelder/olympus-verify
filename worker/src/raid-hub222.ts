@@ -54,10 +54,11 @@ import {pairedDate391} from './raid-handoff391';
 import {privateReminders392} from './raid-legacy-view392';
 import {foreverNicknameButton392} from './forever-nickname392';
 import {OpsInput343} from './raid-ops-types343';
-import {confirmSeat374,pendingSeats374} from './raid-offers374';
+import {isApplication417,startApplication417,applicationHub417} from './raid-application-ui417';
+import {confirmSeat374,pendingSeats374,myOffer374} from './raid-offers374';
 import {isConfirm374,offerControl374,parseConfirmation374} from './raid-confirmation374';
 import {visibility382,visibilityState382} from './raid-visibility382';
-import {beginRaid380,continueRaid380,isSchedule380} from './raid-schedule380';
+import {beginRaid380,continueRaid380,isSchedule380,previewRaid380} from './raid-schedule380';
 type Button222={type:2;style:number;label:string;custom_id?:string;url?:string};
 type Select222={type:3|5;custom_id:string;placeholder:string;min_values:1;max_values:1;disabled?:boolean;options?:{label:string;value:string;description?:string;emoji?:{name:string;id?:string;animated?:boolean}}[]};
 export type HubRow222={type:1;components:(Button222|Select222)[]};
@@ -99,8 +100,8 @@ function modalFields(i:Interaction,keys:readonly string[],limit=500){
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:string):unknown|null {
  if(i.type!==3||isConfirm374(i)||isSchedule380(i))return null;
- if(i.data?.custom_id?.startsWith('r222:creator354:')||i.data?.custom_id?.startsWith('r222:signup381:'))return null;
- if(isQuestion338(i))return null;
+ if(i.data?.custom_id?.startsWith('r222:creator354:')||i.data?.custom_id?.startsWith('r222:signup381:')||i.data?.custom_id?.startsWith('r222:offer417:'))return null;
+ if(isQuestion338(i)||isApplication417(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
  if(isPoint339(i))return pointsModal339(i,a);
  if(isRaidUtility337(i))return utilityModal337(i,a);
@@ -165,6 +166,7 @@ async function searchResults357(env:Env,a:GuildActor219,query:string):Promise<Hu
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
  if(isSchedule380(i))return continueRaid380(env,a,i);
  if(isPoint339(i))return pointsHub339(env,a,i);
+ if(isApplication417(i))return applicationHub417(env,a,i);
  if(isQuestion338(i))return questionHub338(env,a,i);
  if(isSeries336(i))return seriesHub336(env,a,i);
  if(isRaidUtility337(i))return utility337(env,a,i);
@@ -177,6 +179,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
    return (await import('./raid-board343')).launchBoard403(env,a,i);
  }
  const confirmation=isConfirm374(i)?await parseConfirmation374(env,a,i):null;
+ const seatReview=i.type===3&&i.data?.custom_id?.startsWith('r222:offer417:')?
+   await (await import('./raid-approval417')).reviewOffer417(env,a,i):null;
  // A public role or roster button has no embedded actor. Bind its signed
  // Discord origin to the exact posted forum receipt before using this click's
  // freshly captured actor and the same RSVP path as the private dropdown.
@@ -186,7 +190,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
     throw Error('This signup post is no longer current. Open /raid hub to choose the latest date.');
  }
  const p=starter?{action:starter[3]==='view'?'event':starter[3]==='cardinfo'?'cardinfo':'rsvp',id:starter[1]!,revision:Number(starter[2]),page:1,target:undefined,until:a.deadline}:
-   confirmation??(i.type===2?{action:'hub',id:'-',revision:0,page:1,target:undefined,until:a.deadline}:parsed(i,a));
+   seatReview??confirmation??(i.type===2?{action:'hub',id:'-',revision:0,page:1,target:undefined,until:a.deadline}:parsed(i,a));
  const find=i.type===2?option<unknown>(i,'find'):i.type===5&&p.action==='open'?modalFields(i,['id'],80).id:undefined;
  if(typeof find==='string'){
   if(!communityFeatures(env).has('events'))throw Error('The guild calendar is switched off.');
@@ -249,6 +253,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  // Keep accepting already opened ISO forms for their remaining Discord lifetime.
  if(i.type===5&&p.action==='save'){
   const f=modalFields(i,['title','starts','minutes','capacity','details']);
+  if(a.guild===OLYMPUS_FOREVER_ID)return previewRaid380(env,a,i,f);
   if(!/^[0-9]{2,3}$/.test(f.minutes!)||(f.capacity&&!/^[0-9]{1,3}$/.test(f.capacity)))throw Error('Use whole numbers for minutes and roster size.');
   event=await createCalendar219(env,a,{...f,minutes:Number(f.minutes),capacity:f.capacity?Number(f.capacity):undefined});note='Added to the guild calendar. Olympus checks public raids for a Discord event and one announcement.';
  }
@@ -324,6 +329,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
      if(err instanceof OpsInput343)return {title:t.label,lines:[err.message],definition:undefined,shortcuts:undefined,actions:undefined,links:undefined,copy:undefined,card:undefined,discordStarts:undefined};
      throw err;
    });
+   if('application417' in v&&v.application417)return startApplication417(env,a,ev,v.application417);
    const rows:HubRow222[]=[];
    if(v.actions?.length)rows.push(row({type:3,custom_id:cid(a,'opschoose',ev,p.page),placeholder:'Choose an action',min_values:1,max_values:1,options:v.actions}));
    if(t.key==='myrole'&&v.actions?.length){
@@ -365,12 +371,16 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   if(p.action!=='options'){
    const selectedOption=selected(i),match=/^([1-9]\d{0,9}):([^:]{1,80})$/.exec(selectedOption);
    if(!match||!p.revision||p.action==='mentions'&&!['on','off'].includes(match[2]!))throw Error('Open the current signup options.');
+   if(a.guild===OLYMPUS_FOREVER_ID&&event.guild_raid&&p.action==='character'){
+     return startApplication417(env,a,event,event.my_answer==='tentative'?'tentative':'yes',undefined,
+       {page:p.page,guid:match[2]!,revision:Number(match[1])});
+   }
    const changed=await changeOwnSignup330(env,a,event,Number(match[1]),p.action==='mentions'?{mention:match[2]==='on'}:{guid:match[2]!});
    note=changed?'Signup options saved.':'Your signup changed. Check the updated options.';
   }
   const {signup,characters}=await ownSignup330(env,a,event,p.page),rows:HubRow222[]=[];
   if(signup){
-   if(characters.length&&event.signup_cutoff>now())rows.push(row({type:3,custom_id:cid(a,'character',event,p.page),placeholder:'Play as one of your verified characters',min_values:1,max_values:1,
+   if(characters.length&&event.signup_cutoff>now()&&(!event.guild_raid||!event.my_earlier&&event.my_answer!=='no'))rows.push(row({type:3,custom_id:cid(a,'character',event,p.page),placeholder:'Play as one of your verified characters',min_values:1,max_values:1,
     options:characters.slice(0,25).map(c=>({label:plainDiscordLabel280(c.name,80),value:signup.revision+':'+c.guid}))}));
    rows.push(row({type:3,custom_id:cid(a,'mentions',event,p.page),placeholder:'One-hour Discord reminder',min_values:1,max_values:1,
     options:[{label:'Mention me if attending',value:signup.revision+':on'},{label:'Skip my one-hour mention',value:signup.revision+':off'}]}));
@@ -424,12 +434,15 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
  }
  if(i.type===5&&p.action==='final'&&event){const f=modalFields(i,['confirm']);if(f.confirm!=='LOCK')throw Error('Nothing changed. Type LOCK to finalize attendance.');const ok=await attendanceCalendar219(env,a,event.id,'lock',undefined,undefined,event);note=ok?'Attendance locked. Missing observations stay unrecorded.':'Nothing changed. The event must have started and attendance must still be unlocked.';}
  if(confirmation&&event){
+   const offered=await myOffer374(env,a,event.id);
+   if(offered?.needsApplication&&!offered.expired&&offered.revision===confirmation.offer)return startApplication417(env,a,event,'offer',confirmation);
    const ok=confirmation.until>now()&&await confirmSeat374(env,a,event,confirmation.offer,confirmation.until);
    note=ok?'Your seat is confirmed for this raid.':'No confirmation was saved. Check your current seat and deadline below.';
  }
  if(p.action==='rsvp'&&event){
    const choice=starter?.[3]??selected(i);
    if(!choices.includes(choice))throw Error('Choose a current signup preference.');
+   if(choice!=='absent'&&a.guild===OLYMPUS_FOREVER_ID&&event.guild_raid&&event.signup_cutoff>now())return startApplication417(env,a,event,choice);
    const ok=await rsvpCalendar219(env,a,event.id,event.revision,choice);
    if(!ok)note=choice!=='absent'&&event.signup_cutoff<=now()?'Signups have closed. Choose Absent to withdraw before the start.':'Nothing changed. Check the latest date, signup window and any pending seat offer.';
    else if(choice==='absent'&&a.guild===OLYMPUS_FOREVER_ID){

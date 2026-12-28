@@ -1,3 +1,4 @@
+import {now} from './db';
 import type {Env} from './env';
 import type {CalendarEvent219} from './guild-calendar219';
 import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-command-authority219';
@@ -41,6 +42,7 @@ export async function ownAnswers338(env:Env,a:GuildActor219,e:AnswerEvent338){
 }
 export async function writeAnswers338(env:Env,a:GuildActor219,e:AnswerEvent338,until:number,sr:number,ar:number,answers:Answer338[]){
  const form=eventForm338(e);if(!form||!e.signup_form||!form.questions.length)return false;
+ if(!('team' in e)&&e.guild_raid&&e.status==='scheduled'&&e.starts_at>now()&&(answers.length!==form.questions.length||answers.some((ans,n)=>ans.question!==form.questions[n])))return false;
  const json=JSON.stringify(answers.map(r=>[r.question,r.answer]));
  if(answers.length)answersForForm338(form,json);
  const condition=`e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.revision=?4 AND s.status IN('yes','tentative') AND s.rsvp_starts_at=e.starts_at

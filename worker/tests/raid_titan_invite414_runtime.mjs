@@ -1,5 +1,6 @@
 import {covers414} from '../public/static/weekly-time394.js';
 import {localChoices380} from '../src/raid-zones380';
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 
 // Real signed website sessions and D1. Only the Discord transport is mocked
 // by raid_invites395_provider.cjs, with a separate record of .414 requests.
@@ -121,7 +122,7 @@ export async function checkTitanInvite414({env:base,check,api,ownerCookie,member
       JSON.stringify((await inbox(memberCookie)).invitations)===JSON.stringify(pending)&&
       JSON.stringify((await inbox(ownerCookie)).invitations)===JSON.stringify(mine.invitations)&&!(await replies()).length);
     const reply=(i,choice,cookie=memberCookie,viewer=invited.viewer)=>post({action:'invite395',op:'reply',viewer,
-      event:pending[i].id,key:pending[i].key,choice},cookie);
+      event:pending[i].id,key:pending[i].key,choice,...(choice==='absent'?{}:applicationFixture417(choice,{signupRevision:0}))},cookie);
     check('even the owner cannot respond to a recipient’s invitation',
       (await reply(0,'healer',ownerCookie,mine.viewer)).status===409&&!(await replies()).length);
     await requireOk(reply(0,'healer'));

@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
@@ -6,11 +7,11 @@ import {scheduledCutoff341,cutoffSql332} from '../src/raid-signup-deadline332';
 // Run against the real local Worker, its own sessions and the shared D1 RSVP writer.
 export async function checkSignupPause341(env,check,api,officerCookie,regularCookie,o,m){
  const db=env.DB,id='signupPause341'.padEnd(22,'z'),at=Math.floor(Date.now()/1000),start=at+7200;
- await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
-  VALUES(?1,?1,'Pause signup fixture',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,start,o.id,at).run();
+ await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,capacity,ends_at,created_by,created_at,updated_at,retain_until)
+  VALUES(?1,?1,'Pause signup fixture',?2,60,10,?2+3600,?3,?4,?4,?2+86400)`).bind(id,start,o.id,at).run();
  const path='/raid-planning',get=async(cookie)=>api(cookie,path+'?view=signup&event='+id,null,'GET',env);
  const save=(cookie,viewer,action,revision,extra={})=>api(cookie,path,{event:id,viewer,action,revision,...extra},'POST',env);
- const rsvp=(status,revision)=>api(regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{raidRole:'healer'}:{})},'PUT',env);
+ const rsvp=async(status,revision)=>api(regularCookie,'/events/rsvp',{eventId:id,status,revision,...(status==='yes'?{...applicationFixture417('healer'),eventRevision:(await get(regularCookie)).data.revision}:{})},'PUT',env);
  const click=async(a,custom_id,choice)=>{
    const res=await raidHub222(env,a,{type:3,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id,component_type:choice?3:2,...(choice?{values:[choice]}:{})}});
    assertGuildAnswer219(res);return res;
@@ -42,7 +43,7 @@ export async function checkSignupPause341(env,check,api,officerCookie,regularCoo
  check('a current organizer previews a guild setup directly from its event into a blank private form',
    forbidden&&!control(publicPlan,'Copy raid setup')&&modal.type===9&&modal.data.components.length===3&&
    modal.data.components.every(row=>!row.components[0].value)&&!preview.content.includes(m.id));
- const draft={title:'A new raid',starts:new Date((start+86400)*1000).toISOString().replace('.000Z','Z'),details:''};
+ const draft={title:'A new raid',starts:new Date((start+86400)*1000).toISOString().replace('.000Z','Z'),details:'Meet at the entrance.'};
  const submit=()=>raidHub222(env,o,{id:'800000000000000341',type:5,guild_id:OLYMPUS_FOREVER_ID,data:{custom_id:modal.data.custom_id,
    components:Object.entries(draft).map(([custom_id,value])=>({type:1,components:[{type:4,custom_id,value}]}))}});
  const made=await submit(),replayed=await submit(),copyId=made.content.split(' · ').at(-1);

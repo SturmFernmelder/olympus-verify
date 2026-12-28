@@ -1,4 +1,5 @@
-import {createCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
+import {rsvpFixture417} from './raid_applications417_runtime.mjs';
+import {createCalendar219} from '../src/guild-calendar219';
 import {advanceSeries336,configureSeries336,seriesView336} from '../src/raid-series336';
 import {assistant373} from '../src/raid-assistants373';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
@@ -66,7 +67,7 @@ export async function checkWebAssistants373(env,check,api,creator,member,owner,a
  const pending={...env,DISCORD_BOT_TOKEN:['synthetic','schedule370','pending'].join('-')};
  let key,child;
  try{
-   await rsvpCalendar219(env,owner,raid.id,raid.revision,'healer');
+   await rsvpFixture417(env,owner,raid.id,raid.revision,'healer');
    const initial=await get(creator,raid.id),review=await requests('review');
    if(review.status!==200)throw Error('Assistant review '+review.status+' '+review.data.error+' '+review.data.message);
    check('only the current raid creator can preview an assistant, without an implicit grant',

@@ -1,5 +1,9 @@
 import type {Env} from './env';
 import {now} from './db';
+import {randomToken} from './community-context';
+import {formSql338} from './raid-signup-form-data338';
+import {storedApplication417,applicationWrites417,type Application417} from './raid-application417';
+import {retireReserve343,reserveKey343} from './raid-reserve-intent343';
 import {qualifiesSql} from './community-context';
 import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-command-authority219';
 import type {CalendarEvent219} from './guild-calendar219';
@@ -44,7 +48,7 @@ export async function myOffer374(env:Env,a:GuildActor219,id:string){
  FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
  WHERE e.id=?1 AND s.discord_id=?2 AND ${filter} AND ${qualifiesSql('?2')}`).bind(id,a.id)]);
  const row=q.results[0] as Row|undefined;
- return row?toOffer(row):null;
+ return row?{...toOffer(row),needsApplication:!await storedApplication417(env,id,a.id)}:null;
 }
 export async function pendingSeats374(env:Env,a:GuildActor219,event:CalendarEvent219){
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID)return [];
@@ -57,22 +61,48 @@ export async function pendingSeats374(env:Env,a:GuildActor219,event:CalendarEven
  ORDER BY s.decided_at,s.discord_id LIMIT 100`).bind(event.id,event.revision,now(),a.deadline,a.id,...p.values)]);
  return (q.results as Row[]).map(r=>({name:r.name,...toOffer(r)}));
 }
-export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent219,revision:number,until=a.deadline){
+export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent219,revision:number,until=a.deadline,application?:Application417){
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||!Number.isSafeInteger(revision)||revision<=0||!Number.isSafeInteger(until)||until<=now()||until>a.deadline||
    !await deliveryRoles350(env,a.id))return false;
- // Confirmation and expiry change the decision, not the member's role
+ // Older partial applications may be completed at the offer deadline,
+ // including when normal signups are closed. Do not reopen the signup or
+ // let the client replace an already complete application on confirmation.
+ const stored=await storedApplication417(env,event.id,a.id);
+ if(application&&stored)return false;
+ const app=application??stored;
+ if(!app||!app.signupRevision||app.form!==(event.signup_form??null))return false;
+ const nonce=application?randomToken():null;
+ const extra=application&&nonce?[
+   ...applicationWrites417(env,event.id,a.id,nonce,application),
+   retireReserve343(env,event.id,a.id,nonce,await reserveKey343(env,event.id,a.id,app.character.key))
+ ]:[];
+ // Confirmation of a complete application changes only the decision, not the member's role
  // selection. Keep the signup nonce bound to its rsvp219 preference.
  // This is a held place. No new spot, seat policy, override, or deadline
  // exemption for ordinary signups is created by confirming it.
  const [q]=await guildActorBatch219(env,a,[
    env.DB.prepare(`UPDATE community_event_signups AS s SET status='yes',revision=revision+1,decision_revision=decision_revision+1,
-     updated_at=unixepoch()
-     WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision_revision=?4
+     updated_at=unixepoch(),character_name=?6,character_key=?7,raid_role=?8,write_nonce=COALESCE(?9,write_nonce)
+     WHERE s.event_id=?1 AND s.discord_id=?2 AND s.decision_revision=?4 AND s.revision=?10
+       AND (s.raid_role IS NULL OR s.raid_role=?8) AND (?9 IS NOT NULL OR s.write_nonce=?11)
+       AND COALESCE((SELECT d.revision FROM raid_signup_details333 d WHERE d.event_id=?1 AND d.discord_id=?2),0)=?12
+       AND ${formSql338('?1')} IS ?13
+       AND (?9 IS NULL OR (
+         (s.character_name IS NULL OR instr(trim(s.character_name),' ')=0 OR s.character_key=?7 OR s.character_name=?6)
+         AND NOT EXISTS (SELECT 1 FROM raid_signup_details333 held
+           WHERE held.event_id=s.event_id AND held.discord_id=s.discord_id
+           AND (NULLIF(held.class_name,'')<>?14 OR NULLIF(held.spec,'')<>?15))))
        AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.revision=?3 AND ${filter}
          AND unixepoch()<?5 AND unixepoch()<${deadline}) AND ${qualifiesSql('?2')} AND ${guildActorFence219(env,a,2)}`)
-     .bind(event.id,a.id,event.revision,revision,until),
+     .bind(event.id,a.id,event.revision,revision,until,app.character.name,app.character.key,app.raidRole,
+       nonce,app.signupRevision,stored?.writeNonce??null,app.detailsRevision,app.form,app.cls,app.spec),
    env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()=1').bind(event.id),
-   env.DB.prepare("INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.raid_seat_confirmed',?2,NULL WHERE changes()=1").bind(a.id,event.id)
+   env.DB.prepare("INSERT INTO audit(ts,actor,action,subject,details) SELECT unixepoch(),?1,'community.raid_seat_confirmed',?2,NULL WHERE changes()=1").bind(a.id,event.id),
+   // A confirmed automatic offer still participates in class and role limits.
+   env.DB.prepare(`UPDATE community_event_changes SET fields=json_array('autoSeat335',CAST(?3 AS INTEGER)+1)
+     WHERE changes()=1 AND event_id=?1 AND actor=?2 AND fields=json_array('autoSeat335',CAST(?3 AS INTEGER))`)
+     .bind(event.id,a.id,revision),
+   ...extra
  ]);
  return q.meta.changes===1;
 }

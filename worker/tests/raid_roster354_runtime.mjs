@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {operations343,tools343} from '../src/raid-ops343';
 import {readCalendar219} from '../src/guild-calendar219';
 import {raidHub222} from '../src/raid-hub222';
@@ -82,7 +83,9 @@ export async function checkRoster354(env,check,o,r,api,officerCookie,regularCook
     check('racing roster copies store one private invitation without carrying the seat',
       race.filter(x=>x.status==='fulfilled').length===1&&await appointments()===1&&inbox.status===200&&inbox.data.lines[0].includes('Suggested role · tank'));
     const reply=first(inbox.data);
-    const outcome=await site(regularCookie,member.viewer,'invites',reply);
+    const startSignup=await site(regularCookie,member.viewer,'invites',reply);
+    check('a positive invite opens the application without adding a reply',startSignup.data.application417==='tank'&&!await db.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?').bind(id).first());
+    const outcome=await api(regularCookie,'/events/rsvp',{eventId:id,eventRevision:1,revision:0,status:'yes',...applicationFixture417('tank')},'PUT',env);
     check('rolling missing replies drops one respondent after confirmation and refuses non-organizers',
       Number(pendingReplies.match(/(\d+) missing/)[1])===1+Number((await recent()).lines[0].match(/(\d+) missing/)[1])&&
       await refused(()=>tool(r,'unsigned','recent:0')));

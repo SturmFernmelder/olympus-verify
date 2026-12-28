@@ -6,6 +6,7 @@ export interface OpsForm343 {
   fields:[string,string,number,boolean][];
 }
 export interface OpsView343 {
+  application417?:string;
   title:string;
   lines:string[];
   discordStarts?:number;

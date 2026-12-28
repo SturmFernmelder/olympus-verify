@@ -1,4 +1,5 @@
 import {advanceRaidAnnouncement375,announcementDue375} from '../src/raid-announcement-refresh375';
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {serverSlot397} from '../src/raid-server-time394';
 import {visibility382,visibilityState382} from '../src/raid-visibility382';
 import {renderBoard343} from '../src/raid-board343';
@@ -32,7 +33,7 @@ export async function raidAnnouncementRefresh375({env:base,ok,api,officerCookie,
   try{
     await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
       VALUES(?1,?1,'Sunday return','Meet at Hyjal / bring water. @everyone https://example.org',?2,180,?2+10800,?3,unixepoch(),unixepoch(),?2+10800+2592000)`).bind(id,start,o.id).run();
-    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',raidRole:'healer',revision:0},'PUT',env);
+    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',eventRevision:1,revision:0,...applicationFixture417('healer')},'PUT',env);
     const original=await replies(),preview=await api(officerCookie,'/events/discord?eventId='+id,null,'GET',env);
     const published=await post('/events/discord/publish',{eventId:id,revision:1,opId:'p'.repeat(22),payloadHash:preview.data.payloadHash});
     const old=await read(),before=await fixture();

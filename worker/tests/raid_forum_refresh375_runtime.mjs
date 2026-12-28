@@ -1,3 +1,4 @@
+import {rsvpFixture417,finishApplication417} from './raid_applications417_runtime.mjs';
 import {serverSlot397} from '../src/raid-server-time394';
 import {advanceForum342,advanceForumRefresh375,forumButton342,reactionPost348} from '../src/raid-forum342';
 import {seriesDue336,advanceSeries336} from '../src/raid-series336';
@@ -21,6 +22,7 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
       channel_id:thread,member:{user:{id:r.id}},message:{id:thread,channel_id:thread},data:{component_type:2,custom_id}});
     const data=(await reply.json()).data;
     if(!(data.flags&64))throw Error('Forum RSVP must remain private');
+    if(/:(yes|tentative)$/.test(custom_id))await finishApplication417(env,r,data);
     return JSON.parse(await registrations())[0];
   };
   const cardIsCurrent=async revision=>{
@@ -234,7 +236,7 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     .bind(otherKey).run();
   const myAnswer=async()=>JSON.stringify(await db.prepare(
     'SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(artId,r.id).first());
-  const saved=await rsvpCalendar219(env,r,artId,2,'tank');
+  const saved=await rsvpFixture417(env,r,artId,2,'tank');
   const namedResult=await advanceForumRefresh375(env),named=await fixture(),baseline=await myAnswer();
   check('an eligible signup updates the existing forum card with a name by default',
     saved&&namedResult==='updated'&&named.posts===themed.posts&&named.edits===themed.edits+1&&
@@ -284,7 +286,7 @@ export async function checkForumRefresh375({env,check,api,officerCookie,o,r,fixt
     firstRefresh.posts===original388.posts&&firstRefresh.edits===original388.edits+1&&compact.includes('Meet on the mountain · 10/20')&&
     !/@everyone|example.org|hidden/.test(compact)&&JSON.stringify(firstRefresh.message.allowed_mentions)==='{"parse":[]}'&&
     !!published.copy388&&!JSON.stringify(published).includes('Meet on'));
-  const untouched=await rsvpCalendar219(env,r,date,1,'tank');
+  const untouched=await rsvpFixture417(env,r,date,1,'tank');
   const fingerprint=async()=>JSON.stringify(await db.prepare('SELECT * FROM community_event_signups WHERE event_id=?').bind(date).all().then(r=>r.results));
   const firstAnswer=await fingerprint();
   // Simulate a .396 details receipt before the first refresh. Rebuild the

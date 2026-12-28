@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .417 — Shared raid applications · 27 December 2026
+
+- Deploy the Worker and assets together with existing variables. No database migration, Discord registration or existing-date backfill. Check the calendar, forum, announcement and native delivery flags. Review open jobs before rollout.
+- Verify both forms and organizer authorization with isolated Workerd D1 fixtures, including incomplete older applications, automatic offers, private notices and receipt matching. In production inspect availability, existing signup fingerprints, deployed module, public probes, scheduled audit and RT-16. Do not create test dates or send mentions.
+- Restore the archived .416 code and assets if needed, preserving provider custody. Inspect queued raid-approval417 entries and any uncompleted automatic posts before resuming. Do not replay claimed or uncertain sends.
+
 ## Build .416 — Raid start changes and reconfirmation · 22 December 2026
 
 - Website and Discord start edits create one pending job per public Forever raid inside the authorized update. No migration, historical replay, command registration or new trigger. A newer move supersedes unfinished work. Verify the old signup, character, decision and group rows remain intact. A duration or text edit alone is silent.

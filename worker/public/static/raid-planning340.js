@@ -768,11 +768,11 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
  }
  function scheduleButton(box,slot){
   const name=field("Raid title",slot?.copy?.title||"","text",80),when=field("Start in your local time","","datetime-local"),notes=field("Preparation notes","","textarea",500);
-  const minutes=field("Duration in minutes",120,"number"),places=field("Total places (blank for unlimited)","","number");
+  const minutes=field("Duration in minutes",120,"number"),places=field("Total places (1–100)","","number");
   minutes.c.min="15";minutes.c.max="720";minutes.c.required=true;places.c.min="1";places.c.max="100";
-  name.c.required=true;when.c.required=true;
+  name.c.required=true;when.c.required=true;places.c.required=true;notes.c.required=true;
   if(!slot)box.append(node("p","Total places sets the roster size. More players can sign up and you choose who receives an offer.","muted small"));
-  box.append(node("p","For public raids, everyone in Olympus Forever can see your Discord display name and full preparation notes in Discord Events. Keep private information out of the title and notes. Announcements may also show your username.","muted small"));
+  box.append(node("p","Public raids open one thread in #raid-signups, create a Discord Event and notify @everyone once in #raid-announcements. Your Discord name and notes will be visible. Tests and pilots skip public posts.","muted small"));
   form(box,slot?"Schedule raid":"Create raid",slot?[name,when,notes]:[name,when,minutes,places,notes],async()=>{
    const date=new Date(when.c.value);if(!Number.isFinite(date.getTime())||busy||preparingSchedule)return;
    preparingSchedule=true;
@@ -845,14 +845,20 @@ export function mountGuildPlanning340(container,{api,eventId,canDelegate=false,l
   }
   if(v.targets.length){heading(body,"Requested composition");for(const t of v.targets){const n=v.assigned.filter(r=>r.cls===t.cls&&(!t.spec||r.spec===t.spec)).reduce((sum,r)=>sum+r.n,0);body.append(node("p",cap(t.cls)+(t.spec?" · "+cap(t.spec):"")+" · "+n+" of "+t.seats+" seats filled"));}}
   if(v.own){const o=v.own,base={revision:v.revision,signupRevision:o.signupRevision,detailRevision:o.detailRevision};
-   const b=sub("My class, specialization and organizer note"),cls=select("Class",[["","Undeclared"],...Object.keys(v.classes).map(k=>[k,cap(k)])],o.cls),
+   const required=o.status==="yes"||o.status==="tentative";
+   const b=sub("My class, specialization and organizer note"),cls=select("Class",[["",required?"Choose class…":"Undeclared"],...Object.keys(v.classes).map(k=>[k,cap(k)])],o.cls),
     spec=select("Specialization",[]);
-   const specs=()=>spec.fill([["","Undeclared"],...(v.classes[cls.c.value]||[]).map(s=>[s.key,s.label])]);specs();spec.c.value=o.spec;cls.c.addEventListener("change",specs);
+   cls.c.required=spec.c.required=required;
+   const specs=()=>spec.fill([["",required?"Choose specialization…":"Undeclared"],...(v.classes[cls.c.value]||[]).map(s=>[s.key,s.label])]);specs();spec.c.value=o.spec;cls.c.addEventListener("change",specs);
    b.append(node("p","Forever raid cards show your declared class or your selected verified character’s class. Hiding your name on this date hides your class too. Specialization and organizer notes stay off the cards.","muted small"));
    form(b,"Save class and specialization",[cls,spec],()=>write({...base,action:"class",cls:cls.c.value,spec:spec.c.value}));
    const note=field("Private note for this raid’s organizers",o.note,"textarea",180);form(b,"Save organizer note",[note],()=>write({...base,action:"note",note:note.c.value.trim()}));
-   if(v.questions.length){const answers=sub("My private signup answers"),fields=v.questions.map(q=>field(q,o.answers.find(r=>r.question===q)?.answer||"","textarea",160));
-    form(answers,"Save answers",fields,()=>write({...base,action:"answers",answerRevision:o.answerRevision,answers:fields.map(f=>f.c.value)}));}
+   if(v.questions.length){const answers=sub("My private signup answers"),fields=v.questions.map(q=>field(q,o.answers.find(r=>r.question===q)?.answer||"","text",160));
+    if(required)for(const {c} of fields){
+     c.required=true;
+     c.addEventListener("input",()=>c.setCustomValidity(c.value.trim()?"":"Answer this question to keep your signup complete."));
+    }
+    form(answers,"Save answers",fields,()=>write({...base,action:"answers",answerRevision:o.answerRevision,answers:fields.map(f=>f.c.value.trim())}));}
   }else if(!v.closed&&v.signupOpen!==false)body.append(node("p","RSVP to this occurrence to enter your class, specialization or signup answers."));
   if(v.manager&&!v.closed){
    const b=sub("Composition and signup deadline"),targets=field("Class or specialization targets",v.targets.map(t=>t.cls+(t.spec?"/"+t.spec:"")+"="+t.seats).join("\n"),"textarea",600);

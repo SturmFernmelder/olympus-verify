@@ -183,10 +183,10 @@ export async function checkRoster357(root, check) {
       post.data.viewer==='private-viewer'&&post.data.event===e.id&&post.data.revision===e.revision&&post.data.offerRevision===offer.revision);
     draw({...pending,mine:{...mine,status:'yes'},myOffer:null});
     check('a confirmed seat needs no second confirmation',app.textContent.includes('Seat confirmed')&&!control('Confirm my seat'));
-    draw(pending);await until(()=>control('Withdraw signup'));control('Withdraw signup').click();control('Cancel').click();
+    draw(pending);await until(()=>control('Decline and withdraw'));control('Decline and withdraw').click();control('Cancel').click();
     await until(()=>!document.querySelector('dialog[open]'));
     check('cancelling a withdrawal leaves the offer intact',writes.length===1);
-    control('Withdraw signup').click();control('Confirm withdrawal').click();await until(()=>reloads.length===2);
+    control('Decline and withdraw').click();control('Confirm withdrawal').click();await until(()=>reloads.length===2);
     check('withdrawal uses the existing signup revision and the no reply',writes[1].method==='PUT'&&writes[1].url==='/api/community/events/rsvp'&&
       writes[1].data.status==='no'&&writes[1].data.revision===mine.revision&&writes[1].data.eventId===e.id);
     const count=requests.length;
@@ -376,6 +376,7 @@ export async function checkRoster357(root, check) {
     const field=k=>setup.querySelector('#f-ev-'+k);
     await until(()=>field('channel').options.length===2);
     type(field('title'),'Test setup');
+    type(field('details'),'Meet at the entrance.');
     type(field('leader-query'),'Scout');control('Find leader').click();
     await until(()=>field('leader').options.length===2);
     type(field('leader'),'111111111111111111');
@@ -396,6 +397,12 @@ export async function checkRoster357(root, check) {
     check('clock overlap requires an explicit occurrence',!saved.length&&field('occurrence').options.length===3&&field('occurrence').value==='');
     type(field('occurrence'),field('occurrence').options[2].value);
     setup.requestSubmit();
+    await until(()=>control('Confirm raid'));
+    const review=control('Confirm raid').closest('dialog');
+    check('the final review identifies the organizer choices and pilot restrictions before committing',
+      !saved.length&&review.textContent.includes('Scout')&&review.textContent.includes('Meeting room')&&
+      review.textContent.includes('Meet at the entrance.')&&review.textContent.includes('without an automatic Discord post'));
+    control('Confirm raid').click();
     await until(()=>saved.length===1);
     const value=saved[0];
     check('later Chicago occurrence preserves leader, room, destination and requested role counts',

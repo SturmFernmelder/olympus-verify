@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 // Reuse .398's signed sessions and two independent marks in the raidPlanner
 // Workerd/D1 group. Only the first of those raids belongs to the ordinary officer.
 export async function checkAttendance399({env,check,api,officerCookie,regularCookie,officerOnly,o,r,id,event,enrolled,post,ref}){
@@ -28,7 +29,7 @@ export async function checkAttendance399({env,check,api,officerCookie,regularCoo
       sql(`INSERT INTO community_event_attendance(event_id,discord_id,state,source,recorded_by,recorded_at)
         VALUES(?,?,'present','officer',?,unixepoch())`,id(24),r.id,o.id),
     ]);
-    const signup=await api(regularCookie,'/events/rsvp',{eventId:future,status:'yes',revision:0,raidRole:'healer'},'PUT',env);
+    const signup=await api(regularCookie,'/events/rsvp',{eventId:future,status:'yes',revision:0,...applicationFixture417('healer'),eventRevision:1},'PUT',env);
     const original=await snapshot(),page=await overview();
     if(page.status!==200)throw Error('attendance overview '+page.status+' '+page.data?.error);
     const encoded=JSON.stringify(page.data);

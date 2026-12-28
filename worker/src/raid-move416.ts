@@ -41,6 +41,13 @@ async function send(env:Env,e:Date416,job:Job,users:string[],operation:string,su
    users.map(id=>'<@'+id+'>').join(' ');
  const components:ActionRow[]=[{type:1,components:[{type:2,style:5,label:'Review and RSVP',
    url:siteMemberLink('olympus.roachcouncil.com','community/calendar/'+e.id)}]}];
+ return deliverMemberNotice417(env,channel,users,operation,subjects,nonce,content,components);
+}
+
+/** Both types of notification require the exact allowlist and a durable,
+ * single-use custody claim before POST. Never resend an uncertain result. */
+export async function deliverMemberNotice417(env:Env,channel:string,users:string[],operation:string,subjects:string,nonce:string,
+ content:string,components:ActionRow[]){
  const payload={content,components,embeds:[],allowed_mentions:{parse:[],users},nonce,enforce_nonce:true};
  let state='unknown',pointer:string|null=null,matched=false;
  try{

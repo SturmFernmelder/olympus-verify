@@ -22,6 +22,7 @@ import { destination } from "./community-event-delivery";
 import { foreverRaidMode, FOREVER_RAID_SIGNUPS, OLYMPUS_FOREVER_ID, VERIFY_APP_ID } from "./forever-discord";
 import { forumButton342 } from "./raid-forum342";
 import { rsvpRefusalState, rsvpStatements, type RsvpStatus } from "./community-events";
+import {carryReminderRole417} from './guild-calendar-metadata219';
 import {automaticSeatSql335} from './raid-seat-policy335';
 import { privacyAccountIncarnation, readPrivacySubject } from "./privacy-serving-authority";
 import { captureLaneConfig } from "./full-release-roles";
@@ -107,11 +108,12 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   const probe = env.DB.prepare(`SELECT CASE WHEN ${fence(1)} THEN 1 ELSE json_extract('privacy_discord_request_refused','$') END AS admitted`).bind(user.id);
   if (kind === "remind") {
     // Stage 2: flip the reminder-mention choice of an existing sign-up under the same fence; the event must be open and the button current.
+    const previous=await env.DB.prepare('SELECT write_nonce FROM community_event_signups WHERE event_id=?1 AND discord_id=?2').bind(eventId,user.id).first<string>('write_nonce');
     const flip = env.DB.prepare(`UPDATE community_event_signups SET remind_mention = 1 - remind_mention, revision = revision + 1, updated_at = ?3, write_nonce = ?4
-      WHERE event_id = ?1 AND discord_id = ?2 AND EXISTS (SELECT 1 FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%' AND e.status = 'scheduled' AND e.starts_at > ${DB_NOW} AND e.revision = ?5) AND ${fence(2)} RETURNING remind_mention`).bind(eventId, user.id, t, nonce, revision);
+      WHERE event_id = ?1 AND discord_id = ?2 AND EXISTS (SELECT 1 FROM community_events e WHERE e.id = ?1 AND e.op_id NOT LIKE 'team316:%' AND e.status = 'scheduled' AND e.starts_at > ${DB_NOW} AND e.revision = ?5) AND ${fence(2)} AND write_nonce IS ?6 RETURNING remind_mention`).bind(eventId, user.id, t, nonce, revision, previous);
     const note = env.DB.prepare("INSERT INTO audit (ts, actor, action, subject, details) SELECT ?3, ?2, 'community.rsvp', ?1, NULL WHERE EXISTS (SELECT 1 FROM community_event_signups WHERE event_id = ?1 AND discord_id = ?2 AND write_nonce = ?4)").bind(eventId, user.id, t, nonce);
     let flipped: D1Result[];
-    try { flipped = (await env.DB.batch([probe, flip, note])).slice(1); } catch { return reply(`Your account could not be confirmed. Open the calendar: ${site}`); }
+    try { flipped = (await env.DB.batch([probe, flip, note, carryReminderRole417(env,eventId,user.id,previous,nonce)])).slice(1); } catch { return reply(`Your account could not be confirmed. Open the calendar: ${site}`); }
     const after = (flipped[0]?.results[0] as { remind_mention: number } | undefined)?.remind_mention;
     if (after === 1) return reply(`You will be mentioned in the raid reminder the organizer may send an hour before the start, while your answer is yes. Press again to stop that. ${site}`);
     if (after === 0) return reply(`You will not be mentioned in the raid reminder. ${site}`);
@@ -122,6 +124,18 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
     if (state.revision !== revision) return reply(`This raid changed since these buttons were posted. Use the newest notice or the calendar: ${site}`);
     if (state.mine_status === null) return reply(`Sign up first (Sign up or Tentative), then press Remind me. ${site}`);
     return reply(`Your choice could not be confirmed (your site account or roster standing changed). Open the calendar: ${site}`);
+  }
+  if(forever&&status!=='no'){
+    try{
+      const {captureGuildActor219}=await import('./guild-command-authority219');
+      const a=await captureGuildActor219(env,i,t,t);
+      if(original&&(a.birth!==original.birth||a.generation!==original.generation||a.version!==original.version))return reply('Your account changed. Open /raid hub.');
+      const [event]=await (await import('./guild-calendar219')).readCalendar219(env,a,eventId,1,false,true);
+      if(event?.guild_raid&&event.revision===revision&&event.status==='scheduled'&&event.signup_cutoff>now()){
+        const app=await (await import('./raid-application-ui417')).startApplication417(env,a,event,status);
+        return reply(app.content!,{components:app.components});
+      }
+    }catch{return reply('Open /raid hub to check the current application. Nothing was changed.');}
   }
   const statements = rsvpStatements(env, { eventId, me: user.id, status, character: null, raidRole: null, keepChar: true, keepRole: true, revision: 0, anyRevision: true, eventRevision: revision, nonce, newRef, at: t, limit,
     fence: fence(2), sessionVersion: 0, expiresAt: 0, remindMention: null });
@@ -145,6 +159,7 @@ export async function handleRaidComponent(env: Env, i: Interaction): Promise<Res
   if (status!=="no" && state.offer_pending===1) return reply("You have a seat offer. Open this date in /raid hub to confirm your seat or withdraw before changing your signup.");
   if (status!=="no" && state.deadline_passed) return reply("The signup deadline has passed. You can still withdraw before the raid starts.");
   if (state.revision !== revision) return reply(`This raid changed since these buttons were posted. Use the newest notice or the calendar: ${site}`);
+  if(status!=="no"&&state.raid)return reply("Open /raid hub or the calendar to enter your in-game name, class, specialization and role and answer all raid questions. "+site);
   if (status === "yes" && state.capacity !== null && state.mine_status !== "yes" && state.yes >= state.capacity) return reply(`This raid is full. You can still answer Tentative, or open the calendar: ${site}`);
   if (state.in_calendar !== 1 && state.calendar_room !== 1) return reply(`The calendar cannot take more members right now. Try again later. ${site}`);
   return reply(`Your sign-up could not be confirmed (your site account or roster standing changed). Open the calendar: ${site}`);

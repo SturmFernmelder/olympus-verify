@@ -12,6 +12,8 @@ import {checkSignupPause341} from './raid_signup_pause341_runtime.mjs';
 import {checkForum342} from './raid_forum342_runtime.mjs';
 import {checkVisibility382} from './raid_visibility382_runtime.mjs';
 import {raidAnnouncementRefresh375} from './raid_announcement_refresh375_runtime.mjs';
+import {checkApplications417,applicationFixture417,finishApplication417} from './raid_applications417_runtime.mjs';
+import {checkScheduling417} from './raid_scheduling417_runtime.mjs';
 import {checkMoves416} from './raid_move416_runtime.mjs';
 import {checkReview350} from './raid_review350_runtime.mjs';
 import {checkClients350} from './raid_clients350_runtime.mjs';
@@ -84,6 +86,10 @@ export async function checkCardInteractions401(base,check,api,officerCookie,regu
  const {env,actor,restore}=await verifiedRaidActors(base,officer,regular);
  try{
    let {o,r}=await actor();
+   await checkScheduling417({env,check,api,officerCookie,regularCookie,o,r});
+   ({o,r}=await actor());
+   await checkApplications417({env,check,api,officerCookie,regularCookie,o,r});
+   ({o,r}=await actor());
    await checkMoves416({env,check,api,officerCookie,regularCookie,o,r});
    ({o,r}=await actor());
    await raidAnnouncementRefresh375({env,ok:check,api,officerCookie,regularCookie,o,r});
@@ -192,7 +198,7 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  await db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
  VALUES(?1,?1,'Deadline fixture',?2,60,?2+3600,?3,?4,?4,?2+86400)`).bind(id,at+3600,officer,at).run();
  const web=(body)=>api(regularCookie,'/events/rsvp',{eventId:id,...body},'PUT');
- const before=await web({revision:0,status:'yes',raidRole:'tank'});
+ const before=await web({revision:0,eventRevision:1,status:'yes',...applicationFixture417()});
  const card=await click(o,ctl(o,'event',id,1));
  const tools=await click(o,components(card).find(b=>b.label==='Organizer tools').custom_id);
  const menu=components(tools).find(b=>b.label==='Signup deadline…');
@@ -230,7 +236,7 @@ export async function checkSignupDeadline332(base,check,api,officerCookie,regula
  const withdraw=await web({revision:1,status:'no'}),declined=await db.prepare('SELECT status,decision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,regular).first();
  check('withdrawals still succeed on the website and atomically free the assigned seat after the cutoff',withdraw.status===200&&declined.status==='no'&&declined.decision===null);
  let expired=false;try{await change(o,menu.custom_id,'0');}catch{expired=true;}
- const reset=await change(o,components(nativeUpdated).find(b=>b.label==='Signup deadline…').custom_id,'0'),again=await click(r,ctl(r,'rsvp',id,3),'tank');
+ const reset=await change(o,components(nativeUpdated).find(b=>b.label==='Signup deadline…').custom_id,'0'),again=await finishApplication417(env,r,await click(r,ctl(r,'rsvp',id,3),'tank'),'tank');
  check('stale organizer buttons cannot reopen signups, and a new native control can clear the deadline',expired&&reset.content.includes('updated')&&again.content.includes('was saved'));
  await checkSignupDetails333(env,check,o,r,id,3,(capacity,revision)=>api(officerCookie,'/events/update',{eventId:id,revision,capacity},'POST',env),{api,regularCookie,officerCookie});
  const mk=await api(regularCookie,team,{...teamForm,opId:'D'.repeat(22),occurrences:1});

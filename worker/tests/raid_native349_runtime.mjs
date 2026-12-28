@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {advanceNative349,ensureNative384,native349,nativeLink384} from '../src/raid-native349';
 import {checkNative384} from './raid_native384_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
@@ -190,7 +191,7 @@ async function checkRapidEdits388(env,check,o,at,api,officerCookie,regularCookie
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'First ascent','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,start,o.id,at).run();
   try{
-    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',raidRole:'healer',revision:0},'PUT',env);
+    const signup=await api(regularCookie,'/events/rsvp',{eventId:id,status:'yes',...applicationFixture417('healer'),eventRevision:1,revision:0},'PUT',env);
     const original=await signups(),before=await provider('limited-readback');
     const creation=await ensureNative384(env,id,1),post=await receipt();
     check('A successful POST awaiting its GET holds one listing with an existing signup',

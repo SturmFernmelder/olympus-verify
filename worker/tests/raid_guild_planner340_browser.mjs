@@ -137,6 +137,7 @@ export async function checkGuildPlanner340(root,check){
  const named=name=>[...root.querySelectorAll('details')].find(d=>d.querySelector(':scope > summary')?.textContent===name);
  let originalSlot=named('Farm');originalSlot.open=true;
  input('Raid title',originalSlot).value='Original event';input('Start in your local time',originalSlot).value='2031-04-07T19:00';
+ input('Preparation notes',originalSlot).value='Meet outside.';
  const hash=crypto.subtle.digest.bind(crypto.subtle);let allow;
  Object.defineProperty(crypto.subtle,'digest',{configurable:true,value:(...args)=>new Promise(resolve=>{allow=()=>resolve(hash(...args));})});
  try{
@@ -153,6 +154,7 @@ export async function checkGuildPlanner340(root,check){
    postCount===1&&typeof originalOp==='string'&&Object.keys(sessionStorage).some(k=>k.endsWith(viewer)&&sessionStorage[k].includes(originalOp)&&!sessionStorage[k].includes('Original event')));
  read('Check original request').click();await until(()=>!!read('Return to the templates'));read('Return to the templates').click();await until(()=>!!input('Raid title'));
  originalSlot=named('Farm');originalSlot.open=true;
+ input('Preparation notes',originalSlot).value='Meet in town.';
  input('Raid title',originalSlot).value='Reviewed changed event';input('Start in your local time',originalSlot).value='2031-04-08T20:00';read('Schedule raid').click();await until(()=>!!read('Check original before changing details'));
  check('editing an uncertain draft opens original readback before a second write',postCount===1);
  read('Check original before changing details').click();await until(()=>!!read('Use my revised details for this request'));read('Use my revised details for this request').click();await until(()=>!!read('Reviewed changed event'));
@@ -186,10 +188,11 @@ export async function checkGuildPlanner340(root,check){
  check('the copy draft starts with the source title and empty time and notes',
     input('Raid title',copy).value==='Original raid'&&!input('Preparation notes',copy).value&&!input('Start in your local time',copy).value);
  input('Raid title',copy).value='My new run';input('Start in your local time',copy).value='2031-04-14T19:00';
+ input('Preparation notes',copy).value='Fresh instructions.';
  const beforeCopy=postCount;read('Schedule raid',copy).click();await until(()=>!!read('My new run'));
  check('a copied guild event opens its own saved link after one revision-bound request',
    postCount===beforeCopy+1&&last.action==='copySetup'&&last.revision===revision&&last.event===id&&
-   read('My new run').getAttribute('href')==='#/community/calendar/'+saved.id&&saved.id!==id&&!last.details);
+   read('My new run').getAttribute('href')==='#/community/calendar/'+saved.id&&saved.id!==id&&last.details==='Fresh instructions.');
  read('Back to source raid').click();await until(()=>!!named('Copy raid setup'));
  check('a manager without original ownership cannot see the signup post tool',!read('Signup post'));
  check('ordinary managers cannot delegate raid access',!read('Raid assistants'));

@@ -1,3 +1,4 @@
+import {finishApplication417} from './raid_applications417_runtime.mjs';
 import {forumOperation342,advanceForum342,forumButton342} from '../src/raid-forum342';
 import {sign} from '../src/site-core';
 import {advanceSeries336,seriesDue336} from '../src/raid-series336';
@@ -189,8 +190,8 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
    const signup=()=>db.prepare('SELECT status FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(published,r.id).first('status');
    await click(t,t,ASMONGOLD_ID);await click(t,o.id);await click(FOREVER_RAID_SIGNUPS,FOREVER_RAID_SIGNUPS);
    const none=await signup(),reply=await click(t,t);
-   check('only the verified Forever starter reaches the ordinary RSVP writer and returns a private confirmation',
-     !none&&(reply.flags&64)!==0&&await signup()==='yes');
+   check('legacy signup buttons request a complete application without recording an incomplete RSVP',
+     !none&&(reply.flags&64)!==0&&!await signup()&&reply.components?.[0].components[0].placeholder==='Choose your role');
    const event=await db.prepare('SELECT id,revision,starts_at,duration_min,title FROM community_events WHERE id=?').bind(published).first();
    const legacy={...msg,components:componentsOf(published,1,'',false,true)};
    const buttons=msg.components.flatMap(row=>row.components);
@@ -219,11 +220,11 @@ export async function checkForum342(env,check,api,officerCookie,regularCookie,o,
    check('a mismatched actor, venue or thread cannot RSVP and the private roster shortcut is read only',
      held===4&&JSON.stringify(await readSignup())===JSON.stringify(initialSignup)&&view.embeds[0].description.includes('<t:'+start+':F>')&&
      view.components.flatMap(row=>row.components).some(c=>c.label==='View roster'));
-   for(const [choice,role] of [['tank','tank'],['healer','healer'],['melee','damage'],['bench',null],['ranged','damage']]){
-     const result=await press(choice),row=await readSignup();
+   for(const [choice,role] of [['tank','tank'],['healer','healer'],['melee','damage'],['bench','tank'],['ranged','damage']]){
+     const result=await finishApplication417(env,r,await press(choice),choice),row=await readSignup();
      check('role shortcut goes through the real signup writer and private current readback for '+choice,
        row.status===(choice==='bench'?'tentative':'yes')&&row.raid_role===role&&
-       result.embeds[0].description.toLowerCase().includes(choice));
+       result.content.includes('saved'));
    }
    const after=await fixture();
    check('responding from a forum starter does not publish a message, update the shared post or ping members',

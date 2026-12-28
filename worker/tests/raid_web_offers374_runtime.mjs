@@ -1,4 +1,5 @@
-import {createCalendar219,rsvpCalendar219,calendarRoster219} from '../src/guild-calendar219';
+import {applicationFixture417,rsvpFixture417} from './raid_applications417_runtime.mjs';
+import {createCalendar219,calendarRoster219} from '../src/guild-calendar219';
 import {expireOffers374} from '../src/raid-offers374';
 import {saveSeatSnapshot335} from '../src/raid-seat-policy335';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
@@ -6,11 +7,15 @@ import {communityScopedEraseStatements} from '../src/community-data-registry';
 export async function checkWebOffers374(env,check,api,creator,member,owner,applicant,post){
  const db=env.DB,ids=[],now=Math.floor(Date.now()/1000);
  const make=async(title,offset=43200,automatic=false,preference=null)=>{
-   const raid=await createCalendar219(env,owner,{title,starts:new Date((now+offset)*1000).toISOString(),minutes:90,capacity:1});
+   const raid=await createCalendar219(env,owner,{title,details:'Meet at the entrance.',starts:new Date((now+offset)*1000).toISOString(),minutes:90,capacity:1});
    const id=raid.id;
    ids.push(id);
    const read=async(cookie=member)=>(await api(cookie,'/event?id='+id,null,'GET',env)).data;
-   const rsvp=(status,revision=0,cookie=member)=>api(cookie,'/events/rsvp',{eventId:id,revision,status,raidRole:'healer'},'PUT',env);
+   const rsvp=async(status,revision=0,cookie=member)=>{
+     const e=(await read(cookie)).event;
+     const app=status==='no'?{}:applicationFixture417('healer',{signupDetailsRevision:e.mine?.signupDetailsRevision??0});
+     return api(cookie,'/events/rsvp',{eventId:id,eventRevision:e.revision,revision,status,...app},'PUT',env);
+   };
    const decide=async(entries)=>(await api(creator,'/events/decide',{eventId:id,entries},'POST',env)).data.results;
    const confirm=(offerRevision,cookie=member)=>post(cookie,{action:'confirmSeat374',event:id,revision:raid.revision,offerRevision});
    if(automatic){
@@ -18,7 +23,7 @@ export async function checkWebOffers374(env,check,api,creator,member,owner,appli
      const saved=await saveSeatSnapshot335(env,id,nonce,{slot:'farm',version:1,limits:[]}).run();
      if(saved.meta.changes!==1)throw Error('Offer test failed to set automatic capacity');
    }
-   if(preference?!await rsvpCalendar219(env,applicant,id,raid.revision,preference):(await rsvp(automatic?'tentative':'yes')).status!==200)throw Error('Offer test application was refused');
+   if(preference?!await rsvpFixture417(env,applicant,id,raid.revision,preference):(await rsvp(automatic?'tentative':'yes')).status!==200)throw Error('Offer test application was refused');
    const ref=(await read(creator)).signups[0].ref;
    const accept=async(revision=0)=>(await decide([{ref,revision,decision:'accepted'}]))[0];
    return {id,read,rsvp,decide,confirm,ref,accept};

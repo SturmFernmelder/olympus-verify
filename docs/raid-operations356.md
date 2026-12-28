@@ -4,6 +4,12 @@ On the [Forever calendar](https://olympus.roachcouncil.com/#/community/raid-plan
 
 The .355 inventory counted 94 workflows ready for pilots. The other 29 actions are listed below. Each set and each reset counts separately. These alternatives preserve the approved boundaries. They do not change the 29 original commands into identical implementations.
 
+## Run a raid from either surface
+
+Use **Schedule a raid** in the website planner or in Discord’s `/raid hub`. Review the time, length, details, capacity, leader and destination. A public raid uses one calendar date. Its signup thread, native event and announcement refer to that same date. Keep private previews private. Check the existing receipt before responding to a delivery problem.
+
+A player can apply on either surface. Yes and Tentative require a two-part character name, class, specialization, role and each organizer question. An invitation or application alone does not confirm a place. Leader and automatic offers appear in the applicant’s private inbox. Eligible visible applicants are also mentioned in the raid thread. Hidden signups stay private. Confirm or decline before the displayed deadline using either surface. Complete any missing details on an older application before confirming. An expired offer moves to standby. An absence, withdrawal or privacy change never requires a new application.
+
 ## 26 policy differences
 
 | Original command | Actions | Olympus workflow | Boundary |

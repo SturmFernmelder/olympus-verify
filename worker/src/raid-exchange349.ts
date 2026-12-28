@@ -1,3 +1,4 @@
+import {continueApplication417} from './raid-application417';
 import {discordDate397} from './raid-server-time394';
 /** The client works offline. Its file can propose a first RSVP only. The
  * signed-in member reviews it on the current event and authorizes the insert. */
@@ -63,13 +64,14 @@ export async function exchange349(env:Env,a:GuildActor219,e:CalendarEvent219,val
     const choice=obj.choice,until=Math.min(a.deadline,row.cutoff,now()+120);
     const token=await sign(env.COOKIE_SECRET,'confirm-portable-rsvp349',seal(choice,until));
     return {title,lines:['Your proposed response · '+choice+' · '+discordDate397(e.starts_at),
-      'Confirm to save this preference to your account. Your organizer decides seats.'],
+      'Complete a raid application for a positive reply. Your organizer decides seats.'],
       actions:[{label:'Confirm my '+choice+' reply',value:[choice,until,token].join(':')},back]};
   }
   const match=/^([a-z]+):(\d{10}):([\w-]{43})$/.exec(value);
   if(!match||!choices.includes(match[1]!))throw changed();
   const choice=match[1]!,until=Number(match[2]);
-  if(until<=now()||until>row.cutoff||!await verify(env.COOKIE_SECRET,'confirm-portable-rsvp349',seal(choice,until),match[3]!)||
-      !await rsvpCalendar219(env,a,e.id,e.revision,choice,{starts:e.starts_at,until}))throw changed();
+  if(until<=now()||until>row.cutoff||!await verify(env.COOKIE_SECRET,'confirm-portable-rsvp349',seal(choice,until),match[3]!))throw changed();
+  if(e.guild_raid&&choice!=='absent')return continueApplication417(env,e.id,choice);
+  if(!await rsvpCalendar219(env,a,e.id,e.revision,choice,{starts:e.starts_at,until}))throw changed();
   return {title,lines:['Your '+choice+' reply was saved. See the raid roster for seat decisions.'],actions:[back]};
 }

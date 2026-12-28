@@ -1,4 +1,5 @@
-import {createCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
+import {applicationFixture417,rsvpFixture417} from './raid_applications417_runtime.mjs';
+import {createCalendar219} from '../src/guild-calendar219';
 import {visibleSql382,visibilityState382,visibility382} from '../src/raid-visibility382';
 import {metadataFields219} from '../src/guild-calendar-metadata219';
 import {communityScopedEraseStatements} from '../src/community-data-registry';
@@ -10,10 +11,14 @@ import {FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from '../src/forever-discord';
 
 export async function checkVisibility382(env,check,api,creator,member,owner,raider){
  const db=env.DB,start=Math.floor(Date.now()/1000)+259200;
- const raid=await createCalendar219(env,owner,{title:'Private card exercise',starts:new Date(start*1000).toISOString(),minutes:90,capacity:20});
+ const raid=await createCalendar219(env,owner,{title:'Private card exercise',details:'Meet at the entrance.',starts:new Date(start*1000).toISOString(),minutes:90,capacity:20});
  const {id,revision:rev}=raid;
  const read=async(cookie=member)=>(await api(cookie,'/event?id='+id,null,'GET',env)).data;
- const update=(body,cookie=member)=>api(cookie,'/events/rsvp',{eventId:id,...body},'PUT',env);
+ const update=async(body,cookie=member)=>{
+   const app=['yes','tentative'].includes(body.status)?applicationFixture417(body.raidRole,{
+     signupDetailsRevision:(await read(cookie)).event.mine?.signupDetailsRevision??0}):{};
+   return api(cookie,'/events/rsvp',{eventId:id,eventRevision:rev,...app,...body},'PUT',env);
+ };
  const choice=(e,cardChoice)=>({eventRevision:e.revision,revision:e.mine?.revision??0,cardChoice,cardStamp:e.cardVisibility.stamp});
  const visible=async()=>!!await db.prepare(`SELECT 1 FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
    WHERE e.id=?1 AND s.discord_id=?2 AND ${visibleSql382()}`).bind(id,raider.id).first();
@@ -99,7 +104,7 @@ export async function checkVisibility382(env,check,api,creator,member,owner,raid
    check('a seat offer and the explicit confirmation keep the original sharing choice',
      decided.data.results[0].result==='ok'&&offered.myOffer&&await visible()&&
      await confirmSeat374(env,raider,raid,offered.myOffer.revision)&&await visible());
-   await db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,note,revision) VALUES(?,?,'priest','TestSpec','TestPrivateNote',1)").bind(id,raider.id).run();
+   await db.prepare("UPDATE raid_signup_details333 SET spec='TestSpec',note='TestPrivateNote',revision=revision+1 WHERE event_id=? AND discord_id=?").bind(id,raider.id).run();
    await db.prepare(`INSERT INTO community_event_changes(event_id,actor,at,action,fields)
      SELECT event_id,discord_id,unixepoch(),'updated',json_array('raidGroup376',?3,decision_revision,3)
      FROM community_event_signups WHERE event_id=?1 AND discord_id=?2`).bind(id,raider.id,raid.starts_at).run();
@@ -109,17 +114,17 @@ export async function checkVisibility382(env,check,api,creator,member,owner,raid
      !fields.includes('TestPrivateNote')&&!fields.includes(raider.id));
    const beforeWithdraw=await state();
    check('withdrawal removes the name and a new Discord signup retains the per-date setting, never a stale button',
-     await rsvpCalendar219(env,raider,id,rev,'absent')&&!await visible()&&
-     await rsvpCalendar219(env,raider,id,rev,'tank')&&await visible()&&await toggle('show',beforeWithdraw.stamp)===null);
+     await rsvpFixture417(env,raider,id,rev,'absent')&&!await visible()&&
+     await rsvpFixture417(env,raider,id,rev,'tank')&&await visible()&&await toggle('show',beforeWithdraw.stamp)===null);
    const newSignup=(await read()).event;
    const privateAnswer=await update({...choice(newSignup,'signupHidden'),raidRole:'tank',status:'yes'});
    check('web Hide with signup is atomic, top-level state is shared and the prior affirmative control is stale',
      privateAnswer.status===200&&!await visible()&&(await state())?.hidden===true&&
      (await update({...choice(newSignup,'signup'),raidRole:'healer',status:'yes'})).status===409&&!await visible());
    check('the new Hide and any older withdrawal record survive Discord re-answer, withdrawal and return',
-     await rsvpCalendar219(env,raider,id,rev,'melee')&&!await visible()&&
-     await rsvpCalendar219(env,raider,id,rev,'absent')&&!await visible()&&
-     await rsvpCalendar219(env,raider,id,rev,'tank')&&!await visible()&&(await read()).event.cardVisibility.hidden);
+     await rsvpFixture417(env,raider,id,rev,'melee')&&!await visible()&&
+     await rsvpFixture417(env,raider,id,rev,'absent')&&!await visible()&&
+     await rsvpFixture417(env,raider,id,rev,'tank')&&!await visible()&&(await read()).event.cardVisibility.hidden);
    const hiddenRows=JSON.stringify((await raidSnapshot382(env,id,rev)).fields);
    check('a new private answer counts once toward tank and no longer shows class or group',
      hiddenRows.includes('Tank')&&hiddenRows.includes('1 private')&&!hiddenRows.includes('Priest')&&!hiddenRows.includes('G3'));

@@ -1,6 +1,7 @@
 import { DB_NOW, communityFeatures, organizerIds, qualifiesSql } from './community-context';
 import { eventWarHeadForAccount } from './community-event-delivery';
 import { rosterDecisionSql } from './community-events';
+import {queueApproval417} from './raid-approval-queue417';
 import { offerJournal374 } from './raid-offers374';
 import { eventParticipantNameSql226, eventParticipantSql226 } from './guild-event-owner226';
 import { guildActorBatch219, guildActorFence219, guildCalendarRolesNow219, type GuildActor219 } from './guild-command-authority219';
@@ -115,7 +116,7 @@ export async function decideRaidSignup307(env:Env,a:GuildActor219,event:Calendar
     env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()=1').bind(event.id),
     env.DB.prepare(`INSERT INTO audit(ts,actor,action,subject,details) SELECT ${DB_NOW},?1,'community.roster_decided',?2,'{"entries":1}' WHERE changes()=1`).bind(a.id,event.id),
     // Each of the two statements above is conditional on its predecessor.
-    ...(decision==='accepted'?[offerJournal374(env,event.id,a.id,at,{id:subject},revision)]:[]),
+    ...(decision==='accepted'?[offerJournal374(env,event.id,a.id,at,{id:subject},revision),queueApproval417(env,event.id)]:[]),
   ]);
   const row=result[0]!.results[0] as {discord_id?:string;decision?:string|null;revision?:number}|undefined;
   return row?.discord_id===subject && row.decision===decision && row.revision===revision+1;

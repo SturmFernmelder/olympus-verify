@@ -6,6 +6,7 @@ module.exports=()=>{
   const g='1578862258392408185',bot='1550176895671341076',role='800000000000034201',forum='1578862259348832438';
   let mode='off',posts=0,reads=0,unexpected=0,thread=null,message=null,edits=0,renames=0;
   let pending;
+  const offers=[];
   return async(request,u,p)=>{
     if(u.origin==='https://discord.com'&&p==='/__fixture/raid-forum342'){
       assert.equal(request.method,'POST');
@@ -44,14 +45,14 @@ module.exports=()=>{
           'wrongParent','wrongOwner','wrongAuthor','wrongButton','locked','loseResponse'].includes(input.mode));
         mode=input.mode;
       }
-      return Response.json({posts,reads,unexpected,thread,message,edits,renames});
+      return Response.json({posts,reads,unexpected,thread,message,edits,renames,offers});
     }
     if(mode==='off'||request.headers.get('Authorization')!=='Bot synthetic-signup-deadline')return null;
     assert.equal(u.origin,'https://discord.com');
     if(request.method==='GET'){
       if(p==='/guilds/'+g)return Response.json({id:g,owner_id:'800000000000034199',
-        roles:[{id:g,permissions:'1024'},{id:role,permissions:mode==='quarantine'?'8':
-          mode==='theme'||mode==='loseResponse'&&message?.embeds.length?'83968':'67584'}]});
+        roles:[{id:g,permissions:mode==='theme'?'66560':'1024'},{id:'1552077551839617104',permissions:'0'},{id:role,permissions:mode==='quarantine'?'8':
+          mode==='theme'||mode==='loseResponse'&&message?.embeds.length?'274877990912':'67584'}]});
       if(p==='/guilds/'+g+'/members/'+bot)return Response.json({user:{id:bot,bot:true},pending:false,roles:mode==='quarantine'?[role,'1579159787281850475']:[role]});
       if(p==='/channels/'+forum)return Response.json({id:forum,guild_id:g,type:mode==='wrong'?0:15,
         flags:mode==='tags'?16:0,available_tags:[],permission_overwrites:mode==='denied'?[{type:0,id:role,allow:'0',deny:'2048'}]:[]});
@@ -69,6 +70,14 @@ module.exports=()=>{
         return Response.json(mode==='unknown'?{...message,content:'Unexpected readback'}:message);
       }
       return null; // Existing current-member and bot identity fixtures.
+    }
+    if(thread&&request.method==='POST'&&p==='/channels/'+thread.id+'/messages'){
+      const body=await request.json(),mentions=body.allowed_mentions.users.map(id=>({id}));
+      const post={...body,channel_id:thread.id,author:{id:bot,bot:true},guild_id:g,type:0,
+        id:'800000000000417'+String(offers.length+1).padStart(3,'0'),
+        attachments:[],mention_everyone:false,mention_roles:[],mentions};
+      offers.push(post);
+      return Response.json(post);
     }
     if(thread&&request.method==='PATCH'&&p==='/channels/'+thread.id){
       renames++;

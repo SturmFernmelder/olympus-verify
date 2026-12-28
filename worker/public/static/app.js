@@ -1860,6 +1860,9 @@
     };
     if (S.signedIn && !S.denied) {
       add(nav, [["#/", "Home"], ["#/apply", "Apply"], ...(S.user?.canVote ? [["#/vote", "Vote"]] : [])].map(link));
+      if (can("confirmedGuildData") && feat("events")) add(nav,h("a", {
+        id:"seat-offers417",class:"btn small inv417-link",hidden:true,href:"#/community/raid-planner","aria-live":"polite"
+      }));
       if (can("applicantWrite")) {
         add(nav, group("Community", visibleCommunitySections().map(({ href, label }) => [href, label])));
       }
@@ -2166,6 +2169,10 @@
     if (unknownHead) main.appendChild(addressNotice("There is no page at this address, so Home is shown instead. Check the link, or choose a section from the menu."));
     const viewRequest = String(Number(main.dataset.viewRequest || 0) + 1);
     main.dataset.viewRequest = viewRequest;
+    // Home and the planner already read the private inbox. A sign-in through
+    // another page gets the count once, without polling unrelated pages.
+    if (!reuseChrome && view!==ROUTES[""] && !/^community\/raid-planner(?:\/|$)/.test(route))
+      refreshOfferIndicator417();
     try {
       const out = view(main, route.split("/").slice(1));
       const names = () => { if (main.parentNode === app && main.dataset.viewRequest === viewRequest) { pageHeading218(main); hydrateAppointmentNames(main, () => main.parentNode === app && main.dataset.viewRequest === viewRequest); } };
@@ -3501,6 +3508,29 @@
     return panel;
   }
 
+  // Only a count belongs in the shared navigation. Never cache an offer or
+  // give a link the ability to confirm a seat without the raider's review.
+  function offerIndicator417(offers) {
+    const link=document.getElementById("seat-offers417");
+    if(!link)return;
+    const pending=offers.filter(o=>(o.deadline===0 || o.deadline>nowSec()) && sec(o.startsAt)>nowSec());
+    link.hidden=!pending.length;
+    link.textContent=pending.length?plural(pending.length,"seat offer"):"";
+    link.setAttribute("href",currentRoute()==="community/raid-planner"?"#/":"#/community/raid-planner");
+  }
+  function refreshOfferIndicator417() {
+    const link=document.getElementById("seat-offers417");
+    const user=S.user, context=COM(), revision=decisionActorRevision, route=currentRoute();
+    const live=()=>link?.isConnected && S.signedIn && !S.denied && S.user===user && COM()===context &&
+      context.subject?.discordId===user?.id && revision===decisionActorRevision && currentRoute()===route &&
+      can("confirmedGuildData") && feat("events");
+    if(!live())return;
+    link.hidden=true;
+    api("POST","/api/community/raid-planning",{action:"invite395",op:"inbox"},{live}).then(data=>{
+      if(live()&&data?.ok===true&&data.account===user.id&&Array.isArray(data.offers))offerIndicator417(data.offers);
+    }).catch(()=>{}); // The inbox and the event page offer their own retry controls.
+  }
+
   // Invitation replies belong to this signed-in member and this exact view.
   // A leader opens the separate send form from a single raid's roster.
   function raidInvites395(event) {
@@ -3512,7 +3542,7 @@
     const content = h("div");
     const host = event
       ? h("details", {class:"inv395 inv395-management"}, h("summary", {text:"Invite a raider · Pending invitations"}), content)
-      : h("section", {class:"inv395 frame mt", hidden:true, "aria-label":"Your raid invitations"}, content);
+      : h("section", {class:"inv395 frame mt", hidden:true, "aria-label":"Your raid offers and invitations"}, content);
     const live = () => host.isConnected && S.user === user && user.id === account && revision === decisionActorRevision &&
       currentRoute() === route && COM() === context && eligible();
     const load = async () => {
@@ -3521,6 +3551,9 @@
       try {
         const {mountRaidInvites395} = await import("/static/raid-invites395.js");
         if (live()) mountRaidInvites395(host, content, {h, api, live, account, event, picker, eventHref, nowSec,
+          notify:offerIndicator417, watch:refresh=>{
+            timers.push(setInterval(()=>{ if(live()&&!document.hidden)refresh(); },60000));
+          },
           format:iso => fmtDateTime(sec(iso)), server:iso => serverLabel394(sec(iso)), uncertain});
       } catch {
         if (!live()) return;
@@ -6888,6 +6921,8 @@
   const PROFESSION_LABELS = { alchemy: "Alchemy", blacksmithing: "Blacksmithing", enchanting: "Enchanting", engineering: "Engineering", herbalism: "Herbalism", leatherworking: "Leatherworking", mining: "Mining", skinning: "Skinning", tailoring: "Tailoring", cooking: "Cooking", fishing: "Fishing", first_aid: "First Aid" };
   const COMMUNITY_PROFESSIONS = Object.entries(PROFESSION_LABELS).map(([key, label]) => ({ key, label }));
   const RAID_ROLE_LABELS = { tank: "Tank", healer: "Healer", damage: "Damage" };
+  const raidPreferences417 = {tank:"Tank",healer:"Healer",melee:"Melee DPS",ranged:"Ranged DPS"};
+  const raidRole417 = preference => preference==="melee"||preference==="ranged"?"damage":preference;
   const profLabel = (k) => PROFESSION_LABELS[k] || k;
   const profIcon = (k) => h("img", { class: "ico s", src: art("prof-" + k), alt: "", width: "20", height: "20" });
   const rrIcon = (k) => h("img", { class: "role-ico", src: art("role-" + (k === "damage" ? "dps" : k)), alt: "", width: "20", height: "20" });
@@ -8708,17 +8743,86 @@
     choice.addEventListener("change", buttons); arm.addEventListener("click", () => action("arm")); stop.addEventListener("click", () => action("stop")); check.addEventListener("click", () => action("check")); remove.addEventListener("click", () => action("remove")); refresh.addEventListener("click", load);
     buttons(); await load();
   }
+  // Keep the same questionnaire for a signup and an older seat offer missing
+  // details. Changing an existing offer's assigned role requires a new offer.
+  function raidApplication417(e, confirming = false) {
+    const mine = e.mine || {}, locked = confirming && !!mine.raidRole;
+    const choices = M().applicationSpecs219 || {};
+    const field = (id, label, control, hint) => fieldBox(id, label, control, { required:true, hint });
+    const name = h("input", {type:"text", value:mine.character || "", placeholder:"First Last", autocomplete:"off"});
+    const roles = Object.entries(raidPreferences417).filter(([key]) => !locked || raidRole417(key)===mine.raidRole);
+    const role = selectOf(roles.map(([key,label]) => ({key,label})), roles.length===1?roles[0][0]:mine.signupPreference||mine.raidRole, {placeholder:"Choose role…"});
+    const cls = selectOf(M().classes.filter(c => Object.hasOwn(choices,c.key)).sort(byDisplayLabel),
+      mine.signupClass, {placeholder:"Choose class…"});
+    const spec = h("select");
+    const fillSpecs = () => {
+      const current = cls.value === mine.signupClass ? mine.signupSpec : "";
+      spec.replaceChildren(h("option", {value:"",text:cls.value ? "Choose specialization…" : "Choose a class first"}),
+        ...(choices[cls.value] || []).map(s => h("option",{value:s.key, text:s.label, selected:s.key === current})));
+      spec.disabled = !cls.value;
+    };
+    fillSpecs();
+    cls.addEventListener("change", fillSpecs);
+    const questions = e.signupQuestions || [];
+    const answers = questions.map((q,i) => h("input", {type:"text",maxlength:160,value:mine.signupAnswers?.[i] || ""}));
+    const fields = h("div",{class:"raid-application417"},
+      field("rsvp-character","In-game character",name,"Enter first and last name as they appear in game."),
+      field("rsvp-role","Raid role",role,locked ? "Ask the leader to change the role on this offer." : null),
+      field("rsvp-class","Class",cls), field("rsvp-spec","Specialization",spec),
+      questions.length ? h("div",{class:"raid-questions417"},
+        h("strong",{text:"Questions from the raid leader"}),
+        h("p",{class:"muted small",text:"Only you and the raid organizers see these answers."}),
+        questions.map((q,i) => field("rsvp-question-"+i,q,answers[i],"Up to 160 characters."))) : null);
+    const controls = [name,role,cls,spec,...answers];
+    function feedback(control,message="") {
+      const error=control.closest(".field").querySelector(".err");
+      error.setAttribute("role","alert");
+      error.textContent=message;error.hidden=!message;
+      control.setAttribute("aria-invalid",String(!!message));
+    }
+    for (const control of controls) control.addEventListener("input",() => feedback(control));
+    function active(on) {
+      fields.hidden=!on;
+      for (const control of controls) {
+        control.required=on;
+        control.disabled=!on || (roles.length===1 && control===role) || (control===spec && !cls.value) ||
+          (confirming && ((control===name && !!mine.character?.trim().includes(" ")) ||
+            (control===cls && !!mine.signupClass && !!cls.value) ||
+            (control===spec && !!mine.signupSpec && !!spec.value)));
+      }
+    }
+    active(true);
+    function read() {
+      const reject = (control,message) => {
+        feedback(control,message);control.focus();
+        return null;
+      };
+      const character=name.value.normalize("NFC").trim().replace(/\s+/gu," ");
+      if(character.length>40 || !/^\p{L}+(?:['-]\p{L}+)* \p{L}+(?:['-]\p{L}+)*$/u.test(character))
+        return reject(name,"Enter your character’s first and last name, separated by a space. Use up to 40 characters.");
+      if(!role.value)return reject(role,"Choose the role you can play.");
+      if(!cls.value)return reject(cls,"Choose your character’s class.");
+      if(!spec.value)return reject(spec,"Choose a specialization for this class.");
+      const signupAnswers=answers.map(c=>c.value.trim());
+      const missing=signupAnswers.findIndex(value=>!value || value.length>160 || /[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069\uFEFF]/u.test(value));
+      if(missing>=0)return reject(answers[missing],"Answer this question in 1 to 160 characters on one line.");
+      return {character,raidRole:raidRole417(role.value),signupPreference:role.value,signupClass:cls.value,signupSpec:spec.value,signupAnswers,
+        signupDetailsRevision:mine.signupDetailsRevision ?? 0};
+    }
+    return { fields, role, active, read };
+  }
   // .374: a seat offer has a separate decision revision. A new RSVP must
   // never substitute for confirming the specific offer the member reviewed.
   function seatOffer374(e, reload) {
     const offer=e.myOffer, path="/api/community/raid-planning", user=S.user, context=S.community, route=currentRoute();
+    const application=offer.needsApplication ? raidApplication417(e,true) : null;
     const note=h("p",{role:"status","aria-live":"polite",text:"Checking your signup…"});
     const actions=h("div",{class:"btn-row"});
     const box=frame("Your raid seat",null,
       h("p",null,h("strong",{text:e.title})," · "+fmtDateTime(sec(e.startsAt)),
         e.mine.character?" · "+e.mine.character:"",e.mine.raidRole?" · "+(RAID_ROLE_LABELS[e.mine.raidRole]||e.mine.raidRole):""),
       h("p",null,h("strong",{text:offer.deadline>0?(offerExpired374(offer)?"Deadline passed · ":"Confirm by "):""}),seatDeadline374(offer)),
-      note,actions);
+      note, application && application.fields, actions);
     const live=()=>box.isConnected&&S.signedIn&&S.user===user&&S.community===context&&currentRoute()===route;
     let busy=false,viewer=null;
     const refresh=h("button",{class:"btn small",type:"button",text:"Check my seat",onclick:()=>{
@@ -8730,7 +8834,7 @@
       note.textContent=text;actions.replaceChildren(refresh);
     }
     const confirm=h("button",{class:"btn",type:"button",text:"Confirm my seat",disabled:true,onclick:()=>save(true)});
-    const withdraw=h("button",{class:"btn small",type:"button",text:"Withdraw signup",onclick:async()=>{
+    const withdraw=h("button",{class:"btn small",type:"button",text:"Decline and withdraw",onclick:async()=>{
       if(!live()||busy)return;
       if(await confirmBox("Withdraw from this raid?",e.title+" · "+fmtDateTime(sec(e.startsAt))+". This releases your place and changes your answer to No.","Confirm withdrawal"))await save(false);
     }});
@@ -8739,23 +8843,29 @@
     }
     function show(){
       const late=expired();
+      application?.active(!late);
       confirm.disabled=late||!viewer;
       actions.replaceChildren(...(late?[]:[confirm]),withdraw);
       note.textContent=late?"The confirmation window closed. Check your standby status or ask the raid leader for a new offer.":
-        offer.deadline>0?"The leader has offered you a seat. If you miss the deadline, you move to standby.":"Confirm to keep your seat, or withdraw to make room for another raider.";
+        "Your application was approved. "+(application?"Complete your raid details below and confirm your seat. ":"Confirm your seat to join. ")+
+        (offer.deadline>0?"If you miss the deadline, you move to standby.":"Decline to free the seat.");
       if(late)actions.prepend(refresh);
     }
     async function save(accept){
       if(busy||!live())return;
       if(accept&&(!viewer||expired())){show();return;}
+      const details=accept&&application?application.read():{};
+      if(!details)return;
       busy=true;actions.replaceChildren();
       note.textContent=accept?"Confirming your seat…":"Withdrawing your signup…";
       try {
-        const result=accept?await api("POST",path,{action:"confirmSeat374",viewer,event:e.id,revision:e.revision,offerRevision:offer.revision},{live}):
+        const result=accept?await api("POST",path,{action:"confirmSeat374",viewer,event:e.id,revision:e.revision,offerRevision:offer.revision,
+          ...(application ? {signupRevision:e.mine.revision,...details} : {})},{live}):
           await api("PUT","/api/community/events/rsvp",{eventId:e.id,revision:e.mine.revision,eventRevision:e.revision,status:"no",remindMention:false},{live});
         if(!live())return;
         if(accept?result?.confirmed!==true:result?.event?.mine?.status!=="no"||result.event.id!==e.id)throw new ApiError(200,{error:"unreadable_answer"});
         toast(accept?"Seat confirmed.":"Signup withdrawn.","good");
+        refreshOfferIndicator417();
         await reload();
       }catch(err){
         if(!live())return;
@@ -8779,7 +8889,7 @@
     });
     return box;
   }
-  const sharingNotice382 = "By default, readers of this raid’s signup and announcement cards in Olympus Forever see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. Hide your name to count only toward your role. Your choice stays with this date when you change your answer.";
+  const sharingNotice382 = "By default, readers of this raid’s signup and announcement cards in Olympus Forever see your Discord name, role, class, seat status and assigned group. We use your declared class or your selected verified character’s class. If you’re offered a seat, Olympus also mentions you in the signup thread. Hide your name to count only toward your role and receive the offer privately on Olympus. Your choice stays with this date when you change your answer.";
   function sharingControl382(e, reload) {
     const choice=e.cardVisibility;
     if(!e.isRaid||!choice?.canToggle||!e.mine)return null;
@@ -8806,6 +8916,7 @@
       h("p",{class:"muted small",text:sharingNotice382+" Cards refresh periodically. Your seat and one-hour reminder setting stay unchanged."}));
   }
   function rsvpForm(e, reload) {
+    const user=S.user, route=currentRoute(), revision=decisionActorRevision;
     const closed = e.status === "cancelled" || sec(e.startsAt) <= nowSec();
     const sharing=sharingControl382(e,reload);
     if(!closed&&e.myOffer&&e.mine?.status==="tentative"&&e.mine.decision==="accepted"&&!e.mine.changedSinceRsvp){
@@ -8814,11 +8925,14 @@
     }
     const late = !closed && e.signupClosesAt && sec(e.signupClosesAt) <= nowSec();
     const status = selectOf((late ? ["no"] : Object.keys(RSVP_LABELS)).map((k) => ({ key: k, label: RSVP_LABELS[k] })), late ? "no" : e.mine ? e.mine.status : "", { placeholder: "Choose…" });
-    const character = h("input", { type: "text", value: e.mine && e.mine.character ? e.mine.character : "", placeholder: "First Last" });
-    const raidRole = selectOf(Object.keys(RAID_ROLE_LABELS).map((k) => ({ key: k, label: RAID_ROLE_LABELS[k] })), e.mine && e.mine.raidRole ? e.mine.raidRole : "", { placeholder: "No raid role" });
+    const application = e.isRaid && !closed && !late ? raidApplication417(e) : null;
+    const character = !application && h("input", { type: "text", value: e.mine?.character || "", placeholder: "First Last" });
+    const raidRole = application?.role || selectOf(Object.entries(RAID_ROLE_LABELS).map(([key,label]) => ({key,label})), e.mine?.raidRole, { placeholder: "No raid role" });
     const remind = h("input", { type: "checkbox", checked: !!(e.mine && e.mine.remindMention) }); // stage 2
     const hide=e.isRaid&&e.cardVisibility&&!closed&&!late?h("input",{type:"checkbox",checked:e.cardVisibility.hidden===true,autocomplete:"off"}):null;
     const syncSharing=()=>{
+      application?.active(status.value!=="no");
+      if(e.isRaid)remind.disabled=closed||late||status.value==="no";
       if(!hide)return;
       // A No can opt out of a future mention, but cannot undo an existing Hide.
       hide.disabled=status.value==="no"&&e.cardVisibility.hidden===true;
@@ -8831,10 +8945,10 @@
     // A role shortcut fills the existing answer. Only the explicit submit writes an RSVP.
     const shortcuts = e.isRaid && !closed && !late && h("div", { class:"rc-pick381", role:"group", "aria-label":"Set availability and role" });
     if (shortcuts) {
-      const buttons = Object.keys(RAID_ROLE_LABELS).map(key => h("button", {
+      const buttons = Object.keys(raidPreferences417).map(key => h("button", {
         type:"button", class:"btn small", "data-role":key,
-        onclick:() => { status.value = "yes"; raidRole.value = key; reflect(); syncSharing(); },
-      }, rrIcon(key), "Yes · " + RAID_ROLE_LABELS[key]));
+        onclick:() => { status.value = "yes"; raidRole.value = key; raidRole.dispatchEvent(new Event("input")); reflect(); syncSharing(); },
+      }, rrIcon(raidRole417(key)), "Yes · " + raidPreferences417[key]));
       const reflect = () => buttons.forEach(b => b.setAttribute("aria-pressed", String(status.value === "yes" && raidRole.value === b.dataset.role)));
       status.addEventListener("change", reflect);
       raidRole.addEventListener("change", reflect);
@@ -8845,34 +8959,43 @@
       closed ? noticeBox("info", "icon-clock", h("p", { text: e.status === "cancelled" ? COMMUNITY_ERRORS.event_cancelled : COMMUNITY_ERRORS.event_started })) : null,
       late ? noticeBox("info", "icon-clock", h("p", { text: COMMUNITY_ERRORS.signup_deadline_passed })) : null,
       fieldBox("rsvp-status", "Your answer", status, { required: true }),
-      fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
-      fieldBox("rsvp-role", "Raid role (optional)", raidRole),
+      application ? application.fields : [
+        fieldBox("rsvp-character", "Character (optional)", character, { hint: "Which character you bring, as \"First Last\". Leave it empty to clear it." }),
+        fieldBox("rsvp-role", "Raid role (optional)", raidRole)],
       fieldBox("rsvp-remind", "Mention me in the one-hour Discord reminder", remind, { hint: "If the organizer sends this reminder and you answered Yes, others can see your Discord mention." }),
       e.isRaid && !closed && !late && h("p", { class:"muted small", text:"No means you can’t make this time. If a public raid moves, Olympus may mention you in #raid-announcements to ask for a new RSVP, even after a No. The message omits your answer. Hide your name on the card to skip the mention." }),
       hide?fieldBox("rsvp-sharing","Hide me on Discord cards for this raid",hide,{hint:sharing?
         "Save your answer to apply this choice. A No keeps any existing Hide setting.":sharingNotice382}):null,
       h("p", { class: "muted small", text: "Your answer is shown to guild members and site administrators by your display name. " +
-        (e.isRaid ? "A Yes tells the leader you can attend. If offered a seat, return here to confirm it. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
+        (e.isRaid ? "Yes or Tentative submits your application. If approved, confirm your seat on Olympus or in Discord. Olympus shows the offer on Home and in the raid planner. You’ll also be mentioned in the raid thread if your name is visible on the card. Choose No to withdraw." : "The organizers may record attendance afterwards.") }),
       err, h("div", { class: "btn-row savebar static" }, save));
     if (late) { character.disabled = true; raidRole.disabled = true; remind.disabled = true; }
     if (closed) { status.disabled = true; character.disabled = true; raidRole.disabled = true; remind.disabled = true; save.disabled = true; }
+    const live=()=>form.isConnected && S.signedIn && S.user===user && revision===decisionActorRevision && currentRoute()===route;
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if(save.disabled||!live())return;
       err.hidden = true;
       if (!status.value) { err.textContent = COMMUNITY_ERRORS.invalid_status; err.hidden = false; return; }
+      const details = !e.isRaid ? {character:character.value.trim() || null,raidRole:raidRole.value || null}
+        : status.value === "no" ? {} : application?.read();
+      if(!details)return;
       save.disabled = true;
-      const payload = { eventId: e.id, status: status.value, revision: e.mine ? e.mine.revision : 0, character: character.value.trim() ? character.value.trim() : null, raidRole: raidRole.value || null, remindMention: remind.checked };
+      const payload = { eventId:e.id, status:status.value, revision:e.mine?.revision || 0, ...details,
+        remindMention:!remind.disabled && remind.checked };
       // A form left open across a reschedule cannot answer for the new time (.416).
       if(e.isRaid)payload.eventRevision=e.revision;
       if(hide&&(hide.checked||status.value!=="no"&&e.cardVisibility.hidden===true))
         Object.assign(payload,{cardChoice:hide.checked?"signupHidden":"signup",cardStamp:e.cardVisibility.stamp});
       try {
-        const out = await api("PUT", "/api/community/events/rsvp", payload);
+        const out = await api("PUT", "/api/community/events/rsvp", payload, {live});
+        if(!live())return;
         if (eventWithheld(out)) { receiptBar("Answer saved. ", `Your answer was stored, but the event cannot be shown to you right now (${HYDRATION_WORDS[out.hydration]}). The answer stands.`); await reload(); return; } // .108: a valid withheld receipt
         if (!out || !out.event || out.event.id !== payload.eventId) throw new ApiError(200, { error: "unreadable_answer" }); // .104 (F100-1); .107 (group 1): the answer is for THIS event
         toast("Answer saved.", "good");
         await reload();
       } catch (ex) {
+        if(!live())return;
         const code = codeOf(ex);
         if(code==="stale_card_choice"||e.isRaid&&code==="stale_revision"){await reload("Your raid, reply or sharing choice changed. Check the current start time and your answer before submitting again.");return;}
         if (uncertain(ex)) { await reload("The answer was lost, so the event was re-read: check your answer below before sending it again."); return; } // .104: reconcile, never resend on its own
@@ -9587,7 +9710,7 @@
         feedback,
         leaderBox,
         fieldBox("ev-channel","Meeting room",channel),
-        fieldBox("ev-post","Discord destination",post,{hint:"Each new public raid gets a Discord event and one @everyone notice in #raid-announcements. Choose #raid-leads for a staff preview without either. Signup threads are separate.",hintBelow:true}),
+        fieldBox("ev-post","Discord destination",post,{hint:"Public raids get one thread in #raid-signups, one Discord Event and one @everyone notice in #raid-announcements. Choose #raid-leads for a staff preview without public posts.",hintBelow:true}),
         staff,
       ],
       values:()=>({leaderId:leader.value, channelId:channel.value, postId:post.value}),
@@ -9603,7 +9726,8 @@
     const time = eventStartControl(initial, raid);
     const meta = raid && !initial ? raidMetaControls381() : null;
     const duration = h("input", { type: "number", min: String(EVENT_LIMITS.durationMin), max: String(EVENT_LIMITS.durationMax), value: String(initial ? initial.durationMin : 180) });
-    const capacity = h("input", { type: "number", min: "1", max: String(EVENT_LIMITS.capacityMax), value: initial && initial.capacity ? String(initial.capacity) : "", placeholder: "no limit" });
+    const capacity = h("input", { type: "number", min: "1", max: String(EVENT_LIMITS.capacityMax), value: initial && initial.capacity ? String(initial.capacity) : "", placeholder: meta ? "1–100" : "no limit" });
+    if (meta) details.required = capacity.required = duration.required = true;
     const targets = ["tank", "healer", "damage"].map((r) => h("input", { type: "number", min: "0", max: String(EVENT_LIMITS.capacityMax), value: initial && initial.roleTargets ? String(initial.roleTargets[r]) : "", placeholder: "0", "aria-label": `${RAID_ROLE_LABELS[r]} wanted`, "data-role": r }));
     const err = errorLine(""); err.hidden = true;
     err.setAttribute("tabindex", "-1");
@@ -9614,19 +9738,19 @@
       return h("div", { class: "field", "data-field": key }, h("label", { class: "inline" }, rrIcon(control.dataset.role), " " + RAID_ROLE_LABELS[control.dataset.role], control),
         h("span", { class: "err", hidden: true, id: `err-${key}` }));
     });
-    const save = h("button", { class: "btn", type: "submit", text: initial ? "Save changes" : "Schedule" });
+    const save = h("button", { class: "btn", type: "submit", text: initial ? "Save changes" : raid ? "Review raid" : "Schedule" });
     const dirtyMark = h("span", { class: "badge warn", text: "unsaved", hidden: true });
     const reminder = h("p", { role:"status", class:"small", "data-date-check":"true" });
     const warning = noticeBox("warn", "icon-warning", reminder);
     const form = h("form", { class: raid ? "stack rc-fields381" : "stack", novalidate: true },
       h("p", { class: "muted small", text: "For public dates, everyone in Olympus Forever can see the creator’s Discord display name and full details in Discord Events, announcements and signup posts. Announcements may also show the creator’s username. After publication, anyone with the event link can preview its title, date, time and duration. Keep private information out of the title and details." }),
       fieldBox("ev-title", "Title", title, { required: true, hint: `Up to ${EVENT_LIMITS.titleMax} characters.` }),
-      fieldBox("ev-details", "Details", details, { hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
+      fieldBox("ev-details", "Details", details, { required: !!meta, hint: "Describe the meeting point and what to bring in up to " + EVENT_LIMITS.detailsMax + " characters." }),
       meta?.fields,
       time.fields,
-      fieldBox("ev-duration", "Duration (minutes)", duration, { hint: "15 minutes to 12 hours." }),
+      fieldBox("ev-duration", "Duration (minutes)", duration, { required: !!meta, hint: "15 minutes to 12 hours." }),
       warning,
-      fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { hint: raid ? "Set the roster size or leave blank for no limit. With manual seating, additional players can still sign up." : "How many yes answers take a place. Leave blank for no limit." }),
+      fieldBox("ev-capacity", raid ? "Roster seats" : "Places", capacity, { required: !!meta, hint: raid ? "Set the roster size. More players can sign up and the organizer decides who receives a seat offer." : "How many yes answers take a place. Leave blank for no limit." }),
       h("div", { class: "field" }, h("span", { class: "lab", text: "Wanted roles (optional)" }), h("div", { class: "btn-row rc-targets381" }, targetFields)),
       h("div", { class: "savebar static" }, err, h("div", { class: "btn-row" }, save, dirtyMark, cancelEvent ? h("button", { class: "btn small danger", type: "button", text: "Cancel this event", onclick: cancelEvent }) : null)));
     const fields = new Map([
@@ -9674,7 +9798,10 @@
       showFieldError(form, null);
       const v = collect();
       if (!v.title) return report("ev-title", ORGANIZER_ERRORS.invalid_title);
+      if (meta && !v.details) return report("ev-details", "Describe the raid and where to meet.");
       if (!v.startsAt) return report(time.errorField(), time.error() || ORGANIZER_ERRORS.invalid_starts_at);
+      if (meta && !duration.validity.valid) return report("ev-duration", "Enter a duration of 15 to 720 whole minutes.");
+      if (meta && !capacity.validity.valid) return report("ev-capacity", "Enter between 1 and 100 roster seats.");
       const unavailable = meta?.unavailable();
       if (unavailable) return report(unavailable, "Choose an available channel before scheduling.");
       // CL2-139: the server judges places against wanted roles only on a new event or when either changes
@@ -9686,6 +9813,24 @@
       save.disabled = true;
       time.freeze(true); meta?.freeze(true);
       try {
+        if (meta) {
+          const staff = v.postId === "1581033163721805924";
+          const rehearsal = /(?:^|[^a-z0-9])(?:test|pilot)(?:$|[^a-z0-9])|staff preview/i.test(v.title);
+          const publication = staff || rehearsal
+            ? "This " + (staff ? "staff preview" : "test or pilot") + " will appear on the Olympus calendar without an automatic Discord post or listing."
+            : "Olympus will open one thread in #raid-signups, create a Discord Event and notify @everyone once in #raid-announcements. The thread and website share one roster.";
+          const selected = key => form.querySelector("#f-ev-"+key)?.selectedOptions[0]?.textContent;
+          const start = sec(v.startsAt);
+          const extra = h("div", { class:"stack" },
+            h("strong", { text:v.title }),
+            h("p", { text:fmtDateTime(start)+" · "+serverLabel394(start)+" · "+plural(v.durationMin,"minute") }),
+            h("p", { text:[plural(v.capacity,"seat"), selected("leader"), selected("channel"), selected("post")].filter(Boolean).join(" · ") }),
+            v.roleTargets && h("p", { text:targets.map(x=>RAID_ROLE_LABELS[x.dataset.role]+" "+v.roleTargets[x.dataset.role]).join(" · ") }),
+            h("p", { class:"pre", text:v.details }));
+          if (!await confirmBox("Review your raid", publication, "Confirm raid", { extra }) || !form.isConnected) {
+            save.disabled = false; time.freeze(false); meta.freeze(false); return;
+          }
+        }
         const r = await onSave(v);
         if (r === "unchanged") { save.disabled = false; time.freeze(false); meta?.freeze(false); }
         if (r !== "pending") setDirty("community-event", false, dirtyMark); // .109: "pending" = a lost answer waits; the form stays unsaved and the leave guard holds
@@ -9742,7 +9887,7 @@
     let form;
     const lock = (on) => { for (const el of form.querySelectorAll("input, textarea, select, button")) el.disabled = on; };
     form = eventForm(null, async (v) => {
-      if (frozen) return; // an unresolved lost answer: only the two buttons act
+      if (frozen || !live()) return; // an unresolved lost answer: only the two buttons act
       const payload = { opId, viewer: access.viewer, kind: raid ? "raid" : "event", title: v.title, details: v.details, startsAt: v.startsAt, durationMin: v.durationMin };
       if (v.capacity !== null) payload.capacity = v.capacity;
       if (v.roleTargets) payload.roleTargets = v.roleTargets;
@@ -9767,7 +9912,7 @@
     }, {raid});
     add(body, frame(title, h("a", { class: "btn small", href: "#/community/raid-planner", text: "Raid planner" }),
       h("p", { class: "muted small", text: raid
-        ? "Members can see the raid title, time and open seats. Public raids appear in Discord Events and notify everyone once in #raid-announcements."
+        ? "Schedule once for Olympus and Discord. Both share the same signup list. Review the date and posting details before confirming."
         : "Schedule adds this date to the guild calendar and Discord Events. Olympus will post the title, time and details to #announcements with @everyone once. For raid signups, use Schedule a raid." }), form, pending));
   }
   async function organizerEditEvent(body, id) {

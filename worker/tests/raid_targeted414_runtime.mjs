@@ -46,7 +46,7 @@ export async function checkTargeted414(base,check,cookie){
    all.slice(2).every(e=>e.due===publicationTime343(e.starts,{days:7,time:'12:00'})&&
      localLabel380(e.starts,s.zone).slice(-5)===localLabel380(start,s.zone).slice(-5)));
  const ordinary=await createCalendar219(env,a,{title:'Titan Vanguard ordinary',starts:new Date((start+3600)*1000).toISOString(),
-   minutes:60,capacity:10},{webOperation:crypto.randomUUID(),source:{basic:true}});
+   minutes:60,capacity:10,details:'Meet outside.'},{webOperation:crypto.randomUUID(),source:{basic:true}});
  const plain={...seed,title:ordinary.title,starts:ordinary.starts_at,weekly:false,operation:crypto.randomUUID()};
  check('a similarly named ordinary date cannot be adopted or silently marked',
    await rejected(()=>schedule(plain))&&(await rows()).find(e=>e.id===ordinary.id).targeted===0);

@@ -6,7 +6,7 @@ const text = v => typeof v === "string" && v.trim().length > 0;
 const future = (iso, now) => text(iso) && Date.parse(iso) > now * 1000;
 const idFrom = value => value.trim().match(/^<@!?([1-9]\d{16,19})>$/)?.[1] || value.trim();
 
-export function mountRaidInvites395(host, content, { h, api, live, account, event, picker, eventHref, nowSec, format, server, uncertain }) {
+export function mountRaidInvites395(host, content, { h, api, live, account, event, picker, eventHref, nowSec, format, server, uncertain, notify, watch }) {
   const status = h("p", { role:"status", class:"inv395-status" });
   const body = h("div", { class:"inv395-body" });
   const button = (label, fn, small = false) => h("button", {
@@ -24,76 +24,107 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
   const valid = result => result?.ok === true && result.account === account;
   const reason = (error, fallback) => ["invite_changed","invite_leader","reload"].includes(error?.data?.error) &&
     text(error.data.message) ? error.data.message : fallback;
-  const refresh = () => button("Check current invitations", () => load(), true);
+  const refresh = () => button(event ? "Check current invitations" : "Check offers and invitations", () => load(), true);
   function hold(message) {
     host.hidden = false;
     status.textContent = message;
     body.replaceChildren(refresh());
   }
-  async function load(receipt = "") {
-    if (!live()) return;
-    body.replaceChildren();
-    status.textContent = receipt || "Checking invitations…";
+  let loading=false, replying=false, lastInbox="";
+  async function load(receipt = "", background = false) {
+    if (!live() || loading || replying) return;
+    loading=true;
+    if (!background) {
+      body.replaceChildren();
+      status.textContent = receipt || "Checking invitations…";
+      lastInbox="";
+    }
     try {
       const result = await request(event ? "list" : "inbox", event ? {event:event.id} : {});
       if (!live()) return;
       if (!valid(result) || !text(result.viewer)) throw Error();
+      if (!event) {
+        const next=JSON.stringify([result.invitations,result.offers]);
+        if (background && next===lastInbox && !status.textContent) return;
+        lastInbox=next;
+      }
       status.textContent = receipt;
       if (event) manager(result);
       else inbox(result);
     } catch (error) {
       if (!live()) return;
-      if (!event && error?.status === 403) { host.hidden = true; return; }
+      if (!event) {
+        notify?.([]);
+        lastInbox="";
+        if (error?.status === 403) { host.hidden = true; body.replaceChildren(); return; }
+        if (background && host.hidden) return;
+      }
       hold([receipt, reason(error, error?.status === 403 ? "You can’t manage invitations for this raid." :
-        "Raid invitations are unavailable. Check again in a moment.")].filter(Boolean).join(" "));
-    }
+        "Raid offers and invitations are unavailable. Check again in a moment.")].filter(Boolean).join(" "));
+    } finally { loading=false; }
   }
 
-  function inbox({ viewer, invitations }) {
-    if (!Array.isArray(invitations)) throw Error();
+  function inbox({ viewer, invitations, offers=[] }) {
+    if (!Array.isArray(invitations) || !Array.isArray(offers)) throw Error();
     const now = nowSec();
     const rows = invitations.filter(inv => future(inv.startsAt, now) && future(inv.expiresAt, now));
-    if (!rows.length) { host.hidden = true; return; }
+    const pending=offers.filter(o => future(o.startsAt,now) && (o.deadline===0 || o.deadline>now));
+    const seats=pending.map(({id,title,startsAt,deadline,durationMin}) => {
+      if (!/^[\w-]{22}$/.test(id) || !text(title) || !Number.isSafeInteger(deadline) || !Number.isSafeInteger(durationMin)) throw Error();
+      const by=new Date(deadline*1000).toISOString();
+      return h("article",{class:"card inv417-offer"},
+        h("h3",null,h("a",{href:eventHref(id),text:title})),when(startsAt),
+        h("p",null,durationMin+" minutes · ",deadline
+          ? [h("strong",{text:"Confirm by "}),h("time",{datetime:by,text:format(by)})]
+          : "Held until the leader releases it"),
+        h("div",{class:"btn-row"},h("a",{class:"btn",href:eventHref(id),text:"Review seat and RSVP","aria-label":"Review seat and RSVP for "+title})));
+    });
+    notify?.(pending);
+    if (!rows.length && !seats.length) { host.hidden = true; body.replaceChildren(); return; }
     const cards = rows.map(inv => {
       const { id, title, key, startsAt, expiresAt, durationMin, suggestedRole } = inv;
       if (!/^[\w-]{22}$/.test(id) || !text(key) || !text(title) || !Number.isSafeInteger(durationMin) ||
         (suggestedRole !== "" && !Object.hasOwn(roles, suggestedRole))) throw Error();
-      const role = rolePicker("Your role for " + title, suggestedRole, "Choose your role");
       const note = h("p", { class:"inv395-status", role:"status" });
-      const controls = h("div", { class:"btn-row" }, role, button("Confirm participation", () => reply(role.value)),
-        button("Decline", () => reply("absent"), true));
+      const controls = h("div", { class:"btn-row" },
+        h("a",{class:"btn",href:eventHref(id),text:"Open signup form","aria-label":"Open signup form for "+title}),
+        button("Decline", decline, true));
       const card = h("article", { class:"card" },
         h("h3", null, h("a", {href:eventHref(id), text:title})), when(startsAt),
         h("p", { text:durationMin + " minutes · Reply by " + format(expiresAt) }),
         suggestedRole ? h("p", {text:(inv.group ? "Proposed group " + inv.group + " · " : "Suggested role · ") + roles[suggestedRole] + ". Pick the role you can play."}) : null,
         controls, note);
-      async function reply(choice) {
-        if (!choice) { note.textContent = "Choose your role first."; role.focus(); return; }
-        controls.remove();
+      async function decline() {
+        if(replying || loading)return;
         if (!future(expiresAt, nowSec()) || !future(startsAt, nowSec())) {
           note.textContent = "This invitation has closed. Open the raid to check your current answer.";
           return;
         }
+        replying=true;
+        controls.remove();
         note.textContent = "Saving your answer…";
         try {
-          const result = await request("reply", { viewer, event:id, key, choice });
+          const result = await request("reply", { viewer, event:id, key, choice:"absent" });
           if (!live() || !card.isConnected) return;
-          if (!valid(result) || result.choice !== choice) throw Error();
-          note.textContent = choice === "absent" ? "Invitation declined." :
-            "Signed up as " + roles[choice] + ". The raid leader will offer seats separately.";
+          if (!valid(result) || result.choice !== "absent") throw Error();
+          note.textContent = "Invitation declined.";
         } catch (error) {
           if (!live() || !card.isConnected) return;
           if (error?.status === 403) return hold("Your access changed. Check the current invitations.");
           note.textContent = "We couldn’t confirm your reply. Open the raid to check your answer before trying again.";
-        }
+        } finally { replying=false; }
       }
       return card;
     });
-    body.replaceChildren(h("div", {class:"card-head"}, h("img", {src:"/static/wow/pos-raid_leader.png",width:36,height:36,alt:""}),
-      h("h2", {text:"Your raid invitations"})),
-      h("p", {text:"A raid leader invited you. Confirm to sign up or decline to answer No. A signup doesn’t reserve a seat."}),
-      h("p", {class:"muted small", text:"Guild members see your answer. Your Discord name and role appear on raid cards by default. To hide your name, open the raid and answer there."}),
-      ...cards);
+    const heading = label => h("div", {class:"card-head"}, h("img", {src:"/static/wow/pos-raid_leader.png",width:36,height:36,alt:""}),
+      h("h2", {text:label}));
+    body.replaceChildren(
+      ...(seats.length ? [heading("Approved · RSVP required"),
+        h("p",{text:"A leader approved your application. Confirm your seat on Olympus or in Discord before the deadline, or decline to make room for another player."}),
+        ...seats] : []),
+      ...(cards.length ? [heading("Your raid invitations"),
+        h("p", {text:"Open the signup form to apply with your character, role, class and specialization. Leaders offer seats separately. Decline to answer No."}),
+        ...cards] : []), h("div",{class:"btn-row"},refresh()));
     host.hidden = false;
   }
 
@@ -204,4 +235,5 @@ export function mountRaidInvites395(host, content, { h, api, live, account, even
     }
   }
   void load();
+  if (!event) watch?.(() => void load("",true));
 }

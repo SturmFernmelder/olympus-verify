@@ -95,7 +95,7 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
     env.DB.prepare(`WITH requests AS MATERIALIZED (
       SELECT m.actor,json_extract(m.fields,'$[2]') nonce FROM community_event_changes m
       WHERE m.event_id=?2 AND ${markerPrefix219('rsvp219','m.')}
-      GROUP BY m.actor HAVING COUNT(*)=1 AND json_array_length(m.fields)=3 AND json_extract(m.fields,'$[1]')='bench'
+      GROUP BY m.actor HAVING COUNT(*)=1 AND (json_array_length(m.fields)=3 OR json_array_length(m.fields)=4 AND json_extract(m.fields,'$[3]') IN('tank','healer','melee','ranged')) AND json_extract(m.fields,'$[1]')='bench'
     )
     SELECT CASE WHEN s.character_key IS NULL THEN ${eventParticipantNameSql226(env,'u')}
       ELSE (SELECT c.name FROM characters c WHERE c.name_key=s.character_key AND c.discord_id=s.discord_id) END name,
@@ -103,7 +103,7 @@ export async function explorer348(env:Env,a:GuildActor219,e:CalendarEvent219,val
         WHEN u.nick IS NOT NULL AND lower(trim(u.nick))<>lower(trim(COALESCE(u.username,''))) THEN u.nick END alias,
       CASE WHEN s.raid_role='damage' THEN ${rsvpPreferenceSql219()} END preference,
       s.status,s.decision,s.raid_role role,d.class_name cls,d.spec,s.rsvp_starts_at<>e.starts_at earlier,
-      r.actor IS NOT NULL reserve,s.updated_at updated
+      r.actor IS NOT NULL AND s.status='tentative' reserve,s.updated_at updated
     FROM community_events e JOIN community_event_signups s ON s.event_id=e.id
     JOIN site_users u ON u.discord_id=s.discord_id
     LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
