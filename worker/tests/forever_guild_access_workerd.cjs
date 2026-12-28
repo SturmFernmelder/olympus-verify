@@ -67,6 +67,7 @@ async function main() {
   let roomMode='normal', pageFault=null, hierarchy='normal', roleReads=0,recheckDelay=0,writeDelay=0;
   let readback=null;
   let botMemberReads=0,quarantineAfter=0;
+  let recipientQuarantineRead=0,listedQuarantine=false;
   const privateMarker='FIXTURE_PRIVATE_TEXT_MUST_NOT_LEAVE_DISCORD';
   const writes=[], pages=[], calls=[], changedIds=[], departedIds=new Set(),botIds=new Set(),followups=[];
   const member=(id,roles)=>({user:{id,bot:botIds.has(id)},roles:[...roles],pending:false});
@@ -108,10 +109,12 @@ async function main() {
       if(p==='/guilds/'+target+'/members'){
         if(pageFault)return new Response(pageFault.body,{status:pageFault.status});
         const after=u.searchParams.get('after');pages.push(after);return Response.json([...targetRoles.entries()]
-          .filter(([id])=>BigInt(id)>BigInt(after)).sort(([a],[b])=>BigInt(a)<BigInt(b)?-1:1).slice(0,+u.searchParams.get('limit')).map(([id,r])=>member(id,r)));
+          .filter(([id])=>BigInt(id)>BigInt(after)).sort(([a],[b])=>BigInt(a)<BigInt(b)?-1:1).slice(0,+u.searchParams.get('limit'))
+          .map(([id,r])=>member(id,listedQuarantine&&id===subject?[...r,quarantine]:r)));
       }
       const [, , guild,,id,rest,roleId]=p.split('/');
       if(req.method==='GET' && guild===target){
+        if(id===subject&&recipientQuarantineRead>0&&--recipientQuarantineRead===0)targetRoles.get(id).add(quarantine);
         if(readback?.armed&&id===subject){
           readback.times.push(Date.now());
           const rate=readback.rates.shift();
@@ -185,6 +188,18 @@ async function main() {
       }
     }
     quarantineAfter=0;targetRoles.get(subject).delete(role);targetRoles.get(subject).delete(guildOfficer);standing=[ordinary];
+    // .421: the recipient's Forever quarantine is independent of bot and source roles.
+    for(const timing of [0,1,2]){
+      listedQuarantine=timing===0;
+      recipientQuarantineRead=timing;
+      const blocked=await call();
+      assert.equal(blocked.state,'ok');assert.equal(blocked.held,1);assert.equal(blocked.granted,0);
+      assert.deepEqual(blocked.diagnostic,{stage:'member_recheck'});
+      assert.equal(writes.length,0,'a quarantine on the page, first read or recheck holds this grant');
+      assert.deepEqual([...targetRoles.get(subject)],timing?[other,quarantine]:[other]);
+      assert.equal(recipientQuarantineRead,0);
+      targetRoles.get(subject).delete(quarantine);
+    }
     const first=await call();assert.equal(first.granted,1,JSON.stringify(first));assert.deepEqual([...targetRoles.get(subject)],[other,role]);
     assert.equal(first.diagnostic,undefined);assert.deepEqual((await state()).last,first);
     assert.deepEqual(first.visibility,{state:'unknown',diagnostic:{stage:'private_channel'}});
@@ -203,6 +218,18 @@ async function main() {
     assert.equal((await call()).granted,0);assert.deepEqual(writes,['PUT','DELETE','PUT']);
     sourceCode=10004;assert.equal((await call()).held,1);assert.equal(targetRoles.get(subject).has(role),true);
     sourceCode=10007;assert.equal((await call()).removed,1);sourceCode=0;
+    recipientQuarantineRead=3;
+    const beforeRace=writes.length,raced=await call();
+    assert.equal(raced.granted,0);assert.equal(raced.held,1);
+    assert(raced.readbackHeld&&raced.uncertainEffect,'a new hold on readback cannot confirm a grant');
+    assert.deepEqual([...targetRoles.get(subject)],[other,role,quarantine]);
+    assert.equal((await call()).held,1,'quarantine alone never authorizes a role removal');
+    assert.deepEqual(writes.slice(beforeRace),['PUT'],'no compensating write or replay');
+    standing=[];
+    assert.equal((await call()).removed,1,'loss of source standing still removes PRIME during quarantine');
+    assert.deepEqual(writes.slice(beforeRace),['PUT','DELETE']);
+    assert.deepEqual([...targetRoles.get(subject)],[other,quarantine]);
+    targetRoles.get(subject).delete(quarantine);standing=[ordinary];
     const snapshot=await db.prepare('SELECT MAX(id) AS id FROM roster_snapshots').first();
     targetRoles.get(subject).add(role);
     await fixtureWrite("UPDATE characters SET status='left_pending' WHERE discord_id=? AND status='member'",subject);

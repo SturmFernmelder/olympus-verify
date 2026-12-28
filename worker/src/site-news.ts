@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".421", date: "2026-12-28", lines: [
+    "The PRIME role sync pauses grants when it sees Quarantine on an Olympus Forever member. After release, a later check verifies eligibility again.",
+  ]},
   {build: ".419", date: "2026-12-28", lines: [
     "Olympus checks the roster, roles and site access with less database work so Discord menus and website pages stay responsive during background updates.",
   ]},

@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .421 — Forever member quarantine · 28 December 2026
+
+- Run `node tests/forever_guild_access_workerd.cjs` in `worker/`. Use the synthetic Discord members and local D1 to check the listing, both member reads, post-write race, fresh grant after release and loss of source standing. Keep the existing bot-wide hold and manual roles intact.
+- After the reviewed release, check the build and normal access receipts. Use an existing case or test fixture to verify Wick removes conflicting access roles. This change only holds automated PRIME grants. It does not remove existing roles or moderate members. Discord cannot make the role write conditional, so a concurrent hold first seen on readback stays unconfirmed and needs moderator review.
+- No configuration, schema, schedule or command changes. For rollback, use the previous approved Worker and matching assets with current bindings. Review membership sync containment first because the previous version lacks the recipient check. Do not restore D1 or replay role writes.
+
 ## Build .419 — Shared D1 workload · 28 December 2026
 
 - Use D1 Insights to compare query duration per call, reads and volume by query shape. The 24-hour sample before rollout attributed most measured time to repeated physical catalogue proofs, roster guards, role observation history and rank selection. Sampling and overlapping background work cannot identify the exact query that caused an individual refusal.
