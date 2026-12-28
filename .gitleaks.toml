@@ -560,3 +560,29 @@ condition = "AND"
 paths = ['''^worker/src/raid-move416\.ts$''']
 regexTarget = "secret"
 regexes = ['''^raid-move416$''']
+
+# The crew branch was renumbered after the calendar release landed.
+# Scan both paths in history, excluding only these public or synthetic literals.
+[[allowlists]]
+description = "Mock lead-role selector in the local scheduling provider"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_delegation42[01]_runtime\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-schedule370-lead$''']
+
+[[allowlists]]
+description = "Fixed prefix of the fixture interaction counter in the Discord stub"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_crew42[01]_fixture\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^fixture-crew-42[01]-private-$''']
+
+[[allowlists]]
+description = "Public invitation reference and claim purpose strings passed separately from the cookie key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-past-invites42[01]\.ts$''']
+regexTarget = "secret"
+regexes = ['''^past-invitee42[01]$''', '''^past-claim42[01]$''']
