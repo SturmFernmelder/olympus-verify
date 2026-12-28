@@ -12,6 +12,9 @@ export async function checkApprovals417({env,check,api,officerCookie,regularCook
  const {ref}=(await read(officerCookie)).signups[0];
  // Emulate a saved .416 application. A missing name must block even a current offer.
  await db.prepare("UPDATE community_event_signups SET character_name=NULL,character_key=NULL WHERE event_id=?").bind(id).run();
+ // Changing a character clears its former class by trigger. Record the
+ // legacy class separately, just as the old independent class form did.
+ await db.prepare("INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,revision) VALUES(?,?,'warrior','protection',1)").bind(id,r.id).run();
  const decision=await api(officerCookie,'/events/decide',{eventId:id,entries:[{ref,decision:'accepted',revision:0}]},'POST',env);
  const {event}=await read(regularCookie);
  check('approved applicant has a private pending seat and a personal inbox notification',
@@ -32,7 +35,9 @@ export async function checkApprovals417({env,check,api,officerCookie,regularCook
  const missing=await confirm({});
  const row=await db.prepare('SELECT s.revision signupRevision,d.revision signupDetailsRevision FROM community_event_signups s JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id WHERE s.event_id=?').bind(id).first();
  const swap=await confirm(applicationFixture417('tank',{...row,signupClass:'paladin',signupSpec:'protection'}));
- check('an incomplete reply cannot replace its approved class while confirming',swap.status!==200&&!!await inbox(regularCookie));
+ const preserved=await db.prepare('SELECT s.status,d.class_name,d.spec FROM community_event_signups s JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id WHERE s.event_id=?').bind(id).first();
+ check('an incomplete reply cannot replace its approved class while confirming',
+   swap.status===409&&preserved.status==='tentative'&&preserved.class_name==='warrior'&&preserved.spec==='protection');
  const complete=await confirm(applicationFixture417('tank',row));
  check('complete a legacy seat offer explicitly from the other platform without a duplicate signup '+complete.status+' '+(complete.data.error||''),
     missing.status!==200&&complete.status===200&&!await inbox(regularCookie)&&(await read(regularCookie)).event.mine.status==='yes'&&

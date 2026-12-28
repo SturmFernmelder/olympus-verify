@@ -93,7 +93,8 @@ export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent
            WHERE held.event_id=s.event_id AND held.discord_id=s.discord_id
            AND (NULLIF(held.class_name,'')<>?14 OR NULLIF(held.spec,'')<>?15))))
        AND EXISTS(SELECT 1 FROM community_events e WHERE e.id=?1 AND e.revision=?3 AND ${filter}
-         AND unixepoch()<?5 AND unixepoch()<${deadline}) AND ${qualifiesSql('?2')} AND ${guildActorFence219(env,a,2)}`)
+         AND unixepoch()<?5 AND unixepoch()<${deadline}) AND ${qualifiesSql('?2')} AND ${guildActorFence219(env,a,2)}
+       RETURNING decision_revision`)
      .bind(event.id,a.id,event.revision,revision,until,app.character.name,app.character.key,app.raidRole,
        nonce,app.signupRevision,stored?.writeNonce??null,app.detailsRevision,app.form,app.cls,app.spec),
    env.DB.prepare('UPDATE community_events SET signup_generation=signup_generation+1 WHERE id=?1 AND changes()=1').bind(event.id),
@@ -104,7 +105,8 @@ export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent
      .bind(event.id,a.id,revision),
    ...extra
  ]);
- return q.meta.changes===1;
+ // D1 also counts detail rows cleared by the character-change trigger.
+ return (q.results[0] as {decision_revision?:number}|undefined)?.decision_revision===revision+1;
 }
 // One bounded date per signed sweep. The receipt, start and current state
 // are rechecked in the update, so a confirmed or superseded offer cannot expire.
