@@ -143,7 +143,7 @@ export async function checkRoster357(root, check) {
   const until=async f=>{for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('Seat confirmation fixture timeout');};
   const control=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
   const draw=ev=>app.replaceChildren(eventCard(ev,false),rsvpForm(ev,msg=>reloads.push(msg)));
-  let lost=false,changed=false;
+  let lost=false,changed=false,busy=false;
   try{
     window.fetch=async(url,init)=>{
       if(!String(url).startsWith('/api/'))return before(url,init);
@@ -152,6 +152,7 @@ export async function checkRoster357(root, check) {
         return Response.json({eventId:e.id,revision:e.revision,own:{signupRevision:changed?9:mine.revision},viewer:'private-viewer',closed:false});
       const data=JSON.parse(init.body);writes.push({url,method:init.method,data});
       if(lost)throw Error('response interrupted');
+      if(busy)return Response.json({error:'write_admission_held'},{status:503});
       return Response.json(init.method==='PUT'?{event:{id:e.id,mine:{status:'no'}}}:{confirmed:true});
     };
     draw({...e,isRaid:true,raidMeta:{creator:'Fixture creator',leader:'Fixture lead',channel:'Example room',source:'Discord',
@@ -196,6 +197,20 @@ export async function checkRoster357(root, check) {
     check('a newer signup revision blocks the original offer',!control('Confirm my seat')&&writes.length===2);
     changed=false;lost=true;draw(pending);await until(()=>control('Confirm my seat'));control('Confirm my seat').click();await until(()=>reloads.length===3);
     check('a lost reply triggers one readback without a second submission',writes.length===3&&reloads[2]?.includes('lost'));
+    lost=false;busy=true;
+    const interrupted=async()=>{
+      draw(pending);await until(()=>control('Confirm my seat'));control('Confirm my seat').click();
+      await until(()=>app.textContent.includes('Checking your current seat'));
+      check('overload pauses readback and removes the send control',!control('Confirm my seat')&&reloads.length===3);
+    };
+    await interrupted();
+    // Replace the old view before the delayed read. Only the new one can ask
+    // for a fresh seat, even when the older timer finishes first.
+    await interrupted();
+    await new Promise(resolve=>setTimeout(resolve,950));
+    check('one delayed readback on the current view and no repeated answer after a 503',
+      reloads.length===4&&reloads[3]?.includes('Check your current seat')&&writes.length===5);
+    busy=false;
     const group=async()=>{
       const raid={...e,signupGeneration:12,isRaid:true,openInterest:true,canEditGroups:true,capacity:20,counts:{...e.counts,yes:29,confirmed:6,accepted:7}};
       const seats=Array.from({length:6},(_,i)=>({ref:"seat"+i,status:"yes",decision:"accepted",displayName:"Person "+i,character:"Player "+i,

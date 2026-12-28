@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .418 — Raid menu and RSVP recovery · 28 December 2026
+
+- Both private menu failures and the seat confirmation POST on .417 hit a D1 overload during the schema check. The immediate event GET then hit the same condition reading the signed-in account. Verify the two menu paths under delayed and unavailable D1 and Discord, including replay, expiry and subject rotation. Check the website proof retries on a real local D1. Never replay the offer, RSVP, claim, or Discord edit.
+- Deploy the exact Worker and assets with the current bindings and schedules. No migration, feature switch, slash registration or announcement. Compare the original signup and event fingerprints before and after the rollout. Check public routes, first scheduled callback, privacy marker and protected blank note.
+- Use only a Fernmelder staff preview marked TEST ONLY. Confirm scheduling, assignments, separate acceptance and readback across the two clients. Cancel just the preview and verify there were no publication or mention jobs. If needed, roll back to the reviewed .417 Worker and assets with their matching source binding. Retain all original replies, dates and receipts.
+
 ## Build .417 — Shared raid applications · 27 December 2026
 
 - Deploy the Worker and assets together with existing variables. No database migration, Discord registration or existing-date backfill. Check the calendar, forum, announcement and native delivery flags. Review open jobs before rollout.

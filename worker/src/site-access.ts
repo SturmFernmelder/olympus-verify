@@ -1,6 +1,7 @@
 /** Member-site delivery boundary (.154). No application source or guild payload is sent before Discord sign-in. */
 import type { Env } from './env';
 import { currentUser, originalUserSession, rememberGateUser, securityHeaders } from './site-core';
+import { raidSessionScope418 } from './raid-read418';
 import { membershipRecheckDue, stillMember, type MemberDiagnostic397 } from './site-api';
 import type { SessionCheck397 } from './site-core';
 import { privacyBoundSiteEnv, privacySiteFailure } from './privacy-serving-authority';
@@ -91,7 +92,7 @@ export async function memberSiteGate(request: Request, env: Env, path: string): 
   if(path==='/api/me/verification'&&(request.method==='GET'||request.method==='POST'))return null;
   const trace = charterAccessTrace(request);
   const page = (path === '/' || path === '/index.html') && (request.method === 'GET' || request.method === 'HEAD');
-  const gate = page ? 'page' : path === '/api/community/raid-planning' ? 'planner' : undefined;
+  const gate = page ? 'page' : raidSessionScope418(path);
   const session: SessionCheck397 = { phase: 'session_proof' };
   const membership: MemberDiagnostic397 = {};
   // A support reference belongs to this failure only. No request details or

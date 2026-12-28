@@ -29,6 +29,8 @@ import { RSVP_CHOICES_219 } from './guild-calendar-metadata219';
 import { guideLookup219, workshopLookup219, referenceLookup219, safeDiscordText219, type GuildEmbed219 } from './guild-utilities219';
 import { siteMemberLink } from './site-return';
 import {capturePrivateComponent280} from './private-component280';
+import {clockMs,elapsedClass,errorRef,heldCause} from './log';
+import {privacyActorAlreadyBound,privacySiteFailure,readPrivacySubject} from './privacy-serving-authority';
 
 const COMPONENT=/^raid219:rsvp:([A-Za-z0-9_-]{22}):([1-9][0-9]{0,8}):(tank|healer|melee|ranged|tentative|bench|absent)$/;
 export const isGuildCommand219=(i:Interaction):boolean=>isOlympusHub224(i)||isRaidHub222(i)||(i.type===2&&GUILD_COMMAND_NAMES_228.has(i.data?.name??''))||(i.type===3&&COMPONENT.test(i.data?.custom_id??''));
@@ -136,6 +138,62 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  }
  throw Error('Choose a supported calendar subcommand.');
 }
+// Only these private controls have a fixed no-modal, read-only response in
+// Forever. Other venues still open the immediate schedule modal (.222).
+function privateMenu418(env:Env,i:Interaction){
+ if(!validForeverInstall(env)||!foreverRaidMode(env)||i.guild_id!==OLYMPUS_FOREVER_ID||
+    i.type!==3||i.data?.component_type!==2)return null;
+ const id=i.data.custom_id??'';
+ if(/^r222:\d{17,20}:\d{10}:create:-:0:1$/.test(id))return 'schedule';
+ if(/^r222:\d{17,20}:\d{10}:(?:assign|waitlist|offers):[\w-]{22}:[1-9]\d{0,8}:[1-9]\d{0,2}$/.test(id))return 'assignments';
+ return null;
+}
+
+// .418: Discord requires the initial response within 3s. The signature,
+// venue and original private message authorize only an empty type 6 ACK.
+// The caller must prove the schema, bind the subject and claim the interaction
+// before running any menu. Keep the signed clock and all authority checks.
+export function capturePrivateMenu418(env:Env,i:Interaction,signedAt:number){
+ const menu=privateMenu418(env,i),actor=i.member?.user?.id;
+ if(!menu||!actor||typeof i.id!=='string'||!/^\d{17,20}$/.test(i.id)||
+    typeof i.token!=='string'||!/^[A-Za-z0-9_.-]{20,2048}$/.test(i.token))return null;
+ const update=capturePrivateComponent280(env,i,signedAt,'hub');
+ const at=now(),start=clockMs(),current=()=>update(actor)&&privateMenu418(env,i)===menu;
+ if(!current())return null;
+ const path=`${API}/webhooks/${env.DISCORD_APP_ID}/${i.token}/messages/@original`;
+ let started=false;
+ return {
+  ack:json({type:6}),current,
+  async run(bound:Env){
+   if(started||!current()||privateMenu418(bound,i)!==menu||!privacyActorAlreadyBound(bound,actor))return;
+   started=true;
+   let answer:Answer219;
+   if(rateLimited('gc219:'+actor,30,60)){
+    answer={content:'Too many guild commands in one minute. Wait a moment before trying again.'};
+   }else try{
+    const a=await captureGuildActor219(bound,i,at,signedAt);
+    if(a.id!==actor||!current())return;
+    answer=await executeGuildCommand219(bound,a,i);
+    assertGuildAnswer219(answer);
+    if(!await currentGuildActor219(bound,a))return;
+   }catch(e){
+    const failure=privacySiteFailure(e),cause=failure?.cause??heldCause(e);
+    try{console.warn('raid_menu_held',menu,errorRef(e),cause,elapsedClass(clockMs()-start));}catch{}
+    // A failed guarded SELECT can show static guidance during overload.
+    // A changed subject or an uncertain write cannot release a response.
+    if(failure&&(failure.group!=='read'||cause!=='storage_overloaded'))return;
+    // Require a fresh, successful read under the same subject-generation
+    // guard before replacing an existing private menu with an error.
+    if(!current())return;
+    try{await readPrivacySubject(bound,actor);}catch{return;}
+    answer=cause==='storage_overloaded'?{content:'Olympus could not load this menu. Open /raid hub again in a moment.'}:
+      {content:'Current access to this menu could not be confirmed. Reopen /raid hub and check the date and your organizer permissions.'};
+   }
+   await patchGuildReply(path,current,answer);
+  }
+ };
+}
+
 /** Token stays in this original in-memory continuation only. It is never
  * persisted, printed, placed in audit fields or passed to an automatic retry. */
 export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:number,defer?:(work:()=>Promise<unknown>)=>void):Promise<Response> {
@@ -175,10 +233,20 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
    }
    assertGuildAnswer219(answer);}catch(e){answer={content:e instanceof Error&&e.message.length<=300&&!/https?:|token|secret|SQL|constraint/i.test(e.message)?e.message:'The command could not be confirmed. Check the current result in Discord before repeating the action.'};}
   if(!await currentGuildActor219(env,a))answer={content:'Your account or original request changed. Check My status and run a fresh command.'};
-  // New interaction required after expiry. No token refresh, background replay,
-  // public fallback, follow-up POST or retry is permitted.
-  if(now()>=a.deadline||update&&!privateUpdate(a.id))return;
-  try{const response=await credentialFetch(path,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:'',embeds:[],components:[],...answer,allowed_mentions:{parse:[]}})},()=>{if(now()>=a.deadline||update&&!privateUpdate(a.id))throw Error('guild_reply_expired_or_changed');});if(!response.ok)console.warn("guild_command_private_reply_unavailable",response.status);await response.body?.cancel();}catch{/* private answer unavailable; no retry */}
+  await patchGuildReply(path,()=>now()<a.deadline&&(!update||privateUpdate(a.id)),answer);
  });
  return update?json({type:6}):json({type:5,data:{flags:64}});
+}
+
+// New interaction required after expiry. No token refresh, background replay,
+// public fallback, follow-up POST or retry is permitted.
+async function patchGuildReply(path:string,current:()=>boolean,answer:Answer219){
+ if(!current())return;
+ try{
+  const response=await credentialFetch(path,{method:'PATCH',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({content:'',embeds:[],components:[],...answer,allowed_mentions:{parse:[]}})},
+   ()=>{if(!current())throw Error('guild_reply_expired_or_changed');});
+  if(!response.ok)console.warn('guild_command_private_reply_unavailable',errorRef(response));
+  await response.body?.cancel();
+ }catch(e){try{console.warn('guild_command_private_reply_unavailable',errorRef(e));}catch{}}
 }
