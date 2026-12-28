@@ -70,9 +70,9 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  check('lost or concurrent browser schedule returns one real native raid, scoped operation readback and immutable form; changed draft cannot duplicate it',id===b.data.eventId&&original.data.event.id===id&&foreign.data.event===null&&other.status===409&&eventForm338(e).questions[0]===edit.questions&&e.capacity===10);
  const enrolled=await api(regularCookie,'/events/rsvp',{eventId:id,revision:0,status:'yes',eventRevision:1,
    ...applicationFixture417('healer',{signupSpec:'discipline',signupAnswers:['Friday']})},'PUT',env);
- const offer=enrolled.data.event?.myOffer;
- if(offer)check('the automatic healer offer needs the applicant’s confirmation before further class edits',
-   (await post(regularCookie,{action:'confirmSeat374',event:id,revision:1,offerRevision:offer.revision})).status===200);
+ const offer=(await api(regularCookie,'/event?id='+id,null,'GET',env)).data.event?.myOffer;
+ check('the automatic healer offer needs the applicant’s confirmation before further class edits',
+   !!offer&&(await post(regularCookie,{action:'confirmSeat374',event:id,revision:1,offerRevision:offer.revision})).status===200);
  const own=(await member('signup',ex)).data;
  if(enrolled.status!==200||!own.own)throw Error('web RSVP '+enrolled.status+' '+JSON.stringify(enrolled.data.error));
  {
@@ -96,7 +96,6 @@ export async function checkWebPlanning340(env,check,api,officerCookie,regularCoo
  const note=await post(regularCookie,{...self(afterClass),action:'note',note:'Private officer note'});
  const afterNote=(await member('signup',ex)).data;
  const ans=await post(regularCookie,{...self(afterNote),action:'answers',answerRevision:afterNote.own.answerRevision,answers:['Tuesday only']});
- if(cls.status!==200||note.status!==200||ans.status!==200)throw Error('Web profile changes '+JSON.stringify([cls.status,note.status,ans.status,cls.data.error,note.data.error,ans.data.error,!!offer,self(own),self(afterClass),self(afterNote)]));
  const mine=await member('signup',ex),privateNotes=await organizer('roster',ex),privateAnswers=await organizer('responses',ex);
  const regularRead=await member('responses',ex),native=await ownAnswers338(env,m,e);
  check('website participant edits class, spec, owner note and answers; native reads use the same rows and manager-only pages protect answers',cls.status===200&&note.status===200&&ans.status===200&&mine.data.own.cls==='priest'&&mine.data.own.note==='Private officer note'&&privateNotes.data.rows[0].class_name==='priest'&&privateAnswers.data.rows[0].answers[0].answer==='Tuesday only'&&regularRead.status>=400&&native.answers_json.includes('Tuesday only'));
