@@ -81,6 +81,9 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".419", date: "2026-12-28", lines: [
+    "Olympus checks the roster, roles and site access with less database work so Discord menus and website pages stay responsive during background updates.",
+  ]},
   {build: ".418", date: "2026-12-28", lines: [
     "Discord acknowledges private scheduling and assignment buttons while Olympus checks access. The website can retry a busy database check without submitting your RSVP twice.",
   ]},

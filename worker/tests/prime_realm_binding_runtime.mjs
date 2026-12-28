@@ -1,4 +1,8 @@
 import worker from '../src/index.ts';
+import {sourceRows229} from '../src/site-launch229.ts';
+import {captureRosterLineage275} from '../src/roster-verification275.ts';
+import {nativeRankSchemeByProfile,STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST} from '../src/native-rank-schemes.ts';
+import {NEUTRAL_IDENTITY_PROFILE280,NEUTRAL_IDENTITY_PURPOSE280,NEUTRAL_IDENTITY_REASON280} from '../src/consumed-identity280.ts';
 import {countingD1,fullScans} from './d1_statement_budget.mjs';
 import {raidAdmissionCatalogue316} from '../src/raid-schema316.ts';
 import {ADMISSION_PROTOCOL} from '../src/privacy-write-admission-catalogue.ts';
@@ -47,9 +51,29 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
       SELECT s.id,r.name_key,r.name,r.guid,r.rank,r.rank_index FROM roster_snapshots s
       CROSS JOIN roster_members r WHERE s.id<0 AND r.snapshot_id=?1`).bind(snapshot.id)
   ]);
+  // A busy guild accumulates many non-identity receipts per subject. Exercise
+  // both full and narrow reads against real D1 data with stale links.
+  await writer.prepare(`INSERT INTO role_settlements(id,subject,purpose,guild_id,role_id,desired,state,reason,created_at,expires_at,native_guid)
+    SELECT 'synthetic-'||c.discord_id||'-'||j.value,c.discord_id,'unrelated','sample','test',1,'settled','test',?1,?1+299,c.guid
+    FROM characters c CROSS JOIN json_each(?2) j`).bind(stamp,JSON.stringify(Array.from({length:20},(_,i)=>i))).run();
   await db.prepare('ANALYZE').run();
   const history=await db.prepare('SELECT COUNT(*) AS n FROM roster_members WHERE snapshot_id<0').first();
   const app=standingEnv(env,'synthetic-member-lookup-desktop-scale'), headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const launch=captureLaunchVerification(app),lineage=captureRosterLineage275(app,launch);
+  const scheme=nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST);
+  const source=(DB,ids)=>sourceRows229({...app,DB},launch,stamp+1,stamp-10,lineage,scheme,false,!ids,ids);
+  const narrow=[team[0].guid,team[1].guid];
+  for(const ids of [undefined,narrow]) {
+    const counter=countingD1(db);
+    counter.start();
+    const rows=await source(counter.native,ids), statements=counter.stop();
+    check('One authority read rejects stale links backed only by unrelated role history',
+      statements.length===1&&rows.length===(ids?2:1000)&&rows.filter(x=>x.verification==='unknown').length===rows.length-1);
+    const [{sql,values}]=statements;
+    const {meta}=await db.prepare(sql).bind(...values).all();
+    check('D1 reads '+meta.rows_read+' rows for '+(ids?'two GUIDs':'the complete snapshot')+' with 19,980 settled receipts',
+      meta.rows_read>0&&meta.rows_read<(ids?1600:50000)&&meta.rows_written===0,meta);
+  }
   const response=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v3',{headers}),app,ctx);
   const display=await response.json(), witnesses=new Map((display.verified??[]).map(row=>[row.guid,row.bindingWitness]));
   const current=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v4',{headers}),app,ctx);
@@ -74,6 +98,36 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
     check('At maximum batch size for '+kind+', '+log.length+' physical D1 statements include '+plans.explained+' link/roster checks with zero whole-history table scans',
       log.length>0&&log.length<100&&plans.explained>=7&&plans.scans.length===0,plans);
   }
+  // Neutral receipts outrank earlier canonical receipts. Within one kind
+  // the earliest (created_at,id) still supplies the exact identity witness.
+  const receipt=(neutral,id,clock)=>writer.prepare(`INSERT INTO role_settlements(
+      id,subject,purpose,guild_id,role_id,desired,state,reason,created_at,expires_at,checked_at,
+      native_guid,native_profile,native_rank,native_rank_name,roster_id,request_digest)
+    SELECT ?1,c.discord_id,?2,?3,?4,1,'settled',?5,?6,?6+299,?6,c.guid,?7,?8,?9,?10,?11
+      FROM characters c WHERE c.guid=?12`).bind(id.repeat(32),neutral?NEUTRAL_IDENTITY_PURPOSE280:'canonical_identity233',
+      NATIVE_GUILD232,neutral?NATIVE_GUILD232:CANONICAL_RANKS233[8].roleId,
+      neutral?NEUTRAL_IDENTITY_REASON280:'canonical233_original_control_verified',clock,
+      neutral?NEUTRAL_IDENTITY_PROFILE280:CANONICAL_PROFILE233,neutral?null:8,neutral?null:'Member',
+      snapshot.id,id.repeat(64),team[1].guid);
+  const verifiedBy=async id=>{
+    const row=(await source(db,narrow)).find(x=>x.guid===team[1].guid);
+    return row?.verification==='verified'&&row.lineageAnchorId===id.repeat(32);
+  };
+  await receipt(false,'a',stamp-5).run();
+  check('Canonical lineage still verifies a pre-cutoff link',await verifiedBy('a'));
+  await writer.batch([receipt(true,'d',stamp),receipt(true,'c',stamp-1),receipt(true,'b',stamp-1)]);
+  check('Neutral precedence and deterministic tie-breaking survive receipt consolidation',await verifiedBy('b'));
+  await writer.prepare("UPDATE roster_members SET rank_index=0 WHERE snapshot_id=?1 AND guid=?2").bind(snapshot.id,team[3].guid).run();
+  check('A conflicting master outside the GUID selection stays visible to the guard',
+    (await source(db,narrow)).filter(x=>x.currentSlot===0).length===2);
+  await writer.prepare("UPDATE roster_members SET rank_index=8,guid=?1 WHERE snapshot_id=?2 AND guid=?3").bind(team[1].guid,snapshot.id,team[3].guid).run();
+  const duplicates=(await source(db,narrow)).filter(x=>x.guid===team[1].guid);
+  check('Duplicate native GUIDs cannot gain authority from a valid receipt',
+    duplicates.length===2&&duplicates.every(x=>x.verification==='unknown'&&x.lineageAnchorId===null));
+  await writer.prepare("UPDATE roster_members SET guid=?1 WHERE snapshot_id=?2 AND name=?3").bind(team[3].guid,snapshot.id,team[3].name).run();
+  await writer.prepare('UPDATE roster_snapshots SET member_count=999 WHERE id=?1').bind(snapshot.id).run();
+  check('Narrow reads reject a mismatched whole-roster count',(await source(db,narrow)).length===0);
+  await writer.prepare('UPDATE roster_snapshots SET member_count=1000 WHERE id=?1').bind(snapshot.id).run();
   // Construct the tie directly in the fixture: the normal ingestion path prevents
   // creating two different snapshots from the same replayed upload.
   await writer.batch([
