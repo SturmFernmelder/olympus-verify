@@ -197,7 +197,8 @@ async function claim(env: Env): Promise<Lease|null> {
 const LEASE_CURRENT = `EXISTS(SELECT 1 FROM site_settings WHERE key='${CURSOR_KEY}' AND json_extract(value,'$.token')=?1 AND json_extract(value,'$.until')>unixepoch())`;
 
 export type ForeverRoster334=Readonly<{id:number;exported:number}>;
-async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:ChatAccess, out:Result,window?:ForeverRoster334): Promise<'granted'|'removed'|'held'|'current'|'deferred'> {
+async function reconcile(env: Env, v: Venue, lease: Lease, listed: Member, chat:ChatAccess, out:Result,window?:ForeverRoster334): Promise<'granted'|'removed'|'held'|'current'|'deferred'> {
+  const id=listed.user.id;
   const target = await member(env,FOREVER_GUILD_ID,id);
   if (!target || target.user.bot) return 'current';
   const has = target.roles.includes(v.role);
@@ -221,10 +222,15 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
     if (cause === 'rename_hold') return stop('membership_proof');
     const desired = firstStanding && cause === 'eligible' && !target.pending;
     if (target.pending && firstStanding && cause === 'eligible') return 'held';
+    // .422: Wick can strip a member's roles independently of source standing.
+    // A destination hold blocks restoration for this pass without authorizing
+    // new removals or preventing a separately proven revocation.
+    if (desired && (holdsForeverQuarantine338(listed.roles) || holdsForeverQuarantine338(target.roles))) return 'held';
     if (has === desired) {if(!desired) reportOtherView(target,chat);return 'current';}
     const [currentTarget,currentSource] = await Promise.all([member(env,FOREVER_GUILD_ID,id),member(env,CANONICAL_GUILD233,id)]);
     if (!currentTarget || currentTarget.user.bot) return 'current';
     if (sourceEligible(env,v,currentSource) !== firstStanding || currentTarget.pending !== target.pending) return 'held';
+    if (desired && holdsForeverQuarantine338(currentTarget.roles)) return 'held';
     // The last Discord read before D1 write admission checks the bot itself.
     // A concurrent Wick quarantine takes precedence over restored permissions.
     const freshRoles=await validateRole(env,v);
@@ -285,7 +291,10 @@ async function reconcile(env: Env, v: Venue, lease: Lease, id: string, chat:Chat
       out.readbackHeld=true;out.uncertainEffect=true;
       throw censusError('destination_member',error);
     }
-    if ((!observed && desired) || (observed && observed.roles.includes(v.role) !== desired)){
+    // Discord's PUT is not conditional. A hold first seen on readback must not
+    // produce a grant receipt or any compensating write.
+    if ((!observed && desired) || (observed && (observed.roles.includes(v.role) !== desired ||
+        (desired && holdsForeverQuarantine338(observed.roles))))){
       out.readbackHeld=true;out.uncertainEffect=true;return 'held';
     }
     if(retried)out.readbackConfirmed=true;
@@ -360,7 +369,7 @@ export async function syncForeverGuildAccess(env: Env,window?:ForeverRoster334):
         // Unconfirmed effects are observed on the next pass. Never infer an ACK
         // from a timeout or resend the write within this pass.
         try {
-          const result=await reconcile(env,venue,lease,m.user.id,chat,out,window);
+          const result=await reconcile(env,venue,lease,m,chat,out,window);
           if(result==='deferred'){
             out.held++;out.diagnostic??={stage:'membership_proof'};
             // The retry resumes immediately before the first unfinished account
