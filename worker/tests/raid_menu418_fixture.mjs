@@ -86,7 +86,7 @@ export default {async fetch(_request,{DB}){
     await Promise.all(pending);
     const {proofs,claims,blocked,expired,changed}=fault;
     fault=null;
-    return {status:response.status,initial:response.status===200?JSON.parse(result):result,
+    return {status:response.status,cache:response.headers.get('Cache-Control'),frame:response.headers.get('X-Frame-Options'),initial:response.status===200?JSON.parse(result):result,
       proofs,claims,blocked,early:!expired,changed,...await fixture('read')};
   };
   const create=click('create:-:0:1'),assign=click('assign:'+event+':1:1'),lost=click('create:-:0:1');

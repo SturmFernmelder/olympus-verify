@@ -300,13 +300,13 @@ export default {
       let authenticated: AuthenticatedInteraction418 | undefined;
       if (host === 'bot' && request.method === 'POST' && path === '/interactions') {
         const verified = await signedInteraction418(request, env);
-        if (verified instanceof Response) return verified;
+        if (verified instanceof Response) return botResponse280(verified);
         authenticated = verified;
         const { i } = verified;
         const menu = ctx && capturePrivateMenu418(env, i, Number(request.headers.get('X-Signature-Timestamp')));
         if (menu) {
           deferOriginalServing(ctx, 'raid_private_menu', () => runPrivateMenu418(env, i, menu));
-          return menu.ack;
+          return botResponse280(menu.ack);
         }
       }
       // This is a read of the admitted schema. Recheck the proof only,

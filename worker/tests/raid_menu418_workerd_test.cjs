@@ -98,6 +98,10 @@ async function provider(request){
     assert.equal(result.rotate.changed,true);
     assert.deepEqual(result.rotate.updates,[]);
     console.log('PASS queue and window recovery, bounded preclaim holds, lost claim, postclaim private refusal and changed generation');
+    for (const response of [result.forged,result.create,result.assign]) {
+      assert.equal(response.cache,'no-store, no-transform');
+      assert.equal(response.frame,'DENY');
+    }
     assert.equal(result.forged.status,401);
     assert.equal(result.forged.reads,0);
     assert.deepEqual(result.forged.updates,[]);
