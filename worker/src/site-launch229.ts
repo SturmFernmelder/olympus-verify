@@ -131,6 +131,20 @@ export async function sourceRows229(env: Env, launch: LaunchVerificationCapture,
   // An observer is interested only in these GUIDs. Count every competing
   // link for each one without aggregating all historical character links.
   const observedGuids='(SELECT value FROM json_each(?6))';
+  // Every pre-Discord guard still checks every member of the current snapshot.
+  // Collect the IDs of requested rows and ALL possible masters in that same
+  // count pass. Both the duplicate check and the projection then read only
+  // that small subset. Row IDs never leave this statement or grant authority.
+  const roster=observationGuids ? 'selected_members' : 'roster_members';
+  const selection=observationGuids ? `, observed AS MATERIALIZED (
+    SELECT MAX(s.id) AS id,json_group_array(r.rowid) FILTER (WHERE r.guid IN ${observedGuids}
+      OR r.rank_index=0 OR r.rank='Guild Master') AS ids
+    FROM snapshot s CROSS JOIN roster_members r ON r.snapshot_id=s.id
+    HAVING COUNT(*)=MAX(s.member_count)
+  ), selected_members AS MATERIALIZED (
+    SELECT r.* FROM observed o CROSS JOIN json_each(o.ids) j
+    CROSS JOIN roster_members r ON r.rowid=j.value AND r.snapshot_id=o.id
+  )` : '';
   // A named export can refresh the same snapshot ID. Only the clock actually
   // acknowledged for a blank-realm observation belongs to this selected read.
   const primeReceipt=boundPrime || verifyNamedReceipt ? `AND ${boundPrime ? 'EXISTS' : 'NOT EXISTS'} (SELECT 1 FROM audit a WHERE a.actor='watcher'
@@ -142,15 +156,15 @@ export async function sourceRows229(env: Env, launch: LaunchVerificationCapture,
     SELECT id,exported_at,member_count,source,content_hash FROM roster_snapshots
     WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND source=?1 AND complete=1 AND trusted=1
       AND member_count BETWEEN 1 AND 1000 AND exported_at BETWEEN MAX(?3,?2-${observationGuids ? 86400 : 599}) AND ?2
-      AND member_count=(SELECT COUNT(*) FROM roster_members WHERE snapshot_id=roster_snapshots.id)
+      ${observationGuids ? '' : 'AND member_count=(SELECT COUNT(*) FROM roster_members WHERE snapshot_id=roster_snapshots.id)'}
       ${primeReceipt}
-  ), linked_guids AS MATERIALIZED (SELECT guid,COUNT(*) AS links FROM characters WHERE guid IS NOT NULL
+  )${selection}, linked_guids AS MATERIALIZED (SELECT guid,COUNT(*) AS links FROM characters WHERE guid IS NOT NULL
     ${observationGuids ? `AND guid IN ${observedGuids}` : ''} GROUP BY guid),
-  native_guids AS MATERIALIZED (SELECT rm.guid,COUNT(*) AS links FROM snapshot s CROSS JOIN roster_members rm ON s.id=rm.snapshot_id
+  native_guids AS MATERIALIZED (SELECT rm.guid,COUNT(*) AS links FROM snapshot s CROSS JOIN ${roster} rm ON s.id=rm.snapshot_id
     WHERE rm.guid IS NOT NULL ${observationGuids ? `AND rm.guid IN ${observedGuids}` : ''} GROUP BY rm.guid)
   SELECT s.id AS snapshotId,s.exported_at AS snapshotAt,s.member_count AS memberCount,
     rm.name,rm.guid,rm.rank,rm.rank_index AS currentSlot,rm.level,rm.last_online AS lastOnlineSeconds,
-    ${verification.status} AS verification,
+    ${verification.statusWithSeparateAnchor} AS verification,
     c.discord_id AS discordId,
     s.source AS nativeSource,s.content_hash AS nativeContentHash,rm.name_key AS nativeNameKey,
     rm.class AS nativeClass,rm.public_note AS publicNote,rm.officer_note AS officerNote,
@@ -159,15 +173,17 @@ export async function sourceRows229(env: Env, launch: LaunchVerificationCapture,
     COALESCE(m.banned,0) AS banned,COALESCE(u.denied,0) AS denied,
     p.generation AS privacyGeneration,p.state AS privacyState,p.revision AS privacyRevision,
     ${verification.anchorId} AS lineageAnchorId
-  FROM snapshot s JOIN roster_members rm ON rm.snapshot_id=s.id
+  FROM snapshot s JOIN ${roster} rm ON rm.snapshot_id=s.id
   LEFT JOIN characters c ON c.name_key=rm.name_key LEFT JOIN linked_guids g ON g.guid=rm.guid
   LEFT JOIN native_guids ng ON ng.guid=rm.guid
   LEFT JOIN members m ON m.discord_id=c.discord_id LEFT JOIN site_users u ON u.discord_id=c.discord_id
   LEFT JOIN privacy_subjects p ON p.subject_id=c.discord_id
-  ${observationGuids ? `WHERE rm.guid IN ${observedGuids} OR rm.rank_index=0 OR rm.rank='Guild Master'` : ''}
   ORDER BY rm.name_key LIMIT 1000`).bind(qualifiedNativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,scheme),at,cutoff,lineage.nativePolicy,lineage.canonicalPolicy,
-    ...(observationGuids ? [JSON.stringify(observationGuids)] : [])).all<SourceRow229>();
-  if(!rows.success)throw Error('launch_source_read_unavailable');return rows.results;
+    ...(observationGuids ? [JSON.stringify(observationGuids)] : [])).all<
+      Omit<SourceRow229,'verification'> & {verification:SourceRow229['verification']|'check_anchor'}>();
+  if(!rows.success)throw Error('launch_source_read_unavailable');
+  return rows.results.map(row=>({...row,verification:row.verification==='check_anchor'
+    ? (typeof row.lineageAnchorId==='string' ? 'verified' : 'unknown') : row.verification}));
 }
 /** V1/V2 keep their original global authority digest; never reinterpret an old cache. */
 function legacyRows229(rows: readonly SourceRow229[]) {

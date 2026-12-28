@@ -6,8 +6,9 @@ import {ADMISSION_PROTOCOL} from '../src/privacy-write-admission-catalogue.ts';
 import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admission.ts';
 import {admittedPrivacySubjectWrite, readPrivacySubject} from '../src/privacy-serving-authority.ts';
 import {grantMemberRole, callBudget} from '../src/roles.ts';
-import {runNativeSubject232} from '../src/full-release-pass.ts';
-import {FRESH_LEASE_ACQUIRE, FRESH_LEASE_RELEASE, FRESH_LEASE_KEY, FRESH_LEASE_SECONDS, freshLeaseValue, CANONICAL233_SWEEP249_SELECT} from '../src/full-release-roles.ts';
+import {runNativeSubject232, nativeWalk419} from '../src/full-release-pass.ts';
+import {FRESH_LEASE_ACQUIRE, FRESH_LEASE_RELEASE, FRESH_LEASE_KEY, FRESH_LEASE_SECONDS, freshLeaseValue, CANONICAL233_SWEEP249_SELECT,
+  ORIGINAL_CANONICAL_SWEEP280_SELECT, DIRECTIVE_CANONICAL_SWEEP280_SELECT, NATIVE232_SWEEP249_SELECT, NATIVE_SNAPSHOT419_SELECT, nativeSweepRange419} from '../src/full-release-roles.ts';
 import {qualifiedNativeSnapshotSource} from '../src/native-rank-schemes.ts';
 import {CANONICAL_PROFILE233, CANONICAL_RANKS233, NATIVE_NAMES233} from '../src/canonical-ranks233.ts';
 import {kickRoleWorkGroups266} from '../src/role-reconcile242.ts';
@@ -269,6 +270,44 @@ export default {async fetch(request,bindings,ctx){
       selected=await select(walk);
       check('same-walk selection excludes visited subject without NULL poisoning or foreign-walk exclusion',!selected.some(r=>r.subject===debt)&&selected.some(r=>r.subject===changed));
       check('a separate walk may revisit that scheduling candidate',(await select(otherWalk)).some(r=>r.subject===debt));
+      // .419 narrows only same-walk exclusion. Check equality with the
+      // all-history selector in actual D1, including held and erased subjects.
+      const high=()=>env.DB.prepare(NATIVE_SNAPSHOT419_SELECT).first();
+      const start=await high(),plan=await nativeWalk419(start.id,start.audit_high,null);
+      const state={profile:'olympus-prime-live-20261105-v1',continuation:true,n:start.id,walk:plan.sweep.id,...plan.fence};
+      check('new walks capture the pre-walk audit maximum without changing signed continuation fields',
+        start.id===5&&plan.fence?.walkAfter===start.audit_high&&Object.keys(plan.sweep).sort().join(',')==='id,n');
+      const compare=async(label)=>{
+        for(const [mode,sql] of [['canonical',CANONICAL233_SWEEP249_SELECT],['original',ORIGINAL_CANONICAL_SWEEP280_SELECT],
+          ['directive',DIRECTIVE_CANONICAL_SWEEP280_SELECT],['native',NATIVE232_SWEEP249_SELECT]]){
+          const args=[GUILD,'',50,0,plan.sweep.id];
+          const full=(await env.DB.prepare(sql).bind(...args).all()).results;
+          const bounded=(await env.DB.prepare(nativeSweepRange419(sql)).bind(...args,plan.fence.walkAfter).all()).results;
+          check(mode+' walk range preserves ordered candidates and priority '+label,JSON.stringify(full)===JSON.stringify(bounded));
+        }
+      };
+      await compare('with empty range');
+      for(const subject of [debt,debt,null])await attempt(subject,{walk:plan.sweep.id,n:5,rank:8,result:'held'});
+      await attempt(changed,{walk:otherWalk,n:5,rank:6,result:'held'});
+      await compare('with duplicate, null and foreign attempts');
+      const end=(await high()).audit_high;
+      for(const signed of [undefined,plan.sweep]){
+        const restored=await nativeWalk419(5,end,JSON.stringify(state),signed);
+        check('resume preserves validated floor '+(signed?'from handoff':'from stored cursor'),
+          restored.sweep.id===plan.sweep.id&&restored.fence?.walkAfter===start.audit_high);
+      }
+      for(const [label,patch] of [['altered range',{walkAfter:start.audit_high+1}],['legacy',{walkSeed:undefined,walkAfter:undefined}],
+         ['wrong seed',{walkSeed:otherWalk}],['different walk',{walk:otherWalk}],['different snapshot',{n:4}],['completed',{continuation:false}]]){
+        const fallback=await nativeWalk419(5,end,JSON.stringify({...state,...patch}),plan.sweep);
+        check(label+' cannot suppress same-walk history',!fallback.fence&&fallback.sweep.id===plan.sweep.id);
+      }
+      check('missing saved state, truncated audit and absent high water fail back to whole history',
+        !(await nativeWalk419(5,end,null,plan.sweep)).fence&&
+        !(await nativeWalk419(5,start.audit_high-1,JSON.stringify(state))).fence&&
+        !(await nativeWalk419(5,undefined,JSON.stringify(state))).fence);
+      check('empty audit accepts a zero high water mark',(await nativeWalk419(5,0,null)).fence?.walkAfter===0);
+      await env.DB.prepare("DELETE FROM audit WHERE id>?1 AND actor='system' AND action='role.native232_attempt'").bind(start.audit_high).run();
+      await compare('after attempts were erased');
       let schedulingFailure;
       try{await kickRoleWorkGroups266(env,{id:walk,n:5});}catch(error){schedulingFailure=error;}
       check('request handoff failure remains visible after the independent sweep attempt',schedulingFailure instanceof AggregateError&&schedulingFailure.errors.length===1&&schedulingFailure.errors[0]?.status===503);
