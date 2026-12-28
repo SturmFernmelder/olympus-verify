@@ -560,3 +560,29 @@ condition = "AND"
 paths = ['''^worker/src/raid-move416\.ts$''']
 regexTarget = "secret"
 regexes = ['''^raid-move416$''']
+
+# ddf64646, prior to the raid crew file rename. Limit each match to the
+# original file and exact fixture value or public signing purpose.
+[[allowlists]]
+description = "Mock lead-role selector in the local scheduling provider"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_delegation420_runtime\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-schedule370-lead$''']
+
+[[allowlists]]
+description = "Fixed prefix of the fixture interaction counter in the Discord stub"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/tests/raid_crew420_fixture\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^fixture-crew-420-private-$''']
+
+[[allowlists]]
+description = "Public invitation reference and claim purpose strings passed separately from the cookie key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^worker/src/raid-past-invites420\.ts$''']
+regexTarget = "secret"
+regexes = ['''^past-invitee420$''', '''^past-claim420$''']
