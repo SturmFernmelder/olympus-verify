@@ -1,10 +1,16 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
-## Build .421 — Forever member quarantine · 28 December 2026
+## Build .422 — Forever member quarantine · 28 December 2026
 
 - Run `node tests/forever_guild_access_workerd.cjs` in `worker/`. Use the synthetic Discord members and local D1 to check the listing, both member reads, post-write race, fresh grant after release and loss of source standing. Keep the existing bot-wide hold and manual roles intact.
 - After the reviewed release, check the build and normal access receipts. Use an existing case or test fixture to verify Wick removes conflicting access roles. This change only holds automated PRIME grants. It does not remove existing roles or moderate members. Discord cannot make the role write conditional, so a concurrent hold first seen on readback stays unconfirmed and needs moderator review.
 - No configuration, schema, schedule or command changes. For rollback, use the previous approved Worker and matching assets with current bindings. Review membership sync containment first because the previous version lacks the recipient check. Do not restore D1 or replay role writes.
+
+## Build .421 — Raid leadership and past raiders · 28 December 2026
+
+- From a scheduled Forever raid, compare the website and private Discord organizer tools. The organizer can replace the leader or lead personally. The organizer and current eligible leader can assign assistants. Confirm a replaced leader loses their dated rights and assistants can edit only the appointed raid. Check stale revisions, revoked roles and erased subjects on isolated D1.
+- The past-raider picker starts with recorded attendance. Additional signups are optional. Review the target, audience and names before sending. Check the source and target permissions independently, eliminate duplicates, outstanding invites and current replies, and preserve each player’s choice. Confirm uncertain sends stay held. Use simulated Discord delivery. Live acceptance opens controls only and compares signup, attendance, team and invitation records without posting or changing access.
+- No new database objects, bindings or registrations. If rollback is needed, restore the reviewed prior Worker with its matched assets and serving-tree binding. Retain invitation and delegation history. Reconcile any access changes made since deployment before relying on older leader labels. Never resend from an ambiguous receipt.
 
 ## Build .420 — Calendar replies, sign-in and event help · 28 December 2026
 

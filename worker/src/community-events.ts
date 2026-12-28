@@ -466,7 +466,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
       } : {}),
       status: mine.status, character: mine.character_name, raidRole: mine.raid_role, revision: mine.revision, changedSinceRsvp: mine.rsvp_starts_at !== e.starts_at, remindMention: mine.remind_mention === 1, decision: mine.decision ?? null } : null,
     myAttendance: own ? { state: own.state, source: own.source, reasonCode: own.reason_code, recordedAt: secondsToIso(own.recorded_at) } : null,
-    canEdit: e.status === "scheduled" && e.starts_at > now() && creatorEdit(viewer, e),
+    canEdit: e.status === "scheduled" && e.starts_at > now() && (creatorEdit(viewer, e) || viewer.assistantEvent === e.id),
     canManage: mayManage(viewer, e.created_by, "manage", e.id),
   };
 }
@@ -684,12 +684,15 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
       proved = true;
     }
     const refs = viewer.organizer || proved;
-    const canDelegate = proved && ownEvent && e.creator_ok === 1 && ctx.capabilities.confirmedGuildData &&
-      e.raid === 1 && e.status === "scheduled";
     await calendarDetails386(env,[e]);
+    // .421: a selected lead has assistant appointments on this one date.
+    // Reuse the current grant and Forever standing check in the card read.
+    const raidMeta = e.raid === 1 ? await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved, e.creatorVisible===true) : null;
+    const canDelegate = proved && (ownEvent || raidMeta?.leaderId === viewer.id) && e.creator_ok === 1 &&
+      ctx.capabilities.confirmedGuildData && e.raid === 1 && e.status === "scheduled";
     const event = { ...eventShape(e, counts, (mine!.results as MineRow[])[0], shown, e.creator_ok === 1, ctx.features.has("attendance") ? (own!.results as OwnAttendance[])[0] : undefined),
       ...(e.status==="cancelled" ? await deleteControls398(env,ctx,e) : {}),
-      ...(e.raid === 1 ? { raidMeta: await presentRaidMeta381(env, out[5]?.results[0] as Record<string, unknown>|undefined, viewer.id, false, proved, e.creatorVisible===true) } : {}),
+      ...(raidMeta ? { raidMeta } : {}),
       ...(e.raid===1&&out[6]?{cardVisibility:await webVisibility382(env,ctx,out[6].results[0])}:{}),
       canEditGroups: proved && mayManage(shown, e.created_by, "manage", e.id) && ctx.capabilities.confirmedGuildData &&
         e.created_by !== null && e.raid === 1 && e.status === "scheduled" && e.starts_at > now(),

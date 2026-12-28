@@ -188,7 +188,7 @@ async function main() {
       }
     }
     quarantineAfter=0;targetRoles.get(subject).delete(role);targetRoles.get(subject).delete(guildOfficer);standing=[ordinary];
-    // .421: the recipient's Forever quarantine is independent of bot and source roles.
+    // .422: the recipient's Forever quarantine is independent of bot and source roles.
     for(const timing of [0,1,2]){
       listedQuarantine=timing===0;
       recipientQuarantineRead=timing;

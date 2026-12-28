@@ -222,7 +222,7 @@ async function reconcile(env: Env, v: Venue, lease: Lease, listed: Member, chat:
     if (cause === 'rename_hold') return stop('membership_proof');
     const desired = firstStanding && cause === 'eligible' && !target.pending;
     if (target.pending && firstStanding && cause === 'eligible') return 'held';
-    // .421: Wick can strip a member's roles independently of source standing.
+    // .422: Wick can strip a member's roles independently of source standing.
     // A destination hold blocks restoration for this pass without authorizing
     // new removals or preventing a separately proven revocation.
     if (desired && (holdsForeverQuarantine338(listed.roles) || holdsForeverQuarantine338(target.roles))) return 'held';
