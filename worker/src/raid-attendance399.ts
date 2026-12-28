@@ -6,7 +6,7 @@ import { cursorParts, encodeCursor, orderDigest, scanLimit } from './community-d
 import { secondsToIso } from './community-time';
 import { apiJson } from './site-core';
 import { eventWarHeadNow, type WarHeadProof } from './community-event-delivery';
-import { assistantSql373 } from './raid-assistants373';
+import { assistantSql373, leadSql421 } from './raid-assistants373';
 import { deliveryRoles350 } from './raid-resources343-provider';
 import { portalAuthority370 } from './portal-authority370';
 import { consumeRateLimit280, rateLimitHeaders280 } from './soft-rate-limit280';
@@ -43,8 +43,7 @@ export async function delegatedDates399(env: Env, actorId: string, param: string
     if (!any || !await deliveryRoles350(env,actorId)) return '0';
     const portal = await portalAuthority370(env,actorId);
     if (portal.raidLeader || portal.council || portal.officer) return grant;
-    return `(${grant} AND NOT EXISTS(SELECT 1 FROM community_event_changes lead399
-      WHERE lead399.event_id=e.id AND lead399.actor=${param} AND lead399.fields='["raidLead381"]'))`;
+    return `(${grant} AND NOT ${leadSql421('e.id',param)})`;
   } catch { return '0'; }
 }
 

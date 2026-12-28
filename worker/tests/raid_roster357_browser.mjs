@@ -489,4 +489,76 @@ export async function checkRoster357(root, check) {
     check('locked attendance is read-only, including import and no-show controls',
       [...app.querySelectorAll('select.rp-attendance-state')].every(el=>el.disabled)&&!app.querySelector('[aria-label="Evidence source"]'));
   }finally{window.fetch=before;}
+  await checkCrew421(app,check,h);
+}
+
+async function checkCrew421(root,check,h){
+ const {mountCrew421}=await import('/static/raid-crew421.js');
+ const header=h('div');root.replaceChildren(header);
+ const creator={id:'1'.repeat(18),name:'Organizer'},leader={id:'2'.repeat(18),name:'Leader'},assist={id:'3'.repeat(18),name:'Assist'};
+ const actors=[{id:'a'.repeat(22),name:'Ranger',attended:true},{id:'b'.repeat(22),name:'Scout',attended:false}];
+ const event={id:'z'.repeat(22),isRaid:true,canManage:true,canDelegate:true,status:'scheduled',revision:6,
+   startsAt:new Date(Date.now()+86400000).toISOString(),title:'Titan Vanguard · Hyjal'};
+ let current={version:4,creator,leader:null,assistants:[],canSetLeader:true,maxAssistants:8},saved=[],sent=[],preview=null,changed=null,drift=false;
+ const viewer='viewer',common={ok:true,account:creator.id,revision:event.revision,viewer,eventId:event.id};
+ const api=async(method,path,data)=>{
+   if(method==='GET')return {...common,...current};
+   if(data.event!==event.id||data.revision!==6||data.op!=='list'&&data.viewer!==viewer)throw Error('unexpected viewer');
+   if(data.action==='assistants373'){
+     const person=data.leader||data.target===leader.id?leader:assist;
+     if(data.operation==='search')return {...common,...current,matches:[person]};
+     if(data.operation.startsWith('review'))return {...common,...current,candidate:person};
+     if(data.version!==current.version)throw Error('stale');
+     current={...current,version:current.version+1};saved.push(data.operation);
+     if(data.operation==='setLeader'){current.leader=person;current.maxAssistants=7;}
+     if(['grant','grantDate'].includes(data.operation))current.assistants=[{...person,dateOnly:data.operation==='grantDate'}];
+     return {...common,...current};
+   }
+   if(data.op==='list')return {...common,canInvitePast:true};
+   if(data.op==='past421')return {...common,raids:['x','y'].map((id,i)=>({id:id.repeat(22),title:'Past raid '+i,
+     startsAt:new Date(Date.now()-86400000*(i+1)).toISOString(),attendees:1,signups:1}))};
+   if(data.op==='people421')return {...common,people:data.includeSignups?actors:actors.slice(0,1),limit:40};
+   if(data.op==='preview421'){
+     preview=data;
+     return {...common,people:actors.filter(p=>data.users.includes(p.id)),channel:'#raid-announcements',startsAt:event.startsAt,
+       title:event.title,token:'review',viewer:drift?'different':viewer};
+   }
+   if(data.op==='send421'){sent.push(data);return {...common,sent:data.users.length-1,skipped:0,held:1};}
+   throw Error('unexpected operation');
+ };
+ const opts={event,api,h,account:creator.id,now:()=>Date.now()/1000,live:()=>header.isConnected,
+    server:()=> '8 pm CST',format:()=> '6 pm PST',onLeadChanged:p=>changed=p};
+ const btn=s=>Array.from(header.querySelectorAll('button')).find(el=>el.textContent===s);
+ const click=async s=>{const b=btn(s);if(!b||b.disabled)throw Error('Missing action '+s+' '+header.textContent.slice(-160));b.click();await new Promise(resolve=>setTimeout(resolve,0));};
+ const choose=async(s,p)=>{
+    await click(s);const query=header.querySelector('input[type=search]');query.value=p.name;
+    await click('Search');await click('Review');
+ };
+ mountCrew421(header,opts);
+ await click('Leader & assistants');await choose('Choose leader',leader);
+ check('leader changes require review',saved.length===0&&btn('Confirm leader'));
+ await click('Confirm leader');await choose('Add assistant',assist);await click('Grant access');
+ check('leadership readback is scoped to this date',changed.id===leader.id&&saved.join('/')==='setLeader/grantDate'&&btn('Remove'));
+ await click('Invite past raiders');
+ const choices=()=>Array.from(header.querySelectorAll('.crew421-choice input'));
+ choices()[0].click();await click('Choose players');
+ check('past attendees only and nobody preselected by default',choices().length===1&&btn('Preview invitations').disabled);
+ await click('Change raids');header.querySelector('.crew421-toggle input').click();choices()[1].click();await click('Choose players');
+ await click('Select shown');await click('Preview invitations');
+ check('cross-date selection previews exactly once, with the destination visible',preview.sources.length===2&&preview.users.length===2&&
+   preview.includeSignups&&sent.length===0&&header.textContent.includes('#raid-announcements')&&header.scrollWidth<=innerWidth+1);
+ await click('Back to players');choices()[1].click();await click('Preview invitations');
+ const submit=btn('Send 1 invitation');submit.click();submit.click();await new Promise(resolve=>setTimeout(resolve,0));
+ check('one confirmed batch only, with a visible uncertain delivery warning',sent.length===1&&sent[0].users.length===1&&
+    sent[0].token==='review'&&!submit.isConnected&&header.textContent.includes('unconfirmed')&&!header.textContent.includes('null'));
+ await click('Check current list');choices()[0].click();await click('Choose players');await click('Select shown');
+ drift=true;await click('Preview invitations');
+ check('new viewer cannot see the pending preview',!btn('Send 1 invitation')&&sent.length===1&&btn('Check current list'));
+ current={...current,canSetLeader:false,creator:{id:'',name:'Organizer'}};
+ mountCrew421(header,opts);await click('Leader & assistants');
+ check('designated lead can delegate assists without reassigning leadership',btn('Add assistant')&&!btn('Change leader')&&!btn('Lead it myself'));
+ header.replaceChildren();mountCrew421(header,{...opts,event:{...event,canDelegate:false}});
+ check('assistants can invite but cannot appoint others',btn('Invite past raiders')&&!btn('Leader & assistants'));
+ header.replaceChildren();mountCrew421(header,{...opts,event:{...event,canManage:false}});
+ check('no organizer panels for ordinary raiders',header.childElementCount===0);
 }
