@@ -2455,3 +2455,46 @@ html[data-stream-shield="on"] .inv417-link {display:none!important}
 @media(max-width:550px) {
   .inv395 .btn-row > :is(button,select,a) {flex:1 1 100%; min-height:44px}
 }
+
+/* .420. Raid leadership and invitations stay beside the scheduled date. */
+.crew420 {min-width:0;margin:0 0 14px;overflow-wrap:anywhere}
+.crew420 .btn {min-height:38px;max-width:100%;white-space:normal;text-align:center}
+.crew420 > .btn-row .btn {display:inline-flex;align-items:center;gap:10px;padding:6px 16px 6px 8px;
+  font-size:16px;color:#ffe3a2;border:1px solid #79603b;background:linear-gradient(#322a21,#14120f);box-shadow:inset 0 0 0 2px #100e0b}
+.crew420 > .btn-row .btn:is([aria-expanded="true"],:hover) {border-color:#dbb163;color:#fff6d6;background:linear-gradient(#55432d,#291d15)}
+.crew420 img {display:block;border-radius:5px;border:1px solid #9c804e;box-shadow:0 0 0 1px #080706}
+.crew420-tool {margin-top:10px;padding:clamp(12px,2vw,20px);background:linear-gradient(115deg,#211d18,#111318 60%);
+  border:1px solid #766140;border-radius:5px;box-shadow:inset 0 0 0 2px #100d0a}
+.crew420-head,.crew420-search {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.crew420 .crew420-head h3,.crew420 p {margin:0}
+.crew420-status:not(:empty) {padding:10px 0;color:#ffde8e}
+.crew420-body {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;line-height:1.45}
+.crew420-body:not(:empty) {margin-top:12px}
+.crew420-role,.crew420-count {color:#ffda94}
+.crew420-body small,.crew420-body time,.crew420-name {display:block}
+.crew420-name strong {font-size:1.1rem}
+.crew420-body time {font-size:.92rem;color:#c7dbef}
+.crew420-person,.crew420-choice {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;
+  padding:9px 12px;border:1px solid #443a2c;background:#13151a;border-radius:4px}
+.crew420-search {align-items:end}
+.crew420-search :is(label,input) {width:100%;min-width:0}
+.crew420-search > :is(label,input) {flex:1 1 240px}
+.crew420-search input {min-height:38px}
+.crew420-list {display:grid;grid-template-columns:minmax(0,1fr);max-height:min(49vh,460px);overflow:auto;
+  gap:5px;padding:2px;margin:0;overscroll-behavior:contain}
+.crew420-list:empty {display:none}
+.crew420-choice,.crew420-toggle {cursor:pointer}
+.crew420-toggle {display:flex;gap:10px;align-items:center}
+.crew420 input[type="checkbox"] {accent-color:#e0b257;min-width:18px;width:18px;height:18px;margin:0}
+.crew420-choice:is(:hover,:focus-within) {border-color:#af8c52}
+.crew420-choice:has(:checked) {background:#203333;border-color:#559e8a}
+.crew420-choice:has(:disabled) {opacity:.68;cursor:default}
+.crew420-recipients {grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));list-style:none}
+.crew420-recipients li {padding:8px 12px;border-left:3px solid #9e844c;background:#1a1d21}
+.crew420-recipients small {color:#d0d2dc}
+@media(max-width:580px){
+  .crew420 > .btn-row .btn {flex:1 1 220px;justify-content:flex-start}
+  .crew420 .btn {min-height:44px}
+  .crew420-person,.crew420-choice {grid-template-columns:auto minmax(0,1fr);gap:5px 10px}
+  .crew420-person > .btn,.crew420-count {grid-column:2;justify-self:start}
+}

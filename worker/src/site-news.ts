@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".420", date: "2026-12-28", lines: [
+    "On a scheduled raid, open Leader & assistants to choose a raid leader or manage assistants. They can edit that raid while the organizer keeps access.",
+    "Open Invite past raiders to pick earlier dates and review names before sending a Discord mention. Start with attendees or include earlier signups. Invitations leave signups and seats unchanged.",
+  ]},
   {build: ".419", date: "2026-12-28", lines: [
     "Olympus checks the roster, roles and site access with less database work so Discord menus and website pages stay responsive during background updates.",
   ]},

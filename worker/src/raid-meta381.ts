@@ -9,7 +9,7 @@ import { discord } from './community-event-delivery';
 import { raidViewerAllows341 } from './raid-poll-audience340';
 import { guildReaderUnavailableSql } from './guild-roster-directory';
 import { portalAuthority370 } from './portal-authority370';
-import { assistant373 } from './raid-assistants373';
+import { assistant373, leadSql420 } from './raid-assistants373';
 import { deliveryRoles350 } from './raid-resources343-provider';
 import { guildCalendarRolesNow219 } from './guild-command-authority219';
 import { divisions341, PRIME_CHARTER341 } from './raid-divisions341';
@@ -126,17 +126,17 @@ export function raidMetaHistory381(env:Env,id:string,me:string,at:number,nonce:s
 
 export function raidMetaStatement381(env:Env,id:string) {
  return env.DB.prepare(`SELECT e.id AS event_id,e.op_id GLOB 'series336:*' AS repeat, json_extract(h.fields,'$[1]') AS source,
-    json_extract(h.fields,'$[2]') AS room, json_extract(h.fields,'$[3]') AS choice,
+    json_extract(h.fields,'$[2]') AS room, CASE WHEN c.actor IS NOT NULL THEN 'contact' ELSE 'organizer' END AS choice,
     json_extract(h.fields,'$[4]') AS post,
     u.discord_id AS creator_id,${eventParticipantNameSql226(env,'u','')} AS creator,
     l.discord_id AS leader_id,${eventParticipantNameSql226(env,'l','')} AS leader
    FROM community_events e
    LEFT JOIN community_event_changes h ON h.event_id=e.id AND h.action='updated' AND h.actor=e.created_by AND json_extract(h.fields,'$[0]')='raidCard381'
    LEFT JOIN community_event_changes c ON c.event_id=e.id AND c.action='updated' AND c.fields='["raidLead381"]'
+     AND ${leadSql420('e.id','c.actor')}
    LEFT JOIN site_users u ON u.discord_id=e.created_by AND ${eventParticipantSql226(env,'e.created_by')}
    LEFT JOIN site_users l ON l.discord_id=c.actor AND ${leaderSql(env,'c.actor')}
-     AND (SELECT ch381.fields FROM community_event_changes ch381 WHERE ch381.event_id=e.id AND ch381.actor=c.actor
-       AND ch381.action='updated' AND ch381.fields IN ('["raidAssistant373",1]','["raidAssistant373",0]') ORDER BY ch381.id DESC LIMIT 1)='["raidAssistant373",1]'
+
    WHERE e.id=?1 AND (e.id=e.op_id OR e.op_id GLOB 'series336:*') AND e.retain_until>unixepoch() LIMIT 1`).bind(id);
 }
 

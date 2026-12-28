@@ -7,6 +7,7 @@ import {raidOrganizerFence307} from '../src/guild-roster-decisions307';
 import {createCalendar219} from '../src/guild-calendar219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {assistant373} from '../src/raid-assistants373';
+import {checkDelegation420} from './raid_delegation420_runtime.mjs';
 
 export async function checkSchedule370(base,check,api,officerCookie,regularCookie,r) {
   const db=base.DB, at=Math.floor(Date.now()/1000), instant=seconds=>new Date(seconds*1000).toISOString();
@@ -84,6 +85,7 @@ export async function checkSchedule370(base,check,api,officerCookie,regularCooki
     check('a repeated key cannot swap leaders or destinations',
       (await post('lead',{...ticket,postId:null},officerCookie)).status===409&&
       (await post('lead',{...ticket,leaderId:null},officerCookie)).status===409);
+    await checkDelegation420(base,check,api,officerCookie,regularCookie,ticket.opId,grant.created_by,r.id);
     const other={...form(12),viewer:ticket.viewer};
     const someone=await post('lead',other,officerCookie);
     ids.add(other.opId);

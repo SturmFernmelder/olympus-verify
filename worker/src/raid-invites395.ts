@@ -1,4 +1,5 @@
 import {isTargeted414} from './raid-targeted-marker414';
+import {pastInvites420,pastInvitesEnabled420,pastTarget420,priorGroupInvite420,visibleInviteTarget420} from './raid-past-invites420';
 import {discordDate397} from './raid-server-time394';
 /** A leader can request an RSVP, never supply one. Private invitations and
  * personal replies share the Discord planner's existing participant records. */
@@ -89,6 +90,7 @@ async function inbox(env:Env,a:GuildActor219,viewer:string){
 export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  const account=a.id,viewer=await webPlannerScope340(env,a);
  if(b.op==='inbox')return inbox(env,a,viewer);
+ if(b.op==='past420'||b.op==='people420'||b.op==='preview420'||b.op==='send420')return pastInvites420(env,a,b);
  if(!validKey(b.event)||b.op!=='list'&&b.viewer!==viewer)return conflict();
  const [e]=await readCalendar219(env,a,b.event);
  if(!e||!e.guild_raid||e.publication_closed||e.status!=='scheduled'||e.signup_paused_at!=null||
@@ -114,15 +116,18 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  const selfTestOnly=e.title.startsWith('TEST ONLY ');
  if(list){
    const owner=selfTestOnly&&!!e.own&&await owner396(env,a);
-   const [data,isolated]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} name,
+   const [data,past,isolated]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${eventParticipantNameSql226(env,'u')} name,
       ${e.own?"iv.value->>'team414' team,CASE WHEN iv.value->>'team414' IS NOT NULL THEN iv.value->>'choice' END role,":''}COALESCE(json_extract(iv.value,'$.delivery'),'private') delivery
      FROM community_events e JOIN site_settings iv ON iv.key GLOB ?4||'*'
      JOIN site_users u ON iv.updated_by=u.discord_id
      WHERE ${allowed} AND (${manager.sql}) AND ${available} AND ${eligible(env)} AND ${noReply}
-     ORDER BY name,iv.key`).bind(...args,...manager.values),...(owner?[env.DB.prepare(
+     ORDER BY name,iv.key`).bind(...args,...manager.values),
+     env.DB.prepare(`SELECT 1 FROM community_events e WHERE ${allowed} AND (${manager.sql}) AND ${pastTarget420}`)
+      .bind(...args,...manager.values),...(owner?[env.DB.prepare(
       `SELECT 1 FROM community_events e WHERE ${allowed} AND (${manager.sql}) AND ${isolated396}`
      ).bind(...args,...manager.values)]:[])]);
    return apiJson({ok:true,account,viewer,revision,canInvite:true,pending:data!.results,
+     canInvitePast:pastInvitesEnabled420(env)&&past?.results.length===1,
      ...(selfTestOnly?{selfTestOnly,canSelfTest:isolated?.results.length===1}:{})});
  }
  const {user,role,selfTest}=b;
@@ -135,7 +140,8 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
  let isolation=selfTestOnly?' AND '+isolated396:" AND e.title NOT GLOB 'TEST ONLY *'";
  if(b.privateOnly!==undefined&&(selfTestOnly||b.privateOnly!==true))return conflict();
  const silent=selfTest==='silent'||b.privateOnly===true;
- if(!silent)isolation+=' AND NOT '+isTargeted414('e');
+ if(!silent)isolation+=' AND NOT '+isTargeted414('e')+' AND '+visibleInviteTarget420('?6');
+ isolation+=' AND NOT '+priorGroupInvite420('?6');
  const snap=pool(env,false),params=[...args,user,role];
  const marker="(SELECT value FROM site_settings WHERE key='raid-tools343:invite-revision354:'||?1)";
  const [read]=await guildActorBatch219(env,a,[env.DB.prepare(`SELECT ${snap} roster,${marker} version

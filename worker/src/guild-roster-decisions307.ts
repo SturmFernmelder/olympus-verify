@@ -14,7 +14,7 @@ import { creatorKind394, creatorKindSql394 } from './creator-edit394';
 import { delegatedDates399, repeatNoShows399 } from './raid-attendance399';
 import type { Env } from './env';
 
-type Manager = { sql:string; values:readonly string[]; delegated?:true; officerOwnDates?:boolean };
+type Manager = { sql:string; values:readonly string[]; delegated?:true; ownDates?:true; officerOwnDates?:boolean };
 type Roles = Awaited<ReturnType<typeof guildCalendarRolesNow219>>;
 type Signup = { discord_id:string; label:string; decision:string|null; decision_revision:number; repeat_no_shows:number|null };
 const ID=/^[1-9]\d{16,19}$/;
@@ -33,10 +33,10 @@ async function manager(env:Env,a:GuildActor219,event:CalendarEvent219,firstWarPa
   if (!eligible) return null;
   if (siteAdmins(env).has(a.id)) return {sql:'1',values:[]};
   const own=eligible.created_by===a.id;
-  if (own && organizerIds(env).has(a.id)) return {sql:'e.created_by=?5',values:[]};
+  if (own && organizerIds(env).has(a.id)) return {sql:'e.created_by=?5',values:[],ownDates:true};
   const roles=displayRoles??await guildCalendarRolesNow219(env,a.id,a.guild);
   if (roles.council) return {sql:'1',values:[]};
-  if (own && roles.officer) return {sql:'e.created_by=?5',values:[],officerOwnDates:true};
+  if (own && roles.officer) return {sql:'e.created_by=?5',values:[],ownDates:true,officerOwnDates:true};
   if (purpose==='edit' && own && a.guild===OLYMPUS_FOREVER_ID && creatorKind394(roles,eligible.raid,eligible.community))
     return {sql:'e.created_by=?5 AND '+creatorKindSql394(roles,'e'),values:[]};
   const war=await eventWarHeadForAccount(env,a.id);

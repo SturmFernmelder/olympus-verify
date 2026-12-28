@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .420 — Raid leadership and past raiders · 28 December 2026
+
+- From a scheduled Forever raid, compare the website and private Discord organizer tools. The organizer can replace the leader or lead personally. The organizer and current eligible leader can assign assistants. Confirm a replaced leader loses their dated rights and assistants can edit only the appointed raid. Check stale revisions, revoked roles and erased subjects on isolated D1.
+- The past-raider picker starts with recorded attendance. Additional signups are optional. Review the target, audience and names before sending. Check the source and target permissions independently, eliminate duplicates, outstanding invites and current replies, and preserve each player’s choice. Confirm uncertain sends stay held. Use simulated Discord delivery. Live acceptance opens controls only and compares signup, attendance, team and invitation records without posting or changing access.
+- No new database objects, bindings or registrations. If rollback is needed, restore the reviewed prior Worker with its matched assets and serving-tree binding. Retain invitation and delegation history. Reconcile any access changes made since deployment before relying on older leader labels. Never resend from an ambiguous receipt.
+
 ## Build .419 — Shared D1 workload · 28 December 2026
 
 - Use D1 Insights to compare query duration per call, reads and volume by query shape. The 24-hour sample before rollout attributed most measured time to repeated physical catalogue proofs, roster guards, role observation history and rank selection. Sampling and overlapping background work cannot identify the exact query that caused an individual refusal.

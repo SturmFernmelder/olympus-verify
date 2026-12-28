@@ -8491,6 +8491,28 @@
       holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(),
         e.canManage || e.canEdit ? h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }) : null,
         e.canManage ? [feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
+      // .420. Open leadership and invitation tools directly above the RSVP.
+      // Fetch names only on demand. A change of account or date retires the preview.
+      let currentRaid=e,crew=null;
+      if(e.isRaid&&e.canManage&&can("confirmedGuildData")&&e.status==="scheduled"&&sec(e.startsAt)>nowSec()){
+        const user=S.user,context=COM(),route=currentRoute(),decision=decisionActorRevision;
+        const root=h("div");crew=root;holder.appendChild(root);
+        const live=()=>root.isConnected&&S.signedIn&&!S.denied&&user===S.user&&context===COM()&&
+          decisionActorRevision===decision&&currentRoute()===route&&can("confirmedGuildData")&&context?.subject?.discordId===user.id;
+        const mount=async()=>{
+          try{
+            const {mountCrew420}=await import("/static/raid-crew420.js");
+            if(live())mountCrew420(root,{h,api,live,event:e,account:user.id,now:nowSec,
+              format:iso=>fmtDateTime(sec(iso)),server:iso=>serverLabel394(sec(iso)),
+              onLeadChanged:p=>{
+                if(!live()||!card.isConnected)return;
+                currentRaid={...currentRaid,raidMeta:{...currentRaid.raidMeta,leader:p.name,leaderId:p.id}};
+                const fresh=eventCard(currentRaid,false);card.replaceWith(fresh);card=fresh;
+              }});
+          }catch(err){if(live())root.replaceChildren(readFailureBox(err,"Raid management could not open.",mount));}
+        };
+        void mount();
+      }
       const deletion = cancelledListingControl398(id, data, reload, () => {
         // Calendar and history ranges, like the planner, read fresh data on entry.
         clear(holder);
@@ -8507,6 +8529,8 @@
       const showEvent = (next) => {
         if (!card.isConnected) return;
         deletion?.remove();
+        currentRaid=next;
+        if(crew&&(!next.canManage||next.revision!==e.revision||next.canDelegate!==e.canDelegate||next.status!=="scheduled"))crew.remove();
         const fresh = eventCard(next, false);
         eventTitle.textContent=next.title; card.replaceWith(fresh); card = fresh;
         // The organizer can be a raider, too. Only replace their reply form when their own offer changes.
@@ -8524,7 +8548,7 @@
         holder.appendChild(panel);
         const live = () => S.signedIn && S.user === user && COM() === context && currentRoute() === route && panel.isConnected;
         import("/static/raid-planner.js").then(({ plannerSections }) => {
-          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, canDelegate: e.canDelegate === true, onSignupWindowChanged: reload,
+          if (live()) plannerSections(panel, { h, api, live, eventId: id, scope: "guild", canManage: e.canManage, canDelegate: !crew && e.canDelegate === true, onSignupWindowChanged: reload,
             attendanceEnabled: feat("attendance") && sec(e.startsAt) <= nowSec() });
         }).catch(err => { if (live()) panel.appendChild(readFailureBox(err, "Raid planning tools could not open.", () => render())); });
       }
