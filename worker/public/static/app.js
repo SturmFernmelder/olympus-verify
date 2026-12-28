@@ -8194,6 +8194,7 @@
     ];
   }
   function eventCard(e, link) {
+    const replies = e.counts.currentReplies ?? e.counts;
     const start = sec(e.startsAt);
     const follow = discordEventLink(e);
     const moved = e.mine?.changedSinceRsvp && e.isRaid;
@@ -8207,7 +8208,7 @@
       h("dt", { text: "When" }), h("dd", { text: `${fmtDateTime(start)} · ${serverLabel394(start)} · ${plural(e.durationMin, "minute")}` }),
       e.signupClosesAt && e.signupClosesAt !== e.startsAt ? [h("dt", { text: "Signup deadline" }), h("dd", { text: fmtDateTime(sec(e.signupClosesAt)) })] : null,
       h("dt", null, eventAccent("👤"), "Created by"), h("dd", { text: e.organizer.displayName }),
-      h("dt", { text: "Answers" }), h("dd", { text: `${e.counts.yes} yes${!e.openInterest && e.capacity ? ` of ${e.capacity} places` : ""}, ${e.counts.tentative} tentative, ${e.counts.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${e.counts.byRole.tank}, healers ${e.counts.byRole.healer}, damage ${e.counts.byRole.damage}` }),
+      h("dt", { text: "Answers" }), h("dd", { text: `${replies.yes} yes${!e.openInterest && e.capacity ? ` of ${e.capacity} places` : ""}, ${replies.tentative} tentative, ${replies.no} no · ${e.counts.accepted || 0} accepted${e.capacity ? ` of ${e.capacity}` : ""} · tanks ${replies.byRole.tank}, healers ${replies.byRole.healer}, damage ${replies.byRole.damage}${replies.earlier ? ` · ${replies.earlier} before time change` : ""}` }),
       e.status === "scheduled" && start > nowSec() ? [h("dt", { text: "Open places" }), h("dd", { text: e.capacity === null ? "No fixed capacity" :
         (e.openInterest ? "Leader selects seats" : plural(Math.max(0, e.capacity - e.counts.yes), "signup place")) + " · " + plural(Math.max(0, e.capacity - (e.counts.accepted || 0)), "unassigned roster place") })] : null,
       seatState374(e) ? [h("dt", { text: "Roster" }), h("dd", { text: seatState374(e) })] : null,
@@ -8228,12 +8229,12 @@
         h("div", { class: "event-follow" }, follow, copyEventLink393(e),
           follow && h("span", { text: "Following in Discord doesn’t sign you up on Olympus." })),
         !e.isRaid && eventDetails(e),
-        h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",c.yes),stat("Tentative",c.tentative),stat(e.openInterest?"Unavailable":"No replies",c.no),
+        h("div",{class:"rp-stats"},stat(e.openInterest?"Available":"Yes replies",replies.yes),stat("Tentative",replies.tentative),stat(e.openInterest?"Unavailable":"No replies",replies.no),
           stat(c.confirmed==null?"Accepted":"Confirmed",String(c.confirmed??c.accepted??0)+(e.capacity?" / "+e.capacity:""))),
         c.waitlisted!=null && h("div",{class:"rp-numbers"},h("span",{text:c.waitlisted+" on officer waitlist"}),
-          h("span",{text:c.provisional+(e.openInterest?" provisional seats":" accepted tentative")}),h("span",{text:c.earlier+" before time change"})),
+          h("span",{text:c.provisional+(e.openInterest?" provisional seats":" accepted tentative")}),h("span",{text:replies.earlier+" before time change"})),
         h("div",{class:"rp-role-strip"},c.confirmedByRole?"Confirmed by role":"Yes by role",Object.entries(RAID_ROLE_LABELS).map(([key,label])=>
-          h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||c.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
+          h("span",null,rrIcon(key),label+" "+(c.confirmedByRole||replies.byRole)[key]+(e.roleTargets?" / "+e.roleTargets[key]:"")))),
         open && e.openInterest ? h("p",{class:"rg-interest"},
           e.capacity==null?null:h("strong",{text:plural(Math.max(0,e.capacity-(c.accepted||0)),"unassigned seat")+" · "}),
           "Your signup tells the raid leader you’re available. Leaders choose the roster regardless of signup order. Confirm your seat when you receive an offer.") :
@@ -8491,7 +8492,7 @@
       holder.appendChild(frame(eventTitle, h("div", { class: "btn-row" }, back(),
         e.canManage || e.canEdit ? h("a", { class: "btn small", href: `${eventHref(e.id)}/edit`, text: "Edit" }) : null,
         e.canManage ? [feat("attendance") ? h("a", { class: "btn small", href: `${eventHref(e.id)}/attendance`, text: "Attendance" }) : null, h("a", { class: "btn small", href: `${eventHref(e.id)}/discord`, text: "Discord announcement" })] : null), card));
-      // .420. Open leadership and invitation tools directly above the RSVP.
+      // .421. Open leadership and invitation tools directly above the RSVP.
       // Fetch names only on demand. A change of account or date retires the preview.
       let currentRaid=e,crew=null;
       if(e.isRaid&&e.canManage&&can("confirmedGuildData")&&e.status==="scheduled"&&sec(e.startsAt)>nowSec()){
@@ -8501,8 +8502,8 @@
           decisionActorRevision===decision&&currentRoute()===route&&can("confirmedGuildData")&&context?.subject?.discordId===user.id;
         const mount=async()=>{
           try{
-            const {mountCrew420}=await import("/static/raid-crew420.js");
-            if(live())mountCrew420(root,{h,api,live,event:e,account:user.id,now:nowSec,
+            const {mountCrew421}=await import("/static/raid-crew421.js");
+            if(live())mountCrew421(root,{h,api,live,event:e,account:user.id,now:nowSec,
               format:iso=>fmtDateTime(sec(iso)),server:iso=>serverLabel394(sec(iso)),
               onLeadChanged:p=>{
                 if(!live()||!card.isConnected)return;
@@ -9085,7 +9086,7 @@
     const more = h("button", { class: "btn small", type: "button", text: "Show more", hidden: true });
     let cursor = firstCursor;
     const subtitle = ({counts:c}) => c.confirmed==null ? `${c.yes} yes · ${c.tentative} tentative · ${c.no} no · ${c.accepted || 0} accepted`
-      : `${c.confirmed} confirmed · ${c.provisional} accepted tentative · ${c.waitlisted} waitlisted · ${c.earlier} before time change`;
+      : `${c.confirmed} confirmed · ${c.provisional} accepted tentative · ${c.waitlisted} waitlisted · ${(c.currentReplies ?? c).earlier} before time change`;
     const counts = h("span", { class: "muted small", text: subtitle(e) });
     // stage 2 (15 Oct 2026): the roster column. Everyone sees the decision; the organizer who manages the event decides per row through
     // POST /api/community/events/decide (the Worker enforces the capacity: accepted first, bench and declined never hold a place). A command

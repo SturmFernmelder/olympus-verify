@@ -46,6 +46,23 @@ function check(label, value) { total++; if (value) passed++; console.log((value 
   check('a membership refusal links the same direct privacy connection while normal entry stays link-free', departed.status === 403
     && departedText.includes('Join the Asmongold Discord server') && departedText.includes('href="/privacy/access"')
     && !main.includes('href="/privacy/access"') && !stillMain.includes('href="/privacy/access"'));
+  const ticketHref = 'href="https://discord.com/channels/1578862258392408185/1578862260858654773"';
+  const event = new Request('https://guild.example/?to=community%2Fcalendar');
+  for (const reason of ['denied', 'not_member', 'pending']) {
+    const gate = access.siteSignIn(event, 403, reason), page = await gate.text();
+    check(reason + ' offers the fixed help route separately from Discord sign-in',
+      gate.status === 403 && page.split(ticketHref).length === 2 && page.includes('Verification or guild help')
+      && page.includes('href="/auth/login?return=community%2Fcalendar"') && !gate.headers.has('Location')
+      && !gate.headers.has('Set-Cookie') && gate.headers.get('Referrer-Policy') === 'no-referrer');
+    check(reason + ' keeps privacy controls distinct from membership help', reason === 'pending'
+      ? !page.includes('href="/privacy/access"')
+      : page.includes('href="/privacy/access">account data controls</a> only for privacy requests.'));
+    check(reason + ' only suggests checking the signed-in account for a missing membership',
+      page.includes('same Discord account') === (reason === 'not_member'));
+  }
+  const busy = await access.siteSignIn(request, 429, 'busy').text();
+  check('normal sign-in and temporary errors do not direct users to tickets',
+    [main, stillMain, busy].every(page => !page.includes(ticketHref)));
   const privacy = policies.policyResponse(new Request('https://guild.example/legal/privacy'), '/legal/privacy');
   const terms = policies.policyResponse(new Request('https://guild.example/legal/terms'), '/legal/terms');
   check('direct privacy and terms remain public and do not acquire portal markup', privacy.status === 200 && terms.status === 200 && !(await privacy.text()).includes('portal-login') && !(await terms.text()).includes('portal-login'));

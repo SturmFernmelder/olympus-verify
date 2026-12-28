@@ -8,7 +8,7 @@ import {editGuildRaid330} from '../src/raid-event-edit330';
 import {readRaidMeta381} from '../src/raid-meta381';
 import {metadataFields219} from '../src/guild-calendar-metadata219';
 
-export async function checkDelegation420(base,check,api,owner,lead,id,creator,leader){
+export async function checkDelegation421(base,check,api,owner,lead,id,creator,leader){
  const db=base.DB,env={...base,DISCORD_BOT_TOKEN:'synthetic-schedule370-lead'};
  // Use the existing signed-in notice fixture, also known to the no-lead
  // Discord provider. It has no characters or membership at this point.
@@ -29,12 +29,12 @@ export async function checkDelegation420(base,check,api,owner,lead,id,creator,le
  try{
    await db.batch([
      db.prepare(`INSERT INTO community_events(id,op_id,title,starts_at,duration_min,ends_at,created_by,nonce,created_at,updated_at,retain_until)
-        SELECT ?1,'series336:dateonly420','Private repeat',starts_at+604800,duration_min,ends_at+604800,created_by,?2,created_at,updated_at,retain_until+604800
+        SELECT ?1,'series336:dateonly421','Private repeat',starts_at+604800,duration_min,ends_at+604800,created_by,?2,created_at,updated_at,retain_until+604800
         FROM community_events WHERE id=?3`).bind(child,nonce,id),
      db.prepare('INSERT INTO members(discord_id) VALUES(?)').bind(observer),
      db.prepare("INSERT INTO characters(name_key,name,guid,discord_id,status,bound_at,verified_at) VALUES('cloud healer','Cloud Healer','Player-87-00042007',?,'member',unixepoch(),unixepoch())").bind(observer)
    ]);
-   const readTeam=cookie=>api(cookie,'/raid-planning?view=leadership420&event='+id,null,'GET',env);
+   const readTeam=cookie=>api(cookie,'/raid-planning?view=leadership421&event='+id,null,'GET',env);
    const start=await readTeam(lead);
    if(start.status!==200)throw Error('Lead management HTTP '+start.status+' '+start.data.error);
    const version=start.data.version,access=await get(lead);

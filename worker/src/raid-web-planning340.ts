@@ -33,7 +33,7 @@ import {links389} from './raid-linked-config389';
 import {handoffRaw391,paired391,pairedDate391} from './raid-handoff391';
 import {weeklyAvailability394} from './raid-weekly394';
 const conflict=()=>apiJson({error:'raid_changed',message:'Refresh these controls to check the current raid and your access before trying again.'},409);
-const reads=['leadership420','templates','operation','signup','handoff','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
+const reads=['leadership421','templates','operation','signup','handoff','roster','responses','series','rolls','results','wallet','points','ledger','recipients'];
 const edits=['confirmSeat374','assistants373','operation343','template','schedule','scheduleBasic','copySetup','class','note','answers','targets','deadline','closeSignup','reopenSignup','series','stopSeries','openRoll','closeRoll','draw','labels','award','spend','reverse','forumPreview','forumSchedule','forumCancel'];
 async function eventRead(env:Env,a:GuildActor219,id:unknown){
  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(id))throw new PlannerInput340('Choose a current guild calendar event.');
@@ -63,7 +63,7 @@ async function previewHandoff391(env:Env,a:GuildActor219,e:CalendarEvent219,page
    next:result.actions?.some(x=>x.value==='page:'+(page+1))?page+1:null};
 }
 async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:string,page:number,round:number){
- if(view==='leadership420'){
+ if(view==='leadership421'){
    const team=await manageAssistants373(env,a,e,{operation:'list'});
    return team?{...team,account:a.id,eventId:e.id,revision:e.revision}:null;
  }
@@ -115,7 +115,7 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
    return await confirmSeat374(env,a,e,integer340(b.offerRevision,1),a.deadline,app??undefined)?{confirmed:true}:null;
   }
   case 'assistants373':{
-    // .420: the common handler verifies creator or current leader even on reads.
+    // .421: the common handler verifies creator or current leader even on reads.
     const team=await manageAssistants373(env,a,e,b);
     return team?{...team,account:a.id,eventId:e.id,revision:e.revision,viewer:b.viewer}:null;
   }

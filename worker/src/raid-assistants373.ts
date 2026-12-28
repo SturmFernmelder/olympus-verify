@@ -32,18 +32,18 @@ export function assistantSql373(event:string,actor:string):string {
    WHERE gr373.event_id=${event} AND gr373.actor=${actor} AND ${active} AND ${scope}
      AND ev373.created_by<>gr373.actor AND ${eligible('gr373.actor')} AND ${eligible('ev373.created_by')})`;
 }
-// .420: A dated leader is a pair of consecutive rows in an atomic batch,
+// .421: A dated leader is a pair of consecutive rows in an atomic batch,
 // just as on creation in .381. Only the *current* grant counts. A subsequent
 // ordinary assistant appointment never inherits a prior leader's powers.
-const linkedLead = `EXISTS(SELECT 1 FROM community_event_changes l420
-  WHERE l420.id=gr373.id-1 AND l420.action='updated' AND l420.event_id=gr373.event_id
-   AND l420.actor=gr373.actor AND l420.fields='["raidLead381"]')`;
-export const leadSql420=(event:string,actor:string)=>`EXISTS(SELECT 1 FROM community_event_changes gr373
+const linkedLead = `EXISTS(SELECT 1 FROM community_event_changes l421
+  WHERE l421.id=gr373.id-1 AND l421.action='updated' AND l421.event_id=gr373.event_id
+   AND l421.actor=gr373.actor AND l421.fields='["raidLead381"]')`;
+export const leadSql421=(event:string,actor:string)=>`EXISTS(SELECT 1 FROM community_event_changes gr373
   WHERE gr373.event_id=${event} AND gr373.actor=${actor} AND ${active} AND ${linkedLead})`;
 const ids = `SELECT gr373.actor,gr373.fields=${dateGrant} AS dated,(${linkedLead}) AS lead FROM community_event_changes gr373 WHERE gr373.event_id=?1 AND ${active}`;
 const selected = `(SELECT actor FROM (${ids}) WHERE lead=1 LIMIT 1)`;
 
-async function appointment420(env:Env,actor:string,event:string):Promise<'leader'|'assistant'|null>{
+async function appointment421(env:Env,actor:string,event:string):Promise<'leader'|'assistant'|null>{
  if(!validForeverInstall(env)||!snow343(actor)||!/^[a-zA-Z0-9_-]{22}$/.test(event))return null;
  try{
    const source=env.DB.prepare(`SELECT gr373.id,(${linkedLead}) AS lead FROM community_event_changes gr373
@@ -63,15 +63,15 @@ async function appointment420(env:Env,actor:string,event:string):Promise<'leader
  }catch{return null;}
 }
 export async function assistant373(env:Env,actor:string,event:string):Promise<boolean>{
- return !!await appointment420(env,actor,event);
+ return !!await appointment421(env,actor,event);
 }
-export async function canManageTeam420(env:Env,a:GuildActor219,e:CalendarEvent219):Promise<boolean>{
+export async function canManageTeam421(env:Env,a:GuildActor219,e:CalendarEvent219):Promise<boolean>{
  if(!validForeverInstall(env)||a.guild!==OLYMPUS_FOREVER_ID||e.guild_raid!==1||e.status!=='scheduled')return false;
  if(e.own===1){
    const {retainedRaidOrganizer331}=await import('./guild-roster-decisions307');
    return !!await retainedRaidOrganizer331(env,a,e,6);
  }
- return await appointment420(env,a.id,e.id)==='leader';
+ return await appointment421(env,a.id,e.id)==='leader';
 }
 
 // Erasure anonymizes a grant in place. Its id must still invalidate all
@@ -80,31 +80,31 @@ const state = `SELECT COALESCE(MAX(h373.id),0) FROM community_event_changes h373
  WHERE h373.event_id=?1 AND (${decision('h373')} OR
    (h373.action='updated' AND h373.actor IS NULL AND h373.fields='[]'))`;
 type Person={id:string;name:string};
-type Team420={version:number;anchor:string|null;assistants:(Person&{dateOnly:boolean})[];leader:Person|null;creator:Person;
+type Team421={version:number;anchor:string|null;assistants:(Person&{dateOnly:boolean})[];leader:Person|null;creator:Person;
  canSetLeader:boolean;maxAssistants:number;candidate?:Person;matches?:Person[]};
-const name420=(alias:string)=>`COALESCE(NULLIF(${alias}.nick,''),NULLIF(${alias}.global_name,''),NULLIF(${alias}.username,''),'Guild member')`;
+const name421=(alias:string)=>`COALESCE(NULLIF(${alias}.nick,''),NULLIF(${alias}.global_name,''),NULLIF(${alias}.username,''),'Guild member')`;
 
 // The signed actor, owner and exact event revision are checked in each
 // transaction. Only the creator may change the leader. Ordinary assistants,
 // officers on other dates and former leaders cannot redelegate.
-export async function manageAssistants373(env:Env,a:GuildActor219,e:CalendarEvent219,b:PlannerBody340):Promise<Team420|null>{
- if(!await canManageTeam420(env,a,e))return null;
+export async function manageAssistants373(env:Env,a:GuildActor219,e:CalendarEvent219,b:PlannerBody340):Promise<Team421|null>{
+ if(!await canManageTeam421(env,a,e))return null;
  const owner=e.own===1;
  const authority=`ev373.id=?1 AND ev373.revision=?3 AND ${scope} AND ${eligible('?2')} AND ${guildActorFence219(env,a,2)}
-   AND ${owner?'ev373.created_by=?2':`ev373.created_by<>?2 AND ${eligible('ev373.created_by')} AND ${leadSql420('?1','?2')}`}`;
+   AND ${owner?'ev373.created_by=?2':`ev373.created_by<>?2 AND ${eligible('ev373.created_by')} AND ${leadSql421('?1','?2')}`}`;
  const permitted=`EXISTS(SELECT 1 FROM community_events ev373 WHERE ${authority})`;
  const params=[e.id,a.id,e.revision] as const;
- const read=async():Promise<Team420>=>{
+ const read=async():Promise<Team421>=>{
    const [version,list]=await guildActorBatch219(env,a,[
-     env.DB.prepare(`SELECT (${state}) version,ev373.created_by creator,${name420('u420')} creatorName,
+     env.DB.prepare(`SELECT (${state}) version,ev373.created_by creator,${name421('u421')} creatorName,
        ${creatorVisible386('ev373')} visible,
        (SELECT json_extract(r.value,'$.anchor') FROM community_event_changes h JOIN site_settings r
          ON r.key='raid-series336:'||json_extract(h.fields,'$[1]')
          WHERE h.event_id=?1 AND h.actor IS NULL AND json_extract(h.fields,'$[0]')='seriesMember336'
          AND CASE WHEN json_valid(r.value) THEN json_extract(r.value,'$.status') IN ('active','held') ELSE 0 END LIMIT 1) anchor
-       FROM community_events ev373 JOIN site_users u420 ON u420.discord_id=ev373.created_by WHERE ${authority}`).bind(...params),
-     env.DB.prepare(`SELECT q.actor id,q.lead,q.dated,CASE WHEN ${eligible('q.actor')} THEN ${name420('u420')} ELSE 'Unavailable member' END name FROM (${ids}) q
-       LEFT JOIN site_users u420 ON u420.discord_id=q.actor WHERE ${permitted} ORDER BY q.actor LIMIT 9`).bind(...params)
+       FROM community_events ev373 JOIN site_users u421 ON u421.discord_id=ev373.created_by WHERE ${authority}`).bind(...params),
+     env.DB.prepare(`SELECT q.actor id,q.lead,q.dated,CASE WHEN ${eligible('q.actor')} THEN ${name421('u421')} ELSE 'Unavailable member' END name FROM (${ids}) q
+       LEFT JOIN site_users u421 ON u421.discord_id=q.actor WHERE ${permitted} ORDER BY q.actor LIMIT 9`).bind(...params)
    ]);
    const info=version.results[0] as {version:number;anchor:string|null;creator:string;creatorName:string;visible:number}|undefined;
    if(!info)throw Error('raid_grants_missing');
@@ -126,16 +126,16 @@ export async function manageAssistants373(env:Env,a:GuildActor219,e:CalendarEven
  if(leading&&!owner)return null;
  // Search is available only through this raid's current team manager. Check
  // both guilds for each short-listed user and recheck D1 after the provider.
- const candidates=(search:boolean)=>env.DB.prepare(`SELECT pick420.discord_id id,${name420('pick420')} name
-    FROM site_users pick420 JOIN community_events ev373 ON ev373.id=?1
-    WHERE ${authority} AND (${state})=?4 AND pick420.discord_id<>ev373.created_by AND pick420.discord_id<>?2
-    AND ${eligible('pick420.discord_id')}
-    AND pick420.discord_id NOT IN (SELECT actor FROM (${ids}) ${leading?'WHERE lead=1':''})
-    AND ${search?`(pick420.discord_id=?5 OR instr(lower(pick420.username),lower(?5)) OR instr(lower(pick420.nick),lower(?5))
-      OR instr(lower(pick420.global_name),lower(?5)) OR EXISTS(SELECT 1 FROM characters c420 WHERE c420.discord_id=pick420.discord_id
-       AND c420.status='member' AND c420.verified_at IS NOT NULL AND instr(lower(c420.name),lower(?5))))`:
-     'pick420.discord_id IN (SELECT value FROM json_each(?5))'}
-    ORDER BY pick420.discord_id=?5 DESC, lower(pick420.username)=lower(?5) DESC, name, pick420.discord_id LIMIT 6`);
+ const candidates=(search:boolean)=>env.DB.prepare(`SELECT pick421.discord_id id,${name421('pick421')} name
+    FROM site_users pick421 JOIN community_events ev373 ON ev373.id=?1
+    WHERE ${authority} AND (${state})=?4 AND pick421.discord_id<>ev373.created_by AND pick421.discord_id<>?2
+    AND ${eligible('pick421.discord_id')}
+    AND pick421.discord_id NOT IN (SELECT actor FROM (${ids}) ${leading?'WHERE lead=1':''})
+    AND ${search?`(pick421.discord_id=?5 OR instr(lower(pick421.username),lower(?5)) OR instr(lower(pick421.nick),lower(?5))
+      OR instr(lower(pick421.global_name),lower(?5)) OR EXISTS(SELECT 1 FROM characters c421 WHERE c421.discord_id=pick421.discord_id
+       AND c421.status='member' AND c421.verified_at IS NOT NULL AND instr(lower(c421.name),lower(?5))))`:
+     'pick421.discord_id IN (SELECT value FROM json_each(?5))'}
+    ORDER BY pick421.discord_id=?5 DESC, lower(pick421.username)=lower(?5) DESC, name, pick421.discord_id LIMIT 6`);
  const capable=async(id:string)=>leading?(await import('./raid-meta381')).checkLeader381(env,id):!!await deliveryRoles350(env,id);
  const current=async(ids:string[])=>{
    const [out]=await guildActorBatch219(env,a,[candidates(false).bind(...params,before.version,JSON.stringify(ids))]);
@@ -170,7 +170,7 @@ export async function manageAssistants373(env:Env,a:GuildActor219,e:CalendarEven
      return verified&&fresh.version===before.version?{...fresh,candidate:verified}:null;
    }
  }
- if(!owner&&!await canManageTeam420(env,a,e))return null;
+ if(!owner&&!await canManageTeam421(env,a,e))return null;
  // A single INSERT retires the earlier leader, then writes the selected
  // leader marker immediately before the active grant. It cannot leave a
  // half-applied change, reseat a player or reschedule a published date.

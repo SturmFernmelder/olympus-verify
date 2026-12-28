@@ -120,6 +120,20 @@ function addSeats(card:GuildEmbed219,rows:Seat381[]) {
   if(last)fields.push(last);
 }
 
+// Only the private Forever detail has a trusted link to this date and the viewer’s own reply.
+export function eventHelp381(e:CalendarEvent219){
+  const at=now();
+  if(e.status!=='scheduled'||e.starts_at<=at||!(e.guild_raid||e.community_event))return '';
+  const signup=e.signup_cutoff>at
+    ? 'Use one RSVP for this event.'+(e.signup_cutoff===e.starts_at?' Signups close at the start.':'')+
+      ' If yours is missing, ask the host to check before retrying.'
+    : 'Ask the host about any missing reply.';
+  const guide=e.community_event
+    ? 'Open the event title to check for reservation details. Ask the host about any missing deadline, meeting spot or layer contact and whether a code is required. Keep codes private.'
+    : 'After you reply, check **You** for your seat status. Check the run thread or ask the host about a fresh run or continuation, lockout, required prep, next roster update and standby release.';
+  return '\n\n'+guide+'\n'+signup;
+}
+
 export async function raidDetail381(env:Env,a:GuildActor219,event:CalendarEvent219,url:string,
   manager:Manager381=null):Promise<GuildEmbed219>{
   if(a.guild!==OLYMPUS_FOREVER_ID)return eventEmbed357(event,url,true);
@@ -132,6 +146,7 @@ export async function raidDetail381(env:Env,a:GuildActor219,event:CalendarEvent2
     decorate381(env,a,e,card),
     e.status==='scheduled'&&e.starts_at+60*e.duration_min>now()?seats381(env,a,e,manager):[]
   ]);
+  card.description=(card.description??'')+eventHelp381(e);
   addSeats(card,seats);
   return card;
 }

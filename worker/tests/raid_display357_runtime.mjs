@@ -1,6 +1,7 @@
 import {assertGuildAnswer219,executeGuildCommand219} from '../src/guild-commands219';
 import {eventEmbed357,rosterEmbed357} from '../src/raid-display357';
 import {raidIcon357,raidTheme357,readTheme357} from '../src/raid-theme357';
+import {eventHelp381} from '../src/raid-cards381';
 import {readCalendar219} from '../src/guild-calendar219';
 
 export async function checkRaidCards357(env,check,o,r,api,cookie){
@@ -32,6 +33,12 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
       x.value.includes('<t:'+(start+5400)+':t>')&&x.value.includes('9 unassigned seats')&&x.value.includes('Healer · Awaiting decision'))&&
     fields(list).some(x=>x.value.includes(id))&&description(list).includes('first raid'));
    const mine=await run(r,'hub','find'),owner=await run(o,'hub','find');
+   check('private details keep the event link and explain how to check an RSVP without another signup',
+     new URL(mine.embeds[0].url).searchParams.get('to')==='community/calendar/'+id&&
+     description(mine).includes('one RSVP')&&description(mine).includes('before retrying')&&
+     description(mine).includes('**You**')&&description(mine).includes('standby release')&&
+     description(mine).includes('continuation')&&description(mine).includes('lockout')&&
+     !description(mine).includes('reservation details'));
    const roleMenu=mine.components.flatMap(row=>row.components).find(c=>c.options?.some(item=>item.value==='tank'));
    const roster=await run(r,'roster','id'),ownerRoster=await run(o,'roster','id');
    const viaButton=await executeGuildCommand219(env,r,{type:3,guild_id:r.guild,
@@ -66,11 +73,21 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('an earlier RSVP cannot preserve the old group or disclose a class and a party-free card switches to roles',
      !JSON.stringify([fields(detail),fields(changed)]).match(/Group 2|🔨/u)&&
      fields(detail).some(f=>f.name==='💚 Healer · 1'&&f.value.includes('Officer waitlist')));
-   const web=async expected=>{
+   check('the new guidance leaves the moved-date RSVP prompt intact',
+     description(detail).includes('RSVP again for the new time')&&description(detail).includes('one RSVP'));
+   const displayed=async()=>{
      const feed=await api(cookie,'/events',null,'GET',env),detail=await api(cookie,'/event?id='+id,null,'GET',env);
-     const event=feed.data?.events?.find(e=>e.id===id);
+     return [feed.data?.events?.find(e=>e.id===id), detail.data?.event];
+   };
+   const web=async expected=>{
+     const events=await displayed();
      check('site list and details show the same current seat totals as Discord '+expected.waitlisted,
-       [event,detail.data?.event].every(e=>e&&e.counts.confirmedByRole.tank===0&&e.counts.byRole.tank===1&&Object.entries(expected).every(([k,v])=>e.counts[k]===v)));
+       events.every(e=>e&&e.counts.confirmedByRole.tank===0&&e.counts.byRole.tank===1&&Object.entries(expected).every(([k,v])=>e.counts[k]===v)));
+     check('a prior tank keeps the held place without inflating current availability '+expected.waitlisted,
+       events.every(e=>{
+         const current=e?.counts.currentReplies;
+         return current?.yes===0&&current.tentative===1&&current.no===0&&current.earlier===1&&current.byRole.tank===0;
+       }));
    };
    await web({yes:1,confirmed:0,accepted:1,earlier:1,waitlisted:1,provisional:0});
    check('a prior-time accepted Yes still counts toward the cap but appears apart from the confirmed roster and waitlist',
@@ -84,6 +101,15 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('accepted tentative remains an unconfirmed seat in the healer section',
     description(provisional).includes('0 / 10 confirmed')&&fields(provisional).some(x=>x.name.includes('Healer')&&x.value.includes('Unconfirmed seat')));
    const [e]=await readCalendar219(env,o,id,1,false,true);
+   const party={...e,guild_raid:0,community_event:1,signup_cutoff:start};
+   const community=eventHelp381(party),closed=eventHelp381({...party,signup_cutoff:at});
+   check('community help covers missing reservation details without prescribing a code or raid lockout',
+     community.includes('reservation details')&&community.includes('whether a code is required')&&
+     community.includes('Signups close at the start')&&!community.includes('lockout'));
+   check('closed, cancelled, past and unrelated dates do not ask for a new signup',
+     closed.includes('missing reply')&&!closed.includes('one RSVP')&&
+     !eventHelp381({...party,status:'cancelled'})&&!eventHelp381({...party,starts_at:at})&&
+     !eventHelp381({...party,community_event:0}));
    const imageCase=title=>eventEmbed357({...e,title},'https://example.org/').thumbnail.url;
    const hyjal=imageCase('Mount Hyjal (20) · B'),onyxia=imageCase("Onyxia's Lair"),unknown=imageCase('Raid https://example.org/custom?user=private');
    check('multiple raids map to different immutable thumbnails shared between the detail and roster with no name data in the path',
@@ -106,6 +132,13 @@ export async function checkRaidCards357(env,check,o,r,api,cookie){
    check('long names wrap into bounded roster fields with no cut surrogate or 21st name',
      full.fields.length>1&&full.fields.every(f=>f.value.length<=1024&&!/\p{Surrogate}/u.test(f.value))&&
      !JSON.stringify(full).includes('HIDDEN')&&full.fields.map(f=>f.value).join('').split('Player').length===21);
+   await db.prepare(`UPDATE community_event_signups SET decision=NULL, raid_role=NULL, rsvp_starts_at=?1,
+     status=CASE WHEN discord_id=?2 THEN 'no' ELSE 'tentative' END WHERE event_id=?3`).bind(start-3600,o.id,id).run();
+   check('prior No and Tentative appear once each under earlier replies on the list and detail',
+     (await displayed()).every(e=>{
+       const current=e?.counts.currentReplies;
+       return e?.counts.no===1&&e.counts.tentative===1&&current?.yes===0&&current.no===0&&current.tentative===0&&current.earlier===2;
+     }));
  }finally{
    await db.batch([db.prepare('DELETE FROM community_event_changes WHERE event_id=?').bind(id),
      db.prepare('DELETE FROM community_event_signups WHERE event_id=?').bind(id),

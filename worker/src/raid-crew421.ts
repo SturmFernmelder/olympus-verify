@@ -1,4 +1,4 @@
-/** .420 · private, per-date leadership and invitation controls.
+/** .421 · private, per-date leadership and invitation controls.
  * The original Discord signature, caller, account and expiry travel with
  * every action. The website and bot use the same permission checks, version
  * fences, recipient previews and delivery receipts. No bot session storage.
@@ -15,8 +15,8 @@ import { capturePrivateComponent280 } from './private-component280';
 import { sign } from './site-core';
 import { discordDate397, serverSlot397 } from './raid-server-time394';
 import { palette357, raidIcon357, raidTheme357 } from './raid-theme357';
-import { canManageTeam420, manageAssistants373 } from './raid-assistants373';
-import { pastInvites420, pastInvitesEnabled420 } from './raid-past-invites420';
+import { canManageTeam421, manageAssistants373 } from './raid-assistants373';
+import { pastInvites421, pastInvitesEnabled421 } from './raid-past-invites421';
 import { publicRaid417 } from './raid-forum342';
 import { PlannerInput340 } from './raid-web-presets340';
 
@@ -27,7 +27,7 @@ type Candidate=Person & {attended:boolean};
 type Pick={action:string;until:number;packed:string;raw:string;values:string[]};
 type Part=HubRow222['components'][number];
 const controls=/^r222:(\d{17,20}):(\d{10}):U([A-Za-z]):([\w-]{22}):([0-9a-z]{1,14}):([\w-]{22})$/;
-export const isCrew420=(i:Interaction)=>i.type===3&&controls.test(i.data?.custom_id??'');
+export const isCrew421=(i:Interaction)=>i.type===3&&controls.test(i.data?.custom_id??'');
 const row=(...components:Part[]):HubRow222=>({type:1,components});
 const button=(label:string,custom_id:string,style=2)=>({type:2 as const,label,custom_id,style});
 const clean=(s:string,max=72)=>plainDiscordLabel280(safeDiscordText219(s,300),max);
@@ -66,7 +66,7 @@ const pack=(n:number,width:number)=>{
 async function control({env,a,e}:Context,action:string,packed='0',scope:unknown=null,until=a.deadline){
   const prefix=['r222',a.id,until,'U'+action,e.id,packed].join(':');
   const proof=JSON.stringify([a.guild,a.birth,a.version,a.generation,a.verification,e.revision,prefix,scope]);
-  const id=prefix+':'+(await sign(env.COOKIE_SECRET,'raid-crew420',proof)).slice(0,22);
+  const id=prefix+':'+(await sign(env.COOKIE_SECRET,'raid-crew421',proof)).slice(0,22);
   if(id.length>100||until<=now()||until>a.deadline)throw expired();
   return id;
 }
@@ -84,11 +84,11 @@ function screen(c:Context,title:string,body:string,components:HubRow222[]):HubAn
     footer:{text:'Private · Olympus Forever'}}],components};
 }
 
-export async function crewButtons420(env:Env,a:GuildActor219,e:CalendarEvent219){
+export async function crewButtons421(env:Env,a:GuildActor219,e:CalendarEvent219){
   const buttons:Part[]=[];
   if(!e.guild_raid||a.guild!==OLYMPUS_FOREVER_ID||e.status!=='scheduled'||e.starts_at<=now())return buttons;
-  if(await canManageTeam420(env,a,e))buttons.push(button('Leader & assistants',await control({env,a,e},'T'),1));
-  if(pastInvitesEnabled420(env)&&!e.publication_closed&&publicRaid417(e.title)&&e.signup_cutoff>now())
+  if(await canManageTeam421(env,a,e))buttons.push(button('Leader & assistants',await control({env,a,e},'T'),1));
+  if(pastInvitesEnabled421(env)&&!e.publication_closed&&publicRaid417(e.title)&&e.signup_cutoff>now())
     buttons.push(button('Invite past raiders',await control({env,a,e},'I'),1));
   return buttons;
 }
@@ -159,7 +159,7 @@ const datesPerPage=20, peoplePerPage=25;
 async function invites(c:Context,p:Pick){
   const {env,a,e}=c;
   const call=async<T>(op:string,data:Record<string,unknown>={},expires?:number):Promise<T>=>{
-    const response=await pastInvites420(env,a,{op,event:e.id,revision:e.revision,...data},expires);
+    const response=await pastInvites421(env,a,{op,event:e.id,revision:e.revision,...data},expires);
     const answer=await response.json<T & {ok?:boolean;account?:string;revision?:number;message?:string}>();
     if(!response.ok||!answer.ok||answer.account!==a.id||answer.revision!==e.revision)
       throw new PlannerInput340(answer.message||'Review this date and your organizer access before choosing past raiders.');
@@ -169,7 +169,7 @@ async function invites(c:Context,p:Pick){
   const start=async()=>button('Choose past raids',await control(c,'I'));
   const sourcePage=act==='I'?0:parseInt(packed.slice(0,2),36);
   if(act==='I'||act==='H')await verify(c,p);
-  const {raids}=await call<{raids:Source[]}>('past420');
+  const {raids}=await call<{raids:Source[]}>('past421');
   const options=pageItems(raids,sourcePage,datesPerPage);
   const prefix=pack(sourcePage,2);
   const sourcesKey=options.map(r=>[r.id,r.title,r.startsAt]);
@@ -196,7 +196,7 @@ async function invites(c:Context,p:Pick){
   const at=(n:number,include=showSignups)=>prefix+pack(sourceMask,4)+(include?'1':'0')+pack(n,2);
   const go=async(label:string,n:number,include=showSignups)=>button(label,await control(c,'P',at(n,include),context));
   if(act==='P')await verify(c,p,context);
-  const {people}=await call<{people:Candidate[]}>('people420',filters);
+  const {people}=await call<{people:Candidate[]}>('people421',filters);
   const shown=pageItems(people,page,peoplePerPage);
   const names=shown.map(r=>[r.id,r.name,r.attended]);
   const scope=[context,names];
@@ -225,14 +225,14 @@ async function invites(c:Context,p:Pick){
   const users=selected(shown,mask,peoplePerPage).map(r=>r.id);
   const preview={...filters,users};
   const until=act==='D'?p.until:Math.min(now()+120,a.deadline);
-  const result=await call<{people:Candidate[];token:string;channel:string}>('preview420',preview,until);
+  const result=await call<{people:Candidate[];token:string;channel:string}>('preview421',preview,until);
   if(!result.token||result.people.length!==users.length||!result.people.every(r=>users.includes(r.id)))throw expired();
   const binding=[scope,result.token,result.channel,result.people.map(r=>[r.id,r.name,r.attended])];
   if(act==='D'){
     await verify(c,p,binding);
     // Only this signed, explicit confirmation can dispatch. An ambiguous
     // response must never cause another send on the user's behalf.
-    const {sent,held,skipped}=await call<{sent:number;held:number;skipped:number}>('send420',{...preview,token:result.token});
+    const {sent,held,skipped}=await call<{sent:number;held:number;skipped:number}>('send421',{...preview,token:result.token});
     return screen(c,'Invitation results','**'+sent+' sent** · '+held+' held · '+skipped+' skipped\n'+
       (held?'Check Discord before taking further action. Uncertain deliveries stay on hold.\n':'')+
       'Players choose whether to RSVP. No seats were reserved.',
@@ -245,7 +245,7 @@ async function invites(c:Context,p:Pick){
     [row(button('Send '+users.length+(users.length===1?' invitation':' invitations'),send,3),await go('Change selection',page),back(c))]);
 }
 
-export async function crew420(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+export async function crew421(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
   const raw=i.data?.custom_id??'',m=controls.exec(raw);
   if(!m||raw.length>100||a.guild!==OLYMPUS_FOREVER_ID||!capturePrivateComponent280(env,i,now(),'hub')(a.id)||
     +m[2]>a.deadline)throw expired();

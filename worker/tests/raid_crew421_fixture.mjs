@@ -4,10 +4,10 @@ import {ASMONGOLD_ID,OLYMPUS_FOREVER_ID,FOREVER_RAID_CHANNEL,VERIFY_APP_ID} from
 import {CANONICAL_PROFILE233,CANONICAL_RANKS233} from '../src/canonical-ranks233';
 
 const owner='800000000000000761',leader='800000000000000762',assist='800000000000000763';
-const future='crew420'.padEnd(22,'a'),other='private420'.padEnd(22,'a');
-const old=['first420','second420'].map(e=>e.padEnd(22,'a'));
+const future='crew421'.padEnd(22,'a'),other='private421'.padEnd(22,'a');
+const old=['first421','second421'].map(e=>e.padEnd(22,'a'));
 const hex=b=>[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('');
-const getReply=async()=> (await fetch('https://discord.com/__fixture/crew420')).json();
+const getReply=async()=> (await fetch('https://discord.com/__fixture/crew421')).json();
 const posts=async()=> (await fetch('https://discord.com/__fixture/moves416')).json();
 const parts=x=>x.components.flatMap(r=>r.components);
 const get=(x,name)=>{
@@ -46,7 +46,7 @@ export default {async fetch(_request,{DB}){
   const before=await history();
   let seq=0;
   const click=async(id,c,values,flags=64)=>{
-    const i={type:3,id:String(900000000000042000n+BigInt(++seq)),token:'fixture-crew-420-private-'+seq,
+    const i={type:3,id:String(900000000000042000n+BigInt(++seq)),token:'fixture-crew-421-private-'+seq,
       application_id:VERIFY_APP_ID,guild_id:OLYMPUS_FOREVER_ID,channel_id:FOREVER_RAID_CHANNEL,
       member:{user:{id,username:persons.find(r=>r[0]===id)[1]},roles:[]},
       message:{id:'800000000000042011',flags,channel_id:FOREVER_RAID_CHANNEL},
@@ -82,7 +82,7 @@ export default {async fetch(_request,{DB}){
   const changed=await click(owner,save);
   check('organizer and chosen leader keep date-scoped editing',JSON.stringify(changed).includes('Saved.')&&
     has(await view(leader),'Edit event…')&&has(await view(owner),'Edit event…')&&!has(await view(leader,other),'Edit event…'));
-  const series='active420'.padEnd(22,'a');
+  const series='active421'.padEnd(22,'a');
   const repeat=()=>db.prepare('UPDATE site_settings SET value=?1 WHERE key=?2').bind(
     JSON.stringify({status:'active',anchor:other}),'raid-series336:'+series).run();
   await db.batch([

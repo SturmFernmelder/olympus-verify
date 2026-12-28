@@ -10,8 +10,8 @@ const replies=[],unexpected=[];
 async function outboundService(request){
   const url=new URL(request.url),p=url.pathname.replace(/^\/api\/v10/,'');
   if(url.origin!=='https://discord.com'){unexpected.push(request.method);return new Response(null,{status:403});}
-  if(request.method==='GET'&&p==='/__fixture/crew420')return Response.json(replies.at(-1)??null);
-  if(request.method==='PATCH'&&/^\/webhooks\/1550176895671341076\/fixture-crew-420-private-\d+\/messages\/@original$/.test(p)){
+  if(request.method==='GET'&&p==='/__fixture/crew421')return Response.json(replies.at(-1)??null);
+  if(request.method==='PATCH'&&/^\/webhooks\/1550176895671341076\/fixture-crew-421-private-\d+\/messages\/@original$/.test(p)){
     const answer=await request.json();
     assert.deepEqual(answer.allowed_mentions,{parse:[]});
     assert.ok(answer.components.length<=5);
@@ -31,8 +31,8 @@ async function outboundService(request){
   return provider(request,p);
 }
 (async()=>{
-  const out=fs.mkdtempSync(path.join(os.tmpdir(),'raid-crew-420-'));
-  const script=buildSync({entryPoints:[path.join(__dirname,'raid_crew420_fixture.mjs')],bundle:true,
+  const out=fs.mkdtempSync(path.join(os.tmpdir(),'raid-crew-421-'));
+  const script=buildSync({entryPoints:[path.join(__dirname,'raid_crew421_fixture.mjs')],bundle:true,
     write:false,format:'esm',platform:'browser',target:'es2022',external:['node:async_hooks'],logLevel:'silent'}).outputFiles[0].text;
   const mf=new Miniflare(convertV4MiniflareOptions({
     rootPath:out,script,modules:true,compatibilityDate:'2026-09-01',compatibilityFlags:['nodejs_compat'],

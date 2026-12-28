@@ -9,7 +9,7 @@ import { discord } from './community-event-delivery';
 import { raidViewerAllows341 } from './raid-poll-audience340';
 import { guildReaderUnavailableSql } from './guild-roster-directory';
 import { portalAuthority370 } from './portal-authority370';
-import { assistant373, leadSql420 } from './raid-assistants373';
+import { assistant373, leadSql421 } from './raid-assistants373';
 import { deliveryRoles350 } from './raid-resources343-provider';
 import { guildCalendarRolesNow219 } from './guild-command-authority219';
 import { divisions341, PRIME_CHARTER341 } from './raid-divisions341';
@@ -133,7 +133,7 @@ export function raidMetaStatement381(env:Env,id:string) {
    FROM community_events e
    LEFT JOIN community_event_changes h ON h.event_id=e.id AND h.action='updated' AND h.actor=e.created_by AND json_extract(h.fields,'$[0]')='raidCard381'
    LEFT JOIN community_event_changes c ON c.event_id=e.id AND c.action='updated' AND c.fields='["raidLead381"]'
-     AND ${leadSql420('e.id','c.actor')}
+     AND ${leadSql421('e.id','c.actor')}
    LEFT JOIN site_users u ON u.discord_id=e.created_by AND ${eventParticipantSql226(env,'e.created_by')}
    LEFT JOIN site_users l ON l.discord_id=c.actor AND ${leaderSql(env,'c.actor')}
 

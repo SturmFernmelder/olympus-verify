@@ -38,7 +38,7 @@ import { editGuildRaid330,setGuildSignupDeadline332,setGuildSignupPause341 } fro
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, raidOrganizerFence307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
 import { creatorKind394 } from './creator-edit394';
-import {isCrew420,crew420,crewButtons420} from './raid-crew420';
+import {isCrew421,crew421,crewButtons421} from './raid-crew421';
 import { assistant373 } from './raid-assistants373';
 
 import {isQuestion338,questionButton338,questionHub338} from './raid-signup-questions338';
@@ -100,7 +100,7 @@ function modalFields(i:Interaction,keys:readonly string[],limit=500){
 /** Modals must be the initial response, rather than a deferred edit. Opening a
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:string):unknown|null {
- if(i.type!==3||isConfirm374(i)||isSchedule380(i)||isCrew420(i))return null;
+ if(i.type!==3||isConfirm374(i)||isSchedule380(i)||isCrew421(i))return null;
  if(i.data?.custom_id?.startsWith('r222:creator354:')||i.data?.custom_id?.startsWith('r222:signup381:')||i.data?.custom_id?.startsWith('r222:offer417:'))return null;
  if(isQuestion338(i)||isApplication417(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
@@ -165,7 +165,7 @@ async function searchResults357(env:Env,a:GuildActor219,query:string):Promise<Hu
    description:(more?'Narrow the search or enter the exact event ID.\n':'')+help}],components};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
- if(isCrew420(i))return crew420(env,a,i);
+ if(isCrew421(i))return crew421(env,a,i);
  if(isSchedule380(i))return continueRaid380(env,a,i);
  if(isPoint339(i))return pointsHub339(env,a,i);
  if(isApplication417(i))return applicationHub417(env,a,i);
@@ -619,7 +619,7 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
       const action=(b:Button222)=>b.custom_id?.split(':')[3];
       const manage=['manage','closesign','resumesign','setcutoff'].includes(p.action);
       if(manage){
-        const tools=[...await crewButtons420(env,a,event),...controls];
+        const tools=[...await crewButtons421(env,a,event),...controls];
         const rows:HubRow222[]=[];
         for(let i=0;i<tools.length;i+=4)rows.push(row(...tools.slice(i,i+4)));
         rows.push(row(button('Event details',cid(a,'event',event)),button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event)),op));

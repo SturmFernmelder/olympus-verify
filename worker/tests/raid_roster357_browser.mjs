@@ -8,6 +8,7 @@ export async function checkRoster357(root, check) {
     details:'Leave <strong>text</strong> as text.',roleTargets:{tank:1,healer:2,damage:7}};
   const href='https://discord.com/events/1578862258392408185/1234567890123456789';
   const party={...e,isRaid:false,canManage:false,title:'Beach party',discordEventUrl:href,
+    counts:{...e.counts,earlier:2,currentReplies:{yes:6,no:0,tentative:1,earlier:3,byRole:{tank:1,healer:1,damage:3}}},
     details:'Transmog competition\nPvP event\nSimon says event\nThen at the end we try to kill Anacronos\n\n🎮 Trivia\n'+e.details};
   const item=eventCard(party,true),detail=eventCard(party,false);
   app.append(item,detail);
@@ -65,6 +66,11 @@ export async function checkRoster357(root, check) {
     throw Error('Unexpected event request');
   }});
   const agenda=app.querySelector('.rp-event');
+  check('the list, agenda and detail separate all earlier replies while retaining signup capacity',
+    item.textContent.includes('6 yes of 10 places, 1 tentative, 0 no')&&item.textContent.includes('tanks 1, healers 1, damage 3')&&
+    detail.querySelector('.rp-stats').textContent.includes('Yes replies6Tentative1No replies0')&&detail.textContent.includes('3 signup places')&&
+    agenda.querySelector('.rp-numbers').textContent.includes('6 Yes1 tentative0 no')&&
+    [item,detail,agenda].every(card=>card.textContent.includes('3 before time change')));
   check('the member agenda keeps its Olympus RSVP distinct from the Discord event',
     follows(agenda)&&agenda.textContent.includes('Created by Fixture lead')&&agenda.querySelector('.rp-bottom a').hash==='#/community/calendar/'+party.id &&
     agenda.scrollWidth<=agenda.clientWidth+1);
@@ -483,11 +489,11 @@ export async function checkRoster357(root, check) {
     check('locked attendance is read-only, including import and no-show controls',
       [...app.querySelectorAll('select.rp-attendance-state')].every(el=>el.disabled)&&!app.querySelector('[aria-label="Evidence source"]'));
   }finally{window.fetch=before;}
-  await checkCrew420(app,check,h);
+  await checkCrew421(app,check,h);
 }
 
-async function checkCrew420(root,check,h){
- const {mountCrew420}=await import('/static/raid-crew420.js');
+async function checkCrew421(root,check,h){
+ const {mountCrew421}=await import('/static/raid-crew421.js');
  const header=h('div');root.replaceChildren(header);
  const creator={id:'1'.repeat(18),name:'Organizer'},leader={id:'2'.repeat(18),name:'Leader'},assist={id:'3'.repeat(18),name:'Assist'};
  const actors=[{id:'a'.repeat(22),name:'Ranger',attended:true},{id:'b'.repeat(22),name:'Scout',attended:false}];
@@ -509,15 +515,15 @@ async function checkCrew420(root,check,h){
      return {...common,...current};
    }
    if(data.op==='list')return {...common,canInvitePast:true};
-   if(data.op==='past420')return {...common,raids:['x','y'].map((id,i)=>({id:id.repeat(22),title:'Past raid '+i,
+   if(data.op==='past421')return {...common,raids:['x','y'].map((id,i)=>({id:id.repeat(22),title:'Past raid '+i,
      startsAt:new Date(Date.now()-86400000*(i+1)).toISOString(),attendees:1,signups:1}))};
-   if(data.op==='people420')return {...common,people:data.includeSignups?actors:actors.slice(0,1),limit:40};
-   if(data.op==='preview420'){
+   if(data.op==='people421')return {...common,people:data.includeSignups?actors:actors.slice(0,1),limit:40};
+   if(data.op==='preview421'){
      preview=data;
      return {...common,people:actors.filter(p=>data.users.includes(p.id)),channel:'#raid-announcements',startsAt:event.startsAt,
        title:event.title,token:'review',viewer:drift?'different':viewer};
    }
-   if(data.op==='send420'){sent.push(data);return {...common,sent:data.users.length-1,skipped:0,held:1};}
+   if(data.op==='send421'){sent.push(data);return {...common,sent:data.users.length-1,skipped:0,held:1};}
    throw Error('unexpected operation');
  };
  const opts={event,api,h,account:creator.id,now:()=>Date.now()/1000,live:()=>header.isConnected,
@@ -528,16 +534,16 @@ async function checkCrew420(root,check,h){
     await click(s);const query=header.querySelector('input[type=search]');query.value=p.name;
     await click('Search');await click('Review');
  };
- mountCrew420(header,opts);
+ mountCrew421(header,opts);
  await click('Leader & assistants');await choose('Choose leader',leader);
  check('leader changes require review',saved.length===0&&btn('Confirm leader'));
  await click('Confirm leader');await choose('Add assistant',assist);await click('Grant access');
  check('leadership readback is scoped to this date',changed.id===leader.id&&saved.join('/')==='setLeader/grantDate'&&btn('Remove'));
  await click('Invite past raiders');
- const choices=()=>Array.from(header.querySelectorAll('.crew420-choice input'));
+ const choices=()=>Array.from(header.querySelectorAll('.crew421-choice input'));
  choices()[0].click();await click('Choose players');
  check('past attendees only and nobody preselected by default',choices().length===1&&btn('Preview invitations').disabled);
- await click('Change raids');header.querySelector('.crew420-toggle input').click();choices()[1].click();await click('Choose players');
+ await click('Change raids');header.querySelector('.crew421-toggle input').click();choices()[1].click();await click('Choose players');
  await click('Select shown');await click('Preview invitations');
  check('cross-date selection previews exactly once, with the destination visible',preview.sources.length===2&&preview.users.length===2&&
    preview.includeSignups&&sent.length===0&&header.textContent.includes('#raid-announcements')&&header.scrollWidth<=innerWidth+1);
@@ -549,10 +555,10 @@ async function checkCrew420(root,check,h){
  drift=true;await click('Preview invitations');
  check('new viewer cannot see the pending preview',!btn('Send 1 invitation')&&sent.length===1&&btn('Check current list'));
  current={...current,canSetLeader:false,creator:{id:'',name:'Organizer'}};
- mountCrew420(header,opts);await click('Leader & assistants');
+ mountCrew421(header,opts);await click('Leader & assistants');
  check('designated lead can delegate assists without reassigning leadership',btn('Add assistant')&&!btn('Change leader')&&!btn('Lead it myself'));
- header.replaceChildren();mountCrew420(header,{...opts,event:{...event,canDelegate:false}});
+ header.replaceChildren();mountCrew421(header,{...opts,event:{...event,canDelegate:false}});
  check('assistants can invite but cannot appoint others',btn('Invite past raiders')&&!btn('Leader & assistants'));
- header.replaceChildren();mountCrew420(header,{...opts,event:{...event,canManage:false}});
+ header.replaceChildren();mountCrew421(header,{...opts,event:{...event,canManage:false}});
  check('no organizer panels for ordinary raiders',header.childElementCount===0);
 }
