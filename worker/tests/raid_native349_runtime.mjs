@@ -33,6 +33,12 @@ async function checkDelayedCreation(env,check,o,at,before,older){
   // first publication. Isolate the minute signal and restore that fixture.
   const other=await db.prepare(`UPDATE community_events SET publication_closed=1
     WHERE title='Final poll raid' AND status='scheduled' AND publication_closed=0 RETURNING id`).all();
+  // Earlier synthetic seat and transfer tests delete their dates without
+  // running a sweep. Drain just those orphaned approval timers so this
+  // assertion observes real delivery signals for every remaining date.
+  await db.prepare(`DELETE FROM site_settings WHERE key GLOB 'raid-approval417:*'
+    AND NOT EXISTS(SELECT 1 FROM community_event_changes h JOIN community_events e ON e.id=h.event_id
+      WHERE site_settings.key='raid-approval417:'||h.id)`).run();
   await db.prepare(`INSERT INTO community_events(id,op_id,title,details,starts_at,duration_min,ends_at,created_by,created_at,updated_at,retain_until)
     VALUES(?1,?1,'Delayed date','Meet at the entrance.',?2,90,?2+5400,?3,?4,?4,?2+2597400)`).bind(id,at+28800,o.id,at).run();
   try{
