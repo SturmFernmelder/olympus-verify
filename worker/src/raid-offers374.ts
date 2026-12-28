@@ -72,8 +72,16 @@ export async function confirmSeat374(env:Env,a:GuildActor219,event:CalendarEvent
  const app=application??stored;
  if(!app||!app.signupRevision||app.form!==(event.signup_form??null))return false;
  const nonce=application?randomToken():null;
+ // Completing an unnamed application fires the character-change trigger.
+ // Carry forward only this applicant's private note from the exact version
+ // fenced by the decision below. Never transfer notes across characters.
+ const legacyNote=application&&app.detailsRevision?await env.DB.prepare(`SELECT d.note
+   FROM raid_signup_details333 d JOIN community_event_signups s USING(event_id,discord_id)
+   WHERE d.event_id=?1 AND d.discord_id=?2 AND d.revision=?3 AND s.revision=?4
+     AND (s.character_key IS NULL OR instr(trim(s.character_name),' ')=0)`)
+   .bind(event.id,a.id,app.detailsRevision,app.signupRevision).first<string>('note'):null;
  const extra=application&&nonce?[
-   ...applicationWrites417(env,event.id,a.id,nonce,application),
+   ...applicationWrites417(env,event.id,a.id,nonce,application,legacyNote),
    retireReserve343(env,event.id,a.id,nonce,await reserveKey343(env,event.id,a.id,app.character.key))
  ]:[];
  // Confirmation of a complete application changes only the decision, not the member's role

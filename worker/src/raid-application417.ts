@@ -64,17 +64,17 @@ export async function storedApplication417(env:Env,id:string,user:string){
 }
 export const applicationComplete417=async(env:Env,id:string,user:string)=>!!await storedApplication417(env,id,user);
 
-export function applicationWrites417(env:Env,id:string,user:string,nonce:string,app:Application417){
+export function applicationWrites417(env:Env,id:string,user:string,nonce:string,app:Application417,legacyNote?:string|null){
  const matched="s.event_id=?1 AND s.discord_id=?2 AND s.write_nonce=?3 AND s.status IN ('yes','tentative')";
  const success='EXISTS(SELECT 1 FROM community_event_signups s WHERE '+matched+')';
  const args=[id,user,nonce];
  return [
-  env.DB.prepare(`INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,revision)
-    SELECT ?1,?2,?4,?5,1 FROM community_event_signups s WHERE ${matched}
+  env.DB.prepare(`INSERT INTO raid_signup_details333(event_id,discord_id,class_name,spec,revision,note)
+    SELECT ?1,?2,?4,?5,?6,?7 FROM community_event_signups s WHERE ${matched}
     ON CONFLICT(event_id,discord_id) DO UPDATE SET class_name=excluded.class_name,spec=excluded.spec,
       revision=raid_signup_details333.revision+1
     WHERE raid_signup_details333.class_name IS NOT excluded.class_name OR raid_signup_details333.spec IS NOT excluded.spec`)
-   .bind(...args,app.cls,app.spec),
+   .bind(...args,app.cls,app.spec,app.detailsRevision+1,legacyNote??null),
   ...(app.answers?[env.DB.prepare(`INSERT INTO raid_signup_answers338(event_id,discord_id,starts_at,answers_json,revision)
     SELECT ?1,?2,s.rsvp_starts_at,?4,1 FROM community_event_signups s WHERE ${matched}
     ON CONFLICT(event_id,discord_id) DO UPDATE SET starts_at=excluded.starts_at,
