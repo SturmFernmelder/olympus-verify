@@ -268,17 +268,29 @@ const MY_RAID_ANSWER = `SELECT s.event_id,s.status,s.character_name,s.raid_role,
 // view, only an accepted Yes for this start time counts as confirmed (.357).
 type CurrentRoster = { confirmed: number; provisional: number; waitlisted: number; earlier: number };
 const rosterTotals = `SELECT s.event_id,s.status,s.raid_role,COUNT(*) AS n,
+  COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at) AS current_n,
   COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status='yes' AND s.decision='accepted') AS confirmed,
   COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status='tentative' AND s.decision='accepted') AS provisional,
   COUNT(*) FILTER(WHERE s.rsvp_starts_at=cal.starts_at AND s.status IN ('yes','tentative') AND s.decision='bench') AS waitlisted,
   COUNT(*) FILTER(WHERE s.rsvp_starts_at IS NOT cal.starts_at AND s.status<>'no') AS earlier
   FROM community_event_signups s JOIN community_events cal ON cal.id=s.event_id`;
-type Counts = CurrentRoster & { yes: number; tentative: number; no: number; accepted: number; byRole: Record<RaidRole, number>; confirmedByRole: Record<RaidRole, number> };
+// The calendar displays only answers for this start. Keep all saved totals for cap and seat accounting.
+// A previous No also needs a fresh reply, so this display total includes all three statuses.
+type ReplyCounts = Record<RsvpStatus, number> & { byRole: Record<RaidRole, number> };
+type Counts = CurrentRoster & ReplyCounts & {
+  currentReplies: ReplyCounts & { earlier: number };
+  accepted: number;
+  confirmedByRole: Record<RaidRole, number>;
+};
 const tally = (rows: Omit<CountRow,"event_id">[], accepted = 0): Counts => {
   const c: Counts = { yes: 0, tentative: 0, no: 0, accepted, confirmed:0, provisional:0, waitlisted:0, earlier:0,
+    currentReplies: { yes: 0, tentative: 0, no: 0, earlier: 0, byRole: { tank: 0, healer: 0, damage: 0 } },
     byRole: { tank: 0, healer: 0, damage: 0 }, confirmedByRole:{ tank:0, healer:0, damage:0 } };
   for (const r of rows) {
     c[r.status] += r.n;
+    c.currentReplies[r.status] += r.current_n;
+    c.currentReplies.earlier += r.n - r.current_n;
+    if (r.status === "yes" && r.raid_role) c.currentReplies.byRole[r.raid_role] += r.current_n;
     c.confirmed += r.confirmed;
     c.provisional += r.provisional;
     c.waitlisted += r.waitlisted;
@@ -460,7 +472,7 @@ function eventShape(e: EventRow, counts: Counts, mine: MineRow | undefined, view
 }
 const QUAL_CREATOR = `(e.created_by IS NOT NULL AND ${qualifiesSql("e.created_by")}) AS creator_ok`;
 
-type CountRow = CurrentRoster & { event_id: string; status: RsvpStatus; raid_role: RaidRole | null; n: number };
+type CountRow = CurrentRoster & { event_id: string; status: RsvpStatus; raid_role: RaidRole | null; n: number; current_n: number };
 type EventDto = ReturnType<typeof eventShape>;
 /** Events (already read, in their order) with counts over qualifying answers, the viewer's own answer and attendance, all from one batch. */
 const shapeFrom = (rows: (EventRow & { creator_ok: number })[], countRows: CountRow[], mineRows: MineRow[], ownRows: OwnAttendance[], viewer: Viewer, acceptedRows: AcceptedRow[] = []): EventDto[] =>
@@ -643,7 +655,7 @@ export async function getEvent(request: Request, env: Env, ctx: CommunityContext
     if (all.length > limit) return apiJson({ error: "events_too_large" }, 503);
     const counts = tally(all.map((r) => {
       const current = r.rsvp_starts_at === e.starts_at;
-      return { status:r.status, raid_role:r.raid_role, n:1,
+      return { status:r.status, raid_role:r.raid_role, n:1, current_n:Number(current),
         confirmed:Number(current && r.status==="yes" && r.decision==="accepted"),
         provisional:Number(current && r.status==="tentative" && r.decision==="accepted"),
         waitlisted:Number(current && r.status!=="no" && r.decision==="bench"),
