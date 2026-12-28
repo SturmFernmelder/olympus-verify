@@ -19,7 +19,7 @@ import { logLine } from './discord';
 import { errorRef } from './log';
 import { identifyNativeProfile } from './native-rank-adapter';
 import { privacyCaptureFromColumns,privacyGenerationExpressionFenceSql,readPrivacySubject } from './privacy-serving-authority';
-import { DB_NOW,randomGeneration } from './account-generation-contracts';
+import { DB_NOW,randomGeneration,sha256 } from './account-generation-contracts';
 import { FRESH_CAUSE_CHILD_CAP,FRESH_GRANT_CHILD_CAP,FRESH_REMOVAL_CHILD_CAP,STAFF_CHILD_CAP,laneChildBudget,laneRoom } from './lane-budget';
 import {captureCanonicalRankConfig233,currentOriginalCanonicalPolicy233} from './canonical-ranks233';
 import { room,type Admission,type StatementCount } from './roster-effects';
@@ -199,6 +199,35 @@ function pendingNativeSweep262(details:string|null|undefined,snapshot:number):Na
   if(row.profile==='olympus-prime-live-20261105-v1'&&row.continuation===true&&row.n===snapshot
     &&Number.isSafeInteger(row.n)&&typeof row.walk==='string'&&/^[a-f0-9]{32}$/.test(row.walk))return Object.freeze({id:row.walk,n:snapshot});
  }catch{/* Missing, malformed or unconfirmed state cannot resume a walk. */}
+}
+// .419: an attempt is appended by audit() with an automatic, increasing ID.
+// Capture the fence BEFORE generating a new walk. Bind it to that walk's ID
+// so a damaged/stale cursor cannot hide an earlier attempt. The seed is public
+// scheduling metadata, not a key or proof of authority. Keep the signed wire
+// shape unchanged. Older, missing and interleaved state uses full exclusion.
+type WalkFence419=Readonly<{walkSeed:string;walkAfter:number}>;
+const walkId419=async(snapshot:number,f:WalkFence419)=>(await sha256(
+ `native-walk419:${snapshot}:${f.walkAfter}:${f.walkSeed}`)).slice(0,32);
+export async function nativeWalk419(snapshot:number,high:number|undefined,saved:string|null|undefined,continuation?:NativeSweep249):
+ Promise<Readonly<{sweep:NativeSweep249;fence?:WalkFence419}>>{
+ const prior=pendingNativeSweep262(saved,snapshot);
+ const current=continuation??prior;
+ if(typeof high==='number'&&Number.isSafeInteger(high)&&high>=0){
+  if(!current){
+   const fence={walkSeed:randomGeneration(),walkAfter:high};
+   return {sweep:Object.freeze({id:await walkId419(snapshot,fence),n:snapshot}),fence};
+  }
+  if(prior&&current.n===snapshot&&current.id===prior.id){
+   // pendingNativeSweep262 already checked this exact string as an object.
+   const {walkSeed,walkAfter}=JSON.parse(saved!) as Partial<WalkFence419>;
+   if(typeof walkSeed==='string'&&/^[a-f0-9]{32}$/.test(walkSeed)&&
+      typeof walkAfter==='number'&&Number.isSafeInteger(walkAfter)&&walkAfter>=0&&walkAfter<=high){
+    const fence={walkSeed,walkAfter};
+    if(await walkId419(snapshot,fence)===prior.id)return {sweep:prior,fence};
+   }
+  }
+ }
+ return {sweep:current??Object.freeze({id:randomGeneration(),n:snapshot})};
 }
 /** Lease cleanup diagnostics only: fixed source/provider markers become a closed
  * label, never message/name/digest output. D1's Debug D1 error list is the source
@@ -558,7 +587,8 @@ async function runNative232Pass(env:Env,io:Readonly<{calls:CallBudget;adm?:Admis
  let lease:string|null=null,leaseAcknowledged=false;
  try{
   if(!admit(NATIVE_OPEN232_STATEMENTS))return done('held','statement_budget');
-  const recent=await env.DB.prepare(L.FRESH_INTERVAL_SELECT).first<{ts:number;action:string;snapshot_id:number|null}>(),snapshot=(await env.DB.prepare(L.NEWEST_SNAPSHOT_SELECT).first<{id:number|null}>())?.id??null;
+  const recent=await env.DB.prepare(L.FRESH_INTERVAL_SELECT).first<{ts:number;action:string;snapshot_id:number|null}>();
+  const latest=await env.DB.prepare(L.NATIVE_SNAPSHOT419_SELECT).first<{id:number|null;audit_high:number}>(),snapshot=latest?.id??null;
    if(!Number.isSafeInteger(snapshot)||snapshot===null||snapshot<1)return done('held','native249_snapshot_required');
    if(io.sweep&&(!/^[a-f0-9]{32}$/.test(io.sweep.id)||!Number.isSafeInteger(io.sweep.n)||io.sweep.n<1))return done('held','native249_sweep_invalid');
    if(io.sweep&&io.sweep.n!==snapshot)return done('skipped','native249_sweep_superseded');
@@ -571,7 +601,8 @@ async function runNative232Pass(env:Env,io:Readonly<{calls:CallBudget;adm?:Admis
   if(acquired?.key!==L.FRESH_LEASE_KEY)return done('skipped','lease_held');
   leaseAcknowledged=true;
   const saved=await env.DB.prepare(L.FRESH_STATE_SELECT).first<{action:string;details:string|null}>(),st=parseState(saved?.details),M=await import('./routine-membership-authority232'),V=await import('./shared-membership-cutover230');
-   nativeSweep=io.sweep??(saved?.action===L.FRESH_AUDIT.state?pendingNativeSweep262(saved.details,snapshot):undefined)??Object.freeze({id:randomGeneration(),n:snapshot});
+   const walk=await nativeWalk419(snapshot,latest?.audit_high,saved?.action===L.FRESH_AUDIT.state?saved.details:null,io.sweep);
+   nativeSweep=walk.sweep;
    const walkId=nativeSweep.id;
    const recordVisit=async(writer:Env,subject:string,reference:PrivacyReference,details:{n:number|null;rank:number|null;result:string}):Promise<boolean>=>{
     await audit(writer,'system','role.native232_attempt',subject,{...details,walk:walkId},reference);
@@ -582,7 +613,9 @@ async function runNative232Pass(env:Env,io:Readonly<{calls:CallBudget;adm?:Admis
   const canonical=captureCanonicalRankConfig233(env);
    const selectedCanonicalProfile=canonical.policy?.profile;
    const rankSelector=canonical.present?(currentOriginalCanonicalPolicy233(canonical.policy)?L.ORIGINAL_CANONICAL_SWEEP280_SELECT:L.directiveCanonicalSweepSelect280(selectedCanonicalProfile)):L.NATIVE232_SWEEP249_SELECT;
-   const window=(await env.DB.prepare(rankSelector).bind(cap.guild,st.g,L.FRESH_WALK_WINDOW,canonical.present?0:selected.policy.privileged?1:0,nativeSweep.id).all<{subject:string;top_rank:number|null;urgent:number}>()).results;
+   const select=walk.fence?L.nativeSweepRange419(rankSelector):rankSelector;
+   const window=(await env.DB.prepare(select).bind(cap.guild,st.g,L.FRESH_WALK_WINDOW,canonical.present?0:selected.policy.privileged?1:0,walkId,
+     ...(walk.fence?[walk.fence.walkAfter]:[])).all<{subject:string;top_rank:number|null;urgent:number}>()).results;
    const refs:PrivacyReference[]=[];let visited=0,stop='',progressHeld=false;
   // Each subject is admitted against physical SQL and HTTP room, rather than a fixed two-account quota.
   const subjectLimit=10; // Re-evaluate live SQL/HTTP room before each visit; a cheap held account must not consume a worst-case slot.
@@ -620,7 +653,7 @@ async function runNative232Pass(env:Env,io:Readonly<{calls:CallBudget;adm?:Admis
   }
    if(progressHeld){counts.statements=adm?adm.count.used-startUsed:local.used;return done('held','native249_progress_unconfirmed');}
    if(!window.length||window.length<L.FRESH_WALK_WINDOW&&visited>=window.length)st.g='';
-   const details={r:st.r,d:st.d,g:st.g,s:st.s,p:st.p,k:st.k,h:st.h,n:snapshot,walk:nativeSweep.id,continuation:workRemaining,profile:'olympus-prime-live-20261105-v1',stop:stop||null,visits:counts.visits,settled:counts.settled,unknown:counts.unknown,held:counts.held,attempts:counts.requests};
+   const details={r:st.r,d:st.d,g:st.g,s:st.s,p:st.p,k:st.k,h:st.h,n:snapshot,walk:walkId,...(workRemaining?walk.fence:undefined),continuation:workRemaining,profile:'olympus-prime-live-20261105-v1',stop:stop||null,visits:counts.visits,settled:counts.settled,unknown:counts.unknown,held:counts.held,attempts:counts.requests};
   const stored=await env.DB.prepare(STATE_AUDIT).bind(now(),L.FRESH_AUDIT.state,trigger,JSON.stringify(refs.length?{...details,_privacySubjectIds:refs.map(r=>r.subject)}:details),JSON.stringify(refs.map(r=>({id:r.subject,g:r.capture?.subjectGeneration??null})))).run();
   if(!Number(stored?.meta?.changes??0)){
    await audit(env,'system',L.FRESH_AUDIT.tick,trigger,{n:snapshot,profile:'olympus-prime-live-20261105-v1',stop:stop||null,continuation:false});

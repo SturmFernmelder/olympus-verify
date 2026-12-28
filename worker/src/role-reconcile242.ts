@@ -237,12 +237,21 @@ export async function reconcileRoleBatch242(env:Env,subjects:readonly string[]):
 export async function verificationResults242(env:Env):Promise<{guid:string;character:string;status:string;discordRole:string|null;observedAt:number;expiresAt:number}[]>{
  // Lazy, read-only reuse preserves module initialization order and existing receipt semantics.
  const known=(await import('./role-settlements')).roleObservationSql280('s');
- const t=now(),rows=await env.DB.prepare(`SELECT c.guid,c.name,c.verified_at,
- (SELECT s.role_id FROM role_settlements s WHERE s.subject=c.discord_id
+ // .419. Read the five-minute receipt window once. Looking up every character
+ // first made SQLite visit that subject's entire history before validating
+ // any clock. Keep all evidence, revocation and uncertain-dispatch checks in
+ // this same statement. Keep the former rowid order for ties.
+ const t=now(),rows=await env.DB.prepare(`WITH observations419 AS MATERIALIZED (
+ SELECT r.rowid AS tie419,r.* FROM role_settlements r NOT INDEXED
+ WHERE r.checked_at BETWEEN CAST(strftime('%s','now') AS INTEGER)-300 AND CAST(strftime('%s','now') AS INTEGER)
+ AND r.guild_id=?1 AND r.state='settled' AND r.desired=1
+ )
+ SELECT c.guid,c.name,c.verified_at,
+ (SELECT s.role_id FROM observations419 s WHERE s.subject=c.discord_id
  AND s.guild_id=?1 AND s.subject_generation IS (SELECT generation FROM privacy_subjects WHERE subject_id=c.discord_id)
  AND (${known})
  AND s.checked_at<=CAST(strftime('%s','now') AS INTEGER)
- AND s.checked_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND NOT EXISTS(SELECT 1 FROM role_settlements newer WHERE newer.subject=s.subject AND newer.role_id=s.role_id AND newer.desired=0 AND newer.state='settled' AND newer.checked_at>=s.checked_at) AND NOT EXISTS(SELECT 1 FROM role_settlements u WHERE u.subject=s.subject AND u.state IN('dispatching','unknown') AND u.attempts=1) ORDER BY s.checked_at DESC LIMIT 1) AS role_id
+ AND s.checked_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND NOT EXISTS(SELECT 1 FROM role_settlements newer WHERE newer.subject=s.subject AND newer.role_id=s.role_id AND newer.desired=0 AND newer.state='settled' AND newer.checked_at>=s.checked_at) AND NOT EXISTS(SELECT 1 FROM role_settlements u WHERE u.subject=s.subject AND u.state IN('dispatching','unknown') AND u.attempts=1) ORDER BY s.checked_at DESC,s.tie419 LIMIT 1) AS role_id
  FROM characters c WHERE c.status='member' AND c.verified_at IS NOT NULL AND c.guid IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM members m WHERE m.discord_id=c.discord_id AND m.banned=1)
  AND NOT EXISTS(SELECT 1 FROM privacy_subjects p WHERE p.subject_id=c.discord_id AND p.state<>'active')

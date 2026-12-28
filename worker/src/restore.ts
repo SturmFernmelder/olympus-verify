@@ -123,9 +123,17 @@ const relevant280=(lane:'ordinary'|'ban',alias='s')=>`CASE WHEN (${object280(ali
  WHEN json_type(${alias}.details,'$.lane') IS NULL THEN 1
  WHEN json_type(${alias}.details,'$.lane')='text' AND json_extract(${alias}.details,'$.lane') IN('ordinary','ban')
  THEN json_extract(${alias}.details,'$.lane')='${lane}' ELSE 1 END ELSE 1 END=1`;
-const headId280=(lane:'ordinary'|'ban')=>`(SELECT s.id FROM audit s WHERE s.action='role.sweep' AND (${relevant280(lane)}) ORDER BY s.id DESC LIMIT 1)`;
+// .419. The reconciliation index groups by actor and subject before time.
+// Sorting every prior sweep and decoding its JSON just to find the newest
+// lane took hundreds of ms. Walk the rowid tail first. A quiet lane, gaps,
+// legacy heads and malformed records still use the exact original rules.
+const headId280=(lane:'ordinary'|'ban')=>{
+ const match=`s.action='role.sweep' AND (${relevant280(lane)}) ORDER BY s.id DESC LIMIT 1`;
+ return `COALESCE((SELECT s.id FROM audit s NOT INDEXED WHERE s.id>(SELECT MAX(id) FROM audit)-2048 AND ${match}),
+  (SELECT s.id FROM audit s WHERE ${match}))`;
+};
 const field280=(alias:string,key:'c'|'b')=>`CASE WHEN json_valid(${alias}.details) THEN CASE WHEN json_type(${alias}.details,'$.${key}')='text' THEN json_extract(${alias}.details,'$.${key}') ELSE NULL END ELSE NULL END`;
-const progressRead280=`SELECT ac.id AS ac_id,ac.ts AS ac_ts,ac.details AS ac_details,${object280('ac')} AS ac_valid,
+export const progressRead280=`SELECT ac.id AS ac_id,ac.ts AS ac_ts,ac.details AS ac_details,${object280('ac')} AS ac_valid,
  b.id AS b_id,b.ts AS b_ts,b.details AS b_details,${object280('b')} AS b_valid,
  (SELECT generation FROM privacy_subjects WHERE subject_id=${field280('ac','c')}) AS ac_generation,
  (SELECT state FROM privacy_subjects WHERE subject_id=${field280('ac','c')}) AS ac_state,

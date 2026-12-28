@@ -117,13 +117,16 @@ export const NATIVE232_WALK_SELECT=`WITH candidates AS (
 // .266: scheduling facts provide no Native authority. Subject-scoped history
 // seeks retain the original latest-row filters; with audit_reconcile266 they
 // avoid joining every candidate to all materialized window rows.
-const CANONICAL_CANDIDATES266=`
- SELECT DISTINCT c.discord_id AS subject FROM characters c WHERE c.discord_id IS NOT NULL AND c.status NOT IN('unbound','denied')
- AND EXISTS(SELECT 1 FROM role_settlements a WHERE a.subject=c.discord_id AND a.guild_id=?1 AND a.native_guid=c.guid AND a.desired=1 AND a.state='settled'
- AND ((a.purpose='launch_membership230' AND a.reason IN('launch230_put_acknowledged_and_confirmed','launch230_current_role_observed'))
- OR (a.native_profile='olympus-prime-live-20261105-v1' AND a.reason IN('native232_put_acknowledged_and_confirmed','native232_observed_without_dispatch'))
- OR (a.native_profile='olympus-canonical-ranks-20261106-v1' AND a.reason IN('canonical233_put_acknowledged_and_confirmed','canonical233_observed_without_dispatch','canonical233_original_control_verified'))))
- UNION SELECT DISTINCT subject FROM role_settlements WHERE guild_id=?1 AND native_profile IN('olympus-prime-live-20261105-v1','olympus-canonical-ranks-20261106-v1')`;
+// .419: the old UNION already included every subject in the named profiles.
+// Only launch receipts can add a different subject. Walk receipts in storage
+// order, checking the exact link only for a launch receipt.
+const canonicalCandidates419=(additionalProfiles:string)=>`
+ SELECT DISTINCT a.subject FROM role_settlements a NOT INDEXED WHERE a.guild_id=?1 AND
+ (a.native_profile IN('olympus-prime-live-20261105-v1','olympus-canonical-ranks-20261106-v1'${additionalProfiles})
+ OR (a.purpose='launch_membership230' AND a.desired=1 AND a.state='settled'
+ AND a.reason IN('launch230_put_acknowledged_and_confirmed','launch230_current_role_observed')
+ AND EXISTS(SELECT 1 FROM characters c WHERE c.discord_id=a.subject AND c.status NOT IN('unbound','denied') AND c.guid=a.native_guid)))`;
+const CANONICAL_CANDIDATES266=canonicalCandidates419('');
 export const CANONICAL233_WALK_SELECT=`WITH candidates AS (${CANONICAL_CANDIDATES266}),facts AS (
  SELECT subject,(SELECT MIN(r.rank_index) FROM characters c JOIN roster_members r ON r.guid=c.guid AND r.name_key=c.name_key WHERE c.discord_id=candidates.subject AND c.status='member' AND r.snapshot_id=(SELECT MAX(id) FROM roster_snapshots)) AS top_rank,
  (SELECT native_rank FROM role_settlements r WHERE r.subject=candidates.subject AND r.guild_id=?1 AND r.native_profile='olympus-canonical-ranks-20261106-v1' AND r.purpose IN('canonical_consumed233','canonical_routine233') AND r.desired=1 AND r.state='settled' ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1) AS last_rank,
@@ -229,7 +232,7 @@ const CANONICAL_SWEEP_FACTS266=`SELECT candidates.subject,top266.top_rank,last26
   GROUP BY c.discord_id) AS top266 ON top266.subject=candidates.subject
  LEFT JOIN (SELECT subject,native_rank AS last_rank FROM (SELECT r.subject,r.native_rank,
   ROW_NUMBER() OVER(PARTITION BY r.subject ORDER BY r.created_at DESC,r.rowid DESC) AS pick
-  FROM role_settlements r WHERE r.guild_id=?1 AND r.native_profile='olympus-canonical-ranks-20261106-v1'
+  FROM role_settlements r NOT INDEXED WHERE r.guild_id=?1 AND r.native_profile='olympus-canonical-ranks-20261106-v1'
   AND r.purpose IN('canonical_consumed233','canonical_routine233') AND r.desired=1 AND r.state='settled') WHERE pick=1) AS last266 ON last266.subject=candidates.subject
  WHERE typeof(candidates.subject)='text' AND length(candidates.subject) BETWEEN 17 AND 20 AND candidates.subject NOT GLOB '*[^0-9]*'
  AND NOT EXISTS(SELECT 1 FROM privacy_subjects privacy249 WHERE privacy249.subject_id=candidates.subject AND privacy249.state<>'active')
@@ -245,7 +248,7 @@ const CANONICAL_SWEEP_TARGETS266=`SELECT *,CASE WHEN NOT restricted
  AND typeof(last_attempt_rank)='integer' AND last_attempt_rank BETWEEN 0 AND 9 AND top_rank<>last_attempt_rank
  AND typeof(last_attempt_snapshot)='integer' AND snapshot_id>last_attempt_snapshot
  AND last_attempt_rank=(SELECT MIN(previous266.rank_index) FROM characters linked266
-  JOIN roster_members previous266 ON previous266.guid=linked266.guid AND previous266.name_key=linked266.name_key
+  CROSS JOIN roster_members previous266 ON previous266.guid=linked266.guid AND previous266.name_key=linked266.name_key
   WHERE linked266.discord_id=sweep266.subject AND linked266.status='member'
   AND previous266.snapshot_id=sweep266.last_attempt_snapshot)
  AND typeof(last_attempt)='integer' AND last_attempt>=0 AND last_attempt<=${DB_NOW}
@@ -270,8 +273,12 @@ function boundedCanonicalSweep266(sql:string):string{
  return sql;
 }
 export const CANONICAL233_SWEEP249_SELECT=boundedCanonicalSweep266(CANONICAL_SWEEP_SELECT266);
-const NEUTRAL_CANONICAL_CANDIDATES280=` UNION SELECT DISTINCT c.discord_id AS subject FROM characters c LEFT JOIN privacy_subjects p ON p.subject_id=c.discord_id WHERE c.status='member'
- AND EXISTS(SELECT 1 FROM role_settlements a WHERE (${neutralIdentityShape280('a')}) AND a.subject=c.discord_id AND a.subject_generation IS p.generation AND a.native_guid=c.guid AND a.created_at>=c.bound_at AND a.created_at>=c.verified_at)`;
+// .419: drive from the small neutral receipt range. Starting with characters
+// repeated the same proof/role/desired lookup and shape checks per character.
+const NEUTRAL_CANONICAL_CANDIDATES280=` UNION SELECT c.discord_id AS subject FROM role_settlements a
+ CROSS JOIN characters c ON c.discord_id=a.subject AND c.guid=a.native_guid
+ LEFT JOIN privacy_subjects p ON p.subject_id=c.discord_id WHERE c.status='member'
+ AND (${neutralIdentityShape280('a')}) AND a.subject_generation IS p.generation AND a.created_at>=c.bound_at AND a.created_at>=c.verified_at`;
 /** The original policy retains its ordinal/profile vocabulary. A new neutral
  * identity may be a candidate, but the issuer still proves its current source. */
 function originalCanonicalSweep280():string{
@@ -286,10 +293,7 @@ export const ORIGINAL_CANONICAL_SWEEP280_SELECT=originalCanonicalSweep280();
  * Unqualified tables admit only independent standing-cleanup candidates. The
  * original issuer and adjacent writer CAS still prove every actual effect. */
 const canonicalProfiles280=NATIVE_RANK_SCHEMES.map(s=>"'"+s.canonicalProfile+"'").join(',');
-const DIRECTIVE_CANDIDATES280=CANONICAL_CANDIDATES266
- .replace("a.native_profile='olympus-canonical-ranks-20261106-v1'",`a.native_profile IN('olympus-canonical-ranks-20261106-v1',${canonicalProfiles280})`)
- .replace("IN('olympus-prime-live-20261105-v1','olympus-canonical-ranks-20261106-v1')",`IN('olympus-prime-live-20261105-v1','olympus-canonical-ranks-20261106-v1',${canonicalProfiles280})`)
-  +NEUTRAL_CANONICAL_CANDIDATES280;
+const DIRECTIVE_CANDIDATES280=canonicalCandidates419(','+canonicalProfiles280)+NEUTRAL_CANONICAL_CANDIDATES280;
 function directiveCanonicalSweep280(scheme:NativeRankScheme):string{
  const nativePick=(alias:string)=>`(MIN(${nativeRankPrecedenceSql(scheme,alias+'.rank_index')}*10+${alias}.rank_index)%10)`;
  // Return the winning native ordinal, not its canonical position. History and
@@ -309,6 +313,16 @@ export const DIRECTIVE_CANONICAL_SWEEP280_SELECT=directiveCanonicalSweep280(NATI
 const directiveSelectors280=new Map(NATIVE_RANK_SCHEMES.map(s=>[s.canonicalProfile,directiveCanonicalSweep280(s)]));
 export function directiveCanonicalSweepSelect280(profile:unknown):string{
  const scheme=nativeRankSchemeForCanonical(profile);return scheme?directiveSelectors280.get(scheme.canonicalProfile)!:'SELECT NULL AS subject WHERE 0';
+}
+
+// Only narrow the current walk's exclusion list. Prior-rank and cooldown
+// evidence must keep the complete, subject-indexed history.
+export function nativeSweepRange419(selector:string):string{
+ const target="FROM audit checked WHERE checked.actor='system' AND checked.action='role.native232_attempt'";
+ if(selector.split(target).length!==2)throw Error('native419_selector_boundary');
+ const narrowed=selector.replace(target,"FROM audit checked INDEXED BY audit_actor_action WHERE checked.id>?6 AND checked.actor='system' AND checked.action='role.native232_attempt'");
+ if(new TextEncoder().encode(narrowed).length>=100000)throw Error('native419_selector_provider_limit');
+ return narrowed;
 }
 
 // --- configuration capture (A1, Q6). Synchronous, descriptor-based: an accessor or inherited key is never invoked.
@@ -796,6 +810,7 @@ export const FRESH_INTERVAL_SELECT=`SELECT ts,action,CASE WHEN json_valid(detail
 export const FRESH_STATE_SELECT=`SELECT id,action,details FROM (SELECT id,action,details FROM audit WHERE actor='system' AND action='${FRESH_AUDIT.state}' ORDER BY id DESC LIMIT 1)
  UNION ALL SELECT id,action,details FROM (SELECT id,action,details FROM audit WHERE actor='system' AND action='${FRESH_AUDIT.tick}' ORDER BY id DESC LIMIT 1) ORDER BY id DESC LIMIT 1`;
 export const NEWEST_SNAPSHOT_SELECT='SELECT MAX(id) AS id FROM roster_snapshots';
+export const NATIVE_SNAPSHOT419_SELECT='SELECT MAX(id) AS id,(SELECT COALESCE(MAX(id),0) FROM audit) AS audit_high FROM roster_snapshots';
 /** The :110 form; identifyNativeProfile on these rows must return 'ten-rank' before any grant or staff step. */
 export const PROFILE_ROWS_SELECT='SELECT DISTINCT rank,rank_index FROM roster_members WHERE snapshot_id=?1 LIMIT 11';
 

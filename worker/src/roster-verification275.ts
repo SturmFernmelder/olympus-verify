@@ -72,32 +72,38 @@ export function rosterVerificationSql275(at:string,cutoff:string,nativePolicy:st
   AND NOT EXISTS(SELECT 1 FROM privacy_subjects block WHERE block.subject_id=c.discord_id AND block.state<>'active')
   AND NOT EXISTS(SELECT 1 FROM rename_holds rh WHERE rh.discord_id=c.discord_id AND rh.state='reapply')`;
  const exact=`c.status='member' AND c.guid=rm.guid AND g.links=1 AND ng.links=1`;
- const canonicalAnchorId=`CASE WHEN ${exact} AND ${standing}
-  AND typeof(c.bound_at)='integer' AND c.bound_at BETWEEN 1 AND ${at}
-  AND typeof(c.verified_at)='integer' AND c.verified_at BETWEEN c.bound_at AND ${at} AND c.verified_at<${cutoff}
-  AND c.source IN('whisper','mail') AND json_extract(${canonicalPolicy},'$.enabled')=1
-  THEN (SELECT a.id FROM role_settlements a WHERE a.native_profile IN('${CANONICAL_PROFILE233}','${DIRECTIVE_CANONICAL_PROFILE}','${STEWARD_CANONICAL_PROFILE}','${NEUTRAL_IDENTITY_PROFILE280}')
-   AND a.purpose IN('canonical_identity233','canonical_consumed233','canonical_routine233')
-   AND a.created_at<=${at} AND (${recognizedMembershipAnchor232(nativePolicy,canonicalPolicy,cutoff)})
-   ORDER BY a.created_at,a.id LIMIT 1) ELSE NULL END`;
- const neutralAnchorId=`CASE WHEN ${exact} AND ${standing}
+ // Resolve at most one subject's settled receipts. Keeping the shared predicates
+ // outside the profile OR lets SQLite seek role_settlement_subject once instead
+ // of revisiting that account for every historical vocabulary. A neutral receipt
+ // still wins over every canonical one, then the earliest timestamp and ID win.
+ const anchorId=`CASE WHEN ${exact} AND ${standing}
    AND typeof(c.bound_at)='integer' AND c.bound_at BETWEEN 1 AND ${at}
    AND typeof(c.verified_at)='integer' AND c.verified_at BETWEEN c.bound_at AND ${at}
-   AND (c.source IS NULL OR typeof(c.source)='text') THEN (SELECT a.id FROM role_settlements a WHERE (${neutralIdentityShape280('a')})
-    AND a.subject=c.discord_id AND a.subject_generation IS p.generation AND a.native_guid=c.guid
+   AND (c.source IS NULL OR typeof(c.source)='text')
+   THEN (SELECT a.id FROM role_settlements a WHERE a.subject=c.discord_id AND a.state='settled'
+    AND a.subject_generation IS p.generation AND a.native_guid=c.guid
     AND a.created_at>=c.bound_at AND a.created_at>=c.verified_at AND a.created_at>=${cutoff} AND a.created_at<=${at}
-    ORDER BY a.created_at,a.id LIMIT 1) ELSE NULL END`;
- const anchorId=`COALESCE((${neutralAnchorId}),(${canonicalAnchorId}))`;
+    AND ((${neutralIdentityShape280('a')}) OR
+      (c.verified_at<${cutoff} AND c.source IN('whisper','mail') AND json_extract(${canonicalPolicy},'$.enabled')=1
+       AND a.native_profile IN('${CANONICAL_PROFILE233}','${DIRECTIVE_CANONICAL_PROFILE}','${STEWARD_CANONICAL_PROFILE}','${NEUTRAL_IDENTITY_PROFILE280}')
+       AND a.purpose IN('canonical_identity233','canonical_consumed233','canonical_routine233')
+       AND (${recognizedMembershipAnchor232(nativePolicy,canonicalPolicy,cutoff)})))
+    ORDER BY CASE WHEN a.purpose='${NEUTRAL_IDENTITY_PURPOSE280}' THEN 0 ELSE 1 END,a.created_at,a.id LIMIT 1)
+   ELSE NULL END`;
  const pending=`COALESCE((SELECT CASE WHEN typeof(pp.created_at)='integer' AND pp.created_at BETWEEN ${cutoff} AND ${at}
   AND NOT EXISTS(SELECT 1 FROM privacy_subjects privacy_pending WHERE privacy_pending.subject_id=pp.discord_id AND privacy_pending.state<>'active')
   THEN 'pending' ELSE 'unknown' END FROM pending pp WHERE pp.name_key=rm.name_key AND pp.consumed_at IS NULL AND pp.expires_at>${at}
   ORDER BY pp.id DESC LIMIT 1),'unverified')`;
- const status=`CASE WHEN (c.name_key IS NULL OR (c.status='unbound' AND c.guid IS NULL)) AND g.guid IS NULL AND ng.links=1 THEN ${pending}
-  WHEN ${exact} AND ${standing} AND ((COALESCE(c.verified_at,c.bound_at)>=${cutoff}
-   AND (${strictClock}=0 OR (typeof(COALESCE(c.verified_at,c.bound_at))='integer' AND COALESCE(c.verified_at,c.bound_at) BETWEEN 1 AND ${at})))
-   OR (${anchorId}) IS NOT NULL) THEN 'verified' ELSE 'unknown' END`;
+ const classify=(fallback:string)=>`CASE WHEN (c.name_key IS NULL OR (c.status='unbound' AND c.guid IS NULL)) AND g.guid IS NULL AND ng.links=1 THEN ${pending}
+  WHEN ${exact} AND ${standing} THEN CASE WHEN COALESCE(c.verified_at,c.bound_at)>=${cutoff}
+   AND (${strictClock}=0 OR (typeof(COALESCE(c.verified_at,c.bound_at))='integer' AND COALESCE(c.verified_at,c.bound_at) BETWEEN 1 AND ${at}))
+   THEN 'verified' ELSE ${fallback} END ELSE 'unknown' END`;
+ const status=classify(`CASE WHEN (${anchorId}) IS NOT NULL THEN 'verified' ELSE 'unknown' END`);
+ // The launch reader also needs the exact receipt ID for its identity digest.
+ // Defer only the branch that would otherwise read that same receipt twice.
+ const statusWithSeparateAnchor=classify("'check_anchor'");
  const unknownReason=`CASE WHEN ${exact} AND ${standing} AND typeof(COALESCE(c.verified_at,c.bound_at))='integer'
   AND COALESCE(c.verified_at,c.bound_at) BETWEEN 1 AND ${at} AND COALESCE(c.verified_at,c.bound_at)<${cutoff}
   THEN 'linked_before_cutoff' ELSE 'link_review' END`;
- return Object.freeze({status,unknownReason,anchorId});
+ return Object.freeze({status,unknownReason,anchorId,statusWithSeparateAnchor});
 }
