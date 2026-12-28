@@ -12,8 +12,9 @@ import {validForeverInstall,FOREVER_RAID_CHANNEL} from './forever-discord';
 import {errorRef} from './log';
 import {linkedDates389} from './raid-linked-config389';
 import {advanceLinked389,linkedSignal389} from './raid-linked389';
+import {approvalReady417} from './raid-approval-queue417';
 import {moveReady416} from './raid-move-queue416';
-export const moveSignal416='EXISTS(SELECT 1 FROM site_settings WHERE '+moveReady416+')';
+export const moveSignal416='EXISTS(SELECT 1 FROM site_settings WHERE '+moveReady416+') OR EXISTS(SELECT 1 FROM site_settings k WHERE '+approvalReady417+')';
 export {linkedSignal389};
 
 const prefix='event-check384:';
@@ -56,6 +57,10 @@ export async function distribute384(env:Env){
    const state=await (await import('./raid-move416')).runMoves416(env);
    if(state!=='idle')console.info('raid_time_notice',state);
  }catch(error){console.warn('raid_time_notice_held',errorRef(error));}
+ try{
+   const state=await (await import('./raid-approval417')).runApprovals417(env);
+   if(state!=='idle')console.info('raid_offer_notice',state);
+ }catch(error){console.warn('raid_offer_notice_held',errorRef(error));}
  const e=await db.prepare(`SELECT e.id,e.created_by actor,e.revision,e.status,e.title,e.details,e.starts_at starts,e.ends_at ends,
     e.op_id='community370:'||e.id community,
     (SELECT generation FROM privacy_subjects WHERE subject_id=e.created_by) generation,

@@ -1,3 +1,4 @@
+import {finishApplication417} from './raid_applications417_runtime.mjs';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
 import {createCalendar219,readCalendar219} from '../src/guild-calendar219';
 import {writeRaidPoints339,pointWallet339} from '../src/raid-points339';
@@ -50,7 +51,7 @@ export async function checkAttendanceLabels339(env,check,officer,member){
  const reset=await submit(officer,sliced,'');
  check('a deliberate blank edit restores the six defaults',readAttendanceLabels339((await read()).attendance_labels).join('|')==='Present|Late|Left early|Absent|Excused|Unknown');
  const signup=await current(member,'event');
- await click(member,controls(signup).find(c=>c.placeholder==='Your signup preference').custom_id,'tank');
+ await finishApplication417(env,member,await click(member,controls(signup).find(c=>c.placeholder==='Your signup preference').custom_id,'tank'));
  // Accept a real native signup while signups are open. Advance this fixture's dates together so its accepted seat still belongs to this occurrence.
  const beforeStart=await read();
  const signupRow=await db.prepare('SELECT decision_revision FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(event.id,member.id).first();

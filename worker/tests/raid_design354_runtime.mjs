@@ -1,3 +1,4 @@
+import {rsvpFixture417} from './raid_applications417_runtime.mjs';
 import {dictionary354,matches354} from '../src/raid-categories354';
 import {operations343,tools343} from '../src/raid-ops343';
 import {captureGuildActor219} from '../src/guild-command-authority219';
@@ -178,7 +179,7 @@ export async function checkDesign354(env,check,o,r,api,cookie,ordinary){
       !await db.prepare("SELECT 1 FROM community_event_signups WHERE event_id=? AND discord_id=?").bind(id,o.id).first());
     const posted=await website('labels',response);
     check('role aliases require a personally confirmed first reply and never overwrite one',
-      posted.status===200&&await held(()=>labels(response,o))&&
+      posted.status===200&&posted.data.application417==='healer'&&await rsvpFixture417(env,o,id,e.revision,'healer')&&await held(()=>labels(response,o))&&
       await db.prepare("SELECT 1 FROM community_event_signups WHERE event_id=? AND discord_id=? AND raid_role='healer' AND decision IS NULL").bind(id,o.id).first());
     await clearSettingsAttribution348(env,r.id).run();
     check('erasure removes additional choices',!(await altCopy(communityPackedExportPlan)));

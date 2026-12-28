@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {readCalendar219} from '../src/guild-calendar219';
 import {editGuildRaid330} from '../src/raid-event-edit330';
 import {calendarSignals384} from '../src/raid-series336';
@@ -33,7 +34,7 @@ export async function checkMoves416({env,check,api,officerCookie,regularCookie,o
  const queue=id=>sql("SELECT value FROM site_settings WHERE key='raid-move416:'||?",id).first('value');
  const custody=id=>sql('SELECT state,message_id FROM privacy_provider_messages WHERE operation_id GLOB ?','raid-move416:'+id+':*').first();
  const edit=(eventId,revision,changes)=>api(officerCookie,'/events/update',{eventId,revision,...changes},'POST',env);
- const answer=eventRevision=>api(regularCookie,'/events/rsvp',{eventId:raid,status:'yes',revision:1,eventRevision},'PUT',env);
+ const answer=eventRevision=>api(regularCookie,'/events/rsvp',{eventId:raid,status:'yes',revision:1,eventRevision,...(eventRevision?applicationFixture417('healer'):{})},'PUT',env);
  const same=(a,b)=>Array.isArray(a)&&[...a].sort().join() === [...b].sort().join();
  const correct=(post,audience,id,time)=>{
    const body=post?.body,mentions=body?.allowed_mentions;

@@ -12,6 +12,7 @@ import {raidOrganizerFence307} from './guild-roster-decisions307';
 import {offerControl374} from './raid-confirmation374';
 import {readTheme357,roleLabel357} from './raid-theme357';
 import {presetQuestionModal338} from './raid-extra330';
+import {applicationModal417,isApplication417,startApplication417} from './raid-application-ui417';
 import {isQuestion338,questionModal338} from './raid-signup-questions338';
 import { isRaidHub222, raidHub222, raidModal222, attendanceModal339, raidAutocomplete222, assertHubRows222, type HubRow222 } from './raid-hub222';
 import { API, credentialFetch, json, reply, subcommand, type Interaction } from './discord';
@@ -69,6 +70,10 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(isRaidHub222(i))return raidHub222(env,a,i);
  const name=i.data?.name??'',sub=subcommand(i)??'',v=options219(i),host=sourceDestination(env)!.host,component=COMPONENT.exec(i.data?.custom_id??'');
  if(component){
+  if(component[3]!=='absent'&&a.guild===OLYMPUS_FOREVER_ID){
+    const [event]=await readCalendar219(env,a,component[1]!,1,false,true);
+    if(event?.guild_raid&&event.revision===Number(component[2])&&event.signup_cutoff>now())return startApplication417(env,a,event,component[3]!);
+  }
   const ok=await rsvpCalendar219(env,a,component[1]!,Number(component[2]),component[3]!);
   if(!ok&&component[3]!=='absent'){
     const [current]=await readCalendar219(env,a,component[1]!,1,false,true);
@@ -85,7 +90,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
  if(name==='workshop')return {embeds:[sub==='order'?workshopOrderDraft221(env,v):await workshopLookup219(env,a,v.query??v.search,page219(v.page))]};
  if(!['raid','event'].includes(name))return {embeds:[await referenceLookup219(env,a,name)]};
  if(['schedule','create'].includes(sub)){
-  if(a.guild===OLYMPUS_FOREVER_ID&&!/(?:Z|[+-]\d\d:\d\d)$/i.test(String(v.starts??'').trim()))return previewRaid380(env,a,i,v);
+  if(a.guild===OLYMPUS_FOREVER_ID)return previewRaid380(env,a,i,v);
   const event=await createCalendar219(env,a,{...v,source381:`/${name} ${sub}`});
   return {content:'Raid scheduled. Olympus checks for a Discord event and a single public announcement. These buttons update your own signup.',embeds:[await raidDetail381(env,a,event,siteMemberLink(host,'community/calendar/'+event.id))],components:rsvpComponents219(event,host,a)};
  }
@@ -108,6 +113,7 @@ export async function executeGuildCommand219(env:Env,a:GuildActor219,i:Interacti
   return {content:offer?.text,embeds:[await raidRoster381(env,a,event,rosterUrl,rows,page219(v.page))],components};
  }
  if(sub==='rsvp'){
+  if(v.choice!=='absent'&&a.guild===OLYMPUS_FOREVER_ID&&event.guild_raid&&event.signup_cutoff>now())return startApplication417(env,a,event,String(v.choice));
   const ok=await rsvpCalendar219(env,a,id,event.revision,String(v.choice));
   if(!ok&&v.choice!=='absent'){
     const [e]=await readCalendar219(env,a,id,1,false,true);
@@ -154,7 +160,7 @@ export async function handleGuildCommand219(env:Env,i:Interaction,signedAt:numbe
  if(rateLimited('gc219:'+a.id,30,60))return i.type===4?json({type:8,data:{choices:[]}}):reply('Too many guild commands in one minute. Wait a moment before trying again.');
  try{
   if(i.type===4&&isRaidHub222(i))return json(await raidAutocomplete222(env,a,i));
-  const modal=isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?
+  const modal=isApplication417(i)?await applicationModal417(env,i,a):isQuestion338(i)?await questionModal338(env,i,a):isOlympusHub224(i)?olympusModal224(i,a):isRaidHub222(i)?
     (await presetQuestionModal338(env,i,a))??(a.guild===OLYMPUS_FOREVER_ID?await scheduleModal380(env,i,a):null)??(await attendanceModal339(env,i,a))??raidModal222(i,a):null;
   if(modal)return json(modal);
  }catch{return i.type===4?json({type:8,data:{choices:[]}}):reply('This private control expired or changed. Open /olympus or the raid hub again.');}

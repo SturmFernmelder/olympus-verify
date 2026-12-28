@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".417", date: "2026-12-27", lines: [
+    "Schedule a public raid in Discord or on Olympus. Both use the same calendar, signup thread and Discord Event.",
+    "Apply with your character’s first and last name, role, class, specialization and answers. When offered a seat, confirm or decline on Olympus or in Discord before the deadline. Hidden applicants can check their private inbox.",
+  ]},
   {build: ".416", date: "2026-12-22", lines: [
     "If a raid moves, Olympus Verify asks the players who signed up to RSVP again. Your previous answer stays on record. Check the new time and reply even if you can still attend.",
   ]},

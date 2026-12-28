@@ -3,6 +3,7 @@
  * names stay out of these fields.
  * Parent retention and existing actor anonymization cover these records.
  */
+import type {Env} from './env';
 import {ownRaidRoll337} from './raid-roll-record337';
 import {ownReserve343} from './raid-reserve-data343';
 import {readAttendanceLabels339} from './raid-attendance-label-data339';
@@ -70,6 +71,8 @@ export function metadataFields219(raw:unknown):string[]|null {
     case 'teamWait335':
       return v.length===2&&seconds(v[1])?['raidWaitlist']:null;
   }
+  if(v.length===4&&v[0]==='rsvp219'&&v[1]==='bench'&&typeof v[2]==='string'&&TOKEN.test(v[2])&&
+    typeof v[3]==='string'&&['tank','healer','melee','ranged'].includes(v[3]))return ['rsvpPreference'];
   if (v.length!==3||v.some(x=>typeof x!=='string')) return null;
   const [mode,value,anchor]=v as string[];
   if (!TOKEN.test(anchor!)) return null;
@@ -88,10 +91,24 @@ export const attendanceUnlocked219=(eventExpr:string)=>`NOT EXISTS(SELECT 1 FROM
 /** A display preference is valid only for this exact signup write. A later site
  * or historical button edit invalidates it automatically, including same-second
  * edits. Duplicate/malformed markers display no inferred preference. */
-export function rsvpPreferenceSql219(signupAlias='s'):string {
+export function rsvpPreferenceSql219(signupAlias='s',roleOnly=false):string {
   if (!['s','community_event_signups'].includes(signupAlias)) throw Error('invalid_signup_alias');
   const select=`SELECT m.fields FROM community_event_changes m WHERE m.event_id=${signupAlias}.event_id AND m.actor=${signupAlias}.discord_id AND ${markerPrefix219('rsvp219','m.')}`;
-  return `(CASE WHEN (SELECT COUNT(*) FROM (${select}))=1 THEN (SELECT CASE WHEN json_array_length(m.fields)=3 AND json_extract(m.fields,'$[2]')=${signupAlias}.write_nonce AND json_extract(m.fields,'$[1]') IN('tank','healer','melee','ranged','tentative','bench','absent') THEN json_extract(m.fields,'$[1]') ELSE NULL END FROM community_event_changes m WHERE m.event_id=${signupAlias}.event_id AND m.actor=${signupAlias}.discord_id AND ${markerPrefix219('rsvp219','m.')}) ELSE NULL END)`;
+  return `(CASE WHEN (SELECT COUNT(*) FROM (${select}))=1 THEN (SELECT CASE
+    WHEN ${signupAlias}.write_nonce IS NULL OR json_extract(m.fields,'$[2]') IS NOT ${signupAlias}.write_nonce THEN NULL
+    WHEN json_array_length(m.fields)=3 AND json_extract(m.fields,'$[1]') IN('tank','healer','melee','ranged','tentative','bench','absent') THEN json_extract(m.fields,'$[1]')
+    WHEN json_array_length(m.fields)=4 AND json_extract(m.fields,'$[1]')='bench' AND json_extract(m.fields,'$[3]') IN('tank','healer','melee','ranged')
+      THEN CASE WHEN ${roleOnly?'1':signupAlias+".status='yes'"} THEN json_extract(m.fields,'$[3]') ELSE 'bench' END END FROM community_event_changes m WHERE m.event_id=${signupAlias}.event_id AND m.actor=${signupAlias}.discord_id AND ${markerPrefix219('rsvp219','m.')}) ELSE NULL END)`;
+}
+
+// A reminder changes the row nonce without touching the RSVP or its role.
+// Carry forward only an already matching marker after the conditional write.
+export function carryReminderRole417(env:Env,id:string,user:string,previous:string|null,nonce:string){
+ return env.DB.prepare(`UPDATE community_event_changes SET fields=json_set(fields,'$[2]',?4)
+   WHERE event_id=?1 AND actor=?2 AND CASE WHEN json_valid(fields)
+     THEN json_extract(fields,'$[0]')='rsvp219' AND json_extract(fields,'$[2]')=?3 END
+   AND EXISTS(SELECT 1 FROM community_event_signups s WHERE s.event_id=?1 AND s.discord_id=?2
+     AND s.write_nonce=?4 AND s.status IN ('yes','tentative'))`).bind(id,user,previous,nonce);
 }
 
 export function organizerMarkersSql219(alias='r'):string {

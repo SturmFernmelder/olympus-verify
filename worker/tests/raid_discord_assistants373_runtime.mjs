@@ -1,3 +1,4 @@
+import {rsvpFixture417} from './raid_applications417_runtime.mjs';
 import {raidHub222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {readCalendar219,createCalendar219,attendanceCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
@@ -28,8 +29,8 @@ export async function checkDiscordAssistants373(env,check,owner,assistant) {
   };
   const decide=(e,rev,decision,until=assistant.deadline)=>decideRaidSignup307(env,assistant,e,until,owner.id,rev,decision);
   try {
-    await rsvpCalendar219(env,owner,first.id,first.revision,'healer');
-    await rsvpCalendar219(env,owner,other.id,other.revision,'healer');
+    await rsvpFixture417(env,owner,first.id,first.revision,'healer');
+    await rsvpFixture417(env,owner,other.id,other.revision,'healer');
     await assign(1);
     const granted=await can(first),denied=await can(other);
     check('Discord assistant controls belong only to the assigned raid and grant no global manager or export access',

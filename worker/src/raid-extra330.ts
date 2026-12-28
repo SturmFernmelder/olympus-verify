@@ -39,8 +39,8 @@ function parse(i:Interaction,a:GuildActor219){
  return {action:p[3]!,ref:p[4]!,revision:parseInt(p[5]!,36)};
 }
 type Form={title:string;save:string;fields:[string,string,number,boolean][]};
-const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes (public in Discord Events)',500,false]];
-const scheduleNotice='\nFor public raids, everyone in Olympus Forever can see your Discord display name and full preparation notes in Discord Events.';
+const schedule:Form['fields']=[['title','New raid title',80,true],['starts','Start (ISO time with Z or UTC offset)',38,true],['details','Preparation notes (public in Discord Events)',500,true]];
+const scheduleNotice='\nPublic raids share your name and notes in Discord Events, open one thread in #raid-signups and notify everyone once in #raid-announcements.';
 const forms:Record<string,Form>={
  questionnaire:{title:'Optional questions and RSVP emoji',save:'saveform',fields:[['questions','Optional questions, one per line (up to 3)',137,false],['emoji','RSVP emoji, one choice=emoji per line',500,false]]},
  limits:{title:'Automatic seats and waitlist',save:'savelimits',fields:[['rules','Limits, CAPACITY ONLY, or OFF',500,true]]},

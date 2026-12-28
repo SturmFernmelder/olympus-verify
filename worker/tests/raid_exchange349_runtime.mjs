@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {operations343} from '../src/raid-ops343';
 import {assertGuildAnswer219} from '../src/guild-commands219';
@@ -31,10 +32,13 @@ export async function checkExchange349(env,check,o,r,api,officerCookie,regularCo
    const tool=menu.components.flatMap(row=>row.components).find(b=>b.label==='Import or export my RSVP');
    const display=await press(tool.custom_id);
    check('same private exchange opens on Discord',display.embeds[0].description.includes(file));
-   const results=await Promise.allSettled([run(r,approve),run(r,approve)]);
+   const full=await run(r,approve);
+   check('an import still needs a complete application before saving',full.application417==='healer'&&!(await replies()).results.length);
+   const save=()=>api(regularCookie,'/events/rsvp',{eventId:id,eventRevision:1,revision:0,status:'yes',...applicationFixture417('healer')},'PUT',env);
+   const results=await Promise.all([save(),save()]);
    const rows=(await replies()).results;
    check('concurrent import records one new preference with no seat or mentions',
-     results.filter(x=>x.status==='fulfilled').length===1&&rows.length===1&&rows[0].status==='yes'&&rows[0].raid_role==='healer'&&
+     results.filter(x=>x.status===200).length===1&&rows.length===1&&rows[0].status==='yes'&&rows[0].raid_role==='healer'&&
      rows[0].decision===null&&rows[0].revision===1&&!rows[0].remind_mention&&JSON.parse((await run(r)).copy).choice==='healer');
    await rsvpCalendar219(env,r,id,1,'absent');
    check('an existing withdrawal cannot be overwritten by a client',await held(()=>run(r,approve))&&(await replies()).results[0].status==='no');

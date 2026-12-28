@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 import {raidHub222,raidModal222} from '../src/raid-hub222';
 import {assertGuildAnswer219} from '../src/guild-commands219';
 import {OLYMPUS_FOREVER_ID} from '../src/forever-discord';
@@ -110,10 +111,13 @@ export async function checkImport343(env,check,api,officerCookie,regularCookie,o
    check('closing to new transfers blocks the pairing form and preserves existing private confirmation',
      !(await call(o,'transfer')).form&&await refused(()=>call(o,'transfer','form',{id:source}))&&
      (await call(r,'transfer')).actions[0].value.startsWith('r'));
-   const both=await Promise.all([post(choice),post(choice)]);
+   const stage=await post(choice);
+   check('an approved transfer still asks for the player’s own complete application',stage.status===200&&['ranged','melee'].includes(stage.data.application417)&&await count()===0);
+   const approve417=()=>api(regularCookie,'/events/rsvp',{eventId:id,eventRevision:1,revision:0,status:'yes',...applicationFixture417(stage.data.application417)},'PUT',env);
+   const both=await Promise.all([approve417(),approve417()]);
    const row=await db.prepare('SELECT * FROM community_event_signups WHERE event_id=? AND discord_id=?').bind(id,r.id).first();
-   check('racing confirmations create one unassigned personal RSVP with no character or reminder',
-     both.filter(x=>x.status===200).length===1&&row?.revision===1&&row.status==='yes'&&row.raid_role==='damage'&&!row.decision&&!row.remind_mention&&!row.character_name);
+   check('racing confirmations create one unassigned personal RSVP with the supplied character and no reminder',
+     both.filter(x=>x.status===200).length===1&&row?.revision===1&&row.status==='yes'&&row.raid_role==='damage'&&!row.decision&&!row.remind_mention&&row.character_name==='Demo Hero');
    const current=await compare();
    await fixture('changed');
    check('confirmation moves the private counts and a changed provider role never overwrites the RSVP',

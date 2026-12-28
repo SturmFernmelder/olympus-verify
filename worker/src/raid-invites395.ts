@@ -7,10 +7,12 @@ import {apiJson,sign} from './site-core';
 import {now} from './db';
 import {guildActorBatch219,guildActorFence219,type GuildActor219} from './guild-command-authority219';
 import {readCalendar219,rsvpCalendar219,type CalendarEvent219} from './guild-calendar219';
-import {eventParticipantNameSql226} from './guild-event-owner226';
+import {eventParticipantSql226,eventParticipantNameSql226} from './guild-event-owner226';
 import {currentRaidParticipant338} from './forever-raid-account';
 import {webPlannerScope340} from './raid-web-authority340';
 import {raidOrganizerFence307} from './guild-roster-decisions307';
+import {readApplication417} from './raid-application417';
+import {offerSql374} from './raid-offers374';
 import {invitationRules354} from './raid-invites354';
 import {cutoffSql332} from './raid-signup-deadline332';
 import {randomToken,qualifiesSql} from './community-context';
@@ -52,7 +54,7 @@ async function owner396(env:Env,a:GuildActor219){
 }
 
 async function inbox(env:Env,a:GuildActor219,viewer:string){
- const [found]=await guildActorBatch219(env,a,[env.DB.prepare(`
+ const [found,offered]=await guildActorBatch219(env,a,[env.DB.prepare(`
    SELECT e.id,e.title,e.starts_at,e.duration_min,substr(iv.key,-22)||'.'||e.revision key,
     MIN(json_extract(iv.value,'$.retain'),${cutoffSql332()}) expires,
     json_extract(iv.value,'$.choice') role,iv.value->>'team414' team
@@ -66,8 +68,19 @@ async function inbox(env:Env,a:GuildActor219,viewer:string){
     AND json_extract(iv.value,'$.generation') IS (SELECT generation FROM privacy_subjects WHERE subject_id=u.discord_id)
     AND expires>unixepoch() AND e.status='scheduled' AND e.retain_until>unixepoch() AND ${raid}
     AND ${eligible(env)} AND ${noReply} AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
-   ORDER BY e.starts_at,e.id LIMIT 24`).bind(a.id)]);
- return apiJson({ok:true,account:a.id,viewer,invitations:(found!.results as Record<string,unknown>[]).map(x=>({
+   ORDER BY e.starts_at,e.id LIMIT 24`).bind(a.id),
+   // Seat confirmation has its own deadline, including during a signup pause.
+   // A hidden signup still gets a private notice on the participant's account.
+   env.DB.prepare(`SELECT e.id,e.title,e.starts_at,e.duration_min,
+    min(e.starts_at,max(e.starts_at-86400,s.decided_at+7200)) deadline
+    FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
+    WHERE s.discord_id=?1 AND ${offerSql374('s','e.starts_at')} AND ${raid}
+     AND deadline>unixepoch() AND e.status='scheduled' AND e.retain_until>unixepoch()
+     AND ${eventParticipantSql226(env,'s.discord_id')} AND ${qualifiesSql('?1')}
+     AND NOT EXISTS(SELECT 1 FROM raid_team_events316 t WHERE t.event_id=e.id)
+    ORDER BY deadline,e.id LIMIT 100`).bind(a.id)]);
+ const offers=(offered!.results as Record<string,unknown>[]).map(x=>({id:x.id,title:x.title,startsAt:iso(Number(x.starts_at)),durationMin:x.duration_min,deadline:x.deadline}));
+ return apiJson({ok:true,account:a.id,viewer,offers,invitations:(found!.results as Record<string,unknown>[]).map(x=>({
     id:x.id,key:x.key,title:x.title,startsAt:iso(Number(x.starts_at)),durationMin:x.duration_min,
     suggestedRole:x.role,...(x.team?{group:x.team}:{}),expiresAt:iso(Number(x.expires))
  }))});
@@ -86,7 +99,9 @@ export async function webInvites395(env:Env,a:GuildActor219,b:Body){
    if(!validKey(key)||b.key!==key+'.'+revision||typeof b.choice!=='string'||![...roles,'absent'].includes(b.choice))return conflict();
    // Consuming a specific invitation requires the original target, current
    // revision, account incarnation, privacy generation and no prior response.
-   return await rsvpCalendar219(env,a,e.id,revision,b.choice,{starts:e.starts_at,until:a.deadline,invitation:key})?
+   const app=b.choice==='absent'?null:readApplication417(b,e.signup_form);
+   if(b.choice!=='absent'&&(!app||app.signupRevision!==0))return conflict('Open this raid and complete your application before signing up.');
+   return await rsvpCalendar219(env,a,e.id,revision,b.choice,{starts:e.starts_at,until:a.deadline,invitation:key},app??undefined)?
      apiJson({ok:true,account,choice:b.choice}):conflict();
  }
  const list=b.op==='list',send=b.op==='send';

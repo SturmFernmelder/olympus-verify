@@ -11,6 +11,7 @@ import {eventDeliveryChanged} from './community-event-delivery';
 import {eventReminderChanged} from './community-event-reminders';
 import type {CalendarEvent219} from './guild-calendar219';
 import {now} from './db';
+import {offerSql374} from './raid-offers374';
 import {guildSeatStatements335} from './raid-seat-policy335';
 
 export type Target333={cls:string;spec:string;seats:number};
@@ -63,6 +64,7 @@ export async function own333(env:Env,a:GuildActor219,e:CalendarEvent219):Promise
 export type Change333={cls:string;spec:string}|{note:string};
 export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until:number,sr:number,dr:number,c:Change333,labels?:LabelProof354){
  const choice='cls' in c;
+ if(choice&&e.guild_raid&&(!c.cls||!c.spec))return false;
  const prior=choice&&e.seat_policy?await own333(env,a,e):null;
  const recalculate=choice&&e.seat_policy&&(prior?.status!=='yes'||(prior.class_name??'')!==c.cls||(prior.spec??'')!==c.spec);
  if(choice&&((c.cls!==''&&!specs333(c.cls))||(c.spec&&!specs333(c.cls)?.some(s=>s.key===c.spec))))throw Error('Choose a class and specialization from this event.');
@@ -74,6 +76,7 @@ export async function change333(env:Env,a:GuildActor219,e:CalendarEvent219,until
  SELECT e.id,s.discord_id,?6,?7,?8,1 FROM community_event_signups s JOIN community_events e ON e.id=s.event_id
  LEFT JOIN raid_signup_details333 d ON d.event_id=s.event_id AND d.discord_id=s.discord_id
  WHERE e.id=?1 AND e.revision=?2 AND s.discord_id=?3 AND s.rsvp_starts_at=e.starts_at AND s.status IN('yes','tentative') AND s.revision=?4 AND COALESCE(d.revision,0)=?5 AND ?9>${DB_NOW} AND ${future}${unlock}
+ ${choice?`AND NOT ${offerSql374('s','e.starts_at')}`:''}
  ${labels?'AND '+labelFence354(env,'?10','?3'):''}
  ON CONFLICT(event_id,discord_id) DO UPDATE SET ${col},revision=raid_signup_details333.revision+1 WHERE raid_signup_details333.revision=?5`).
  bind(e.id,e.revision,a.id,sr,dr,choice&&c.cls?c.cls:null,choice&&c.spec?c.spec:null,!choice&&c.note?c.note:null,until,...(labels?[JSON.stringify(labels)]:[]));

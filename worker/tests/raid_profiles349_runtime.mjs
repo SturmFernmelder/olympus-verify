@@ -143,7 +143,9 @@ export async function checkProfiles349(env,check,o,r,api,officerCookie,regularCo
       !await db.prepare('SELECT 1 FROM community_event_deliveries WHERE event_id=?1 UNION ALL SELECT 1 FROM community_event_reminders WHERE event_id=?1 UNION ALL SELECT 1 FROM community_event_signups WHERE event_id=?1').bind(made).first()&&
       await db.prepare("SELECT COUNT(*) n FROM community_event_changes WHERE event_id=? AND action='created'").bind(made).first('n')===1&&
       await db.prepare("SELECT COUNT(*) n FROM audit WHERE subject=? AND action='community.event_created'").bind(made).first('n')===1);
-    const duplicate=await preview({slot:'10',start:time(when)});
+    check('a saved profile without notes must supply them before a public scheduling review',
+      await held(()=>preview({slot:'10',start:time(when)})));
+    const duplicate=await preview({slot:'10',start:time(when),details:'Bring an elixir'});
     check('another slot cannot duplicate a scheduled title and instant',await held(()=>run(duplicate))&&await count()===1);
     const remove=(await run('remove:10')).actions[0].value;
     await run(remove);
@@ -174,6 +176,7 @@ export async function checkProfiles349(env,check,o,r,api,officerCookie,regularCo
   }finally{
     await db.batch([
       db.prepare('DELETE FROM site_settings WHERE key GLOB ?').bind(scope),
+      db.prepare("DELETE FROM site_settings WHERE key IN(SELECT 'raid-forum342:'||id FROM community_events WHERE title='Creation profile raid')"),
       db.prepare("DELETE FROM community_event_signups WHERE event_id=?").bind(id),
       db.prepare("DELETE FROM audit WHERE action='community.event_created' AND subject IN(SELECT id FROM community_events WHERE title='Creation profile raid')"),
       db.prepare("DELETE FROM community_event_changes WHERE event_id IN(SELECT id FROM community_events WHERE id=? OR title='Creation profile raid')").bind(id),

@@ -1,3 +1,4 @@
+import {applicationFixture417} from './raid_applications417_runtime.mjs';
 export async function checkInvites395({env,check,api,regularCookie,officerCookie,o,r}){
  const db=env.DB,at=Math.floor(Date.now()/1000);
  const request=(op,body={},cookie=officerCookie,held=false)=>api(cookie,'/raid-planning',
@@ -57,7 +58,7 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
    const self=await good('inbox',{},regularCookie),mine=self.invitations.find(i=>i.id===event);
    check('only recipient sees the personal invitation after login',mine?.suggestedRole==='healer'&&
      !(await good('inbox')).invitations.some(i=>i.id===event));
-   const reply={event,viewer:self.viewer,key:mine.key,choice:held?'absent':'tank'};
+   const reply={event,viewer:self.viewer,key:mine.key,choice:held?'absent':'tank',...(held?{}:applicationFixture417('tank',{signupRevision:0}))};
    check('another account cannot reply', (await request('reply',{...reply,viewer})).status!==200&&!await replies());
    await db.prepare("UPDATE community_events SET revision=revision+1,title='Updated raid' WHERE id=?").bind(event).run();
    check('same-time change invalidates the previous confirmation and retains the invitation without a repeat mention',
@@ -129,7 +130,7 @@ export async function checkInvites395({env,check,api,regularCookie,officerCookie
    const own=await good('inbox'),mine=own.invitations.find(i=>i.id===event);
    check('the test appears only on the owner home page',mine?.suggestedRole==='healer'&&
      !(await good('inbox',{},regularCookie)).invitations.some(i=>i.id===event));
-   const reply={event,viewer:own.viewer,key:mine.key,choice:ping?'healer':'absent'};
+   const reply={event,viewer:own.viewer,key:mine.key,choice:ping?'healer':'absent',...(ping?applicationFixture417('healer',{signupRevision:0}):{})};
    await good('reply',reply);
    const answer=await replyRow();
    check('the owner can '+(ping?'confirm':'decline')+' exactly once without a seat or a new ping',

@@ -1,3 +1,4 @@
+import {readApplication417} from './raid-application417';
 import {confirmSeat374} from './raid-offers374';
 import {manageAssistants373} from './raid-assistants373';
 import {transitionMode356} from './raid-transition356';
@@ -79,7 +80,7 @@ async function currentEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,view:s
      canForum:staff&&e.own===1&&forumEnabled342(env),
      tools,handoff,handoffManager:handoff&&staff&&!manager?.delegated,
      manager:staff,classes:APPLICATION_SPECS_219,targets,assigned,policy:e.seat_policy?checkedSeatPolicy335(JSON.parse(e.seat_policy)):null,
-     questions:form?.questions??[],own:mine&&details?{signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
+     questions:form?.questions??[],own:mine&&details?{status:details.status,signupRevision:mine.signup_revision,detailRevision:details.details_revision,answerRevision:mine.answer_revision,
        cls:details.class_name??'',spec:details.spec??'',note:details.note??'',answers:form?answersForForm338(form,mine.answers_json):[]}:null,
      labels:staff&&e.attendance_editable?attendanceLabels339(e.attendance_labels):null};
  }
@@ -103,7 +104,12 @@ async function writeEvent340(env:Env,a:GuildActor219,e:CalendarEvent219,b:Planne
  if(e.revision!==integer340(b.revision,1))return null;
  const revision=()=>integer340(b.signupRevision,1),detail=()=>integer340(b.detailRevision,0);
  switch(b.action){
-  case 'confirmSeat374':return await confirmSeat374(env,a,e,integer340(b.offerRevision,1))?{confirmed:true}:null;
+  case 'confirmSeat374':{
+   const filling=['character','signupRevision','signupClass','signupSpec','signupAnswers','signupPreference','raidRole'].some(k=>k in b);
+   const app=filling?readApplication417(b,e.signup_form):null;
+   if(filling&&!app)throw new PlannerInput340('Complete your character, role, class, specialization and each raid question before confirming.');
+   return await confirmSeat374(env,a,e,integer340(b.offerRevision,1),a.deadline,app??undefined)?{confirmed:true}:null;
+  }
   case 'assistants373':
     if(e.own!==1||!await retainedRaidOrganizer331(env,a,e,6))return null;
     return manageAssistants373(env,a,e,b);

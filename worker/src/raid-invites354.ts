@@ -1,3 +1,4 @@
+import {continueApplication417} from './raid-application417';
 import {discordDate397} from './raid-server-time394';
 /** Private invitations make a previous roster reusable without treating a
  * previous Yes as consent to a new date. Never contact a player or write a
@@ -112,11 +113,12 @@ export async function invites354(env:Env,a:GuildActor219,e:CalendarEvent219,valu
         const pick=choices[Number(reply[1])];
         if(!pick)throw held();
         const until=await consume('reply:'+reply[1],row);
+        if(e.guild_raid&&pick!=='absent')return continueApplication417(env,e.id,pick);
         if(!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,invitation:row.key.slice(args[3].length)}))throw held();
         return {title,lines:['Saved your '+pick+' RSVP. Seat decisions are separate.'],actions:[home]};
       }
       lines.push('The organizer invited you for '+discordDate397(e.starts_at)+'.'+(choice?' Suggested role · '+choice+'.':''),
-        'Choose your own response. No seat or reminder is assigned. Add your character in signup details.');
+        'Choose your own response. No seat or reminder is assigned. Complete your raid application before submitting.');
       for(const [index,pick] of choices.entries())actions.push({label:'Confirm my '+pick+' RSVP',value:await issue('reply:'+index,row)});
     }
     if(value!=='view')throw held();

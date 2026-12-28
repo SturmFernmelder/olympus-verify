@@ -1,3 +1,4 @@
+import {continueApplication417} from './raid-application417';
 import {discordDate397} from './raid-server-time394';
 /** Personal labels for organizing the roster. A label never changes the
  * underlying class, role, seat policy, attendance or a character proof. */
@@ -305,7 +306,7 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
      lines.push('Choose a backup to keep '+x.spec+' as primary and leave your seat and reserve unchanged.');
    }
    if(!x.sr){
-     lines.push('Confirm your first RSVP for this date. Only your role is submitted. Declare the class and specialization separately. Normal limits apply.');
+     lines.push('Confirm your first RSVP for this date. Complete your class, specialization and character on the raid application. Normal limits apply.');
      for(const [n,pick] of choices.entries())if(roleMatch403(target.role,canonical(pick),pick))
        actions.unshift({label:'Confirm my '+pick+' RSVP',value:await token('reply'+g+'-'+r+'-'+n)});
    }else if(!matches)lines.push('This group requires '+target.role+'. Use the normal signup to change your role first.');
@@ -341,7 +342,16 @@ export async function signupLabels354(env:Env,a:GuildActor219,e:CalendarEvent219
  }
  if(verb==='reply'&&!x.sr){
    const pick=choices[Number(p)];
-   if(!pick||!roleMatch403(target.role,canonical(pick),pick)||!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
+   if(!pick||!roleMatch403(target.role,canonical(pick),pick))throw invalidChoice();
+   if(e.guild_raid){
+     const [auth,person]=await guildActorBatch219(env,a,[
+       env.DB.prepare(`SELECT 1 FROM community_events e WHERE e.id=?1 AND e.revision=?2 AND ?4>unixepoch() AND e.starts_at=?5 AND ${labelFence354(env,'?6','?3')}`)
+         .bind(e.id,e.revision,a.id,until,e.starts_at,JSON.stringify(labels)),
+       env.DB.prepare('SELECT 1 FROM community_event_signups WHERE event_id=?1 AND discord_id=?2').bind(e.id,a.id)]);
+     if(!auth?.results.length||person?.results.length)throw invalidChoice();
+     return continueApplication417(env,e.id,pick);
+   }
+   if(!await rsvpCalendar219(env,a,e.id,e.revision,pick,{until,starts:e.starts_at,labels}))throw invalidChoice();
    return {title:'Signup by category',lines:['Saved your '+pick+' response. Check your actual seat in the roster. Reopen these categories to declare a class and spec.'],actions:[reopen]};
  }
  if(verb!=='class'||!x.sr||!target.cls||!matches||

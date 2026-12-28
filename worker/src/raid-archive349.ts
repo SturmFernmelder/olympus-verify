@@ -89,7 +89,7 @@ async function post(env:Env,s:Snapshot):Promise<Forum|null>{
     if(!q||q.revision!==s.revision||q.starts!==s.starts_at||q.retain!==s.retain||!idOk(q.nonce)||
        !Number.isSafeInteger(q.due)||q.due<=0||q.due>s.starts_at-300||!await forumApproval349(env,s,q))return null;
     if(q.state==='posted'&&q.due<=now()&&snow343(q.threadId)&&q.threadId===q.messageId)return q;
-    if(q.state==='queued'&&q.due>now()-1800&&q.threadId===undefined&&q.messageId===undefined&&
+    if(q.state==='queued'&&(q.calendar417===true?s.starts_at>now():q.due>now()-1800)&&q.threadId===undefined&&q.messageId===undefined&&
        (q.series===undefined||q.series===s.series&&q.seal===s.publication))return q;
   }catch{/* No unsigned fallback. */}
   return null;

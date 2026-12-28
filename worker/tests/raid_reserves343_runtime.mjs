@@ -1,3 +1,4 @@
+import {rsvpFixture417} from './raid_applications417_runtime.mjs';
 import {softRes355,reserve343} from '../src/raid-reserves343';
 import {readCalendar219,rsvpCalendar219} from '../src/guild-calendar219';
 import {changeOwnSignup330} from '../src/raid-event-tools330';
@@ -79,7 +80,7 @@ export async function checkReserves343(env,check,o,r){
    const preference=async setting=>changeOwnSignup330(env,r,e,(await own()).signup_revision,setting);
    const setClass=async cls=>{
      const {signup_revision:sr,details_revision:dr}=await own();
-     return change333(env,r,e,r.deadline,sr,dr,{cls,spec:''});
+     return change333(env,r,e,r.deadline,sr,dr,{cls,spec:cls==='mage'?'fire':'arms'});
    };
    const form={questions:['Can you attend?'],emoji:{}};
    await db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,NULL,'updated',?,?)")
@@ -106,7 +107,7 @@ export async function checkReserves343(env,check,o,r){
    check('a real RSVP withdrawal clears the class and item',
      await rsvpCalendar219(env,r,id,e.revision,'absent')&&!(await status()).results.length&&!(await own()).class_name);
    check('returning after withdrawal and declaring the same class never restores the old item',
-     await rsvpCalendar219(env,r,id,e.revision,'ranged')&&await setClass('mage')&&
+     await rsvpFixture417(env,r,id,e.revision,'ranged',{character:name})&&await setClass('mage')&&
      !(await status()).results.length&&(await run(r)).form);
    await save();
    check('changing class and switching back cannot restore an earlier item',
@@ -116,7 +117,9 @@ export async function checkReserves343(env,check,o,r){
    check('a verified signup character can be selected and its class declared',await preference({guid})&&await setClass('mage'));
    await save();
    check('selecting the same character keeps the item while changing characters and back clears it',
-     await preference({guid})&&(await status()).results.length===1&&await preference({guid:alt})&&await preference({guid})&&
+     await preference({guid})&&(await status()).results.length===1&&!await preference({guid:alt})&&
+     await rsvpFixture417(env,r,id,e.revision,'ranged',{character:'Test Alt'})&&
+     await rsvpFixture417(env,r,id,e.revision,'ranged',{character:name})&&
      await setClass('mage')&&!(await status()).results.length&&(await run(r)).form);
    await db.prepare("INSERT INTO community_event_changes(event_id,actor,action,at,fields) VALUES(?,?,'updated',?,?)").bind(id,erase,now,fields).run();
    await db.batch(communityScopedEraseStatements(env,erase,['events']));

@@ -73,7 +73,7 @@ export async function checkAvailability331(base,check,organizer,regular){
  check('choosing a tied date previews it in local Discord time and UTC without scheduling or copying votes',previews.every((v,i)=>v.content.includes('<t:'+future[i]+':F>')&&v.content.includes('UTC')&&v.content.includes('tied'))&&
    (await base.DB.prepare("SELECT COUNT(*) n FROM community_events WHERE title='Final poll raid'").first()).n===0);
  const forms=previews.map(v=>modal(a,button(v,'Schedule selected date…')));
- const submitDate=(idx,consent='SCHEDULE')=>run(a,{...form(a,forms[idx],{title:'Final poll raid',minutes:'120',consent}),id:'80000000000003360'+idx});
+ const submitDate=(idx,consent='SCHEDULE')=>run(a,{...form(a,forms[idx],{title:'Final poll raid',minutes:'120',capacity:'20',details:'Meet outside.',consent}),id:'80000000000003360'+idx});
  await fixture('noresults');const unavailable=await rejected(()=>submitDate(0));await fixture('novotes');
  const empty=await track(a,'Progression'),zeroHeld=await rejected(()=>submitDate(1));
  await fixture('normal');
@@ -91,12 +91,13 @@ export async function checkAvailability331(base,check,organizer,regular){
  const previous=await track(a,'Farm'),oldMenu=picker(previous);
  const draft=await select(a,oldMenu.custom_id,oldMenu.options[0].value);
  const oldConfirm=modal(a,button(draft,'Schedule selected date…'));
- const confirm=()=>run(a,form(a,oldConfirm,{title:'Held outdated date',minutes:'120',consent:'SCHEDULE'}));
+ const confirm=()=>run(a,form(a,oldConfirm,{title:'Held outdated date',minutes:'120',capacity:'20',details:'Meet outside.',consent:'SCHEDULE'}));
  const priorAdmins=cfg.SITE_ADMINS;cfg.SITE_ADMINS='';
  let lostStaff;try{lostStaff=await rejected(confirm);}finally{cfg.SITE_ADMINS=priorAdmins;}
  const newPoll=modal(a,button(previous,'Propose dates…'));
  await run(a,form(a,newPoll,f));
  check('expired organizer authority or a newer poll on the same track invalidates the unconfirmed private draft',
    lostStaff&&await rejected(confirm)&&(await base.DB.prepare("SELECT COUNT(*) n FROM community_events WHERE title='Held outdated date'").first()).n===0);
+ await base.DB.prepare("DELETE FROM site_settings WHERE key='raid-forum342:'||?").bind(event.id).run();
  for(const r of old.results)await base.DB.prepare('UPDATE characters SET verified_at=?2 WHERE guid=?1').bind(r.guid,r.verified_at).run();
 }

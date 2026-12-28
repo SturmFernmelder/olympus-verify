@@ -92,12 +92,12 @@ export async function signupUi333(env:Env,a:GuildActor219,i:Interaction):Promise
   if(c.act==='class'){
    const n=Number(selected(i)),key=classes333[n-1];if(!Number.isInteger(n)||!key)throw Error('Choose a listed class.');
    if(c.sr!==mine.signup_revision||c.dr!==mine.details_revision)throw Error('Your signup changed. Reopen the current class picker.');
-   rows.push(select(privateId('pick',n),'Choose your '+cap(key)+' specialization',[{label:'Class only',value:'any'},...specs333(key)!.map(v=>({label:v.label,value:v.key}))]));
+   rows.push(select(privateId('pick',n),'Choose your '+cap(key)+' specialization',[...(e.guild_raid?[]:[{label:'Class only',value:'any'}]),...specs333(key)!.map(v=>({label:v.label,value:v.key}))]));
   }
  }
  const buttons:Button[]=[];if(open)buttons.push(btn(mine.note?'Replace organizer note…':'Add organizer note…',privateId('notef')));
  if(mine.note)buttons.push(btn('Clear my note',privateId('clear')));
- if(mine.class_name)buttons.push(btn('Clear my class',privateId('unclass')));
+ if(mine.class_name&&!e.guild_raid)buttons.push(btn('Clear my class',privateId('unclass')));
  rows.push(row(...buttons,back));
  if(e.seat_policy&&message){const result=await seatOutcome335(env,a,e.id);if(result)message+=' '+result;}
  return {content:message||undefined,embeds:[{title:'Your raid signup details',description:summary(t),fields:[

@@ -214,8 +214,8 @@ export async function scheduleModal380(env:Env,i:Interaction,a:GuildActor219){
       field('title','Raid title',80,true,value('Raid title')?restoreText(value('Raid title')!):e?.title),
       field('starts','Local start · YYYY-MM-DD and time',40,true,start??(e&&editStart(e,zone)),'2027-01-08 8:00 PM or 2027-01-08 20:00'),
       field('minutes','Duration in minutes (15–720)',3,true,value('Minutes')??(e&&String(e.duration_min))),
-      ...(e?[]:[field('capacity','Roster size (1–100, optional)',3,false,seats==='Uncapped'?undefined:seats)]),
-      field('details','Public notes (Discord Events and posts)',500,false,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
+      ...(e?[]:[field('capacity','Roster seats (1–100)',3,true,seats==='Uncapped'?undefined:seats)]),
+      field('details','Public notes (Discord Events and posts)',500,!e,value('Raid title')?restoreText(value('Preparation notes')??''):e?.details)
     ]}};
 }
 
@@ -230,7 +230,7 @@ function input(fields:Record<string,unknown>,event?:CalendarEvent219){
     throw Error('Enter a duration of 15–720 whole minutes.');
   const seats=event?event.capacity:capacity==null||capacity===''?null:Number(capacity);
   if(!event&&seats!==null&&(!/^\d{1,3}$/.test(String(capacity))||seats<1||seats>100))
-    throw Error('Choose 1–100 seats or leave the roster size blank.');
+    throw Error('Choose 1–100 roster seats.');
   return {title,details,minutes:Number(minutes),capacity:seats};
 }
 
@@ -310,6 +310,7 @@ function writtenDate388(text:string, start:number, end:number) {
 export async function previewRaid380(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone?:string):Promise<HubAnswer222>{
   return preview(env,a,i,fields,zone??await defaultZone(env,a),{until:a.deadline,id:'-',revision:0});
 }
+const publication417='Public raids open a signup thread in #raid-signups, appear on Olympus and in Discord Events, and alert everyone once in #raid-announcements.';
 async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<string,unknown>,zone:string,source:Scope,extra:DraftFields=[]):Promise<HubAnswer222>{
   if(i.guild_id!==a.guild||![2,5].includes(i.type)||!/^[1-9]\d{16,19}$/.test(i.id))throw expired();
   // A corrected zone reuses the draft's identity, even across new modal submits.
@@ -324,6 +325,11 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
     {name:'Seats',value:String(v.capacity??'Uncapped'),inline:true},
     ...(v.details?[{name:'Preparation notes',value:escapeText(v.details)}]:[]),...options];
   const title={name:'Raid title',value:escapeText(v.title)};
+  if(!e&&(!v.capacity||!v.details.trim())){
+    const start=choices.length===1?localLabel380(choices[0],zone):String(fields.starts);
+    return picker(env,a,scope,zone,'',0,'Add roster seats and public raid notes before confirming. Choose Use zone to finish the form.',
+      [title,{name:'Local start',value:start,inline:true},...details]);
+  }
   if(!choices.some(at=>allowed(at,e))){
     const reason=!choices.length?'The clocks skip that time in '+zone+'.':dateError().message;
     if(/(Z|[+-]\d\d:\d\d)$/.test(String(fields.starts)))throw dateError();
@@ -335,7 +341,7 @@ async function preview(env:Env,a:GuildActor219,i:Interaction,fields:Record<strin
   const card:GuildEmbed219={...raidTheme357(raidIcon357(v.title)),color:palette357.gold,
     title:e?'Review changes to your raid':'Review your raid',
     description:(fold?'This hour repeats. Choose which occurrence to schedule.\n':'Discord shows the start in each viewer’s time zone.\n')+
-      time+'\n'+(e?'Editing cancels any scheduled one-hour reminder.':'Confirm to add a public raid to Discord Events and alert everyone once in #raid-announcements. Staff previews and tests skip both.'),
+      time+'\n'+(e?'Editing cancels any scheduled one-hour reminder.':publication417+' Staff previews, pilots and tests skip public delivery.'),
     footer:{text:'Confirm only after checking the date, time zone and roster size.'},
     fields:[title,
       {name:'Local start',value:localLabel380(choices[0],zone)+(choices[0]%60?':'+secondsToIso(choices[0]).slice(17,19):''),inline:true},
@@ -376,7 +382,7 @@ async function review381(env:Env,a:GuildActor219,scope:Scope,card:GuildEmbed219,
     if(current.destinations.length)parts.push(row({type:3,custom_id:await id('zn'),placeholder:'Choose a posting channel',min_values:1,max_values:1,
       options:current.destinations.map(c=>({label:c.name.slice(0,100),value:c.id}))}));
     parts.push(row(button('Role targets…',await id('zg')),button('Reset raid options',await id('zo'))));
-    card.footer={text:(settings381(card).postId===STAFF_PREVIEW381?'#raid-leads preview selected. No automatic announcement or Discord event.':'Signup threads remain separate. You can preview one after saving.')+
+    card.footer={text:(settings381(card).postId===STAFF_PREVIEW381?'#raid-leads preview selected. No public delivery.':'Confirm to schedule. Signups share one roster on Discord and Olympus.')+
       (!current.rooms.length?' No accessible rooms found.':'')};
   }
   parts.push(row(...buttons));
@@ -441,16 +447,15 @@ async function confirm(env:Env,a:GuildActor219,i:Interaction,s:Scope,j:number){
     if(!saved||saved.revision!==e.revision+1||saved.starts_at!==at)throw Error('The raid changed. Check /raid list before editing again.');
   }else {
     const options=settings381(card);
-    if(!fits381(options,draft.capacity))throw expired();
+    if(!fits381(options,draft.capacity)||!card.description?.includes(publication417)||!draft.capacity||!draft.details.trim())throw expired();
     saved=await createCalendar219(env,a,{...draft,starts,...options},undefined,s);
     postId=options.postId??FOREVER_RAID_SIGNUPS;
   }
-  // These existing routes open private previews. The publication decision is
-  // separate from creating the calendar event, even on an idempotent replay.
+  // This control inspects the original receipt. Never re-enroll a timer here.
   const open=(label:string,action:string)=>button(label,['r222',a.id,a.deadline,action,saved.id,saved.revision,1].join(':'),1);
-  const shortcut=postId===FOREVER_RAID_SIGNUPS?open('Preview signup post','forum'):
+  const shortcut=postId===FOREVER_RAID_SIGNUPS?open('Signup post status','forum'):
     postId===STAFF_PREVIEW381?open('Preview for raid leads','leadpeek'):null;
-  return {content:e?(e.guild_raid&&e.starts_at!==at?'Raid moved. Earlier replies are saved. Players need to RSVP again for the new time.':'Raid updated. Check any existing reminders.'):postId===STAFF_PREVIEW381?'Staff preview scheduled. Automatic announcements and Discord Events are off for this date.':'Raid scheduled. Olympus checks for an existing Discord event and announcement before publishing.',
+  return {content:e?(e.guild_raid&&e.starts_at!==at?'Raid moved. Earlier replies are saved. Players need to RSVP again for the new time.':'Raid updated. Check any existing reminders.'):postId===STAFF_PREVIEW381?'Staff preview scheduled. Automatic announcements and Discord Events are off for this date.':'Raid scheduled on Olympus. '+publication417,
     embeds:[await raidDetail381(env,a,saved,siteMemberLink(destination(env)!.host,'community/calendar/'+saved.id))],
     components:[row(open('Open raid','event'),...(shortcut?[shortcut]:[]),
       button('Raid hub',['r222',a.id,a.deadline,'hub','-',0,1].join(':')))]};
