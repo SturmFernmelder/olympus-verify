@@ -22,6 +22,7 @@ import { audit, now } from "./db";
 import { DiscordError, rest } from "./discord";
 import { guildSeats, memberSeats } from "./guild-seats";
 import { apiJson, appOut, avatarUrl, BOARD_COUNTS, boardCountCache, choicesOf, currentUser, readSession, forgetBoardCounts, isSiteAdmin, labelOf, ON_BOARD, PAGE_VERSION, parseAnswers, rateLimited, readJson, ROLE_OF_FIRST, sameOrigin, searchMembers, shownName, sign, UNDER_ROLE, verify, type AppRow, type Found, type SiteUser } from "./site-core";
+import { raidSessionScope418 } from './raid-read418';
 import {
   AVAIL_HEX,
   availBits,
@@ -149,7 +150,7 @@ export async function handleApi(request: Request, env: Env, path: string, waitUn
   const decisionOrigin=membershipDecisionOrigin(request);
   let decisionAuth:Awaited<ReturnType<typeof authenticateMembershipDecision>>=null;
   try{if(decisionOrigin)decisionAuth=await authenticateMembershipDecision(decisionOrigin,env);}catch(e){if(e instanceof MembershipDecisionForbidden)return apiJson({error:'forbidden',message:'This action requires a site administrator.'},403);if(e instanceof MembershipDecisionHeld)return apiJson({error:e.code},409);throw e;}
-  const user = decisionOrigin?decisionAuth?.user??null:await currentUser(env, request);
+  const user = decisionOrigin ? decisionAuth?.user ?? null : await currentUser(env, request, raidSessionScope418(path));
   if (!user) return apiJson({ error: "signed_out", message: "You are signed out. Sign in with Discord again." }, 401);
   if (m !== "GET" && m !== "HEAD" && !sameOrigin(request)) return apiJson({ error: "bad_origin", message: "Refused: that request did not come from this page." }, 403);
   const originalSession=decisionOrigin?decisionAuth?.session??null:await readSession(env,request);if(!originalSession)return apiJson({error:'signed_out'},401);

@@ -8870,7 +8870,13 @@
       }catch(err){
         if(!live())return;
         if(codeOf(err)==="stale_revision")await reload("The raid or your answer changed. Review the current start time and seat before trying again.");
-        else if(uncertain(err))await reload("The reply was lost. Check your current seat below before taking any further action.");
+        else if(err?.status===503){
+          // .418. A busy proof read can affect both the POST and its immediate
+          // calendar readback. Space them apart and never resubmit the answer.
+          note.textContent="Olympus is busy. Checking your current seat…";
+          await new Promise(resolve=>setTimeout(resolve,650+Math.floor(Math.random()*200)));
+          if(live())await reload("Your reply could not be confirmed. Check your current seat below before taking any further action.");
+        }else if(uncertain(err))await reload("The reply was lost. Check your current seat below before taking any further action.");
         else check(explain(err,"This offer may have changed. Check your seat again."));
       }
     }
