@@ -1,5 +1,13 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .420 — Calendar replies, sign-in and event help · 28 December 2026
+
+- On a moved test date, compare the calendar list, agenda and event summary with the roster. Check that earlier Yes, Tentative and No replies appear once under the previous time. Verify current Yes roles, confirmed roles and held places separately.
+- Review upcoming Forever dates in the private raid hub. The title should open the same event, with raid readiness guidance for raids and reservation help for community events. Verify moved dates still ask for a fresh reply, closed dates offer no new signup, and cancelled or past cards omit the new guidance. Compare the roster and deadline against the same date. No change to public posts, reminders or saved replies.
+- Check the normal sign-in page and an event return link. For a missing membership, incomplete screening or denied entry, verify the guidance points to Olympus Forever #tickets and names Verification or guild help. Confirm the destination as a member without creating a ticket. Keep sign-in URLs and codes private.
+- Check that only the two existing refusal pages with account data controls retain that privacy link. Test the separate login and privacy redirects on the canonical host with approved test accounts. No change to eligibility, Discord callbacks, permissions, storage or configuration.
+- Release the Worker and matching assets together, preserving the .418 reliability changes, .419 database improvements and current bindings. No new migration or command registration. If the totals or help links are incorrect, restore the reviewed .419 Worker and matching assets with their bindings intact.
+
 ## Build .419 — Shared D1 workload · 28 December 2026
 
 - Use D1 Insights to compare query duration per call, reads and volume by query shape. The 24-hour sample before rollout attributed most measured time to repeated physical catalogue proofs, roster guards, role observation history and rank selection. Sampling and overlapping background work cannot identify the exact query that caused an individual refusal.

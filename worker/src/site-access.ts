@@ -30,9 +30,13 @@ const FLASH: Record<string, string> = {
 };
 
 export function siteSignIn(request: Request, status = 200, flash?: string, cookies: string[] = [], animation = false, preview?:EventPreview393): Response {
-  const privacyLink = flash === 'denied' || flash === 'not_member'
-    ? ' <a href="/privacy/access">Connect to your account data</a>.' : '';
-  const note = flash && Object.hasOwn(FLASH, flash) ? `<p role="status">${FLASH[flash]}${privacyLink}</p>` : '';
+  const refused = flash === 'denied' || flash === 'not_member';
+  const accountHint = flash === 'not_member' ? ' Already joined? Check that you used the same Discord account.' : '';
+  const support = refused || flash === 'pending'
+    ? '<p>For sign-in help, open <a href="https://discord.com/channels/1578862258392408185/1578862260858654773" rel="noreferrer">Olympus Forever #tickets</a> and choose <strong>Verification or guild help</strong>. Keep codes and sign-in links private.</p>' : '';
+  const privacy = refused ? '<p>Use <a href="/privacy/access">account data controls</a> only for privacy requests.</p>' : '';
+  const note = flash && Object.hasOwn(FLASH, flash)
+    ? `<p role="status">${FLASH[flash]}${accountHint}</p>${support}${privacy}` : '';
   // Direct owner answer, 23 Oct 2026: approved .173 stills remain the default.
   // The optional animation is a client-model render, not a publisher-issued video.
   // Owner ruling of 13 Nov 2026 (CL2-074): browsers that support WebP load the same stills as WebP copies
