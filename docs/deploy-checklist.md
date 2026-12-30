@@ -1,5 +1,11 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .423 — Discord raid groups · 30 December 2026
+
+- Run the isolated Workerd/D1 Discord group and crew tests and the website raid planner checks. Verify the assigned date, current organizer authority, private component origin, expiration, generation conflicts, capacity and confirmed-seat rules. Verify shared website placements, audit and unchanged replies for moves, swaps and unassignment.
+- Live verification opens **Roster & groups → Manage groups** for each requested raid. Inspect the current counts and controls and compare the signups and journal without selecting any member or confirming a change. The public signup post retains its existing silent refresh. No new commands, settings, dependencies or database objects.
+- For rollback use the previous qualified Worker with matching assets, tree and current bindings. Retain existing groups, replies and decisions in D1. Check PRIME quarantine protection before reverting to an earlier build than .422.
+
 ## Build .422 — Forever member quarantine · 28 December 2026
 
 - Run `node tests/forever_guild_access_workerd.cjs` in `worker/`. Use the synthetic Discord members and local D1 to check the listing, both member reads, post-write race, fresh grant after release and loss of source standing. Keep the existing bot-wide hold and manual roles intact.

@@ -46,14 +46,15 @@ export const currentGroups376 = (env: Env) => `
     FROM seats376 s JOIN community_events e ON e.id=?1
   )`;
 
-// Reuse /events/decide's organizer and session fences. Commit a whole swap
+// .423: ?8 onward belongs to the calling surface's authority proof. A
+// Discord actor cannot borrow a browser session. Commit a whole swap
 // against one calendar revision and one roster generation. No RSVP, decision,
 // offer, deadline or Discord publication revision is modified.
 export function groupStatements376(env: Env, open: string, fence: string, edit: {
   eventId: string; nonce: string; revision: number; entries: Placement[]; actor: string; at: number;
-  generation: number; staff: number; session: number; expires: number; proof: readonly string[];
+  generation: number; proof: readonly (string | number)[];
 }) {
-  const { eventId, nonce, revision, entries, actor, at, generation, staff, session, expires, proof } = edit;
+  const { eventId, nonce, revision, entries, actor, at, generation, proof } = edit;
   const body = JSON.stringify(entries);
   const submitted = `submitted376 AS MATERIALIZED (
     SELECT r.discord_id, json_extract(j.value,'$.groupNumber') AS target
@@ -71,7 +72,7 @@ export function groupStatements376(env: Env, open: string, fence: string, edit: 
         AND (SELECT COUNT(*) FROM groups376 JOIN submitted376 USING(discord_id))=json_array_length(?4)
         AND NOT EXISTS(SELECT party FROM proposed376 WHERE party IS NOT NULL GROUP BY party
           HAVING COUNT(*)>${size("party")})`)
-      .bind(eventId, nonce, revision, body, actor, at, generation, staff, session, expires, ...proof),
+      .bind(eventId, nonce, revision, body, actor, at, generation, ...proof),
     env.DB.prepare(`WITH ${submitted}
       INSERT INTO community_event_changes(event_id,action,actor,at,fields)
       SELECT e.id,'updated',s.discord_id,?3,json_array('raidGroup376',e.starts_at,s.decision_revision,a.target)

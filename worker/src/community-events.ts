@@ -1527,7 +1527,7 @@ export async function decideRoster(request: Request, env: Env, ctx: CommunityCon
       if (!groups) throw new Bad("invalid_groups");
       const saved = await admitted(env, ctx, groupStatements376(env, open, fence, {
         eventId, nonce, revision: revisionOf(body.revision, 1), entries: groups, actor: me, at: t,
-        generation: revisionOf(body.signupGeneration, 0), staff, session: s.sessionVersion, expires: s.expiresAt, proof: war.values,
+        generation: revisionOf(body.signupGeneration, 0), proof: [staff, s.sessionVersion, s.expiresAt, ...war.values],
       }));
       if (saved !== FENCE_REFUSED) return apiJson({ saved: true });
       const withdrawn = await withdrawnAppointment(env, ctx, viewer, creator, async () => ({}));

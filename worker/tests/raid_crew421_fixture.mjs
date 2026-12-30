@@ -64,7 +64,7 @@ export default {async fetch(_request,{DB}){
   const menu=(id,event=future)=>click(id,{type:2,custom_id:['r222',id,at+145,'manage',event,1,1].join(':')});
   const view=(id,event=future)=>click(id,{type:2,custom_id:['r222',id,at+145,'event',event,1,1].join(':')});
   const first=await menu(owner);
-  const expected=['Leader & assistants','Invite past raiders','Assignments & waitlist','One reminder…','Record attendance',
+  const expected=['Manage groups','Leader & assistants','Invite past raiders','Assignments & waitlist','One reminder…','Record attendance',
     'Lock attendance…','Recurring series','Edit event…','Cancel event…','Announcement','Signup deadline…','Export roster (.csv)',
     'Close signups now','Signup post','Event details','View roster','Composition & history','Raid operations'];
   for(const label of expected)get(first,label);
