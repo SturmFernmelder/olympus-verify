@@ -38,6 +38,7 @@ import { editGuildRaid330,setGuildSignupDeadline332,setGuildSignupPause341 } fro
 import { siteMemberLink } from './site-return';
 import { decideRaidSignup307, raidOrganizerFence307, raidAssignmentChoices307, retainedRaidOrganizer331 } from './guild-roster-decisions307';
 import { creatorKind394 } from './creator-edit394';
+import {isGroupMenu423,groupMenu423,groupButton423} from './raid-group-menu423';
 import {isCrew421,crew421,crewButtons421} from './raid-crew421';
 import { assistant373 } from './raid-assistants373';
 
@@ -100,7 +101,7 @@ function modalFields(i:Interaction,keys:readonly string[],limit=500){
 /** Modals must be the initial response, rather than a deferred edit. Opening a
  * form never creates an event or authorizes a public reminder. */
 export function raidModal222(i:Interaction,a:GuildActor219,attendancePreset?:string):unknown|null {
- if(i.type!==3||isConfirm374(i)||isSchedule380(i)||isCrew421(i))return null;
+ if(i.type!==3||isConfirm374(i)||isSchedule380(i)||isCrew421(i)||isGroupMenu423(i))return null;
  if(i.data?.custom_id?.startsWith('r222:creator354:')||i.data?.custom_id?.startsWith('r222:signup381:')||i.data?.custom_id?.startsWith('r222:offer417:'))return null;
  if(isQuestion338(i)||isApplication417(i))return null;
  if(isSeries336(i))return seriesModal336(i,a);
@@ -165,6 +166,7 @@ async function searchResults357(env:Env,a:GuildActor219,query:string):Promise<Hu
    description:(more?'Narrow the search or enter the exact event ID.\n':'')+help}],components};
 }
 export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<HubAnswer222>{
+ if(isGroupMenu423(i))return groupMenu423(env,a,i);
  if(isCrew421(i))return crew421(env,a,i);
  if(isSchedule380(i))return continueRaid380(env,a,i);
  if(isPoint339(i))return pointsHub339(env,a,i);
@@ -609,6 +611,8 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
   }
   if(a.guild===OLYMPUS_FOREVER_ID){
     const op=button('Raid operations',cid(a,'raidops',event),1);
+    const group=manager&&event.guild_raid===1&&event.status==='scheduled'&&event.starts_at>now()
+      ?await groupButton423(env,a,event):null;
     if(manager&&p.action!=='roster'){
       // Start with the member controls and common organizer actions. Keep
       // publishing, pause, cancellation and other tools behind one explicit
@@ -619,23 +623,36 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
       const action=(b:Button222)=>b.custom_id?.split(':')[3];
       const manage=['manage','closesign','resumesign','setcutoff'].includes(p.action);
       if(manage){
-        const tools=[...await crewButtons421(env,a,event),...controls];
+        const tools=[...await crewButtons421(env,a,event),...(group?[group]:[]),...controls];
         const rows:HubRow222[]=[];
         for(let i=0;i<tools.length;i+=4)rows.push(row(...tools.slice(i,i+4)));
         rows.push(row(button('Event details',cid(a,'event',event)),button('View roster',cid(a,'roster',event)),button('Composition & history',cid(a,'overview',event)),op));
         return {content:note||undefined,embeds,components:rows};
       }
       const keep=controls.filter(b=>['assign','edit','forum','opsview'].includes(action(b)??''));
-      return {content:note||undefined,embeds,components:[...memberRows,row(...details),
-        row(...keep,button('Organizer tools',cid(a,'manage',event)),op)]};
+      const tools=button('Organizer tools',cid(a,'manage',event));
+      // Roster & groups opens this private view from the signup post. Keep
+      // secondary publishing controls in Organizer tools on a full row.
+      // Ordinary event details lead to the same editor through View roster.
+      if(group&&starter){
+        const compact=keep.filter(b=>['assign','edit'].includes(action(b)??''));
+        compact.splice(1,0,group);
+        return {content:note||undefined,embeds,components:[...memberRows,row(...details),row(...compact,tools,op)]};
+      }
+      const actions=keep.length>3?[row(...keep),row(tools,op)]:[row(...keep,tools,op)];
+      return {content:note||undefined,embeds,components:[...memberRows,row(...details),...actions]};
     }
-    const spare=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
-    if(spare)spare.components.push(op);
-    else if(components.length<5)components.push(row(op));
-    else {
-      // On a full card, keep hub navigation one click inside Raid operations.
-      const detailRow=components.find(r=>r.components.includes(details[0]!))!;
-      detailRow.components[details.length-1]=op;
+    // Roster pages can include both pagination and a full officer row.
+    // Preserve the edit and signup controls even on a saturated card.
+    for(const extra of group?[group,op]:[op]){
+      const slot=components.find(r=>r.components[0]?.type===2&&r.components.length<5);
+      if(slot)slot.components.push(extra);
+      else if(components.length<5)components.push(row(extra));
+      else {
+        const detailRow=components.find(r=>r.components.includes(details[0]!))!;
+        // Hub and overview are still available through Event details.
+        detailRow.components[extra===op?details.length-1:1]=extra;
+      }
     }
   }
  }else{

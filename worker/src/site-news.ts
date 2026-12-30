@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".423", date: "2026-12-30", lines: [
+    "In Discord, open Roster & groups and choose Manage groups to place confirmed raiders, swap two players or clear a group assignment. The website shares the same groups.",
+    "Organizers, appointed raid leaders and assistants review each change before saving. Everyone keeps their seat.",
+  ]},
   {build: ".422", date: "2026-12-28", lines: [
     "The PRIME role sync pauses grants when it sees Quarantine on an Olympus Forever member. After release, a later check verifies eligibility again.",
   ]},
