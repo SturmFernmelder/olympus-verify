@@ -631,9 +631,14 @@ export async function raidHub222(env:Env,a:GuildActor219,i:Interaction):Promise<
       }
       const keep=controls.filter(b=>['assign','edit','forum','opsview'].includes(action(b)??''));
       const tools=button('Organizer tools',cid(a,'manage',event));
-      // Keep the public card's private view short. Preserve Signup post and
-      // Raid operations on busy dates without overflowing Discord's 5x5 grid.
-      if(group)keep.splice(1,0,group);
+      // Roster & groups opens this private view from the signup post. Keep
+      // secondary publishing controls in Organizer tools on a full row.
+      // Ordinary event details lead to the same editor through View roster.
+      if(group&&starter){
+        const compact=keep.filter(b=>['assign','edit'].includes(action(b)??''));
+        compact.splice(1,0,group);
+        return {content:note||undefined,embeds,components:[...memberRows,row(...details),row(...compact,tools,op)]};
+      }
       const actions=keep.length>3?[row(...keep),row(tools,op)]:[row(...keep,tools,op)];
       return {content:note||undefined,embeds,components:[...memberRows,row(...details),...actions]};
     }

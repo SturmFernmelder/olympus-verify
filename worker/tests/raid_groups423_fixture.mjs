@@ -89,12 +89,13 @@ export default {async fetch(_request,{DB},ctx) {
   }
   const forum=id=>click(id,{type:2,custom_id:'r222:signup381:'+raid+':1:view'},undefined,0);
   const detail=(id,event=raid)=>click(id,{type:2,custom_id:['r222',id,at+145,'event',event,1,1].join(':')});
+  const roster=async (id,event=raid)=>click(id,control(await detail(id,event),'View roster'));
   const card=await forum(assistant);
   const first=await click(assistant,control(card,open));
-  check('the real signup card opens an empty private editor with no choices or save', !has(first,choose)&&!has(first,'Save move')&&
+  check('the real signup card opens an empty private editor with no choices or save', card.components.length<=3&&!has(first,choose)&&!has(first,'Save move')&&
     /confirm/i.test(JSON.stringify(first))&&!(await web()).groupSeats.length);
   check('ordinary members and assistants on a different date have no editor',
-    !has(await forum(player(1)),open)&&!has(await detail(assistant,other),open));
+    !has(await forum(player(1)),open)&&!has(await roster(assistant,other),open));
   // 26 confirmed seats force a second page. Never expose a provisional offer,
   // an old reply, a waitlist entry or a retiring account as a movable raider.
   await db.batch([
@@ -110,7 +111,7 @@ export default {async fetch(_request,{DB},ctx) {
   check('the website sees only 26 accepted current replies',initial.groupSeats.length===26&&initial.event.canEditGroups);
   await saveWeb(initial,Array.from({length:10},(_,i)=>place(initial,i+1,i<5?1:2)));
   const seeded=await web(),version=seeded.event.signupGeneration;
-  const list=async id=>click(id,control(await detail(id),open));
+  const list=async id=>click(id,control(await roster(id),open));
   const select=async (id,page,n)=>{
     if(option(page,choose,n)===undefined&&has(page,'Next'))page=await click(id,control(page,'Next'));
     const value=option(page,choose,n);
@@ -177,7 +178,7 @@ export default {async fetch(_request,{DB},ctx) {
   const revoked=control(await reviewMove(assistant,14,3),'Save move');
   await grant(assistant,['raidAssistant373',0]).run();
   await click(assistant,revoked);
-  check('revocation after review rejects the write',await generation()===version+5&&!has(await detail(assistant),open));
+  check('revocation after review rejects the write',await generation()===version+5&&!has(await roster(assistant),open));
   const audit=await db.prepare("SELECT actor FROM audit WHERE subject=? AND action='community.raid_groups' ORDER BY rowid").bind(raid).all();
   check('successful edits record the editor and never modify an RSVP, offer or attendance',
     JSON.stringify(audit.results.map(r=>r.actor))===JSON.stringify([owner,owner,leader,assistant,owner,owner])&&
