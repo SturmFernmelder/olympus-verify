@@ -1,4 +1,4 @@
-import { nativeMembershipSourceSql, nativeMembershipSourceMatches, qualifiedNativeSnapshotSource, nativeRankTableFromSource, nativeRankSchemeForCanonical, nativeRankSchemeByProfile, STEWARD_NATIVE_PROFILE, STEWARD_RANK_DIGEST, type NativeRankScheme } from './native-rank-schemes';
+import { nativeMembershipSourceSql, nativeMembershipSourceMatches, qualifiedNativeSnapshotSource, nativeRankTableFromSource, nativeRankSchemeFromSource, nativeRankSchemeForCanonical, nativeRankSchemeByProfile, STEWARD_NATIVE_PROFILE, STEWARD_RANK_DIGEST, COGM_NATIVE_PROFILE, COGM_RANK_DIGEST, type NativeRankScheme } from './native-rank-schemes';
 import { sealPromotionIntent, readPromotionIntent, continuationAdmitted, type PromotionIntent } from './promotion-intent-directive';
 import { captureCanonicalRankConfig233, currentDirectiveCanonicalPolicy233, currentOriginalCanonicalPolicy233, canonicalNativeRole233 } from './canonical-ranks233';
 /** Read-only launch operations view. Existing Native roster/links; no new storage or queue writes. */
@@ -126,7 +126,17 @@ async function readSelectionCursor276(raw:string,secret:string,selection:BatchSe
     ||!Array.isArray(v.roleReads)||v.roleReads.length>LAUNCH_ROLE_PAGE229||v.roleReads.some(r=>!Array.isArray(r)||r.length!==4||typeof r[0]!=='string'||!GUID273.test(r[0])||!allowedStates.includes(r[1])||!Number.isSafeInteger(r[2])||r[2]<v.issuedAt||r[2]>at||typeof r[3]!=='string'||!/^[a-f0-9]{64}$/.test(r[3]))||new Set(v.roleReads.map(r=>r[0])).size!==v.roleReads.length)throw new LaunchCursor229('invalid_selection_cursor');
   return v;
 }
-export async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: number, cutoff: number,lineage:RosterLineageCapture275,scheme:NativeRankScheme,boundPrime=false,verifyNamedReceipt=false,observationGuids?:readonly string[]): Promise<SourceRow229[]> {
+// Only selected officer reads and desktop standing may resolve the original
+// serving policy against these two reviewed tables. Match the whole latest
+// source in the same read, then pin its exact profile through all rechecks.
+const originalPromotionSchemes = [
+  nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)!,
+  nativeRankSchemeByProfile(COGM_NATIVE_PROFILE,COGM_RANK_DIGEST)!,
+] as const;
+export async function sourceRows229(env: Env, launch: LaunchVerificationCapture, at: number, cutoff: number,lineage:RosterLineageCapture275,scheme:NativeRankScheme | 'selected-v1',boundPrime=false,verifyNamedReceipt=false,observationGuids?:readonly string[]): Promise<SourceRow229[]> {
+  const qualified=(rank:NativeRankScheme)=>qualifiedNativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,rank);
+  const source=scheme==='selected-v1'?JSON.stringify(originalPromotionSchemes.map(qualified)):qualified(scheme);
+  const sourceFilter=scheme==='selected-v1'?'source IN (SELECT value FROM json_each(?1))':'source=?1';
   const verification=rosterVerificationSql275('?2','?3','?4','?5');
   // An observer is interested only in these GUIDs. Count every competing
   // link for each one without aggregating all historical character links.
@@ -154,7 +164,7 @@ export async function sourceRows229(env: Env, launch: LaunchVerificationCapture,
     AND json_extract(a.details,'$.nativeRealm')='' AND json_extract(a.details,'$.exportedAt')=roster_snapshots.exported_at)` : '';
   const rows=await env.DB.prepare(`WITH snapshot AS MATERIALIZED (
     SELECT id,exported_at,member_count,source,content_hash FROM roster_snapshots
-    WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND source=?1 AND complete=1 AND trusted=1
+    WHERE id=(SELECT MAX(id) FROM roster_snapshots) AND ${sourceFilter} AND complete=1 AND trusted=1
       AND member_count BETWEEN 1 AND 1000 AND exported_at BETWEEN MAX(?3,?2-${observationGuids ? 86400 : 599}) AND ?2
       ${observationGuids ? '' : 'AND member_count=(SELECT COUNT(*) FROM roster_members WHERE snapshot_id=roster_snapshots.id)'}
       ${primeReceipt}
@@ -178,7 +188,7 @@ export async function sourceRows229(env: Env, launch: LaunchVerificationCapture,
   LEFT JOIN native_guids ng ON ng.guid=rm.guid
   LEFT JOIN members m ON m.discord_id=c.discord_id LEFT JOIN site_users u ON u.discord_id=c.discord_id
   LEFT JOIN privacy_subjects p ON p.subject_id=c.discord_id
-  ORDER BY rm.name_key LIMIT 1000`).bind(qualifiedNativeSnapshotSource(launch.scope!.guild,launch.scope!.realm,scheme),at,cutoff,lineage.nativePolicy,lineage.canonicalPolicy,
+  ORDER BY rm.name_key LIMIT 1000`).bind(source,at,cutoff,lineage.nativePolicy,lineage.canonicalPolicy,
     ...(observationGuids ? [JSON.stringify(observationGuids)] : [])).all<
       Omit<SourceRow229,'verification'> & {verification:SourceRow229['verification']|'check_anchor'}>();
   if(!rows.success)throw Error('launch_source_read_unavailable');
@@ -231,17 +241,16 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const autoInitiates=directive?.autoInitiates===true;
   const initiatesOnly=primeInitiates || autoInitiates;
   if(boundPrime&&(!batch||!directive||!await enrolledPrimeMaster(env,launch.scope,directive.actorGuid)))return held229(at,'promotion-actor-unconfirmed');
-  // The serving v1 endpoints agree with the reviewed Steward native table.
-  // Only this attended selected reader may use them: new plans start at its
-  // mapped Initiate/Member tuples; Alt is reachable only by an owned Knight
-  // continuation. Discovery and the Discord rank writers keep their policy.
+  // These are the original Discord policy tuples. The current native
+  // Veteran destination comes from the complete roster witness below.
+  // Discovery and Discord rank writers keep their own policy.
   const originalMemberSelection=!!directive&&!!batch
     &&currentOriginalCanonicalPolicy233(rankPolicy.policy)&&rankPolicy.current()
     &&canonicalNativeRole233(rankPolicy.policy,9,'Initiate')?.key==='initiate'
     &&canonicalNativeRole233(rankPolicy.policy,8,'Member')?.key==='member'
     &&canonicalNativeRole233(rankPolicy.policy,6,'Veteran')?.key==='veteran';
   if(!currentDirectiveCanonicalPolicy233(rankPolicy.policy)&&!originalMemberSelection||!rankPolicy.current())return held229(at,'directive-rank-policy-held');
-  const scheme=originalMemberSelection?nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)!
+  const sourceScheme=originalMemberSelection?'selected-v1'
     :nativeRankSchemeForCanonical(rankPolicy.policy!.profile)!;
   const lineage=captureRosterLineage275(env,launch);
   if(!secret)return held229(at,'native-secret-unconfigured');
@@ -252,10 +261,10 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const selectionSecret=configuration?JSON.stringify(['promotion-selection-cursor',batch?276:273,secret,configuration.guild,configuration.token]):null;
   if(selection&&(!selectionSecret||Number(selection.selectionId.split(':')[0])>at))return held229(at,'selection-source-not-current');
   const namedSelection=!!directive&&!boundPrime;
-  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at,directive?.resumeChecks,directive?.memberChecks):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,scheme,boundPrime,namedSelection),first=rows[0];
+  const captured=cursor?(batch?await readSelectionCursor276(cursor,selectionSecret!,batch,at,directive?.resumeChecks,directive?.memberChecks):single?await readSelectionCursor273(cursor,selectionSecret!,single,at):await readCursor229(cursor,secret,at,roleSecret271,roleSecret272)):null,cutoff=linksNotBefore(env),rows=await sourceRows229(env,launch,at,cutoff,lineage,sourceScheme,boundPrime,namedSelection),first=rows[0];
   if(!first||rows.length!==first.memberCount){if(captured)throw new LaunchCursor229('launch_cursor_source_changed',409);return held229(at,'native-snapshot-unavailable');}
-  const nativeRankTable=nativeRankTableFromSource(first.nativeSource);
-  if(!nativeRankTable||rows.some(row=>!Number.isInteger(row.currentSlot)||row.currentSlot===null||row.currentSlot<0||row.currentSlot>9||row.rank!==nativeRankTable.names[row.currentSlot]))return held229(at,'native-rank-scheme-unconfirmed');
+  const scheme=nativeRankSchemeFromSource(first.nativeSource),nativeRankTable=nativeRankTableFromSource(first.nativeSource);
+  if(!scheme||!nativeRankTable||rows.some(row=>!Number.isInteger(row.currentSlot)||row.currentSlot===null||row.currentSlot<0||row.currentSlot>9||row.rank!==nativeRankTable.names[row.currentSlot]))return held229(at,'native-rank-scheme-unconfirmed');
   if(selection&&(selection.snapshotId!==first.snapshotId||selection.snapshotAt!==first.snapshotAt))throw new LaunchCursor229('selection_native_source_changed',409);
   const requested=batch?batch.targetGuids:single?[single.targetGuid]:[];
   if(boundPrime){
@@ -270,7 +279,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   if(selection&&matches.some(indices=>indices.length!==1))return held229(at,'selected-target-unavailable');
   if(primeMember||directive?.memberChecks){
     const step=directive!.confirmations[0];
-    if(primeMember&&(scheme.member!==8||scheme.veteran!==6)||matches.some(([index])=>{
+    if(primeMember&&(scheme.member!==8||!originalPromotionSchemes.includes(scheme))||matches.some(([index])=>{
       const row=rows[index!]!;
       return row.rank!==scheme.names[row.currentSlot!] || (step
         ? row.guid!==step.guid||row.currentSlot!==step.to||step.to<=scheme.veteran||step.to>=scheme.initiate
@@ -281,7 +290,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   if(originalMemberSelection&&!initiatesOnly&&matches.some(indices=>{
     const row=rows[indices[0]!]!;
     return row.currentSlot!==9&&row.currentSlot!==8
-      &&!(row.currentSlot===7&&directive!.confirmations.some(value=>value.guid===row.guid));
+      &&!(row.currentSlot!==null&&row.currentSlot>scheme.veteran&&row.currentSlot<scheme.member&&directive!.confirmations.some(value=>value.guid===row.guid));
   }))return held229(at,'directive-rank-policy-held');
   const selectedIndices=matches.map(indices=>indices[0]!);
   const legacy=captured?.version===1||captured?.version===2||!roleSecret272;
@@ -388,10 +397,10 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
   const dto=project({snapshotId:first.snapshotId,snapshotAt:first.snapshotAt,memberCount:first.memberCount,guild:launch.scope.guild,realm:launch.scope.realm,scopeHash,nativeRankTable},rows,states,now(),expiresAt);
   if(originalMemberSelection){
     // Unknown replies stay unknown, and Knights never fall back to Member.
-    // Intermediate Alt proposals are rebuilt only from a verified old intent
+    // Intermediate Alt or Raider proposals are rebuilt only from a verified old intent
     // below, never issued as fresh plans by this endpoint agreement.
     const allowed=(row:typeof dto.promotions[number])=>row.currentSlot===9&&row.targetSlot===8&&row.reason==='verified-initiate'
-      ||(row.currentSlot===9||row.currentSlot===8)&&row.targetSlot===6&&row.reason==='knight-veteran';
+      ||(row.currentSlot===9||row.currentSlot===8)&&row.targetSlot===scheme.veteran&&row.reason==='knight-veteran';
     for(const row of dto.promotions)if(!allowed(row))dto.held.push({guid:row.guid,name:row.name,reason:'directive-rank-policy-held'});
     dto.promotions.splice(0,dto.promotions.length,...dto.promotions.filter(allowed));
   }
@@ -444,7 +453,7 @@ async function readLaunchPage229(env: Env, cursor: string | null = null,selectio
         if(standing==='absent') continue;
         const original=await readPromotionIntent(confirmation.token,directive.secret,now());
         if(original && (!originalMemberSelection||original.reason==='knight-veteran'
-          &&(original.startSlot===9||original.startSlot===8)&&original.finalSlot===6
+          &&(original.startSlot===9||original.startSlot===8)&&original.finalSlot===scheme.veteran
           &&original.rankProfile===scheme.profile&&original.rankSchemeDigest===scheme.digest)
           &&continuationAdmitted(original,{actorGuid:directive.actorGuid,guid:row.guid,name:row.name,
           subjectDigest:identities.get(guid)??'',snapshotId:first.snapshotId,snapshotAt:first.snapshotAt,slot:row.currentSlot!,

@@ -8,7 +8,7 @@ import {uniqueJsonKeys} from './network-profile';
 import {originalDiscordPutReplyFacts285,type OriginalDiscordPutReply285} from './discord';
 import {CANONICAL_GUILD233,CANONICAL_PROFILE233,CANONICAL_RANKS233,NATIVE_CANONICAL_INDEX233} from './canonical-ranks233';
 import {NATIVE_RANK_NAMES232} from './native-rank-reconciliation232';
-import {NATIVE_RANK_SCHEMES} from './native-rank-constants';
+import {ROLE_RANK_SCHEMES} from './native-rank-constants';
 import {MANAGED_RANK_COOLDOWN280,managedRankCooldownValidSql280,roleDeletePacing280} from './role-delete-refusal280';
 
 export const CANONICAL_PUT_REFUSAL285='canonical-put-refusal-v1';
@@ -23,7 +23,7 @@ const SAFE=Number.MAX_SAFE_INTEGER,HEX32=/^[0-9a-f]{32}$/,HEX64=/^[0-9a-f]{64}$/
 const REASON_KEYS=['version','type','status','code','retryAfterSeconds'] as const;
 const originals=new WeakMap<OriginalCanonicalPutRefusal285,{env:Env;path:string;facts:CanonicalPutRefusalFacts285}>(),used=new WeakSet<OriginalDiscordPutReply285>();
 const integer=(v:unknown,low=1,high=SAFE):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=low&&v<=high;
-const ordinaryProfiles=()=>Object.freeze([{canonicalProfile:CANONICAL_PROFILE233,names:NATIVE_RANK_NAMES232,canonicalIndexes:NATIVE_CANONICAL_INDEX233},...NATIVE_RANK_SCHEMES]);
+const ordinaryProfiles=()=>Object.freeze([{canonicalProfile:CANONICAL_PROFILE233,names:NATIVE_RANK_NAMES232,canonicalIndexes:NATIVE_CANONICAL_INDEX233},...ROLE_RANK_SCHEMES]);
 const all=(parts:readonly string[]):string=>{if(!parts.length)return '1=1';if(parts.length===1)return '('+parts[0]+')';const n=Math.ceil(parts.length/2);return '('+all(parts.slice(0,n))+' AND '+all(parts.slice(n))+')';};
 const any=(parts:readonly string[]):string=>{if(!parts.length)return '0=1';if(parts.length===1)return '('+parts[0]+')';const n=Math.ceil(parts.length/2);return '('+any(parts.slice(0,n))+' OR '+any(parts.slice(n))+')';};
 const quoted=(s:string)=>"'"+s+"'";

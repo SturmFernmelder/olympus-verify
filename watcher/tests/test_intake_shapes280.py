@@ -207,6 +207,14 @@ return {rejected=rejected,rows=receiver.rows()}
         self.assertTrue(any("SavedVariables source held" in line for line in self.logs))
         self.assertEqual(self.w.state.d["sv_mtime"], 0)
 
+    def test_expired_roster_has_one_actionable_redacted_diagnosis(self):
+        def expired():
+            raise watcher.ExpiredRosterSource("PRIVATE_INPUT")
+        for _ in range(2):
+            self.run_once(check=expired)
+        self.assertEqual(sum("/olv roster" in line for line in self.logs), 1)
+        self.assertNotIn("PRIVATE_INPUT", " ".join(self.logs))
+
     def test_state_save_errors_are_global_custody_halts_not_source_failures(self):
         for error in (OSError("PRIVATE_JOURNAL"), TypeError("PRIVATE_JOURNAL"), ValueError("PRIVATE_JOURNAL")):
             with self.subTest(error=type(error).__name__):

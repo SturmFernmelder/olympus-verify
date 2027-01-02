@@ -17,5 +17,14 @@
     "member": 8,
     "alt": 7,
     "initiate": 9
+  }, {
+    "nativeProfile": "olympus-cogm-ten-20270102-v1",
+    "canonicalProfile": "olympus-canonical-ranks-cogm-20270102-v4",
+    "names": ["Guild Master", "Co-Guild Master", "Officer", "Officer Alt", "Raid Leader", "Veteran", "Raider", "Alt", "Member", "Initiate"],
+    "canonicalIndexes": [0, 1, 2, 3, 4, 7, 8, 10, 9, 11],
+    "veteran": 5,
+    "member": 8,
+    "alt": 7,
+    "initiate": 9
   }]
 }

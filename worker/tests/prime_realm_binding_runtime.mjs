@@ -11,7 +11,7 @@ import {admitPrimeRoster,recordPrimeBinding} from '../src/prime-realm-binding.ts
 import {LAUNCH_OPERATIONS_PROTOCOL229,DISCOVERY_OPERATIONS_PROTOCOL235} from '../src/launch-operations229.ts';
 import {captureLaunchVerification,captureNativeMembershipProof,verifyNativeMembershipProof,captureLaunchMembershipSource} from '../src/launch-verification227.ts';
 import {NATIVE_GUILD232,NATIVE_SCOPE232} from '../src/native-rank-reconciliation232.ts';
-import {STEWARD_RANK_NAMES} from '../src/native-rank-schemes.ts';
+import {STEWARD_RANK_NAMES,COGM_NATIVE_PROFILE,COGM_RANK_DIGEST} from '../src/native-rank-schemes.ts';
 import {CANONICAL_GUILD233,CANONICAL_PROFILE233,CANONICAL_RANKS233} from '../src/canonical-ranks233.ts';
 import {REFRESH_ROSTER_SNAPSHOT,START_ROSTER_SNAPSHOT,COMPLETE_ROSTER_SNAPSHOT} from '../src/roster.ts';
 
@@ -19,7 +19,8 @@ const EPOCH='a'.repeat(32), token='synthetic-roster-only-bearer-for-this-fixture
 const names=['Fixture Master','Ñò Example','Other Member','Fourth Member','Fifth Member','Sixth Member','Ordinary Member','Unlinked Member'];
 const members=names.map((name,i)=>({name,guid:'Player-9999-'+String(i+1).padStart(8,'0'),
   rankIndex:i>=2&&i<=4?9:i?8:0,rank:i>=2&&i<=4?'Initiate':i?'Member':'Guild Master'}));
-const rankTable={version:1,names:STEWARD_RANK_NAMES};
+const steward={version:1,names:STEWARD_RANK_NAMES};
+const cogmTable={version:1,names:['Guild Master','Co-Guild Master','Officer','Officer Alt','Raid Leader','Veteran','Raider','Alt','Member','Initiate']};
 const marker={version:1,kind:'prime-guild-master',observerGuid:members[0].guid};
 const scope={version:1,...NATIVE_SCOPE232};
 const endpoint='/ingest/roster?keyVersion=native-roster-v2';
@@ -143,7 +144,7 @@ async function checkDesktopScale(check,env,ctx,call,latest,named) {
     sameClock.status===200&&replacement.results?.length===1&&replacement.results[0]==='unavailable',replacement);
 }
 
-async function checkDesktopStanding(check,env,db,snapshot,ctx) {
+async function checkDesktopStanding(check,env,db,snapshot,ctx,veteranSlot) {
   const subject=members[5], sibling=members[6], actorGuid=members[0].guid;
   const route='/queue/desktop-standing?keyVersion=desktop-standing-v1';
   const stamp=snapshot.exported_at;
@@ -235,12 +236,12 @@ async function checkDesktopStanding(check,env,db,snapshot,ctx) {
     const missing=await call({...lane('initiates',[members[4]]),targets:[{guid:members[4].guid,bindingWitness:currentRows.get(members[3].guid)}]});
     check('An unverified Initiate cannot borrow a verified player’s witness',result(missing,['unavailable']),missing);
     const setRank=(rank,slot)=>db.prepare('UPDATE roster_members SET rank=?1,rank_index=?2 WHERE snapshot_id=?3 AND guid=?4').bind(rank,slot,snapshot.id,subject.guid).run();
-    for(const [rank,slot] of [['Member',8],['Member',6],['Veteran',7]]) {
+    for(const [rank,slot] of [['Member',8],['Member',6],['Veteran',7],['Veteran',veteranSlot===5?6:5]]) {
       await setRank(rank,slot);
       const wrong=await call(veteran);
       check('A Veteran read rejects a mismatched native rank or slot '+rank+'/'+slot,result(wrong,['unavailable']),wrong);
     }
-    await setRank('Veteran',6);
+    await setRank('Veteran',veteranSlot);
     const valid=await call(veteran);
     check('A verified Veteran reads present Knight standing without a promotion intent',result(valid,['knight']),valid);
     check('A current Veteran cannot use the default Member filter',result(await call(request(currentRows)),['unavailable']));
@@ -277,7 +278,7 @@ async function checkDesktopStanding(check,env,db,snapshot,ctx) {
   } finally {Date.now=realClock;env.DISCORD_BOT_TOKEN=previous;}
 }
 
-async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
+async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed,veteranSlot) {
   const selectedEnv=standingEnv(env,'synthetic-blank-selected');
   const targets=members.slice(2,6),at=Math.floor(Date.now()/1000);
   // Two verified Initiates (a Knight and non-Knight), an unverified Initiate,
@@ -288,7 +289,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
       writer.DB.prepare(`INSERT INTO characters(name_key,name,discord_id,status,bound_at,verified_at,source,guid)
         VALUES(?1,?2,?3,'member',?4,?4,'whisper',?5)`).bind(row.name.toLowerCase(),row.name,id,at-55,row.guid)]);
   }
-  await checkDesktopStanding(check,selectedEnv,writer.DB,snapshot,ctx);
+  await checkDesktopStanding(check,selectedEnv,writer.DB,snapshot,ctx,veteranSlot);
   const query={keyVersion:LAUNCH_OPERATIONS_PROTOCOL229,selectionId:at+':17',targetGuids:JSON.stringify(targets.map(row=>row.guid)),
     actorGuid:members[0].guid,snapshotId:String(snapshot.id),snapshotAt:String(snapshot.exported_at),confirmations:'[]',primeBinding:marker.kind};
   // A valid expired guild check can authorize a dated observation only. An
@@ -371,7 +372,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   const result=await read(),page=result.body.page;
   check('Attended blank-realm selected read serves both verified Initiates and only their sealed original recommendations',
     result.status===200&&result.body.coveredGuids.join()===targets.map(row=>row.guid).join()&&page.promotions.length===2&&
-    [[2,'verified-initiate',8],[3,'knight-veteran',6]].every(([i,reason,slot])=>page.promotions.some(r=>r.guid===members[i].guid&&
+    [[2,'verified-initiate',8],[3,'knight-veteran',veteranSlot]].every(([i,reason,slot])=>page.promotions.some(r=>r.guid===members[i].guid&&
       r.reason===reason&&r.currentSlot===9&&r.targetSlot===slot&&r.intent.actorGuid===members[0].guid&&r.intent.acknowledgedSteps===0&&
       r.intent.originSnapshotId===snapshot.id&&r.intent.originSnapshotAt===snapshot.exported_at&&typeof r.intentToken==='string')),result);
   check('Mixed selection holds unverified or changed-rank rows independently, with zero invitation, purge or automatic actions',
@@ -397,9 +398,12 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   const knight=await read(onlyMember),memberPromotion=knight.body.page?.promotions[0];
   check('Attended Member check binds one fresh Knight entitlement to the enrolled GM and exact current Member',
     knight.status===200&&knight.body.coveredGuids.join()===members[5].guid&&knight.body.page.promotions.length===1&&
-    memberPromotion.currentSlot===8&&memberPromotion.targetSlot===6&&memberPromotion.reason==='knight-veteran'&&
+    memberPromotion.currentSlot===8&&memberPromotion.targetSlot===veteranSlot&&memberPromotion.reason==='knight-veteran'&&
     memberPromotion.intent.startSlot===8&&memberPromotion.intent.acknowledgedSteps===0&&memberPromotion.intent.actorGuid===members[0].guid&&
     memberPromotion.intent.originSnapshotId===snapshot.id&&!!memberPromotion.intentToken&&!knight.body.page.actions.automatic,knight);
+  check('The exact rank profile and destination are sealed in each initial selection',
+    [...page.promotions,memberPromotion].every(p=>p.intent.rankProfile===(veteranSlot===5?COGM_NATIVE_PROFILE:STEWARD_NATIVE_PROFILE)&&
+      p.intent.rankSchemeDigest===(veteranSlot===5?COGM_RANK_DIGEST:STEWARD_RANK_DIGEST)&&p.intent.finalSlot===p.targetSlot));
   for(const [label,params] of [['automatic',{...onlyMember,autoInitiates:'1'}],['bulk',{primeBinding:onlyMember.primeBinding}]]){
     const refused=await read(params);
     check('Single Member protocol refuses '+label,refused.status===400,refused);
@@ -448,7 +452,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   function checkVeteranGroup(label,result,clock) {
     const data=result.body.page,row=data?.promotions[0];
     check(label,result.status===200&&result.body.coveredGuids?.join()===veteranTargets.join()&&data.promotions.length===1&&
-      row.guid===members[5].guid&&row.currentSlot===8&&row.targetSlot===6&&row.reason==='knight-veteran'&&
+      row.guid===members[5].guid&&row.currentSlot===8&&row.targetSlot===veteranSlot&&row.reason==='knight-veteran'&&
       row.intent.originSnapshotId===snapshot.id&&row.intent.originSnapshotAt===clock&&row.intent.actorGuid===members[0].guid&&
       row.intent.acknowledgedSteps===0&&row.intentToken&&data.expiresAt<=clock+600&&data.actions.requiresNativeRecheck&&
       !data.actions.automatic&&!data.actions.roleGrants&&!data.actions.removals&&!data.invites.length&&!data.riskBuffer.length,result);
@@ -497,7 +501,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
           fresh.status===200 && fresh.body.coveredGuids.join()===members[5].guid && fresh.body.standingWitnesses?.[members[5].guid]===recurringWitness &&
           page.actions.requiresNativeRecheck && !page.actions.automatic && (status==='knight'?
             (promotion?.intentToken && promotion.intent.originSnapshotId===snapshot.id && promotion.intent.originSnapshotAt===snapshot.exported_at &&
-             promotion.intent.actorGuid===members[0].guid && promotion.currentSlot===8 && promotion.targetSlot===6 &&
+             promotion.intent.actorGuid===members[0].guid && promotion.currentSlot===8 && promotion.targetSlot===veteranSlot &&
              page.expiresAt<=Math.min(at,snapshot.exported_at)+600):
             (!page.promotions.length && page.held.some(entry=>entry.guid===members[5].guid && entry.reason==='below-knight'))),fresh);
       }
@@ -581,7 +585,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
   const assertAutoPage=(label,response)=>{
     const page=response.body.page;
     check(label,response.status===200&&response.body.coveredGuids.join()===queryGuids.join()&&
-      page.promotions.length===2&&[[2,'verified-initiate',8],[3,'knight-veteran',6]].every(([index,reason,slot])=>
+      page.promotions.length===2&&[[2,'verified-initiate',8],[3,'knight-veteran',veteranSlot]].every(([index,reason,slot])=>
         page.promotions.some(r=>r.guid===members[index].guid&&r.currentSlot===9&&r.targetSlot===slot&&r.reason===reason&&
           r.intent.actorGuid===members[0].guid&&r.intent.acknowledgedSteps===0))&&
       page.held.some(r=>r.guid===pending.guid&&r.reason==='pending-verification')&&
@@ -648,7 +652,7 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
     addedMarker.body.page?.status==='held'&&!addedMarker.body.page.promotions.length,addedMarker);
   check('Automatic eligibility never changes the native character links',
     JSON.stringify((await writer.DB.prepare('SELECT name_key,guid,status FROM characters ORDER BY name_key').all()).results)===JSON.stringify(before.results));
-  return async next=>{
+  return async (next,advance)=>{
     const namedToBlank=await observe(namedJob);
     check('An original named check can finish against a later bound blank-realm roster',namedToBlank.status===200&&
       namedToBlank.body.rosterObservedAt===next.exported_at&&namedToBlank.body.results[0].status==='pending-verification',namedToBlank);
@@ -662,12 +666,28 @@ async function checkSelected(check,env,writer,snapshot,ctx,refreshNamed) {
       bad.body.page?.held.some(r=>r.reason==='same-intent-continuation-held'),bad);
     const nextStep=await read({...params,confirmations:JSON.stringify([prior])}),row=nextStep.body.page?.promotions[0];
     check('Only the signed original Knight step continues after the newer native Alt observation',row?.currentSlot===7&&
-      row.targetSlot===6&&row.intent.id===memberPromotion.intent.id&&row.intent.acknowledgedSteps===1&&
+      row.targetSlot===veteranSlot&&row.intent.id===memberPromotion.intent.id&&row.intent.acknowledgedSteps===1&&
       row.intent.expiresAt===memberPromotion.intent.expiresAt&&row.intent.lastSnapshotId===next.id,nextStep);
     const attended=await read({...params,memberChecks:'1',confirmations:JSON.stringify([prior])}),continued=attended.body.page?.promotions[0];
     check('A single owned Veteran continuation in memberChecks mode retains its original seal lineage and expiry',
       continued?.guid===members[5].guid&&continued.intent.id===memberPromotion.intent.id&&continued.intent.acknowledgedSteps===1&&
       continued.intent.expiresAt===memberPromotion.intent.expiresAt&&!attended.body.page.actions.automatic,attended);
+    if(veteranSlot===5) {
+      const raider=await advance(cogmTable,'Raider',6);
+      const current={...params,snapshotId:String(raider.id),snapshotAt:String(raider.exported_at)};
+      const standalone=await read(current);
+      check('A standalone Raider cannot initiate a fresh Knight promotion',standalone.body.page?.status==='held'&&!standalone.body.page.promotions.length,standalone);
+      const step={...prior,from:7,to:6,token:continued.intentToken,observedAt:next.exported_at};
+      const result=await read({...current,confirmations:JSON.stringify([step])});
+      const final=result.body.page?.promotions[0];
+      check('Only the owned Alt to Raider observation permits the final Veteran 5 step',final?.currentSlot===6&&final.targetSlot===5&&
+        final.intent.id===memberPromotion.intent.id&&final.intent.acknowledgedSteps===2&&final.intent.expiresAt===memberPromotion.intent.expiresAt&&
+        !result.body.page.actions.automatic&&!result.body.page.held.some(row=>row.guid===final.guid),result);
+      const obsolete=await advance(steward,'Alt',7);
+      const stale=await read({...params,snapshotAt:String(obsolete.exported_at),snapshotId:String(obsolete.id),confirmations:JSON.stringify([prior])});
+      check('A Co-Guild Master intent cannot follow an identically numbered Alt observation in the Steward table',
+        !stale.body.page?.promotions.length&&stale.body.page?.held.some(r=>r.reason==='same-intent-continuation-held'),stale);
+    }
   };
 }
 
@@ -713,6 +733,8 @@ export default {async fetch(request,bindings,ctx) {
       WATCHER_TOKEN:token,VERIFY_NATIVE_SCOPE:JSON.stringify(scope),VERIFY_MEMBERSHIP_ONLY:'true',
       VERIFY_SECRET:'fixture-member-secret',LINKS_NOT_BEFORE:String(t-2000),ROSTER_MIN_MEMBERS:'4',ROSTER_MAX_SHRINK_PCT:'10',
       PRIVACY_WRITE_ADMISSION_ENABLED:'true',PRIVACY_WRITE_ADMISSION_LAYOUT:layout,PRIVACY_WRITE_ADMISSION_EPOCH:EPOCH};
+    const cogm=path==='/cogm';
+    const rankTable=cogm?cogmTable:steward,veteranSlot=cogm?5:6;
     const named={exportedAt:t-150,nativeGuild:scope.guild,nativeRealm:scope.realm,nativeRankTable:rankTable,members};
     const body={...named,exportedAt:t-100,nativeRealm:'',nativeScopeBinding:marker,nativeRosterTotal:members.length};
     const call=async (b,opts={})=>{
@@ -727,7 +749,7 @@ export default {async fetch(request,bindings,ctx) {
       check(name,response.status===status&&await witness()===before,response);
     };
     await reject('A blank roster cannot establish the first canonical baseline',body);
-    const original=await call(named),base=await latest();
+    const original=await call({...named,nativeRankTable:steward}),base=await latest();
     check('Normal named realm upload creates trusted canonical snapshot',original.status===200&&base?.trusted===1&&base?.complete===1,original);
     if (new URL(request.url).pathname==='/production') {
       await reject('Unmodified production enrollment refuses the synthetic guild master',body);
@@ -759,12 +781,18 @@ export default {async fetch(request,bindings,ctx) {
       changedGM:{members:members.map((m,i)=>i===0?{...m,guid:'Player-9999-FFFFFFFF'}:m)},
       unrelatedGuild:{members:members.map((m,i)=>i>0?{...m,guid:'Player-1111-'+String(i).padStart(8,'0')}:m)},
     }))await reject('Binding refuses '+label,{...body,...changed});
-    const changed=members.map((m,i)=>i===1?{...m,rankIndex:6,rank:'Veteran'}:m);
+    if(cogm) {
+      await reject('No inferred rank table from a near match in an unoccupied slot',{...body,
+        nativeRankTable:{...cogmTable,names:cogmTable.names.with(1,'Co Guild Master')}});
+      await reject('Native slot 6 is Raider, never the previous Veteran',{...body,
+        members:members.map((m,i)=>i===1?{...m,rankIndex:6,rank:'Veteran'}:m)});
+    }
+    const changed=members.map((m,i)=>i===1?{...m,rankIndex:veteranSlot,rank:'Veteran'}:m);
     const admitted=await call({...body,members:changed}),first=await latest();
-    check('Changed complete roster is admitted with canonical source',admitted.status===200&&first.id!==base.id&&first.source===base.source&&
+    check('Changed complete roster is admitted with canonical source',admitted.status===200&&first.id!==base.id&&(cogm?first.source!==base.source&&first.source.includes(COGM_RANK_DIGEST):first.source===base.source)&&
       first.trusted===1&&first.complete===1&&first.exported_at===body.exportedAt,admitted);
     const read=await db.prepare('SELECT name,rank,rank_index FROM roster_members WHERE snapshot_id=?1 AND guid=?2').bind(first.id,members[1].guid).first();
-    check('Accented member retains exact spelling, GUID and observed new rank',read?.name===names[1]&&read?.rank==='Veteran'&&read?.rank_index===6,read);
+    check('Accented member retains exact spelling, GUID and observed new rank',read?.name===names[1]&&read?.rank==='Veteran'&&read?.rank_index===veteranSlot,read);
     const display=await worker.fetch(new Request('https://verify.example/queue/unverified?keyVersion=launch-roster-display-v2',
       {headers:{Authorization:'Bearer '+token}}),env,ctx),report=await display.json();
     check('Strict v2 display reads the fresh accented character under the canonical PRIME scope',display.status===200&&
@@ -805,7 +833,7 @@ export default {async fetch(request,bindings,ctx) {
       const response=await call({...named,members:changed,exportedAt:current.exported_at+1});
       check('Named background fixture uploads through the native ingestion route',response.status===200,response);
       return latest();
-    });
+    },veteranSlot);
     await reject('Smaller previously trusted guild snapshot cannot be truncated',{...again,exportedAt:t-40,
       members:changed.slice(0,-1),nativeRosterTotal:changed.length-1},{},422);
     const priorAdmission=await admitPrimeRoster(writer,mode.scope,{...again,exportedAt:t-25});
@@ -838,7 +866,14 @@ export default {async fetch(request,bindings,ctx) {
       recoveryRow.complete===1&&recoveryRow.trusted===1&&recoveryRow.exported_at===recovery.exportedAt,recovered);
     const updated=await call({...body,exportedAt:Math.floor(Date.now()/1000),members:members.map((m,i)=>i===5?{...m,rank:'Alt',rankIndex:7}:m)});
     check('Attended Member step test uses a newly accepted current blank-realm roster',updated.status===200,updated);
-    await checkNextMemberStep(await latest());
+    await checkNextMemberStep(await latest(),async(nativeRankTable,rank,rankIndex)=>{
+      // D1 checks the receipt clock too, so advance both clocks together.
+      await new Promise(resolve=>setTimeout(resolve,1050));
+      const next=await call({...body,exportedAt:Math.floor(Date.now()/1000),nativeRankTable,
+        members:members.map((m,i)=>i===5?{...m,rank,rankIndex}:m)});
+      check('Admitted the complete new '+rank+' roster for the continuation check',next.status===200,next);
+      return latest();
+    });
     return Response.json({checks});
   } catch(error) { return Response.json({checks,error:String(error?.stack??error)},{status:500}); }
 }};

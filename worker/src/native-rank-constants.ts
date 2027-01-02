@@ -11,8 +11,17 @@ export const STEWARD_RANK_NAMES = Object.freeze(["Guild Master", "Steward", "Hig
 export const STEWARD_CANONICAL_INDEX = Object.freeze([0, 1, 1, 2, 3, 4, 7, 10, 9, 11] as const);
 export const STEWARD_RANK_DIGEST = "fd0c78668b594b8ee5a6da309d38811d838265d881b92f09bdcf5ad2ccc3c8b0" as const;
 export const STEWARD_TARGETS = Object.freeze({"veteran": 6, "member": 8, "alt": 7, "initiate": 9});
+export const COGM_NATIVE_PROFILE = "olympus-cogm-ten-20270102-v1" as const;
+export const COGM_CANONICAL_PROFILE = "olympus-canonical-ranks-cogm-20270102-v4" as const;
+export const COGM_RANK_NAMES = Object.freeze(["Guild Master", "Co-Guild Master", "Officer", "Officer Alt", "Raid Leader", "Veteran", "Raider", "Alt", "Member", "Initiate"] as const);
+export const COGM_CANONICAL_INDEX = Object.freeze([0, 1, 2, 3, 4, 7, 8, 10, 9, 11] as const);
+export const COGM_RANK_DIGEST = "41639306b19bffa89f600eeb0802657313c32fe1cce315c1746a7ca8d26c1aa3" as const;
+export const COGM_TARGETS = Object.freeze({"veteran": 5, "member": 8, "alt": 7, "initiate": 9});
 export const NATIVE_RANK_SCHEMES = Object.freeze([
  Object.freeze({profile:DIRECTIVE_NATIVE_PROFILE,canonicalProfile:DIRECTIVE_CANONICAL_PROFILE,names:DIRECTIVE_RANK_NAMES,canonicalIndexes:DIRECTIVE_CANONICAL_INDEX,digest:DIRECTIVE_RANK_DIGEST,...DIRECTIVE_TARGETS}),
  Object.freeze({profile:STEWARD_NATIVE_PROFILE,canonicalProfile:STEWARD_CANONICAL_PROFILE,names:STEWARD_RANK_NAMES,canonicalIndexes:STEWARD_CANONICAL_INDEX,digest:STEWARD_RANK_DIGEST,...STEWARD_TARGETS}),
+ Object.freeze({profile:COGM_NATIVE_PROFILE,canonicalProfile:COGM_CANONICAL_PROFILE,names:COGM_RANK_NAMES,canonicalIndexes:COGM_CANONICAL_INDEX,digest:COGM_RANK_DIGEST,...COGM_TARGETS}),
 ] as const);
 export type NativeRankScheme = typeof NATIVE_RANK_SCHEMES[number];
+// Recognized Discord role policies only. Additional observations are for the native roster and officer tools.
+export const ROLE_RANK_SCHEMES = Object.freeze(NATIVE_RANK_SCHEMES.filter(s=>s.profile===DIRECTIVE_NATIVE_PROFILE||s.profile===STEWARD_NATIVE_PROFILE));

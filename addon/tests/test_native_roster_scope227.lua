@@ -255,12 +255,12 @@ for _, invalid in ipairs({"guild","slot","other-guid","non-master-row","two-mast
 end
 -- Exercise the real scope capture, signed control, projection reader, roster
 -- model and secure-button hooks. Only the client's protected call is simulated.
-local function selectedFixture()
+local function selectedFixture(profileIndex)
   local f=blankFixture()
   local e=f.env
   local row=e.ROSTER[2]
-  local steward=e.OlympusVerifyNativeRankConstants.profiles[2]
-  for i,name in ipairs(steward.names) do f.rankNames[i]=name end
+  local profile=e.OlympusVerifyNativeRankConstants.profiles[profileIndex or 2]
+  for i,name in ipairs(profile.names) do f.rankNames[i]=name end
   row.rankIndex,row.rank=9,"Initiate"
   local granted=0
   e.CanGuildPromote=function() return true end
@@ -287,10 +287,10 @@ local function selectedFixture()
     local d=assert(loadfile("directive_fixture280.lua"))()
     local data,page=d.publish(e,{control=control,guild=f.guild,realm="CAMWOW US2 Realm 3 PvE",total=2,
       specs={{guid=row.guid,name=row.name,start=startSlot or 9,final=finalSlot}}})
-    page.rankProfile,page.rankSchemeDigest,page.rankNames=steward.profile,steward.digest,{unpack(steward.names)}
+    page.rankProfile,page.rankSchemeDigest,page.rankNames=profile.profile,profile.digest,{unpack(profile.names)}
     local recommendation=page.promotions[1]
-    recommendation.intent.rankProfile,recommendation.intent.rankSchemeDigest=steward.profile,steward.digest
-    if finalSlot==steward.veteran then
+    recommendation.intent.rankProfile,recommendation.intent.rankSchemeDigest=profile.profile,profile.digest
+    if finalSlot==profile.veteran then
       recommendation.targetName,recommendation.reason,recommendation.intent.reason="Veteran","knight-veteran","knight-veteran"
     end
     return data
@@ -298,9 +298,9 @@ local function selectedFixture()
   f.selectedCount=function() return granted end
   return f,e,q,row
 end
-for _,kind in ipairs({"Veteran","Member","Initiate"}) do
-  local f,e,q,row=selectedFixture()
-  row.rankIndex,row.rank=kind=="Veteran" and 6 or kind=="Member" and 8 or 9,kind
+local function exerciseStanding(profileIndex,kind)
+  local f,e,q,row=selectedFixture(profileIndex)
+  row.rankIndex,row.rank=kind=="Veteran" and (profileIndex==3 and 5 or 6) or kind=="Member" and 8 or 9,kind
   assert(f.export()==2)
   local realm="CAMWOW US2 Realm 3 PvE"
   e.OlympusVerifyLists={version=2,guild=f.guild,realm=realm,
@@ -345,8 +345,10 @@ for _,kind in ipairs({"Veteran","Member","Initiate"}) do
   stamp.status="knight";e.NOW=e.NOW+300
   check("expired Knight standing disappears "..kind,visible()==0 and not f.syncs)
 end
-do
-  local f,e,q,row=selectedFixture()
+for _,index in ipairs({2,3}) do
+  for _,kind in ipairs({"Veteran","Member","Initiate"}) do exerciseStanding(index,kind) end
+  local f,e,q,row=selectedFixture(index)
+  local veteran=index==3 and 5 or 6
   row.rankIndex,row.rank=8,"Member"
   assert(f.export()==2)
   e.OlympusVerifyLists={version=2,guild=f.guild,realm="CAMWOW US2 Realm 3 PvE",
@@ -363,16 +365,16 @@ do
   if e.OlympusVerifyDB.launchControl then
     local c=e.OlympusVerifyDB.launchControl
     check("new Member read uses its own exact signed single-target purpose",c.version==6 and c.action=="select-prime-member" and c.confirmations=="[]" and #c.targetGuids==1)
-    f.publish(6,8)
+    f.publish(veteran,8)
     local current=q.Current()
-    check("blank-realm Member receives its original Knight entitlement without a native action",current and current.selection and current.selection.completed and current.promotions[1].targetSlot==6 and f.selectedCount()==0)
+    check("blank-realm Member receives its original Knight entitlement without a native action",current and current.selection and current.selection.completed and current.promotions[1].targetSlot==veteran and f.selectedCount()==0)
     desk.Refresh()
     check("blank-realm Member has a direct Veteran instruction and no native Alt action",
       deskRow.cells.action:GetText():find("Veteran via Guild",1,true) and not deskRow.promote:IsShown()
       and not q.HardwarePromote(row.guid) and f.click()==0 and row.rankIndex==8 and not q.pending[row.guid])
   end
   check("automatic and bulk Initiate checks cannot start a Member Knight path",not q.SelectMany({row.guid}))
-  local g,ee,qq,alt=selectedFixture()
+  local g,ee,qq,alt=selectedFixture(index)
   alt.rankIndex,alt.rank=7,"Alt"
   assert(g.export()==2)
   check("unowned Alt cannot start a blank-realm promotion",not qq.Select(alt.guid) and not g.syncs)
@@ -409,8 +411,68 @@ do
   e.OlympusVerifyDB.launchPromotionSaveHolds={[row.guid]=true}
   check("a stopped Member check cannot hide unresolved native custody",state()~="check" and f.selectedCount()==0 and f.syncs==1)
 end
-for _,final in ipairs({8,6}) do
-  local f,e,q,row=selectedFixture()
+do
+  local f=blankFixture()
+  local e=f.env
+  local native=e.OlympusVerifyNativeRanks
+  local expected={"Guild Master","Co-Guild Master","Officer","Officer Alt","Raid Leader","Veteran","Raider","Alt","Member","Initiate"}
+  for i,name in ipairs(expected) do f.rankNames[i]=name end
+  local profile=native.Scheme(native.Observe())
+  check("exact Co-GM layout authorizes bound Member reads only for the reviewed profile",
+    native.PrimeMemberScheme(profile) and profile.profile=="olympus-cogm-ten-20270102-v1"
+    and profile.veteran==5 and profile.alt==7 and profile.member==8 and profile.initiate==9
+    and not native.PrimeMemberScheme(e.OlympusVerifyNativeRankConstants.profiles[1]))
+  check("Co-GM Member must never step through Alt or Raider on the way to Veteran",
+    native.VeteranViaGuild(profile,8,"Veteran"):find("assign Alt",1,true)
+    and native.VeteranViaGuild(profile,7,"Veteran"):find("assign Raider",1,true))
+  local row=e.ROSTER[2]
+  row.rankIndex,row.rank=9,"Initiate"
+  assert(f.export()==2)
+  local prior=f.snapshot()
+  e.NOW=e.NOW+1
+  local reloads=0
+  e.ReloadUI=function() reloads=reloads+1 end
+  e.InCombatLockdown=function() return false end
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyAutoSync.lua")),e)("OlympusVerify")
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyRosterModel.lua")),e)("OlympusVerify")
+  setfenv(assert(loadfile("../OlympusVerify/OlympusVerifyLaunch229.lua")),e)("OlympusVerify")
+  local q=e.OlympusLaunch229
+  f.rankNames[2]="Co Guild Master"
+  check("unsupported title stops Sync before reload and invalidates the earlier blank-realm witness",
+    not e.OlympusVerifyAPI.Sync(true) and reloads==0 and f.snapshot()==prior and not select(2,f.scope())
+    and not e.OlympusVerifyAutoSync.Status().requested)
+  local shown={{guid=row.guid,name=row.name,rankIndex=9,rank="Initiate",status="verified"}}
+  local ready,diag=e.OlympusVerifyRosterModel.Promotions(shown,q,e.NOW)
+  check("unsupported layout has actionable row, empty list and source messages",
+    not next(ready) and diag.rankAction and diag.rankAction:find("/olv ranks",1,true)
+    and diag.byGuid[row.guid].label=="Unsupported guild ranks" and diag.reason==diag.rankAction)
+  f.rankNames[2]=expected[2]
+  row.rankLabel="Member"
+  check("a row inconsistent with the recognized layout cannot restore authority",
+    not f.export() and f.snapshot()==prior and not select(2,f.scope()))
+  row.rankLabel=nil
+  local frame=e.OlympusVerifyFrame
+  frame:GetScript("OnEvent")(frame,"GUILD_ROSTER_UPDATE")
+  check("the next complete response restores the witness immediately without an automatic reload",
+    f.snapshot()~=prior and f.snapshot().exportedAt==e.NOW and select(2,f.scope())
+    and not e.OlympusVerifyAPI.Roster.RankCaptureHold() and reloads==0)
+  check("the next officer Sync may proceed after a valid capture",e.OlympusVerifyAPI.Sync(true) and reloads==1)
+  check("capture diagnostics never send messages or trigger guild actions",f.effects==0)
+end
+do
+  local f,e,q,row=selectedFixture(2)
+  assert(f.export()==2 and q.Select(row.guid))
+  f.publish(8)
+  assert(q.Current().selection.completed)
+  for i,title in ipairs(e.OlympusVerifyNativeRankConstants.profiles[3].names) do f.rankNames[i]=title end
+  assert(f.export()==2)
+  local result=q.Current()
+  check("a new Co-GM capture retires a Steward recommendation even with the same Initiate and Member slots",
+    result.selection.code=="native-snapshot-changed" and not result.selection.completed and #result.promotions==0
+      and f.click()==0 and not q.pending[row.guid])
+end
+for _,final in ipairs({8,6,5}) do
+  local f,e,q,row=selectedFixture(final==5 and 3 or 2)
   check("blank selected check waits for the enrolled native capture",not q.SelectMany({row.guid}) and not f.syncs)
   check("native enrolled capture becomes available for the selected check",f.export()==2)
   local shown={{name=row.name,guid=row.guid,rankIndex=9,rank="Initiate",status="verified"}}
@@ -440,7 +502,7 @@ for _,final in ipairs({8,6}) do
   check("later clicks cannot reuse the first step; a new read is still required",f.click()==1 and q.Select(row.guid)
     and f.syncs==2 and f.effects==0 and e.OlympusVerifyDB.launchControl.version==6 and f.click()==1)
   check("only an unfinished Knight intent sends its original step confirmation",
-    (e.OlympusVerifyDB.launchControl.confirmations~="[]")==(final==6))
+    (e.OlympusVerifyDB.launchControl.confirmations~="[]")==(final~=8))
 end
 do
   local f,e,q,row=selectedFixture()

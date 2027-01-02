@@ -310,10 +310,11 @@ end
 -- .379: a still-unanswered page with only 28 seconds left must not turn
 -- the next full export into an almost-expired check. The following import
 -- must then match the Watcher's staged recommendations *without* another Sync.
-for _,blank in ipairs({false,true}) do
+for _,layout in ipairs({"observed realm","bound blank realm","Co-GM blank realm"}) do
+  local blank=layout~="observed realm"
   local f,e,prepare=client(572,blank)
-  local mode=blank and "bound blank realm" or "observed realm"
-  local profile=e.OlympusVerifyNativeRankConstants.profiles[2]
+  local mode=layout
+  local profile=e.OlympusVerifyNativeRankConstants.profiles[layout=="Co-GM blank realm" and 3 or 2]
   for i,name in ipairs(profile.names) do f.names[i]=name end
   for i=3,518 do e.ROSTER[i].rankIndex=profile.member end
   f.emit("GUILD_ROSTER_UPDATE")

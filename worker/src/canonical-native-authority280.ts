@@ -1,7 +1,7 @@
 /** Policy-specific rank-source checks only. These predicates never mint an
  * issuer, identity, ownership ACK or permission to dispatch a role effect. */
 import {currentOriginalCanonicalPolicy233,currentDirectiveCanonicalPolicy233,NATIVE_NAMES233,type CanonicalRankPolicy233} from './canonical-ranks233';
-import {nativeSnapshotSource,qualifiedNativeSnapshotSource,unqualifiedNativeSnapshotSource,nativeRankTable,nativeRankScheme,nativeRankSchemeForCanonical,STEWARD_NATIVE_PROFILE,type NativeRankTable} from './native-rank-schemes';
+import {nativeSnapshotSource,qualifiedNativeSnapshotSource,unqualifiedNativeSnapshotSource,nativeRankTable,nativeRankScheme,nativeRankSchemeForCanonical,STEWARD_NATIVE_PROFILE,COGM_NATIVE_PROFILE,type NativeRankTable} from './native-rank-schemes';
 import {directiveAndSql280,directiveSnapshotSql280} from './directive-native-authority';
 import {parseLaunchNativeScope} from './launch-verification227';
 
@@ -34,8 +34,8 @@ export function originalObservedCanonicalTable280(source:unknown,guild:string,re
    if(!table)return null;
    const scheme=nativeRankScheme(table);
    // A new stamp cannot turn off serving v1 semantics for the real table. The
-   // exact reviewed Steward observation attests its rows, not v3 rank mapping.
-   if(scheme?.profile===STEWARD_NATIVE_PROFILE){
+   // two approved ladders attest observed rows only. Keep the v1 role map.
+   if(scheme?.profile===STEWARD_NATIVE_PROFILE||scheme?.profile===COGM_NATIVE_PROFILE){
     return source===qualifiedNativeSnapshotSource(guild,realm,scheme)
       ||source===unqualifiedNativeSnapshotSource(guild,realm,table)?table:null;
    }

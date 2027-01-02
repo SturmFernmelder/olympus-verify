@@ -16,7 +16,7 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
     plugin.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const PRIME_GUILD_MASTER_SHA256 = '${fixtureHash}';`}));
   }};
   try {
-    for (const scenario of ['production','canonical','recorded-live','desktop-scale']) {
+    for (const scenario of ['cogm','production','canonical','recorded-live','desktop-scale']) {
       const productionPin=scenario==='production';
       const desktopScale=scenario==='desktop-scale';
       const bundle = await build({entryPoints:[path.join(__dirname,'prime_realm_binding_runtime.mjs')],absWorkingDir:root,
@@ -123,7 +123,7 @@ const {Miniflare,Log,LogLevel,convertV4MiniflareOptions} = require('miniflare');
         // Count what actually reached the external transport. Any lookup for a pending
         // Initiate or changed rank, or any role mutation, fails this assertion.
         const bulkVeteran=[15,16],attended=[12,13,12,13,15,15,...bulkVeteran,...bulkVeteran,12],background=[12,13,12,13,12,13];
-        assert.deepEqual(outbound,productionPin||desktopScale?[]:[12,13,12,12,13,...attended.slice(0,8),15,...attended.slice(8),...background,...bulkVeteran,15,15,15].map(id=>
+        assert.deepEqual(outbound,productionPin||desktopScale?[]:[12,13,12,12,13,...attended.slice(0,8),15,...attended.slice(8),...background,...bulkVeteran,15,15,15,...(scenario==='cogm'?[15,15]:[])].map(id=>
           'GET /api/v10/guilds/236932545793490944/members/8000000000000000'+id));
         const standingCases=['absent','bare404','guild404','other404','forbidden','unauthorized','bad-code',
           'bad-json','bad-utf8','oversized','html','wrong-id','malformed-roles','unavailable','found','absent'];

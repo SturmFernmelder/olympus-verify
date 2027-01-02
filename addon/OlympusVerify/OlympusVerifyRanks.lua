@@ -17,6 +17,10 @@ function OlympusVerifyRanks.Print(printLine)
     for i, rank in ipairs(observed.names) do printLine(string.format("  %d: %s",i-1,rank)) end
     printLine(string.format("Current native targets: Veteran %d; Member %d; Alt %d; Initiate %d. Observation alone grants no promotion authority.",scheme.veteran,scheme.member,scheme.alt,scheme.initiate))
   else
+    if observed and observed.names then
+      printLine("Unrecognized guild rank order (highest first; native indices 0-9):")
+      for i, rank in ipairs(observed.names) do printLine(string.format("  %d: %s",i-1,(rank:gsub("|","||")))) end
+    end
     printLine("Current native profile: unconfirmed. The complete readable rank table must match a supported profile; the historical preset below is not a current observation.")
   end
   printLine("Historical recommended preset (9 October 2026; native indices 0-9):")

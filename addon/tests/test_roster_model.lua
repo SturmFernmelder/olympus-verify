@@ -297,11 +297,11 @@ do
   check("Steward Veteran6 is outside that profile's supported promotion source ranks",not ready[f.rows[4].guid] and d.byGuid[f.rows[4].guid].state=="wrong_rank" and f.effects==0)
 end
 do
-  for _,profileIndex in ipairs({1,2}) do
+  for _,profileIndex in ipairs({1,2,3}) do
     for _,kind in ipairs({"unknown-receipt","missing-receipt-hold"}) do
       local f=fixture(true);local id=f.rows[1].guid
       local c=f.e.OlympusVerifyNativeRankConstants.profiles[profileIndex]
-      local memberSlot=profileIndex==2 and 8 or 7
+      local memberSlot=profileIndex==1 and 7 or 8
       f.sp.rankProfile,f.sp.rankSchemeDigest,f.sp.rankNames=c.profile,c.digest,{unpack(c.names)}
       f.selRow.targetSlot=memberSlot
       f.selRow.intent.rankProfile,f.selRow.intent.rankSchemeDigest,f.selRow.intent.finalSlot=c.profile,c.digest,memberSlot
@@ -347,7 +347,7 @@ do
     and d.byGuid[id].reason:find("client reported a blocked promotion API",1,true) and f.q.promotionBlocked==true and f.effects==0)
 end
 do
-  for _,profileIndex in ipairs({1,2}) do
+  for _,profileIndex in ipairs({1,2,3}) do
     for _,kind in ipairs({"unknown-receipt","missing-receipt-hold","blocked","custody-conflict"}) do
       local f=fixture(true);local id=f.rows[1].guid;local c=f.e.OlympusVerifyNativeRankConstants.profiles[profileIndex]
       local veteranSlot=profileIndex==2 and 6 or 5

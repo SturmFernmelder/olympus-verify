@@ -539,7 +539,7 @@ do
     for k in pairs(b) do if a[k]==nil then return false end end
     return true
   end
-  for _,profileIndex in ipairs({1,2}) do
+  for _,profileIndex in ipairs({1,2,3}) do
     for _,kind in ipairs({"expired-confirmed","unknown","blocked","save-hold","custody-conflict","no-projection"}) do
       local f=guildUI(nil,true,function(f)
         if kind~="expired-confirmed" and kind~="save-hold" then

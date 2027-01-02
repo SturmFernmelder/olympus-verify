@@ -15,7 +15,7 @@ import { privacyGenerationFenceSql } from './privacy-serving-authority';
 import { NATIVE_RANKS } from './qr-phase1';
 import {NATIVE_SCOPE232} from './native-rank-reconciliation232';
 import {directiveSnapshotSql280,directiveRankRowSql280} from './directive-native-authority';
-import {NATIVE_RANK_SCHEMES,nativeRankSchemeForCanonical,nativeRankPrecedenceSql,qualifiedNativeSnapshotSource,type NativeRankScheme} from './native-rank-schemes';
+import {ROLE_RANK_SCHEMES,nativeRankSchemeForCanonical,nativeRankPrecedenceSql,qualifiedNativeSnapshotSource,type NativeRankScheme} from './native-rank-schemes';
 import { parseNativeRoleMap,privilegedNativeMap } from './native-rank-adapter';
 import { BETA_RESET_CUTOFF,BETA_RESET_ROLE_IDS } from './beta-reset-policy';
 import { intVar } from './env';
@@ -292,7 +292,7 @@ export const ORIGINAL_CANONICAL_SWEEP280_SELECT=originalCanonicalSweep280();
  * Old receipts remain candidates/lineage, never a new ordinal's settled rank.
  * Unqualified tables admit only independent standing-cleanup candidates. The
  * original issuer and adjacent writer CAS still prove every actual effect. */
-const canonicalProfiles280=NATIVE_RANK_SCHEMES.map(s=>"'"+s.canonicalProfile+"'").join(',');
+const canonicalProfiles280=ROLE_RANK_SCHEMES.map(s=>"'"+s.canonicalProfile+"'").join(',');
 const DIRECTIVE_CANDIDATES280=canonicalCandidates419(','+canonicalProfiles280)+NEUTRAL_CANONICAL_CANDIDATES280;
 function directiveCanonicalSweep280(scheme:NativeRankScheme):string{
  const nativePick=(alias:string)=>`(MIN(${nativeRankPrecedenceSql(scheme,alias+'.rank_index')}*10+${alias}.rank_index)%10)`;
@@ -309,8 +309,8 @@ function directiveCanonicalSweep280(scheme:NativeRankScheme):string{
  return boundedCanonicalSweep266(CANONICAL_SWEEP_SELECT266.replace(CANONICAL_SWEEP_WORK266,
   `SELECT * FROM (${work}) WHERE restricted OR EXISTS(SELECT 1 FROM roster_snapshots rank_scope280 WHERE ${directiveSnapshotSql280('rank_scope280.id',NATIVE_SCOPE232.guild,NATIVE_SCOPE232.realm,scheme)})`));
 }
-export const DIRECTIVE_CANONICAL_SWEEP280_SELECT=directiveCanonicalSweep280(NATIVE_RANK_SCHEMES[0]);
-const directiveSelectors280=new Map(NATIVE_RANK_SCHEMES.map(s=>[s.canonicalProfile,directiveCanonicalSweep280(s)]));
+export const DIRECTIVE_CANONICAL_SWEEP280_SELECT=directiveCanonicalSweep280(ROLE_RANK_SCHEMES[0]);
+const directiveSelectors280=new Map(ROLE_RANK_SCHEMES.map(s=>[s.canonicalProfile,directiveCanonicalSweep280(s)]));
 export function directiveCanonicalSweepSelect280(profile:unknown):string{
  const scheme=nativeRankSchemeForCanonical(profile);return scheme?directiveSelectors280.get(scheme.canonicalProfile)!:'SELECT NULL AS subject WHERE 0';
 }

@@ -688,6 +688,8 @@ class SelectedRead:
         self.resume_witness = None
         self.native_digest = None
         self.native_guids = set()
+        self.native_scheme = None
+        self.member_scheme = None
         digest = (sweep_source[0] if sweep_source is not None else
                   roster_content_digest(roster) if self.prime_binding else complete_roster_digest(roster))
         if (not batch or not isinstance(accepted, dict) or digest is None or accepted.get('digest') != digest
@@ -700,15 +702,20 @@ class SelectedRead:
             self.subject_digest = self.subjects(control, roster)
         r.update(snapshotId=accepted['snapshot'], snapshotAt=accepted['exportedAt'],
                  expiresAt=min(control['observedAt']+600, accepted['exportedAt']+600))
-        if self.member_read:
-            confirmed = _confirmations(control['confirmations'], targets)
-            self.member_step = confirmed[0] if confirmed else None
+        if self.member_read or self.prime_binding:
             table = roster.get('nativeRankTable')
             rank_names = table.get('names') if isinstance(table, dict) else None
             scheme = next((p for p in PROFILES if list(p['names']) == rank_names), None)
-            if not scheme or self.prime_binding and (scheme['member'], scheme['veteran']) != (8, 6):
+            # Blank-realm Member controls use only the approved Steward and Co-GM ladders.
+            # Initiates also need the exact observed ladder to distinguish Member 7 from 8.
+            if not scheme or (self.prime_binding and self.member_read
+                              and (scheme['member'], scheme['veteran']) not in ((8, 6), (8, 5))):
                 r['stoppedReason'] = 'native-rank-scheme-unconfirmed'
                 return
+            self.native_scheme = scheme
+        if self.member_read:
+            confirmed = _confirmations(control['confirmations'], targets)
+            self.member_step = confirmed[0] if confirmed else None
             self.member_scheme = scheme
             self.native_guids = {row['guid'] for row in roster['members']
                                  if not confirmed and row.get('rankIndex') == scheme['member'] and row.get('rank') == 'Member'
@@ -866,7 +873,7 @@ class SelectedRead:
         if (not _selected_page(page, observation, covered, int(self.clock()), allow_stale=expired) or not set(covered) <= self.native_guids
                 or (self.prime_binding and not self.member_read or self.automatic_initiates) and any(row['currentSlot'] != 9
                     or row['intent']['startSlot'] != 9 or row['intent']['acknowledgedSteps'] != 0 for row in page['promotions'])
-                or self.member_read and (not scheme or scheme != self.member_scheme)
+                or (self.member_read or self.prime_binding) and (not scheme or scheme != self.native_scheme)
                 or self.member_read and any(row['reason'] != 'knight-veteran' or row['targetSlot'] != scheme['veteran']
                     or row['intent']['startSlot'] not in (scheme['member'], scheme['initiate'])
                     or not scheme['veteran'] < row['currentSlot'] < scheme['initiate']
