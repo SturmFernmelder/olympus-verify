@@ -40,13 +40,20 @@ function R.Scheme(value)
     if same then return p end
   end
 end
+-- Enrolled blank-realm Member reads require the complete approved layout.
+-- The original directive has a different Member slot and remains excluded.
+function R.PrimeMemberScheme(scheme)
+  return scheme and R.Profile(scheme.profile,scheme.digest)==scheme and
+    (scheme.profile=="olympus-steward-ten-20261115-v1" or scheme.profile=="olympus-cogm-ten-20270102-v1")
+end
 -- A positive Knight check identifies the final rank. The secure /gpromote
 -- command can move only one place. A Member must never be put in Alt (or
 -- another intervening rank) to reach Veteran. Use the game's rank picker.
 function R.VeteranViaGuild(scheme,slot,target)
-  if scheme and target=="Veteran" and slot==scheme.member and slot-1~=scheme.veteran then
+  if scheme and target=="Veteran" and slot and slot<=scheme.member and slot-1>scheme.veteran then
     local nextName=scheme.names and scheme.names[slot] or "an intermediate rank"
-    return "Open Guild > Roster, select this Member and choose Veteran directly from the rank list. Promote would assign "..nextName..". If Veteran is unavailable, ask the Guild Master."
+    local subject=scheme.names and scheme.names[slot+1] or "character"
+    return "Open Guild > Roster, select this "..subject.." and choose Veteran directly from the rank list. Promote would assign "..nextName..". If Veteran is unavailable, ask the Guild Master."
   end
 end
 function R.Qualified(value)

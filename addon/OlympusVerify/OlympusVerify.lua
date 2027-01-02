@@ -41,7 +41,7 @@ local SECRET = cfg.secret
 -- 0.6.12: the example's placeholder is public, so a Config.lua copied without replacing it must not accept codes made from it.
 if type(SECRET) ~= "string" or SECRET == "" or string.find(SECRET, "^REPLACE_WITH_") then SECRET = nil end
 local secretWarned = false  -- 0.6.12: say once per session, not on every whisper, that codes cannot be checked
-local SOURCE_VERSION = "0.6.68" -- Keep this source fallback and OlympusVerify.toc aligned.
+local SOURCE_VERSION = "0.6.69" -- Keep this source fallback and OlympusVerify.toc aligned.
 local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or SOURCE_VERSION
 local SET_NOTES = cfg.setNotes == true  -- SetNote is forbidden for addons on the Forever beta; leave false there
@@ -828,6 +828,18 @@ do
   end
 end
 
+-- Diagnosis only. No roster witness or pending request is recovered from a
+-- failed capture. A new complete observation is required to clear this hold.
+function Presence.HoldRankCapture(label, action)
+  Presence.rankLabel, Presence.rankAction = label, action
+  return nil, action
+end
+function Presence.RankCaptureHold()
+  if Presence.rankAction then
+    local _, _, observer = Presence.NativeRosterScope(true)
+    if observer then return Presence.rankAction, Presence.rankLabel end
+  end
+end
 ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
   if not IsInGuild() then return end
   local nativeGuild, nativeRealm, observer = Presence.NativeRosterScope(true)
@@ -836,6 +848,10 @@ ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
   if not force and now - lastRosterExport < ROSTER_THROTTLE then return end
   if not rosterAlreadyAsked and not ShowOfflineMembers(not force) and not force then return end
   Presence.RecordScopedCapture(nil)
+  -- A failed validation invalidates the blank-realm witness. Let the next
+  -- roster response try again, without issuing another guild roster request.
+  if observer then lastRosterExport = 0 end
+  Presence.rankLabel, Presence.rankAction = nil, nil
   -- Event responses establish visibility without issuing another roster request.
   if not EnsureShowOffline() then return end
   local total, online = GetNumGuildMembers()
@@ -845,9 +861,12 @@ ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
   local rankReader=OlympusVerifyNativeRanks
   local beforeRanks=rankReader and rankReader.Observe()
   if observer and not (rankReader and rankReader.Qualified(beforeRanks)) then
-    return nil, "the native guild rank table is missing or unrecognized"
+    if not beforeRanks then
+      return Presence.HoldRankCapture("Guild ranks unavailable", "Guild ranks are unreadable. Open the guild roster, load offline members, then click Sync")
+    end
+    return Presence.HoldRankCapture("Unsupported guild ranks", "Guild rank order is unsupported. Run /olv ranks and report the current ten titles for review")
   end
-  lastRosterExport = now
+  if not observer then lastRosterExport = now end
   local members, leaders, observerRows = {}, 0, 0
   local seenGuids = observer and {}
   for i = 1, total do
@@ -857,7 +876,7 @@ ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
         local slot = Presence.ReadRosterSlot(rankIndex)
         local title = Presence.Readable(rank)
         if slot == nil or title ~= beforeRanks.names[slot + 1] then
-          return nil, "a native roster rank disagrees with the guild rank table"
+          return Presence.HoldRankCapture("Guild rank mismatch", "A roster rank disagrees with the guild rank table. Let the guild roster finish loading, then click Sync")
         end
         local rowName = Presence.Readable(name)
         if not rowName or not (BaseName(rowName) or ""):find("%S") then return nil, "a native character name is unreadable" end
@@ -898,7 +917,7 @@ ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
   local rankTable=rankReader and Presence.IsGuid(rankActor) and finalRankActor==rankActor
     and rankReader.Same(beforeRanks,afterRanks) and rankReader.Copy(afterRanks) or false
   if observer and (not rankTable or finalRankActor ~= observer) then
-    return nil, "the native observer or guild rank table changed during capture"
+    return Presence.HoldRankCapture("Roster changed", "The observer or guild ranks changed. Reopen the full guild roster on Fern, then click Sync")
   end
   -- Second guard, on this side of the wire: an export far smaller than the last one is almost certainly truncated
   -- (show-offline off, or a GUILD_ROSTER_UPDATE that fired before the full list arrived). Keep the previous one.
@@ -910,6 +929,7 @@ ExportRoster = function(force, rosterAlreadyAsked, deferPendingFacts)
   end
   local captured = { exportedAt = now, members = members, total = total, online = online, nativeGuild = nativeGuild, nativeRealm = observer and "" or nativeRealm, nativeRankTable=rankTable }
   if observer then captured.nativeScopeBinding = { version=1, kind="prime-guild-master", observerGuid=observer } end
+  lastRosterExport = now
   Presence.RecordScopedCapture(observer, captured)
   Presence.CapturePendingRoster235(captured)
   OlympusVerifyDB.roster = captured
@@ -3517,8 +3537,12 @@ OlympusVerifyAPI = {
   FlushAndReload = function()
     local reload = (C_UI and C_UI.Reload) or rawget(_G, "ReloadUI")
     if type(reload) ~= "function" then Print("this client offers no reload call — type /reload."); return false end
+    local count, why = ExportRoster(true)
+    if not count and why and why == Presence.rankAction then
+      Print("Sync held: " .. why .. ". Previous roster kept.")
+      return false, why
+    end
     if OlympusVerifyLive242 then OlympusVerifyLive242.Flush("hardware-sync") end
-    ExportRoster(true)
     if OlympusVerifyAutoSync then OlympusVerifyAutoSync.RecordSync() end
     if cfg.membershipOnly == true and OlympusVerifyDB.verificationExchange then
       OlympusVerifyDB.verificationExchange = { phase = "sync-requested", capturedAt = OlympusVerifyDB.verificationExchange.capturedAt, requestedAt = time() }
@@ -3550,7 +3574,7 @@ OlympusVerifyAPI = {
   -- preview has nothing to stand in for.
   Roster = { CurrentScope = function() return Presence.NativeRosterScope() end, IsEnrolledPrimeGM=Presence.IsEnrolledPrimeGM, Members = Roster.Members, Filter = Roster.Filter, Sort = Roster.Sort, DisplaySource = Roster.DisplaySource,
     VerificationDetail = function(code) return Roster.STATUS_DETAIL_BASE[code],Roster.STATUS_DETAIL_LABEL[code] end,
-    DisplayFacts = Roster.DisplayFacts, VisibilityCurrent = RosterVisibilityCurrent },
+    DisplayFacts = Roster.DisplayFacts, VisibilityCurrent = RosterVisibilityCurrent, RankCaptureHold = Presence.RankCaptureHold },
   UnverifiedList = function(n) return Unverified.Candidates(n) end,
   UnverifiedRanks = function(info) return Unverified.Ranks(info) end,
   ToggleUnverifiedRank = function(rank) Unverified.ToggleRank(rank) end,
@@ -3881,12 +3905,17 @@ function Diag.Launch(scopeOnly)
     api = { SetGuildRankOrder = type(cg.SetGuildRankOrder), IsGuildRankAssignmentAllowed = type(cg.IsGuildRankAssignmentAllowed),
       Invite = type(cg.Invite), Promote = type(cg.Promote), SetMOTD = type(cg.SetMOTD),
       GuildInvite = type(GuildInvite), GuildPromote = type(GuildPromote), GuildSetMOTD = type(GuildSetMOTD) } }
-  facts.targetVeteran = readable(read(GuildControlGetRankName, 6))
-  facts.targetMember = readable(read(GuildControlGetRankName, 8))
+  local native = OlympusVerifyNativeRanks
+  local scheme = not scopeOnly and native and native.Scheme(native.Observe())
+  local veteran, member = scheme and scheme.veteran or 5, scheme and scheme.member or 7
+  facts.targetVeteran = readable(read(GuildControlGetRankName, veteran + 1))
+  facts.targetMember = readable(read(GuildControlGetRankName, member + 1))
   facts.metadataVersion = readable(read(C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata, ADDON, "Version"))
   if not scopeOnly then
     Print(string.format("client version=%q build=%q interface=%q", facts.version, facts.build, facts.interface))
-    Print(string.format("Directive expected targets slot0=5 name=%q; slot0=7 name=%q; rank-name API=%s; whole-table proof is separate",facts.targetVeteran,facts.targetMember,type(GuildControlGetRankName)))
+    Print(string.format("%s slot0=%d name=%q; slot0=%d name=%q; rank-name API=%s; whole-table proof is separate",
+      scheme and "Current native targets" or "Unconfirmed ranks, historical slots only:",
+      veteran, facts.targetVeteran, member, facts.targetMember, type(GuildControlGetRankName)))
     for _, name in ipairs({ "SetGuildRankOrder", "IsGuildRankAssignmentAllowed", "Invite", "Promote", "SetMOTD", "GuildInvite", "GuildPromote", "GuildSetMOTD" }) do
       Print("API " .. name .. "=" .. facts.api[name])
     end
@@ -3897,6 +3926,7 @@ function Diag.Launch(scopeOnly)
     local _, _, bound = Presence.NativeRosterScope()
     local _, _, enrolled = Presence.NativeRosterScope(true)
     if bound then Print("Blank realm: current PRIME roster confirmed through its enrolled guild master.")
+    elseif enrolled and Presence.rankAction then Print("Blank realm: " .. Presence.rankAction .. ".")
     elseif enrolled then Print("Blank realm: enrolled PRIME guild master found. Waiting for a complete offline-visible roster capture.")
     else Print("Blank realm: this character cannot establish the enrolled PRIME roster scope.") end
   end

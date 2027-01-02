@@ -6,7 +6,7 @@ import type { Env } from './env';
 import type { LaunchVerificationCapture } from './launch-verification227';
 import { captureCanonicalRankConfig233,CANONICAL_PROFILE233,CANONICAL_RANKS233 } from './canonical-ranks233';
 import { captureNativeRankConfig232,historicalNativeRankPolicy232,NATIVE_RANK_NAMES232,NATIVE_RANK_PROFILE232,NATIVE_SCOPE232,NATIVE_GUILD232,SHARED_MEMBER232 } from './native-rank-reconciliation232';
-import {DIRECTIVE_CANONICAL_PROFILE,STEWARD_CANONICAL_PROFILE,NATIVE_RANK_SCHEMES} from './native-rank-constants';
+import {DIRECTIVE_CANONICAL_PROFILE,STEWARD_CANONICAL_PROFILE,ROLE_RANK_SCHEMES} from './native-rank-constants';
 
 const byteHex=(column:string,size:number)=>`((typeof(${column})='text' AND length(${column})=${size}) AND (length(CAST(${column} AS BLOB))=${size} AND instr(${column},char(0))=0 AND ${column} NOT GLOB '*[^0-9a-f]*'))`;
 const rankName232='CASE a.native_rank '+NATIVE_RANK_NAMES232.map((name,index)=>`WHEN ${index} THEN '${name}'`).join(' ')+' END';
@@ -39,7 +39,7 @@ const historicalMembershipAnchor232=(policy:string,canonical="'null'",cutoff='0'
  * roster or a retained old snapshot after its independent retention expires. */
 export const recognizedMembershipAnchor232=(policy:string,canonical="'null'",cutoff='0')=>`((${historicalMembershipAnchor232(policy,canonical,cutoff)}) OR ${directiveAndSql280([
  `a.subject=c.discord_id`,`a.subject_generation IS p.generation`,`a.guild_id='${NATIVE_GUILD232}'`,
- `(${NATIVE_RANK_SCHEMES.map(s=>`(a.native_profile='${s.canonicalProfile}' AND a.native_rank_name=(CASE a.native_rank ${s.names.map((name,index)=>`WHEN ${index} THEN '${name}'`).join(' ')} END))`).join(' OR ')})`,`a.native_guid=c.guid`,`a.desired=1`,`a.state='settled'`,
+ `(${ROLE_RANK_SCHEMES.map(s=>`(a.native_profile='${s.canonicalProfile}' AND a.native_rank_name=(CASE a.native_rank ${s.names.map((name,index)=>`WHEN ${index} THEN '${name}'`).join(' ')} END))`).join(' OR ')})`,`a.native_guid=c.guid`,`a.desired=1`,`a.state='settled'`,
  `a.purpose IN('canonical_identity233','canonical_consumed233','canonical_routine233')`,
  byteHex('a.id',32),byteHex('a.request_digest',64),
  `typeof(a.created_at)='integer'`,`typeof(a.expires_at)='integer'`,`typeof(a.checked_at)='integer'`,

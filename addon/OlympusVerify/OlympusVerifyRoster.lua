@@ -1210,10 +1210,10 @@ function W.Refresh(scrolling)
       end
       queueSummary:SetText(offers.." ready for review   ·   "..pending.." Knight+ awaiting eligibility   ·   "..existing.." current Veterans with Knight+")
       if #list==0 then
-        W.emptyMessage:SetText("No current matches. Checks run automatically. Load the next Watcher list at login or reload. Sync if the roster is over 10 minutes old.")
+        W.emptyMessage:SetText(diagnostics.rankAction or "No current matches. Checks run automatically. Load the next Watcher list at login or reload. Sync if the roster is over 10 minutes old.")
       end
     elseif Desk.shortcut=="ready" and #list==0 then
-      local empty=not diagnostics.queueAvailable and "Promotion checks are unavailable. Open the guild roster, let offline members load, then click Sync while idle."
+      local empty=diagnostics.rankAction or not diagnostics.queueAvailable and "Promotion checks are unavailable. Open the guild roster, let offline members load, then click Sync while idle."
         or "No verified Initiates are ready in this view. Open View > Promotions to see pending checks and each member's next step."
       W.emptyMessage:SetText(empty)
     end

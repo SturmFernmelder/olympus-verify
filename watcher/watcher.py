@@ -125,7 +125,7 @@ LINE_TS_RE = re.compile(r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})\s+(?P<h>\d{1,2}):(?P<m
 CLIENT_IN = "Active Player Created"
 CLIENT_OUT = ("Client Object Manager Destroyed", "Client Destroy")
 
-WATCHER_VERSION = "0.6.63"
+WATCHER_VERSION = "0.6.64"
 STRICT_DISPLAY_PROTOCOL = "launch-roster-display-v2"
 STRICT_DISPLAY_BOUND = "launch-roster-display-v4"
 STRICT_DISPLAY_PATH = "/queue/unverified?keyVersion=" + STRICT_DISPLAY_BOUND
@@ -601,6 +601,10 @@ class VerificationDeferred(RuntimeError):
 
 class SavedVariablesSourceUnavailable(RuntimeError):
     """Recoverable source read/shape failure; never a state-journal failure."""
+
+
+class ExpiredRosterSource(SavedVariablesSourceUnavailable):
+    """A complete bound roster exists, but it is outside its ten-minute window."""
 
 
 class Delivery(str, Enum):
@@ -2635,6 +2639,8 @@ class Watcher:
                     or not 0 <= at - exported < 600):
                 self._verification_roster = None
                 self._verification_roster_candidate = None
+                if verification is not None and at - exported >= 600:
+                    raise ExpiredRosterSource()
                 raise SavedVariablesSourceUnavailable()
             # Send the raw observed realm. The logical verification scope is local to the witness.
             native_scope.update(nativeRealm=roster['nativeRealm'], nativeScopeBinding=roster['nativeScopeBinding'],
@@ -4019,11 +4025,16 @@ class Watcher:
         def savedvars_lane():
             try:
                 self.check_savedvars()
-            except SavedVariablesSourceUnavailable:
+            except SavedVariablesSourceUnavailable as exc:
                 self._require_custody_continuation()
-                if self._source_diagnoses280.get("source") != "held":
-                    self._source_diagnoses280["source"] = "held"
-                    log("SavedVariables source held: unreadable or invalid data (contents withheld)")
+                reason = "expired" if isinstance(exc, ExpiredRosterSource) else "held"
+                if self._source_diagnoses280.get("source") != reason:
+                    self._source_diagnoses280["source"] = reason
+                    if reason == "expired":
+                        log("SavedVariables roster is at least ten minutes old. Open the guild roster with offline "
+                            "members and run /olv roster. If it exports the full roster, use /olv sync.")
+                    else:
+                        log("SavedVariables source held: unreadable or invalid data (contents withheld)")
         while True:
             prefix_seconds = 0.0
             launch_seconds = None

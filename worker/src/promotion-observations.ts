@@ -10,7 +10,7 @@ import { classifyKnightRoles229 } from './launch-operations229';
 import { captureLaunchVerification } from './launch-verification227';
 import { captureRosterLineage275 } from './roster-verification275';
 import { captureCanonicalRankConfig233, currentDirectiveCanonicalPolicy233, currentOriginalCanonicalPolicy233 } from './canonical-ranks233';
-import { nativeRankSchemeByProfile, nativeRankSchemeForCanonical, qualifiedNativeSnapshotSource, STEWARD_NATIVE_PROFILE, STEWARD_RANK_DIGEST } from './native-rank-schemes';
+import { nativeRankSchemeFromSource, nativeRankSchemeForCanonical, qualifiedNativeSnapshotSource } from './native-rank-schemes';
 import { enrolledPrimeMaster } from './prime-realm-binding';
 import { roleConfiguration229, roleIdentity272, sourceRows229 } from './site-launch229';
 import { captureStandingBindings } from './standing-binding';
@@ -139,11 +139,11 @@ async function readStanding(env:Env,source:Job|DisplayRequest,detailed:boolean,s
   const issued=signedSelection ? source.control.observedAt : snapshotAt;
   const launch=captureLaunchVerification(env),policy=captureCanonicalRankConfig233(env),provider=roleConfiguration229(env);
   const profile=policy.policy?.profile;
-  const scheme=currentOriginalCanonicalPolicy233(policy.policy) ? nativeRankSchemeByProfile(STEWARD_NATIVE_PROFILE,STEWARD_RANK_DIGEST)
+  const sourceScheme=currentOriginalCanonicalPolicy233(policy.policy) ? 'selected-v1'
     : currentDirectiveCanonicalPolicy233(policy.policy) ? nativeRankSchemeForCanonical(profile) : null;
   const secret=env.VERIFY_SECRET;
   const denied=()=>apiJson({error:'observation_source_unavailable'},409);
-  if (!secret || !scheme || !policy.policy || !provider || provider.guild!==policy.policy.guildId ||
+  if (!secret || !sourceScheme || !policy.policy || !provider || provider.guild!==policy.policy.guildId ||
       launch.mode!=='members-only' || !launch.scope || !await enrolledPrimeMaster(env,launch.scope,actor)) return denied();
   if (signedSelection && (source.control.scopeHash!==(await sha256('native-scope|1|'+launch.scope.guild+'|'+launch.scope.realm)).slice(0,16) ||
       !await authentic(source,secret))) return denied();
@@ -153,13 +153,15 @@ async function readStanding(env:Env,source:Job|DisplayRequest,detailed:boolean,s
   const current=()=>launch.current() && policy.current() && provider.current() && lineage.current() && env.VERIFY_SECRET===secret &&
     linksNotBefore(env)===cutoff && now()>=snapshotAt && now()<Math.min(snapshotAt,issued)+DAY;
   if (!current()) return denied();
+  const rows=await sourceRows229(env,launch,now(),cutoff,lineage,sourceScheme,false,false,[...guids,actor]);
+  const scheme=nativeRankSchemeFromSource(rows[0]?.nativeSource);
+  if (!scheme || !current()) return denied();
   const [slot,rank]=kind==='initiates' ? [scheme.initiate,'Initiate'] as const
     : kind==='veterans' ? [scheme.veteran,'Veteran'] as const : [scheme.member,'Member'] as const;
   const originalGuids=signedSelection ? await originalTargets(env,source,qualifiedNativeSnapshotSource(launch.scope.guild,launch.scope.realm,scheme),slot,rank) : null;
   if (signedSelection && !originalGuids || !current()) return denied();
   // The later trusted snapshot may have reported the real realm after the original blank-realm ACK, or vice versa.
   const read=(ids:readonly string[]=guids)=>sourceRows229(env,launch,now(),cutoff,lineage,scheme,false,false,[...ids,actor]);
-  const rows=await read();
   const hasMaster=(list:NativeRow[])=>{
     const masters=list.filter(r=>r.currentSlot===0 || r.rank==='Guild Master');
     return masters.length===1 && masters[0]!.guid===actor && masters[0]!.rank==='Guild Master' && masters[0]!.currentSlot===0 &&

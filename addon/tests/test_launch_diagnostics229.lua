@@ -32,6 +32,11 @@ check("all requested API capability types are reported without invoking them", t
 check("shared secret is never printed and verification-only mode remains explicit", not text:find("synthetic-never-print-secret", 1, true) and text:find("membershipOnly=true", 1, true))
 f.lines = {}; f.env.SlashCmdList.OLYMPUSVERIFY("diagnostics scope"); local scope = table.concat(f.lines,"\n")
 check("scope diagnostics is two clean read-only lines without API scrolling", #f.lines == 2 and scope:find('guild="OLYMPUS PRIME"',1,true) and not scope:find("API ",1,true) and f.effects == 0)
+local ranks=assert(loadfile("directive_fixture280.lua"))().ranks(f.env)
+for i,title in ipairs(f.env.OlympusVerifyNativeRankConstants.profiles[3].names) do ranks[i]=title end
+text=f.run()
+check("Co-GM diagnostics show actual Veteran and Member slots without suggesting Alt",
+  text:find('Current native targets slot0=5 name="Veteran"; slot0=8 name="Member"',1,true) and f.effects==0)
 f.guild = "SecretNativeGuild"; text = f.run()
 check("secret native values are redacted before formatting", not text:find("SecretNativeGuild", 1, true) and text:find("<unreadable>", 1, true) and f.effects == 0)
 f.env.GetGuildInfo, f.env.GetBuildInfo, f.env.UnitGUID = nil, function() error("unavailable") end, nil

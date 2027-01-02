@@ -1,6 +1,6 @@
 /** Current rank observation only. A membership source and a historical receipt are different facts. */
 export * from './native-rank-constants';
-import { NATIVE_RANK_SCHEMES, type NativeRankScheme } from './native-rank-constants';
+import { NATIVE_RANK_SCHEMES, ROLE_RANK_SCHEMES, type NativeRankScheme } from './native-rank-constants';
 export type NativeRankTable = Readonly<{version:1;names:readonly string[]}>;
 function record(value:unknown):value is Record<string,unknown>{return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;}
 /** Read own data only, including dense array elements. No accessor can issue a witness. */
@@ -25,7 +25,8 @@ export function nativeRankScheme(value:unknown):NativeRankScheme|null{
 export function nativeRankSchemeByProfile(profile:unknown,digest?:unknown):NativeRankScheme|null{
  return NATIVE_RANK_SCHEMES.find(p=>p.profile===profile&&(digest===undefined||digest===p.digest))??null;
 }
-export function nativeRankSchemeForCanonical(profile:unknown):NativeRankScheme|null{return NATIVE_RANK_SCHEMES.find(p=>p.canonicalProfile===profile)??null;}
+/** Observation alone never activates a Discord rank policy, even for a known table. */
+export function nativeRankSchemeForCanonical(profile:unknown){return ROLE_RANK_SCHEMES.find(p=>p.canonicalProfile===profile)??null;}
 /** Pure ordering only. Callers must separately qualify active policy/source;
  * native ordinals remain the identity recorded in receipts and scheduling. */
 export function nativeRankPrecedenceSql(scheme:NativeRankScheme,slot:string):string{

@@ -287,10 +287,17 @@ function A.HardwareSync(guardImport,submittedSlash)
     return false
   end
   state.requested=true
-  local success,result=pcall(flush)
+  local success,result,reason=pcall(flush)
   if not success or result==false then
     if guardImport==true and OlympusLaunch229 then OlympusLaunch229.CancelReadyReview() end
-    state.held="client refused Sync; use the normal /reload command"
+    if success and reason and API.Roster and API.Roster.RankCaptureHold and reason==API.Roster.RankCaptureHold() then
+      -- Roster validation stopped before the reload call. The officer may
+      -- retry when the guild cache is complete. Never retry an uncertain call.
+      state.requested=false
+      state.held=reason
+    else
+      state.held="client refused Sync; use the normal /reload command"
+    end
   end
   UpdateAlert()
   return success and result~=false

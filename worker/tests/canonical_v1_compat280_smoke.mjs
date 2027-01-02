@@ -6,7 +6,7 @@ import {createPrivacyWriteAdmissionDatabase} from '../src/privacy-write-admissio
 import {requestCharacterCode242} from '../src/interactions.ts';
 import {postRoster,postVerify} from '../src/ingest.ts';
 import {CANONICAL_GUILD233,CANONICAL_PROFILE233,CANONICAL_RANKS233,NATIVE_NAMES233,parseCanonicalRankPolicy233,currentOriginalCanonicalPolicy233,currentDirectiveCanonicalPolicy233} from '../src/canonical-ranks233.ts';
-import {DIRECTIVE_CANONICAL_PROFILE,DIRECTIVE_RANK_NAMES,NATIVE_RANK_SCHEMES,qualifiedNativeSnapshotSource,unqualifiedNativeSnapshotSource,nativeSnapshotSource} from '../src/native-rank-schemes.ts';
+import {COGM_CANONICAL_PROFILE,COGM_NATIVE_PROFILE,COGM_RANK_DIGEST,nativeRankSchemeForCanonical,DIRECTIVE_CANONICAL_PROFILE,DIRECTIVE_RANK_NAMES,NATIVE_RANK_SCHEMES,qualifiedNativeSnapshotSource,unqualifiedNativeSnapshotSource,nativeSnapshotSource} from '../src/native-rank-schemes.ts';
 import {canonicalRankSource280,canonicalRankSnapshotSql280,canonicalRankWitnessMatches280,originalCanonicalSnapshotSource280} from '../src/canonical-native-authority280.ts';
 import {captureRoutineMembership232,routineMembership232Facts,closeRoutineMembership232} from '../src/routine-membership-authority232.ts';
 import {reconcileCanonicalRanks233} from '../src/role-settlements.ts';
@@ -68,6 +68,16 @@ async function liveOriginalTableSmoke280(env,writer,venue,check,rawDb){
   ['explicit undefined',undefined],['explicit null',null],['nonstring source',7],
  ];
  for(const [label,source]of invalid)check('malformed original observation returns0 before dynamic SQL: '+label,canonicalRankSnapshotSql280(original,'?1',NATIVE_SCOPE232.guild,NATIVE_SCOPE232.realm,source)==='0');
+ const janRanks=['Guild Master','Co-Guild Master','Officer','Officer Alt','Raid Leader','Veteran','Raider','Alt','Member','Initiate'];
+ const jan=await publish(janRanks);
+ const info=JSON.parse(jan.source.slice(16));
+ check('January PRIME table qualifies for current roster checks with the original serving policy',
+  info.rankProfile===COGM_NATIVE_PROFILE&&info.rankSchemeDigest===COGM_RANK_DIGEST
+  &&canonicalRankSource280(original,jan.source,NATIVE_SCOPE232.guild,NATIVE_SCOPE232.realm)==='original-native-v2'
+  &&await query(jan.source,jan.id)&&!await query(snapshot.source,jan.id));
+ check('the new observation neither activates a Discord role policy nor accepts a borrowed digest',
+  !nativeRankSchemeForCanonical(COGM_CANONICAL_PROFILE)
+  &&!canonicalRankSource280(original,jan.source.replace(COGM_RANK_DIGEST,NATIVE_RANK_SCHEMES[1].digest),NATIVE_SCOPE232.guild,NATIVE_SCOPE232.realm));
  const quoted=LIVE_NAMES280.map((name,index)=>index===1?"Steward'; DROP UPDATE DELETE INSERT REPLACE changes( privacy_write_admission;--":name);
  const quotedSnapshot=await publish(quoted);
  check('quoted injection-shaped unknown label remains literal source/CASE data',canonicalRankSource280(original,quotedSnapshot.source,NATIVE_SCOPE232.guild,NATIVE_SCOPE232.realm)==='original-native-v2'&&await query(quotedSnapshot.source,quotedSnapshot.id)&&(await writer.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='members'").first()).n===1);

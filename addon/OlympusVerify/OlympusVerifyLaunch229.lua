@@ -49,11 +49,17 @@ local function PrimeInitiateIdentity()
   local ok,guild,realm,observer=pcall(readScope)
   if not ok or guild~=raw.guild or observer~=raw.guid or not Text(realm) or realm=="" then return nil end
   raw.realm,raw.primeInitiates=realm,true
+  -- The observed rank order can change between saves without changing
+  -- either the actor or the scope. Never reuse a result from the old order.
+  local roster=OlympusVerifyDB and OlympusVerifyDB.roster
+  raw.capturedRanks=roster and OlympusVerifyNativeRanks and OlympusVerifyNativeRanks.Scheme(roster.nativeRankTable)
   raw.scopeHash=H.sha256hex("native-scope|1|"..guild.."|"..realm):sub(1,16)
   return raw
 end
 local function BlankRealmReason()
-  return "WoW returned a blank realm. The Initiate check needs a fresh, complete PRIME roster from the enrolled Guild Master. Open the guild roster and let offline members load."
+  local roster=OlympusVerifyAPI and OlympusVerifyAPI.Roster
+  local held=roster and roster.RankCaptureHold and roster.RankCaptureHold()
+  return held or "WoW returned a blank realm. The Initiate check needs a fresh, complete PRIME roster from the enrolled Guild Master. Open the guild roster and let offline members load."
 end
 local function SameIdentity(a,b)
   return a and b and a.guild==b.guild and a.realm==b.realm and a.guid==b.guid
@@ -440,6 +446,13 @@ local function SelectedCurrent(identity, now, control, data, automaticRead)
   end
   if identity.primeInitiates or automaticRead=="members" then
     local scheme=OlympusVerifyNativeRanks.Profile(page.rankProfile,page.rankSchemeDigest)
+    if identity.capturedRanks and scheme~=identity.capturedRanks then
+      held.code="native-snapshot-changed"
+      held.reason="This result used a different guild rank order. Sync the full current roster, then load the new Watcher results."
+      return held
+    end
+    if identity.primeInitiates and (control.version==6 or automaticRead=="members")
+      and not OlympusVerifyNativeRanks.PrimeMemberScheme(scheme) then return held end
     for _,row in ipairs(checked.promotions) do
       if row.guid==identity.guid then return held end
       if control.version==6 or automaticRead=="members" then
@@ -1747,7 +1760,7 @@ function Q.Select(targetGuid)
   local record=ledger[targetGuid]
   if native.slot==scheme.initiate and not ReadableInitiate(targetGuid,ReadContext(identity,scheme),native.name) then
     Say("The Initiate's promotion history needs officer review. No fresh read was sent.");return false end
-  if identity.primeInitiates and not boundInitiate and (scheme.member~=8 or scheme.veteran~=6 or scheme.names[9]~="Member" or scheme.names[7]~="Veteran"
+  if identity.primeInitiates and not boundInitiate and (not OlympusVerifyNativeRanks.PrimeMemberScheme(scheme)
     or not (native.slot==scheme.member or native.slot==scheme.veteran+1 and type(record)=="table" and record.completed==false)) then
     Say("Choose a current native Member or the next observed step of the original Knight promotion.");return false end
   if record~=nil and not (type(record)=="table" and record.completed==true) then
@@ -1772,7 +1785,7 @@ end
 -- Both explicit checks and complete native exports use the same read-only
 -- request. A continuation always carries its original confirmed receipt.
 local function MemberCheckEnvelope(identity,roster,scheme,old,prior,exportedAt)
-  if identity.rank>=scheme.veteran or identity.primeInitiates and (scheme.member~=8 or scheme.veteran~=6) then
+  if identity.rank>=scheme.veteran or identity.primeInitiates and not OlympusVerifyNativeRanks.PrimeMemberScheme(scheme) then
     return false,"Check the guild's current rank names and your officer permissions before checking for Veteran."
   end
   local db=OlympusVerifyDB

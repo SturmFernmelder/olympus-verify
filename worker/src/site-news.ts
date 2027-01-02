@@ -81,6 +81,10 @@ export interface ReleaseNote {
  * added in the commit that moves BUILD to it.
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {build: ".424", date: "2027-01-02", lines: [
+    "Olympus Verify 0.6.69 recognizes PRIME’s Co-Guild Master rank list. Open the full guild roster and Sync to refresh officer checks.",
+    "The addon checks the current Veteran and Member positions before offering a promotion. Officers still make every rank change.",
+  ]},
   {build: ".423", date: "2026-12-30", lines: [
     "In Discord, open Roster & groups and choose Manage groups to place confirmed raiders, swap two players or clear a group assignment. The website shares the same groups.",
     "Organizers, appointed raid leaders and assistants review each change before saving. Everyone keeps their seat.",

@@ -1,5 +1,12 @@
 # Deploy checklist — what is yours, what is done, what I verify afterwards
 
+## Build .424 — PRIME rank recognition · 2 January 2027
+
+- Verify the exact zero-based order Guild Master, Co-Guild Master, Officer, Officer Alt, Raid Leader, Veteran, Raider, Alt, Member, Initiate. Compare the generated tables and exercise the old and new profiles with a blank realm, incomplete or reordered ranks and a previous profile's unexpired result. Keep the existing Discord role policy and all signature, enrollment and freshness checks.
+- Run the PRIME realm Workerd cases and the offline addon and Watcher suites. Check the published addon 0.6.69 against the packaged files and restart only the installed Watcher on 0.6.64. Keep local configuration, exports, SavedVariables and all original delivery records.
+- On Fern's next safe reload, let the full roster populate, inspect the export and Sync once. Compare the trusted roster and both promotion lists before a plain reload to display them. Each rank step still needs an officer click. Leave the guild ranks, player permissions and Discord role configuration as they are.
+- For rollback restore the prior reviewed Worker and assets with their serving tree and the backed-up client code. Older clients hold this rank layout. Never substitute the previous snapshot as fresh or replay pending operations. No schema, command or binding changes.
+
 ## Build .423 — Discord raid groups · 30 December 2026
 
 - Run the isolated Workerd/D1 Discord group and crew tests and the website raid planner checks. Verify the assigned date, current organizer authority, private component origin, expiration, generation conflicts, capacity and confirmed-seat rules. Verify shared website placements, audit and unchanged replies for moves, swaps and unassignment.

@@ -178,7 +178,7 @@ local function FreshReadContext(current)
   local ok,qualified=pcall(function()
     local observed=native.Observe()
     local scheme=type(native.Scheme)=="function" and native.Scheme(observed)
-    return native.Qualified(observed) and (not policyRead or scheme and scheme.profile=="olympus-steward-ten-20261115-v1")
+    return native.Qualified(observed) and (not policyRead or native.PrimeMemberScheme(scheme))
   end)
   return ok and qualified==true
 end
@@ -293,6 +293,13 @@ function M.Promotions(list, launchAPI, now)
       end
     end
   end
+  if not current then
+    local roster=OlympusVerifyAPI and OlympusVerifyAPI.Roster
+    if roster and roster.RankCaptureHold then
+      diagnostics.rankAction,diagnostics.rankLabel=roster.RankCaptureHold()
+      unavailable=diagnostics.rankAction or unavailable
+    end
+  end
   diagnostics.queueAvailable = current ~= nil
   diagnostics.current = current -- One validated context for this paint; never a persistent authority cache.
   diagnostics.loadedScan=current and current.loadedScan or nil
@@ -334,7 +341,7 @@ function M.Promotions(list, launchAPI, now)
         and "The native roster currently lists this character as "..row.rank..". The client reported a blocked promotion API; its block and original history remain in place. No addon promotion is ready from this view."
         or "The native roster currently lists this character as "..row.rank..". Earlier promotion history remains held or unconfirmed; it has not been cleared or treated as completed. No addon promotion is ready from this view.")
     elseif rankScheme and not whole(row.rankIndex,rankScheme.veteran+1,rankScheme.initiate) then info = detail("wrong_rank", "Native rank needs no supported promotion", "This source profile only supports promotion from native slots below its Veteran target through Initiate; no supported target is above this current rank.")
-    elseif not current then info = request or detail("unavailable", "Promotion source unavailable", unavailable)
+    elseif not current then info = request or detail("unavailable", diagnostics.rankLabel or "Promotion source unavailable", unavailable)
     elseif attemptStatus=="blocked" then info=detail("held","Client promotion action blocked","The client reported a blocked promotion API. Original attempt history is retained; this view cannot clear the block or send a fallback.")
     elseif launchAPI.pending[id] ~= nil or attemptStatus=="pending"
       or not attemptStatus and type(launchAPI.AttemptHeld)=="function" and launchAPI.AttemptHeld(id,current,row.rankIndex) then
